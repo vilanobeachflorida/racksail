@@ -9,12 +9,13 @@ import (
 
 // The meters plans limit. Each module measures its own through
 // hosting.usage; the hosting module measures the account's disk itself,
-// from its quota, as the kernel accounts it.
+// from its quota, as the kernel accounts it, and its bandwidth and domains
+// from what the edge serves for it.
 const (
 	MeterDisk        = "hosting.disk"
-	MeterBandwidth   = "web.bandwidth"
+	MeterBandwidth   = "hosting.bandwidth"
+	MeterDomains     = "hosting.domains"
 	MeterSites       = "web.sites"
-	MeterDomains     = "web.domains"
 	MeterDatabases   = "databases.databases"
 	MeterMailboxes   = "mail.mailboxes"
 	MeterMailStorage = "mail.storage"
@@ -22,20 +23,30 @@ const (
 	MeterAssistant   = "ai.tokens"
 )
 
-// diskMeter is the hosting module's own meter.
-var diskMeter = capabilities.UsageMeter{
-	Name: MeterDisk, Title: "Disk space", Unit: capabilities.UsageBytes,
-	Description: "Everything in the account's files: sites, uploads, mail and backups kept there.",
-}
+// The hosting module's own meters.
+var (
+	diskMeter = capabilities.UsageMeter{
+		Name: MeterDisk, Title: "Disk space", Unit: capabilities.UsageBytes,
+		Description: "Everything in the account's files: sites, uploads, mail and backups kept there.",
+	}
+	bandwidthMeter = capabilities.UsageMeter{
+		Name: MeterBandwidth, Title: "Bandwidth", Unit: capabilities.UsageBytesPerMonth,
+		Description: "What the account's sites and apps served this month, as the edge counted it.",
+	}
+	domainsMeter = capabilities.UsageMeter{
+		Name: MeterDomains, Title: "Domains", Unit: capabilities.UsageCount,
+		Description: "The registered domains the account's sites and apps answer on, such as example.com for www.example.com and shop.example.com; the server's own temporary names don't count.",
+	}
+)
 
 // knownMeters are the meters plans offer limits on even while the module
 // that measures them is off, so a plan can be written before every module
 // is on. What a module that is on declares replaces these.
 var knownMeters = []capabilities.UsageMeter{
 	diskMeter,
-	{Name: MeterBandwidth, Title: "Bandwidth", Unit: capabilities.UsageBytesPerMonth, Description: "What the account's sites and apps served this month, as the edge counted it."},
+	bandwidthMeter,
 	{Name: MeterSites, Title: "Sites", Unit: capabilities.UsageCount, Kind: "web.site"},
-	{Name: MeterDomains, Title: "Domains", Unit: capabilities.UsageCount, Description: "Domains on the account's sites, aliases included."},
+	domainsMeter,
 	{Name: MeterDatabases, Title: "Databases", Unit: capabilities.UsageCount, Kind: "databases.database"},
 	{Name: MeterMailboxes, Title: "Mailboxes", Unit: capabilities.UsageCount, Kind: "mail.mailbox"},
 	{Name: MeterMailStorage, Title: "Mail storage", Unit: capabilities.UsageBytes},

@@ -19,7 +19,7 @@ func TestRemoteBillingProvider(t *testing.T) {
 	start := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
 	n := BillingNotice{
 		ID: "evt_1", Event: "hosting.usage.monthly", Time: start.AddDate(0, 1, 0), Account: account, Plan: "starter",
-		Usage:  []BillingUsage{{Meter: "web.bandwidth", Unit: "bytes-per-month", Value: 5 << 30, Limit: 10 << 30}},
+		Usage:  []BillingUsage{{Meter: "hosting.bandwidth", Unit: "bytes-per-month", Value: 5 << 30, Limit: 10 << 30}},
 		Period: &BillingPeriod{Start: start, End: start.AddDate(0, 1, 0)},
 	}
 	if err := p.Notify(ctx, n); err != nil {
@@ -31,9 +31,9 @@ func TestRemoteBillingProvider(t *testing.T) {
 	}
 
 	for name, bad := range map[string]BillingNotice{
-		"no ID":            {Event: "hosting.subscription.suspended", Account: account},
+		"no ID":            {Event: "hosting.customer.suspended", Account: account},
 		"another module's": {ID: "evt_2", Event: "web.site.created", Account: account},
-		"no account":       {ID: "evt_3", Event: "hosting.subscription.suspended"},
+		"no account":       {ID: "evt_3", Event: "hosting.customer.suspended"},
 		"a period ending before it starts": {
 			ID: "evt_4", Event: "hosting.usage.monthly", Account: account, Period: &BillingPeriod{Start: start, End: start},
 		},

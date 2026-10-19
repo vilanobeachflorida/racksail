@@ -569,7 +569,7 @@ Each fake keeps in memory what its provider would, as if the plans it answered w
 | `edge.certificates` | `ServiceCertificates` | web | mail, dns |
 | `mail.sending` | `PlatformMail` | mail | the panel's notifications |
 | `core.data` | `DataContributions` | the panel, from every `BackupProvider` | backups, snapshots, the account archive, migration, the recipe engine |
-| `monitoring.targets` | `MonitoringTargets` | every module that runs something: web, databases, dns, mail, containers, vms, shares, home, storage, backups, ai, cluster, security | monitoring |
+| `monitoring.targets` | `MonitoringTargets` | every module that runs something: web, databases, dns, mail, containers, vms, shares, home, storage, backups, ai, cluster, security; and hosting, for its customers' accounts | monitoring |
 | `hosting.usage` | `UsageReporter` | every module whose resources plans limit: web, databases, mail, ai | hosting |
 | `backups.snapshots` | `SnapshotRequests` | backups | containers, web, databases, performance |
 | `files.access` | `AccountFiles` | files | files, security, migration |

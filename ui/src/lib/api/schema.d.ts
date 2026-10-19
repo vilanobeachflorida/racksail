@@ -8494,7 +8494,7 @@ export interface components {
              * @description How many hours an account may stay over a limit before the action is taken; at once when left out
              */
             graceHours?: number;
-            /** @description Actions for single meters that differ from the plan's, such as suspend for web.bandwidth */
+            /** @description Actions for single meters that differ from the plan's, such as suspend for hosting.bandwidth */
             meters?: {
                 [key: string]: string;
             };

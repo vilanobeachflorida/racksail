@@ -16,10 +16,14 @@ import (
 )
 
 // Capabilities implements modules.CapabilityProvider: the module's part of
-// the portable account archive.
+// the portable account archive, and the accounts monitoring watches with
+// the module's own metrics.
 func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 	m.use(svc)
-	return []capabilities.Provision{capabilities.Archive.Provide(archive{m: m})}
+	return []capabilities.Provision{
+		capabilities.Archive.Provide(archive{m: m}),
+		capabilities.Monitoring.Provide(monitor{m: m}),
+	}
 }
 
 // archive puts an account's plan in its portable archive and takes it back:

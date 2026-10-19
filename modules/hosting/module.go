@@ -31,6 +31,8 @@ type Module struct {
 	// keeps one round of it from running over another.
 	loop   *loop
 	rounds sync.Mutex
+	// stats are how the rounds went, for monitoring.
+	stats roundStats
 }
 
 // New returns the module.

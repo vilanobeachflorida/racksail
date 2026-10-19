@@ -7729,7 +7729,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Actions for single meters that differ from the plan's, such as suspend for web.bandwidth",
+            "description": "Actions for single meters that differ from the plan's, such as suspend for hosting.bandwidth",
             "type": "object"
           },
           "throttle": {

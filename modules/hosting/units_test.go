@@ -72,7 +72,8 @@ func TestSuspensionGolden(t *testing.T) {
 		Spec: CustomerSpec{State: StateSuspended, Suspension: &Suspension{Reason: ReasonBilling, Message: "Your invoice is overdue."}},
 	}
 	c := &addressee{sub: sub, seller: store.ServerScope(), brand: "Example Hosting", support: "help@example.com"}
-	page, err := suspensionPage(ctx, st, c, StateSuspended)
+	pkg := New().sellerTheme(ctx, st, c.seller)
+	page, err := suspensionPage(pkg, c, StateSuspended)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +81,7 @@ func TestSuspensionGolden(t *testing.T) {
 	if !strings.Contains(page, "Your invoice is overdue.") || !strings.Contains(page, "help@example.com") || len(page) > 64<<10 {
 		t.Errorf("page = %s", page)
 	}
-	terminated, err := suspensionPage(ctx, st, c, StateTerminated)
+	terminated, err := suspensionPage(pkg, c, StateTerminated)
 	if err != nil || !strings.Contains(terminated, "no longer available") {
 		t.Errorf("terminated = %s, %v", terminated, err)
 	}
@@ -397,5 +398,24 @@ func TestMeasureAccount(t *testing.T) {
 	}
 	if got, err := MeasureAccount.Call(ctx, c, MeasureAccountInput{Slug: "nobody"}, agent.CallOptions{}); err != nil || got.DiskBytes != 0 {
 		t.Errorf("an account without files = %+v, %v", got, err)
+	}
+}
+
+// Domains are counted as registered domains, leaving out addresses and the
+// temporary names under the server's own name.
+func TestRegisteredDomains(t *testing.T) {
+	names := []string{
+		"example.com", "www.example.com", "Shop.Example.com.", "*.example.com",
+		"example.co.uk", "blog.example.co.uk", "other.example",
+		"blog-acme.server.example.net", "server.example.net", "site-1-2-3-4.203-0-113-10.sslip.io", "app.localhost",
+		"203.0.113.10", "2001:db8::1", edge.CatchAll, "localhost", "",
+	}
+	got := registeredDomains(names, "server.example.net.")
+	if want := []string{"example.co.uk", "example.com", "other.example"}; !slices.Equal(got, want) {
+		t.Errorf("domains = %v, want %v", got, want)
+	}
+	// A server without a name of its own has none to leave out.
+	if got := registeredDomains([]string{"blog.server"}, "server"); !slices.Equal(got, []string{"blog.server"}) {
+		t.Errorf("domains = %v", got)
 	}
 }

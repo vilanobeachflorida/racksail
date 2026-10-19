@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/netip"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,6 +25,8 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/theme"
+	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
 )
 
 // siteSpec is a site, as far as the tests need one: a resource of an
@@ -40,8 +44,13 @@ var siteKind = store.Define[siteSpec, siteStatus](store.KindInfo{
 	Name: "web.site", Prefix: "tsite", Scope: store.ScopeAccount, Title: "Site", Plural: "sites", Description: "A site the tests make.",
 })
 
+// meterWebDisk stands in for a meter of the web module's that plans limit
+// in bytes.
+const meterWebDisk = "web.disk"
+
 // env is a panel with the hosting module on, the modules it works with
-// standing in with fakes, a routing table and notifications.
+// standing in with fakes, a routing table with what the edge served, and
+// notifications.
 type env struct {
 	*modulestest.Env
 	m      *Module
@@ -49,7 +58,49 @@ type env struct {
 	dns    *capabilitiestest.DNS
 	addrs  *capabilitiestest.Addresses
 	table  *edge.Table
+	edge   *servedTable
 	notify *notify.Service
+	// themeFiles keeps the files of the themes the tests set.
+	themeFiles themes.Files
+}
+
+// servedTable is a routing table whose edge says what it served for each
+// owner since it started, as the tests set it.
+type servedTable struct {
+	*edge.Table
+	mu      sync.Mutex
+	traffic edge.Traffic
+}
+
+// Traffic implements edge.TrafficReader.
+func (s *servedTable) Traffic(context.Context) (edge.Traffic, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := edge.Traffic{Since: s.traffic.Since, Owners: slices.Clone(s.traffic.Owners)}
+	return t, nil
+}
+
+// served sets what the edge served for an owner since it started.
+func (s *servedTable) served(owner store.ID, bytes int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.traffic.Since.IsZero() {
+		s.traffic.Since = time.Now().UTC().Truncate(time.Second)
+	}
+	for i, o := range s.traffic.Owners {
+		if o.Owner == owner {
+			s.traffic.Owners[i].Bytes, s.traffic.Owners[i].Requests = bytes, o.Requests+1
+			return
+		}
+	}
+	s.traffic.Owners = append(s.traffic.Owners, edge.OwnerTraffic{Owner: owner, Bytes: bytes, Requests: 1})
+}
+
+// restarted has the edge start counting again from nothing.
+func (s *servedTable) restarted() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.traffic = edge.Traffic{Since: s.traffic.Since.Add(time.Minute)}
 }
 
 // shared is the server's address that isn't anyone's.
@@ -60,7 +111,7 @@ func newEnv(t *testing.T) *env {
 	ctx := context.Background()
 	usage := capabilitiestest.NewUsage(
 		capabilities.UsageMeter{Name: MeterSites, Title: "Sites", Unit: capabilities.UsageCount, Kind: siteKind.Name()},
-		capabilities.UsageMeter{Name: MeterBandwidth, Title: "Bandwidth", Unit: capabilities.UsageBytesPerMonth},
+		capabilities.UsageMeter{Name: meterWebDisk, Title: "Site files", Unit: capabilities.UsageBytes},
 	)
 	dns := capabilitiestest.NewDNS("brightweb.example")
 	addrs := capabilitiestest.NewAddresses(shared,
@@ -70,7 +121,7 @@ func newEnv(t *testing.T) *env {
 	)
 	m := New()
 	e := modulestest.New(t, modulestest.Options{
-		Kinds: []store.Kind{siteKind, identity.UserKind},
+		Kinds: []store.Kind{siteKind, identity.UserKind, themes.Kind},
 		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
 			return []reconcile.Reconciler{account.Reconciler(svc.Kinds)}
 		},
@@ -86,13 +137,17 @@ func newEnv(t *testing.T) *env {
 	// Resellers' grants reach their customers as the panel wires it.
 	e.Services.Authorizer.(*auth.RoleAuthorizer).SetOwnership(account.NewOwnership(e.Store, m.Ownership(e.Services)))
 	table := edge.NewTable()
-	e.Services.Edge = table
+	served := &servedTable{Table: table}
+	e.Services.Edge = served
 	db, err := store.OpenDB(ctx, filepath.Join(t.TempDir(), "state.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	n, err := notify.NewSQL(ctx, db, notify.Options{Store: e.Store, Log: e.Events, Authorizer: e.Services.Authorizer})
+	themeFiles := themes.NewMemoryFiles()
+	looks := themes.New(themes.Options{Files: themeFiles, Store: e.Store})
+	e.Services.Themes = looks
+	n, err := notify.NewSQL(ctx, db, notify.Options{Store: e.Store, Log: e.Events, Authorizer: e.Services.Authorizer, ThemeOf: looks.ThemeOf(e.Store)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +157,60 @@ func newEnv(t *testing.T) *env {
 	for _, id := range []string{"hosting", "network", "dns"} {
 		e.TurnOn(t, id)
 	}
-	return &env{Env: e, m: m, usage: usage, dns: dns, addrs: addrs, table: table, notify: n}
+	return &env{Env: e, m: m, usage: usage, dns: dns, addrs: addrs, table: table, edge: served, notify: n, themeFiles: themeFiles}
+}
+
+// theme sets the theme of the server or a reseller, with its files.
+func (e *env) theme(t *testing.T, owner store.Scope, th theme.Theme, brand string, files map[string][]byte) {
+	t.Helper()
+	ctx := context.Background()
+	hashes := map[string]string{}
+	for p, data := range files {
+		h, err := e.themeFiles.Put(ctx, data, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		hashes[p] = h
+	}
+	doc, err := json.Marshal(th)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Set a theme", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: themes.Kind.Name(), Scope: owner,
+		Spec: modulestest.JSON(t, themes.ThemeSpec{Theme: doc, Files: hashes, BrandName: brand}),
+	}}})
+}
+
+// message reads the message of the latest email to an address.
+func (e *env) message(t *testing.T, to string) *notify.Message {
+	t.Helper()
+	for _, d := range e.emails(t) {
+		if d.Address != to {
+			continue
+		}
+		full, err := e.notify.Notification(context.Background(), d.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return full.Message
+	}
+	t.Fatalf("nothing was sent to %s", to)
+	return nil
+}
+
+// site adds a site to an account, which the edge serves at hosts.
+func (e *env) site(t *testing.T, acct store.ID, hosts ...string) store.ID {
+	t.Helper()
+	id := store.NewID(siteKind.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "Add a site", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: siteKind.Name(), ID: id, Scope: store.AccountScope(acct), Spec: modulestest.JSON(t, siteSpec{Domain: hosts[0]}),
+	}}})
+	route := edge.Route{ID: "main", Owner: id, Hosts: hosts, Handler: edge.Handler{Type: edge.HandleRespond, Body: "hello"}}
+	if err := e.table.SetRoutes(context.Background(), id, []edge.Route{route}); err != nil {
+		t.Fatal(err)
+	}
+	return id
 }
 
 // plan creates a plan of the server's, or of a reseller's.

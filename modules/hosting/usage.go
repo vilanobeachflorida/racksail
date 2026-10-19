@@ -139,18 +139,20 @@ func (m *Module) Round(ctx context.Context, now time.Time) error {
 	if svc == nil {
 		return nil
 	}
+	defer m.stats.done(time.Now())
 	subs, err := allCustomers(ctx, svc.Store)
 	if err != nil {
 		return err
 	}
 	meters := m.meters()
+	view := m.readEdge(ctx, now)
 	var errs []error
 	latest := map[store.ID]map[string]int64{}
 	for _, sub := range subs {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		values, err := m.measure(ctx, sub, now)
+		values, err := m.measure(ctx, sub, view, now)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("account %s: %w", sub.Scope.ID, err))
 			continue
@@ -188,10 +190,10 @@ func (m *Module) meters() meterSet {
 	return newMeterSet(declared...)
 }
 
-// measure measures an account: its files and slice through the agent, and
-// what every module whose resources plans limit says it uses. It records
-// the result.
-func (m *Module) measure(ctx context.Context, sub *store.Object[CustomerSpec, CustomerStatus], now time.Time) (map[string]int64, error) {
+// measure measures an account: its files and slice through the agent, what
+// the edge served for it and the domains it answers on, and what every
+// module whose resources plans limit says it uses. It records the result.
+func (m *Module) measure(ctx context.Context, sub *store.Object[CustomerSpec, CustomerStatus], view edgeView, now time.Time) (map[string]int64, error) {
 	svc := m.services()
 	acct, err := account.Kind.Get(ctx, svc.Store, sub.Scope.ID)
 	if err != nil {
@@ -209,6 +211,16 @@ func (m *Module) measure(ctx context.Context, sub *store.Object[CustomerSpec, Cu
 		values[MeterProcesses] = int64(got.Tasks)
 		values[MeterIORead] = got.IOReadBytes
 		values[MeterIOWrite] = got.IOWriteBytes
+	}
+	if view.bandwidth {
+		served, err := m.usageStore().Bandwidth(ctx, sub.Scope.ID, monthOf(now))
+		if err != nil {
+			return nil, err
+		}
+		values[MeterBandwidth] = served
+	}
+	if view.domains != nil {
+		values[MeterDomains] = int64(len(view.domains[sub.Scope.ID]))
 	}
 	for _, p := range capabilities.Usage.All(svc.Capabilities) {
 		got, err := p.Impl.Usage(ctx, svc.Store, sub.Scope.ID)
@@ -559,7 +571,9 @@ func (m *Module) removeIfDue(ctx context.Context, sub *store.Object[CustomerSpec
 		if err := svc.Events.Publish(ctx, e); err != nil {
 			return err
 		}
-		m.tellBilling(ctx, sub, hooks.BillingNotice{ID: string(e.ID), Event: EventAccountRemoved, Time: now})
+		// The account is on its way out, so its billing systems hear of it
+		// as it was read.
+		m.tellBillingOf(ctx, acct, sub, hooks.BillingNotice{ID: string(e.ID), Event: EventAccountRemoved, Time: now})
 	}
 	return nil
 }
@@ -709,11 +723,21 @@ func (m *Module) totalResellers(ctx context.Context, latest map[store.ID]map[str
 // what happened.
 func (m *Module) tellBilling(ctx context.Context, sub *store.Object[CustomerSpec, CustomerStatus], n hooks.BillingNotice) {
 	svc := m.services()
-	if svc == nil || svc.Hooks == nil || svc.Hooks.Registry == nil {
+	if svc == nil {
 		return
 	}
 	acct, err := account.Kind.Get(ctx, svc.Store, sub.Scope.ID)
 	if err != nil {
+		return
+	}
+	m.tellBillingOf(ctx, acct, sub, n)
+}
+
+// tellBillingOf tells an account's billing systems what happened to it,
+// with the account as it was read, which may be on its way out.
+func (m *Module) tellBillingOf(ctx context.Context, acct *store.Object[account.AccountSpec, account.AccountStatus], sub *store.Object[CustomerSpec, CustomerStatus], n hooks.BillingNotice) {
+	svc := m.services()
+	if svc == nil || svc.Hooks == nil || svc.Hooks.Registry == nil {
 		return
 	}
 	scopes := []store.Scope{store.ServerScope()}

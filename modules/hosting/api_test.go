@@ -199,7 +199,7 @@ func TestUsageAndOverview(t *testing.T) {
 	plan := e.plan(t, store.ServerScope(), starter)
 	acct := e.account(t, "acme", "")
 	e.customer(t, acct, plan, "jo@example.com")
-	e.usage.Set(acct, MeterBandwidth, 60*gib)
+	e.edge.served(e.site(t, acct, "acme.example"), 60*gib)
 	if err := e.m.Round(ctx, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}

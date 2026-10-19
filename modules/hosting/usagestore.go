@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"errors"
 	"io/fs"
 	"maps"
 	"slices"
@@ -70,11 +71,29 @@ type usageStore interface {
 	// records that it did.
 	Reported(ctx context.Context, account store.ID, period string) (bool, error)
 	MarkReported(ctx context.Context, account store.ID, period string, at time.Time) error
+	// TrafficMarks returns what the edge last said each owner's routes
+	// served; RecordTraffic replaces them with a new reading's and adds
+	// what accounts served since to their month's bandwidth, together.
+	TrafficMarks(ctx context.Context) (map[store.ID]trafficMark, error)
+	RecordTraffic(ctx context.Context, marks map[store.ID]trafficMark, served map[store.ID]int64, month string) error
+	// Bandwidth is what an account's sites and apps served in a month.
+	Bandwidth(ctx context.Context, account store.ID, month string) (int64, error)
 	// Forget drops everything kept of an account.
 	Forget(ctx context.Context, account store.ID) error
-	// Prune drops the days and reports before a time.
+	// Prune drops the days, months and reports before a time.
 	Prune(ctx context.Context, before time.Time) error
 }
+
+// trafficMark is what the edge said an owner's routes served, since when
+// it counted, and the account the owner belonged to.
+type trafficMark struct {
+	Since   time.Time
+	Bytes   int64
+	Account store.ID
+}
+
+// monthOf is a time's calendar month in UTC.
+func monthOf(t time.Time) string { return t.UTC().Format("2006-01") }
 
 // dayOf is a time's day in UTC.
 func dayOf(t time.Time) string { return t.UTC().Format(time.DateOnly) }
@@ -204,9 +223,62 @@ func (s *sqlUsage) MarkReported(ctx context.Context, account store.ID, period st
 	return err
 }
 
+func (s *sqlUsage) TrafficMarks(ctx context.Context) (map[store.ID]trafficMark, error) {
+	rows, err := s.db.Reader().QueryContext(ctx, `SELECT owner, since, bytes, account FROM hosting_traffic`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[store.ID]trafficMark{}
+	for rows.Next() {
+		var owner, since, acct string
+		var bytes int64
+		if err := rows.Scan(&owner, &since, &bytes, &acct); err != nil {
+			return nil, err
+		}
+		t, err := store.ParseTime(since)
+		if err != nil {
+			return nil, err
+		}
+		out[store.ID(owner)] = trafficMark{Since: t, Bytes: bytes, Account: store.ID(acct)}
+	}
+	return out, rows.Err()
+}
+
+func (s *sqlUsage) RecordTraffic(ctx context.Context, marks map[store.ID]trafficMark, served map[store.ID]int64, month string) error {
+	return s.db.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM hosting_traffic`); err != nil {
+			return err
+		}
+		for _, owner := range slices.Sorted(maps.Keys(marks)) {
+			mk := marks[owner]
+			if _, err := tx.ExecContext(ctx, `INSERT INTO hosting_traffic (owner, since, bytes, account) VALUES (?, ?, ?, ?)`,
+				string(owner), store.FormatTime(mk.Since), mk.Bytes, string(mk.Account)); err != nil {
+				return err
+			}
+		}
+		for _, acct := range slices.Sorted(maps.Keys(served)) {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO hosting_bandwidth (account, month, bytes) VALUES (?, ?, ?)
+				ON CONFLICT (account, month) DO UPDATE SET bytes = bytes + excluded.bytes`, string(acct), month, served[acct]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (s *sqlUsage) Bandwidth(ctx context.Context, account store.ID, month string) (int64, error) {
+	var n int64
+	err := s.db.Reader().QueryRowContext(ctx, `SELECT bytes FROM hosting_bandwidth WHERE account = ? AND month = ?`, string(account), month).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return n, err
+}
+
 func (s *sqlUsage) Forget(ctx context.Context, account store.ID) error {
 	return s.db.Write(ctx, func(tx *sql.Tx) error {
-		for _, table := range []string{"hosting_usage", "hosting_limits", "hosting_reports"} {
+		for _, table := range []string{"hosting_usage", "hosting_limits", "hosting_reports", "hosting_bandwidth", "hosting_traffic"} {
 			if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE account = ?`, string(account)); err != nil {
 				return err
 			}
@@ -220,6 +292,9 @@ func (s *sqlUsage) Prune(ctx context.Context, before time.Time) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM hosting_usage WHERE day < ?`, dayOf(before)); err != nil {
 			return err
 		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM hosting_bandwidth WHERE month < ?`, monthOf(before)); err != nil {
+			return err
+		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM hosting_reports WHERE at < ?`, store.FormatTime(before))
 		return err
 	})
@@ -227,10 +302,12 @@ func (s *sqlUsage) Prune(ctx context.Context, before time.Time) error {
 
 // memoryUsage is the twin of sqlUsage kept in memory.
 type memoryUsage struct {
-	mu      sync.Mutex
-	days    map[store.ID]map[string]map[string]memDay
-	states  map[store.ID]map[string]meterState
-	reports map[store.ID]map[string]time.Time
+	mu        sync.Mutex
+	days      map[store.ID]map[string]map[string]memDay
+	states    map[store.ID]map[string]meterState
+	reports   map[store.ID]map[string]time.Time
+	marks     map[store.ID]trafficMark
+	bandwidth map[store.ID]map[string]int64
 }
 
 type memDay struct {
@@ -241,7 +318,7 @@ type memDay struct {
 func newMemoryUsage() *memoryUsage {
 	return &memoryUsage{
 		days: map[store.ID]map[string]map[string]memDay{}, states: map[store.ID]map[string]meterState{},
-		reports: map[store.ID]map[string]time.Time{},
+		reports: map[store.ID]map[string]time.Time{}, marks: map[store.ID]trafficMark{}, bandwidth: map[store.ID]map[string]int64{},
 	}
 }
 
@@ -362,12 +439,51 @@ func (s *memoryUsage) MarkReported(ctx context.Context, account store.ID, period
 	return nil
 }
 
+func (s *memoryUsage) TrafficMarks(ctx context.Context) (map[store.ID]trafficMark, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := maps.Clone(s.marks)
+	for owner, mk := range out {
+		mk.Since = mk.Since.UTC()
+		out[owner] = mk
+	}
+	return out, nil
+}
+
+func (s *memoryUsage) RecordTraffic(ctx context.Context, marks map[store.ID]trafficMark, served map[store.ID]int64, month string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.marks = maps.Clone(marks)
+	if s.marks == nil {
+		s.marks = map[store.ID]trafficMark{}
+	}
+	for acct, n := range served {
+		if s.bandwidth[acct] == nil {
+			s.bandwidth[acct] = map[string]int64{}
+		}
+		s.bandwidth[acct][month] += n
+	}
+	return nil
+}
+
+func (s *memoryUsage) Bandwidth(ctx context.Context, account store.ID, month string) (int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.bandwidth[account][month], nil
+}
+
 func (s *memoryUsage) Forget(ctx context.Context, account store.ID) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.days, account)
 	delete(s.states, account)
 	delete(s.reports, account)
+	delete(s.bandwidth, account)
+	for owner, mk := range s.marks {
+		if mk.Account == account {
+			delete(s.marks, owner)
+		}
+	}
 	return nil
 }
 
@@ -388,6 +504,14 @@ func (s *memoryUsage) Prune(ctx context.Context, before time.Time) error {
 		for p, at := range periods {
 			if at.Before(before) {
 				delete(periods, p)
+			}
+		}
+	}
+	month := monthOf(before)
+	for _, months := range s.bandwidth {
+		for m := range months {
+			if m < month {
+				delete(months, m)
 			}
 		}
 	}

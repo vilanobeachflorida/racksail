@@ -22,6 +22,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
 
 const gib = int64(1) << 30
@@ -262,28 +263,29 @@ func TestCountLimits(t *testing.T) {
 	}
 }
 
-// An account that stays over a limit is slowed down, as its plan says, and
-// let go once it is back under.
+// An account whose sites serve more than its plan's bandwidth is slowed
+// down, as its plan says, and let go once a new month starts it again.
 func TestOverLimit(t *testing.T) {
 	ctx := context.Background()
 	e := newEnv(t)
 	plan := e.plan(t, store.ServerScope(), starter)
 	acct := e.account(t, "acme", "")
 	cust := e.customer(t, acct, plan, "jo@example.com")
+	site := e.site(t, acct, "acme.example")
 	follow := e.Events.Subscribe(events.Filter{}, 100)
 	defer follow.Close()
-	now := time.Now().UTC()
+	now := time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)
 
-	e.usage.Set(acct, MeterBandwidth, 45*gib)
+	e.edge.served(site, 45*gib)
 	if err := e.m.Round(ctx, now); err != nil {
 		t.Fatal(err)
 	}
 	e.Settle(t)
 	obj := e.get(t, cust)
-	if line := usageLine(obj.Status.Usage, MeterBandwidth); line == nil || line.Level != LevelWarning || line.Percent != 90 {
+	if line := usageLine(obj.Status.Usage, MeterBandwidth); line == nil || line.Level != LevelWarning || line.Percent != 90 || line.Value != 45*gib {
 		t.Errorf("bandwidth at 90%% = %+v", line)
 	}
-	e.usage.Set(acct, MeterBandwidth, 60*gib)
+	e.edge.served(site, 60*gib)
 	if err := e.m.Round(ctx, now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
@@ -297,13 +299,16 @@ func TestOverLimit(t *testing.T) {
 		t.Errorf("throttle drop-in = %q, %v", data, err)
 	}
 
-	e.usage.Set(acct, MeterBandwidth, gib)
-	if err := e.m.Round(ctx, now.Add(2*time.Hour)); err != nil {
+	// A new month starts from nothing.
+	if err := e.m.Round(ctx, now.AddDate(0, 1, 0)); err != nil {
 		t.Fatal(err)
 	}
 	e.Settle(t)
 	if obj = e.get(t, cust); obj.Spec.Throttle != nil || obj.Status.Throttled {
-		t.Errorf("an account back under its bandwidth = %+v", obj.Spec.Throttle)
+		t.Errorf("an account in a new month = %+v", obj.Spec.Throttle)
+	}
+	if line := usageLine(obj.Status.Usage, MeterBandwidth); line == nil || line.Value != 0 || line.Level != LevelOK {
+		t.Errorf("bandwidth in a new month = %+v", line)
 	}
 	if _, err := e.Machine.Backend().Files.Stat(ctx, dropIn); err == nil {
 		t.Error("the throttle drop-in stayed")
@@ -322,6 +327,104 @@ func TestOverLimit(t *testing.T) {
 	}
 	if !slices.Equal(seen, []string{EventUsageWarning, EventUsageExceeded, EventUsageRecovered}) {
 		t.Errorf("usage events = %v", seen)
+	}
+}
+
+// What the edge served is added up by month for the account its sites
+// belong to, also once the edge started counting again or a site went.
+func TestBandwidth(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	plan := e.plan(t, store.ServerScope(), starter)
+	acct := e.account(t, "acme", "")
+	e.customer(t, acct, plan, "jo@example.com")
+	blog, shop := e.site(t, acct, "blog.acme.example"), e.site(t, acct, "shop.acme.example")
+	other := e.account(t, "other", "")
+	e.customer(t, other, plan, "")
+	theirs := e.site(t, other, "other.example")
+	now := time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)
+	bandwidth := func(acct store.ID, month time.Time) int64 {
+		t.Helper()
+		n, err := e.m.usageStore().Bandwidth(ctx, acct, monthOf(month))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	round := func(at time.Time) {
+		t.Helper()
+		if err := e.m.Round(ctx, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	e.edge.served(blog, 100)
+	e.edge.served(shop, 50)
+	e.edge.served(theirs, 7)
+	round(now)
+	if got := bandwidth(acct, now); got != 150 {
+		t.Errorf("after the first reading = %d", got)
+	}
+	// Only what came since counts.
+	e.edge.served(blog, 160)
+	round(now.Add(time.Hour))
+	if got := bandwidth(acct, now); got != 210 {
+		t.Errorf("after the second reading = %d", got)
+	}
+	// The edge started again: everything it counted since is new.
+	e.edge.restarted()
+	e.edge.served(shop, 40)
+	round(now.Add(2 * time.Hour))
+	if got := bandwidth(acct, now); got != 250 {
+		t.Errorf("after the edge started again = %d", got)
+	}
+	// A site that went still counts for its account what it served before.
+	e.MustApply(t, changeset.Request{Title: "Remove the shop", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: siteKind.Name(), ID: shop}}})
+	e.edge.served(shop, 45)
+	round(now.Add(3 * time.Hour))
+	if got := bandwidth(acct, now); got != 255 {
+		t.Errorf("after the site went = %d", got)
+	}
+	if got := bandwidth(other, now); got != 7 {
+		t.Errorf("the other account's = %d", got)
+	}
+	// What is read in a new month counts for that month.
+	e.edge.served(blog, 1000)
+	round(now.AddDate(0, 1, 0))
+	if bandwidth(acct, now) != 255 || bandwidth(acct, now.AddDate(0, 1, 0)) != 1000 {
+		t.Errorf("months = %d and %d", bandwidth(acct, now), bandwidth(acct, now.AddDate(0, 1, 0)))
+	}
+	cust, _ := customerOf(ctx, e.Store, acct)
+	if line := usageLine(cust.Status.Usage, MeterBandwidth); line == nil || line.Value != 1000 {
+		t.Errorf("the account's bandwidth = %+v", line)
+	}
+}
+
+// An account's domains are the registered domains its sites answer on.
+func TestDomains(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	limited := starter
+	limited.Limits = map[string]int64{MeterDomains: 2}
+	plan := e.plan(t, store.ServerScope(), limited)
+	acct := e.account(t, "acme", "")
+	cust := e.customer(t, acct, plan, "jo@example.com")
+	e.site(t, acct, "acme.example", "www.acme.example")
+	e.site(t, acct, "shop.acme.example", "blog-acme.sim.racksail.test")
+	if err := e.m.Round(ctx, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	if line := usageLine(e.get(t, cust).Status.Usage, MeterDomains); line == nil || line.Value != 1 || line.Level != LevelOK {
+		t.Errorf("one domain = %+v", line)
+	}
+	e.site(t, acct, "acme.example.co.uk", "acme-shop.example")
+	if err := e.m.Round(ctx, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	if line := usageLine(e.get(t, cust).Status.Usage, MeterDomains); line == nil || line.Value != 3 || line.Level != LevelOver {
+		t.Errorf("three domains on a plan of two = %+v", line)
 	}
 }
 
@@ -513,6 +616,51 @@ func TestResellerBrand(t *testing.T) {
 	}
 	if _, ok := e.table.Match("panel.brightweb.example", "/"); ok {
 		t.Error("the panel is still served under the reseller's host name")
+	}
+}
+
+// A reseller's customers hear from the reseller alone: their emails wear
+// the reseller's theme and name and replies go to the reseller, and their
+// sites' suspension page is the reseller's own.
+func TestResellerWhiteLabel(t *testing.T) {
+	e := newEnv(t)
+	reseller := store.NewID(Reseller.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "Add a reseller", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Reseller.Name(), ID: reseller, Scope: store.ResellerScope(reseller),
+		Spec: modulestest.JSON(t, ResellerSpec{Name: "Brightweb", Branding: Branding{SupportEmail: "help@brightweb.example"}}),
+	}}})
+	bright := theme.Default()
+	bright.ID, bright.Name = "bright", "Bright"
+	bright.Templates.Suspended = "pages/suspended.html"
+	page := `<!doctype html><html lang="{{lang}}"><head><title>{{title}}</title></head><body><h1>{{brandName}} says: {{title}}</h1><p>{{message}}</p><p>{{contact}}</p></body></html>`
+	e.theme(t, store.ResellerScope(reseller), bright, "Brightweb Hosting", map[string][]byte{"pages/suspended.html": []byte(page)})
+	plan := e.plan(t, store.ResellerScope(reseller), starter)
+	acct := e.account(t, "acme", reseller)
+	cust := e.customer(t, acct, plan, "jo@example.com")
+
+	e.waitEmails(t, 1)
+	msg := e.message(t, "jo@example.com")
+	if msg.Theme != store.ResellerScope(reseller).String() || msg.Brand != "Brightweb Hosting" || msg.ReplyTo != "help@brightweb.example" {
+		t.Errorf("the welcome email is dressed as %q, %q, %q", msg.Theme, msg.Brand, msg.ReplyTo)
+	}
+	if strings.Contains(msg.Body, "Racksail") || !strings.Contains(msg.Body, "Brightweb Hosting") || !strings.Contains(msg.Body, "help@brightweb.example") {
+		t.Errorf("the welcome email says:\n%s", msg.Body)
+	}
+
+	site := e.site(t, acct, "acme.example")
+	e.action(t, cust, ActionSuspendAccount, SuspendInput{Reason: ReasonBilling})
+	route, ok := e.table.Match("acme.example", "/")
+	if !ok || route.Owner == site || !strings.Contains(route.Handler.Body, "<h1>Brightweb Hosting says: This site is suspended</h1>") {
+		t.Errorf("the suspension page = %+v", route.Handler.Body)
+	}
+
+	// The server's own customers get the server's brand.
+	server := e.plan(t, store.ServerScope(), starter)
+	own := e.account(t, "own", "")
+	e.customer(t, own, server, "own@example.com")
+	e.waitEmails(t, 3)
+	if msg := e.message(t, "own@example.com"); msg.Theme != "server" || msg.Brand != "Racksail" || msg.ReplyTo != "" {
+		t.Errorf("the server's customer's email is dressed as %q, %q, %q", msg.Theme, msg.Brand, msg.ReplyTo)
 	}
 }
 

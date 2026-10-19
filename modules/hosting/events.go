@@ -22,7 +22,7 @@ const (
 type UsageEvent struct {
 	Account store.ID `json:"account" doc:"The account"`
 	Slug    string   `json:"slug" doc:"The account's short name"`
-	Meter   string   `json:"meter" doc:"The meter" example:"web.bandwidth"`
+	Meter   string   `json:"meter" doc:"The meter" example:"hosting.bandwidth"`
 	Unit    string   `json:"unit" doc:"What the meter counts in"`
 	Value   int64    `json:"value" doc:"The account's usage"`
 	Limit   int64    `json:"limit" doc:"The limit"`

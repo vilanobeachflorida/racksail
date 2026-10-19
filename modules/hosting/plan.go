@@ -92,7 +92,7 @@ type OverLimitPolicy struct {
 	Action     OverLimitAction `json:"action,omitempty" enum:"notify,throttle,suspend" doc:"What happens once an account stays over a limit for the grace period: the customer is told, the account is slowed down, or it is suspended; notify when left out. The customer is told in every case"`
 	GraceHours int             `json:"graceHours,omitempty" minimum:"0" maximum:"720" doc:"How many hours an account may stay over a limit before the action is taken; at once when left out"`
 	// Meters are actions for single meters that differ from Action.
-	Meters   map[string]OverLimitAction `json:"meters,omitempty" doc:"Actions for single meters that differ from the plan's, such as suspend for web.bandwidth"`
+	Meters   map[string]OverLimitAction `json:"meters,omitempty" doc:"Actions for single meters that differ from the plan's, such as suspend for hosting.bandwidth"`
 	Throttle ThrottleSettings           `json:"throttle,omitzero" doc:"How far a throttled account is slowed down"`
 }
 
@@ -252,7 +252,7 @@ func planFields(spec PlanSpec, prefix string) []i18n.FieldError {
 	for _, meter := range slices.Sorted(maps.Keys(o.Meters)) {
 		switch {
 		case !meterNamePattern.MatchString(meter):
-			bad("overLimit.meters."+meter, "name a meter as <module>.<meter>, such as web.bandwidth")
+			bad("overLimit.meters."+meter, "name a meter as <module>.<meter>, such as hosting.bandwidth")
 		case !slices.Contains(overLimitActions, o.Meters[meter]):
 			bad("overLimit.meters."+meter, "use notify, throttle or suspend")
 		}

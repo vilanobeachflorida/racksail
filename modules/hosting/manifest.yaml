@@ -27,7 +27,7 @@ cost:
     systems such as FOSSBilling run elsewhere and connect through its API.
 upstream: []
 capabilities:
-  provides: [hosting.plans, hosting.resellers, hosting.billing, accounts.archive]
+  provides: [hosting.plans, hosting.resellers, hosting.billing, accounts.archive, monitoring.targets]
   needs: [hosting.usage]
 settings:
   type: object

@@ -305,7 +305,7 @@ func (m *Module) applySuspensionPage(ctx context.Context, obj *store.Object[Cust
 	if err != nil {
 		return nil, err
 	}
-	page, err := suspensionPage(ctx, svc.Store, c, state)
+	page, err := suspensionPage(m.sellerTheme(ctx, svc.Store, c.seller), c, state)
 	if err != nil {
 		return nil, err
 	}
@@ -395,7 +395,7 @@ func (r *customerReconciler) PlanAction(ctx context.Context, req reconcile.Actio
 			return reconcile.ActionPlan{}, ErrWrongState.New("state", "slowed down", "action", actionWord(req.Action))
 		}
 		if in.Meter != "" && !meterNamePattern.MatchString(in.Meter) {
-			return reconcile.ActionPlan{}, i18n.Invalid(i18n.Field("input.meter", i18n.ErrBadValue, "reason", "name a meter as <module>.<meter>, such as web.bandwidth"))
+			return reconcile.ActionPlan{}, i18n.Invalid(i18n.Field("input.meter", i18n.ErrBadValue, "reason", "name a meter as <module>.<meter>, such as hosting.bandwidth"))
 		}
 		spec.Throttle = &Throttle{Reason: in.Reason, Meter: in.Meter, Automatic: in.Meter != ""}
 	case ActionUnthrottle:

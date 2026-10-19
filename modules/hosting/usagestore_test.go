@@ -75,17 +75,55 @@ func TestUsageStores(t *testing.T) {
 				t.Error("the report isn't marked as sent")
 			}
 
+			// Readings of the edge replace the marks and add up by month.
+			site, gone := store.NewID("site"), store.NewID("site")
+			marks := map[store.ID]trafficMark{
+				site: {Since: day, Bytes: 100, Account: acct},
+				gone: {Since: day, Bytes: 5},
+			}
+			for _, month := range []string{"2026-09", "2026-09", "2026-10"} {
+				if err := s.RecordTraffic(ctx, marks, map[store.ID]int64{acct: 100}, month); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got, err := s.TrafficMarks(ctx); err != nil || len(got) != 2 || got[site].Bytes != 100 || !got[site].Since.Equal(day) || got[site].Account != acct || got[gone].Account != "" {
+				t.Errorf("marks = %+v, %v", got, err)
+			}
+			if err := s.RecordTraffic(ctx, map[store.ID]trafficMark{site: {Since: day, Bytes: 150, Account: acct}}, nil, "2026-10"); err != nil {
+				t.Fatal(err)
+			}
+			if got, _ := s.TrafficMarks(ctx); len(got) != 1 || got[site].Bytes != 150 {
+				t.Errorf("marks after another reading = %+v", got)
+			}
+			for month, want := range map[string]int64{"2026-09": 200, "2026-10": 100, "2026-11": 0} {
+				if got, err := s.Bandwidth(ctx, acct, month); err != nil || got != want {
+					t.Errorf("bandwidth of %s = %d, %v", month, got, err)
+				}
+			}
+
 			if err := s.Prune(ctx, day.AddDate(0, 0, 1)); err != nil {
 				t.Fatal(err)
 			}
 			if history, _ := s.History(ctx, acct, MeterDisk, day.AddDate(0, 0, -7)); len(history) != 1 {
 				t.Errorf("history after pruning = %+v", history)
 			}
+			if got, _ := s.Bandwidth(ctx, acct, "2026-09"); got != 0 {
+				t.Errorf("a month before the cut after pruning = %d", got)
+			}
+			if got, _ := s.Bandwidth(ctx, acct, "2026-10"); got != 100 {
+				t.Errorf("the month of the cut after pruning = %d", got)
+			}
 			if err := s.Forget(ctx, acct); err != nil {
 				t.Fatal(err)
 			}
 			if latest, _ := s.Latest(ctx, acct); len(latest) != 0 {
 				t.Errorf("latest after forgetting = %+v", latest)
+			}
+			if got, _ := s.Bandwidth(ctx, acct, "2026-10"); got != 0 {
+				t.Errorf("bandwidth after forgetting = %d", got)
+			}
+			if got, _ := s.TrafficMarks(ctx); len(got) != 0 {
+				t.Errorf("marks after forgetting = %+v", got)
 			}
 		})
 	}

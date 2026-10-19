@@ -40,8 +40,20 @@ func textDirection(locale string) string {
 }
 
 // sellerTheme is the theme a seller's customers see: the seller's own, the
-// server's, or Racksail's.
-func sellerTheme(ctx context.Context, rd store.Reader, seller store.Scope) *theme.Package {
+// server's, or Racksail's, with the files its templates use. A theme that
+// can't be read gives way to Racksail's, so a suspension never waits for
+// one.
+func (m *Module) sellerTheme(ctx context.Context, rd store.Reader, seller store.Scope) *theme.Package {
+	if svc := m.services(); svc != nil && svc.Themes != nil {
+		pkg, _, err := svc.Themes.Package(ctx, rd, seller)
+		if err == nil {
+			return pkg
+		}
+		m.log().Warn("reading the theme of a seller", "seller", seller.String(), "error", err)
+		return &theme.Package{Theme: theme.Default()}
+	}
+	// Without the themes' files, the tokens alone still give the pages
+	// the seller's colors.
 	scopes := []store.Scope{seller}
 	if seller.Level != store.ScopeServer {
 		scopes = append(scopes, store.ServerScope())
@@ -59,8 +71,8 @@ func sellerTheme(ctx context.Context, rd store.Reader, seller store.Scope) *them
 }
 
 // suspensionPage renders the page visitors of a suspended or terminated
-// account's sites see, in the theme and words of its seller.
-func suspensionPage(ctx context.Context, rd store.Reader, c *addressee, state State) (string, error) {
+// account's sites see, in its seller's theme and its customer's words.
+func suspensionPage(pkg *theme.Package, c *addressee, state State) (string, error) {
 	title, message := "hosting.page.suspended.title", "hosting.page.suspended.message"
 	if state == StateTerminated {
 		title, message = "hosting.page.terminated.title", "hosting.page.terminated.message"
@@ -77,7 +89,7 @@ func suspensionPage(ctx context.Context, rd store.Reader, c *addressee, state St
 	if locale == "" {
 		locale = string(i18n.English)
 	}
-	return sellerTheme(ctx, rd, c.seller).Render(theme.TemplateSuspended, map[string]string{
+	return pkg.Render(theme.TemplateSuspended, map[string]string{
 		"lang": locale, "dir": textDirection(locale), "brandName": c.brand,
 		"title": words(c.locale, title, nil), "message": msg, "contact": contact,
 	})

@@ -16,6 +16,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // An account's archive holds the plan it is on; importing it brings the
@@ -142,6 +143,16 @@ func TestBillingConnection(t *testing.T) {
 	if last.Account.Slug != "acme" || last.Plan != "starter" || last.Reason != "abuse" {
 		t.Errorf("notice = %+v", last)
 	}
+	// An account taken off its plan is told about as it was.
+	gone := e.customer(t, e.account(t, "gone", ""), plan, "")
+	e.MustApply(t, changeset.Request{Title: "Take gone off its plan", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Customer.Name(), ID: gone}}})
+	waitFor(t, func() bool { return len(provider.events()) == 4 })
+	provider.mu.Lock()
+	deleted := provider.notices[3]
+	provider.mu.Unlock()
+	if deleted.Event != "hosting.customer.deleted" || deleted.Account.Slug != "gone" || deleted.Plan != "starter" {
+		t.Errorf("notice of the deletion = %+v", deleted)
+	}
 
 	provider.mu.Lock()
 	provider.fail = errors.New("the ledger is down")
@@ -177,7 +188,7 @@ func TestInbox(t *testing.T) {
 	plan := e.plan(t, store.ServerScope(), limited)
 	acct := e.account(t, "acme", "")
 	cust := e.customer(t, acct, plan, "jo@example.com")
-	e.usage.Set(acct, MeterBandwidth, 60*gib)
+	e.edge.served(e.site(t, acct, "acme.example"), 60*gib)
 	if err := e.m.Round(ctx, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
@@ -232,5 +243,69 @@ func waitFor(t *testing.T, cond func() bool) {
 			t.Fatal("timed out")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// Monitoring watches every customer's account by its slice, and gets the
+// module's metrics: accounts by state and what each uses of its limits.
+func TestMonitoring(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	plan := e.plan(t, store.ServerScope(), starter)
+	acct := e.account(t, "acme", "")
+	cust := e.customer(t, acct, plan, "jo@example.com")
+	e.edge.served(e.site(t, acct, "acme.example"), 2*gib)
+	if err := e.m.Round(ctx, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	var mon capabilities.MonitoringTargets
+	for _, p := range capabilities.Monitoring.All(e.Services.Capabilities) {
+		if p.Module == "hosting" {
+			mon = p.Impl
+		}
+	}
+	if mon == nil {
+		t.Fatal("the module gives monitoring nothing")
+	}
+	targets, err := mon.Targets(ctx, e.Store)
+	if err != nil || len(targets) != 1 || targets[0].Resource != cust || targets[0].Slice != system.AccountSlice("acme") || targets[0].Scope != store.AccountScope(acct) {
+		t.Errorf("targets = %+v, %v", targets, err)
+	}
+	samples, err := mon.Collect(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]float64{}
+	for _, s := range samples {
+		if err := s.Validate(); err != nil {
+			t.Error(err)
+		}
+		key := s.Name
+		if s.Labels["state"] != "" {
+			key += "/" + s.Labels["state"]
+		}
+		if s.Labels["meter"] != "" {
+			key += "/" + s.Labels["meter"]
+			if s.Resource != cust {
+				t.Errorf("%s is about %s", key, s.Resource)
+			}
+		}
+		got[key] = s.Value
+	}
+	for key, want := range map[string]float64{
+		"racksail_hosting_accounts/active":         1,
+		"racksail_hosting_accounts/suspended":      0,
+		"racksail_hosting_usage/hosting.bandwidth": float64(2 * gib),
+		"racksail_hosting_limit/hosting.bandwidth": float64(50 * gib),
+		"racksail_hosting_over_limit_accounts":     0,
+		"racksail_hosting_usage_rounds_total":      1,
+	} {
+		if got[key] != want {
+			t.Errorf("%s = %v, want %v", key, got[key], want)
+		}
+	}
+	if got["racksail_hosting_usage_last_round_timestamp_seconds"] == 0 {
+		t.Error("the last round's time is missing")
 	}
 }

@@ -30,9 +30,9 @@ type BillingNotice struct {
 	// event it is about.
 	ID string `json:"id" doc:"The same every time the notice is sent, so repeats can be dropped"`
 	// Event is the hosting module's event, such as
-	// hosting.subscription.suspended, or hosting.usage.monthly for a
-	// month's usage.
-	Event   string         `json:"event" doc:"What happened, as the hosting module's event type" example:"hosting.subscription.suspended"`
+	// hosting.customer.suspended, or hosting.usage.monthly for a month's
+	// usage.
+	Event   string         `json:"event" doc:"What happened, as the hosting module's event type" example:"hosting.customer.suspended"`
 	Time    time.Time      `json:"time" doc:"When it happened"`
 	Account BillingAccount `json:"account" doc:"The account it happened to"`
 	// Plan is the code of the plan the account is on.
@@ -58,7 +58,7 @@ type BillingAccount struct {
 
 // BillingUsage is an account's usage on one meter.
 type BillingUsage struct {
-	Meter string `json:"meter" doc:"The meter, such as web.bandwidth" example:"web.bandwidth"`
+	Meter string `json:"meter" doc:"The meter, such as hosting.bandwidth" example:"hosting.bandwidth"`
 	Unit  string `json:"unit" enum:"count,bytes,bytes-per-month,per-hour" doc:"What the meter counts in"`
 	Value int64  `json:"value" doc:"The usage, in the meter's unit; for a month's report, the highest it reached"`
 	// Limit is the plan's limit, zero when there is none.

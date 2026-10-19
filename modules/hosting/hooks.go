@@ -559,6 +559,10 @@ func (m *Module) customerApplied(ctx context.Context, c *hooks.Context) {
 		ch := c.ChangeSet.Changes[i]
 		for _, t := range transitions(ch) {
 			sub, err := Customer.Get(ctx, svc.Store, ch.ID)
+			if err != nil && ch.Op == changeset.OpDelete {
+				// A customer that is gone is told about as it was.
+				sub, err = removedCustomer(ch)
+			}
 			if err != nil {
 				if !store.ErrNotFound.Is(err) {
 					m.log().Warn("reading a customer", "customer", ch.ID, "error", err)
@@ -585,6 +589,12 @@ func (m *Module) customerApplied(ctx context.Context, c *hooks.Context) {
 			m.tellBilling(ctx, sub, n)
 		}
 	}
+}
+
+// removedCustomer is a customer a change deleted, as it was before.
+func removedCustomer(ch changeset.ResourceChange) (*store.Object[CustomerSpec, CustomerStatus], error) {
+	sub := &store.Object[CustomerSpec, CustomerStatus]{Meta: store.Meta{ID: ch.ID, Kind: ch.Kind, Scope: ch.Scope}}
+	return sub, json.Unmarshal(ch.Before, &sub.Spec)
 }
 
 // transition is a change in an account's life as a customer.

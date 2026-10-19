@@ -294,6 +294,9 @@ type addressee struct {
 	panelURL string
 	locale   string
 	name     string
+	// replyTo is where the customer's replies go: the seller's support
+	// address, when it has one.
+	replyTo string
 }
 
 // addresseeOf works out who an account's emails are for, as its reseller or
@@ -310,12 +313,18 @@ func (m *Module) addresseeOf(ctx context.Context, rd store.Reader, sub *store.Ob
 	settings := m.settings(ctx)
 	c.support = settings.support()
 	c.panelURL = m.panelURL()
+	if validEmail(settings.SupportEmail) {
+		c.replyTo = settings.SupportEmail
+	}
 	if r := acct.Spec.Reseller; r != "" {
 		c.seller = store.ResellerScope(r)
+		// A reseller's customers hear from the reseller alone.
+		c.support, c.replyTo = "", ""
 		if res, err := Reseller.Get(ctx, rd, r); err == nil {
 			c.brand = res.Spec.Name
-			if line := res.Spec.Branding.supportLine(); line != "" {
-				c.support = line
+			c.support = res.Spec.Branding.supportLine()
+			if validEmail(res.Spec.Branding.SupportEmail) {
+				c.replyTo = res.Spec.Branding.SupportEmail
 			}
 			if url := res.Spec.Branding.panelURL(); url != "" {
 				c.panelURL = url
@@ -457,7 +466,12 @@ func (m *Module) sendEmail(ctx context.Context, rd store.Reader, sub *store.Obje
 	if err != nil {
 		return nil, err
 	}
-	msg := notify.Message{ID: id, Title: text.Subject, Body: text.Body, Severity: severity, Locale: c.locale}
+	// The email wears the seller's theme and name, and replies go to the
+	// seller.
+	msg := notify.Message{
+		ID: id, Title: text.Subject, Body: text.Body, Severity: severity, Locale: c.locale,
+		Theme: c.seller.String(), Brand: c.brand, ReplyTo: c.replyTo,
+	}
 	if c.panelURL != "" {
 		msg.URL, msg.ActionLabel = c.panelURL, words(c.locale, "hosting.email.action.panel", nil)
 	}
