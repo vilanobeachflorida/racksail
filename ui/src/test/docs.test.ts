@@ -17,7 +17,9 @@ const site = join(ui, "..", "docs", "site", "src", "content", "docs");
 function apiExamples(): { where: string; code: string }[] {
   const out: { where: string; code: string }[] = [];
   for (const page of trackedFiles(site).filter((file) => /\.mdx?$/.test(file))) {
-    const blocks = [...readFileSync(join(site, page), "utf8").matchAll(/^```ts\n([\s\S]*?)^```$/gm)];
+    const blocks = [
+      ...readFileSync(join(site, page), "utf8").matchAll(/^```ts\n([\s\S]*?)^```$/gm),
+    ];
     blocks.forEach((block, i) => {
       const code = block[1] ?? "";
       if (/from "\.\/racksail"/.test(code)) {
@@ -56,14 +58,17 @@ function problems(examples: { where: string; code: string }[]): string[] {
   host.readFile = (name) => files.get(name) ?? readFile(name);
   host.getSourceFile = (name, language, ...rest) => {
     const text = files.get(name);
-    return text === undefined ? getSourceFile(name, language, ...rest) : ts.createSourceFile(name, text, language);
+    return text === undefined
+      ? getSourceFile(name, language, ...rest)
+      : ts.createSourceFile(name, text, language);
   };
   const program = ts.createProgram([...files.keys()], options, host);
   return ts.getPreEmitDiagnostics(program).map((d) => {
     const message = ts.flattenDiagnosticMessageText(d.messageText, "\n");
     const index = d.file ? [...files.keys()].indexOf(d.file.fileName) - 1 : -1;
     const where = examples[index]?.where ?? d.file?.fileName ?? "the program";
-    const line = d.file && d.start !== undefined ? d.file.getLineAndCharacterOfPosition(d.start).line + 1 : 0;
+    const line =
+      d.file && d.start !== undefined ? d.file.getLineAndCharacterOfPosition(d.start).line + 1 : 0;
     return `${where}, line ${line}: ${message}`;
   });
 }
@@ -81,6 +86,8 @@ import type { paths } from "./racksail";
 const racksail = createClient<paths>({ baseUrl: "https://panel.example.com:8443" });
 await racksail.GET("/api/v1/core/webhookz");
 `;
-    expect(problems([{ where: "a wrong example", code: wrong }]).join("\n")).toContain("a wrong example, line 4");
+    expect(problems([{ where: "a wrong example", code: wrong }]).join("\n")).toContain(
+      "a wrong example, line 4",
+    );
   });
 });

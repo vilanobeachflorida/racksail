@@ -14,7 +14,9 @@ const hidden = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
 
 /** The UI's sources among the files its tools look at (trackedFiles). */
 function trackedSources(): string[] {
-  return trackedFiles(ui).filter((file) => /\.(?:[cm]?[jt]sx?|json|css|html|svg|webmanifest)$/.test(file));
+  return trackedFiles(ui).filter((file) =>
+    /\.(?:[cm]?[jt]sx?|json|css|html|svg|webmanifest)$/.test(file),
+  );
 }
 
 describe("the UI's sources", () => {

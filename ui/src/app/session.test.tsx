@@ -281,9 +281,7 @@ describe("preferences kept with the account", () => {
   it("keep a time zone this browser doesn't know as the account has it", async () => {
     const { api, saved } = keeping({ timeZone: "Mars/Olympus", letterShortcuts: false });
     renderApp(api, "/settings/general");
-    await userEvent.click(
-      await screen.findByRole("switch", { name: "Use single-key shortcuts" }),
-    );
+    await userEvent.click(await screen.findByRole("switch", { name: "Use single-key shortcuts" }));
     await waitFor(() =>
       expect(saved).toEqual([{ timeZone: "Mars/Olympus", letterShortcuts: true }]),
     );
