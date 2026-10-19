@@ -36,7 +36,9 @@ A plan is everything an account on it gets. Make one under **Plans → New plan*
 
 Modules that are on offer more meters of their own, such as `web.disk` for the space sites' files take or `databases.storage` for what databases take, which the plan screen lists with the rest. A plan can limit a module that is off; its limit applies once the module is on.
 
-**Domains** are registered domains: `www.example.com` and `shop.example.com` are one domain, `example.com`, and `example.co.uk` is another. The temporary addresses sites get under the server's own name don't count. Creating something an account's plan has no room for, such as a sixth site on a plan of five, is refused with `hosting.limit_reached`, which names the limit, so the person can choose a bigger plan or remove something first.
+**Domains** are registered domains: `www.example.com` and `shop.example.com` are one domain, `example.com`, and `example.co.uk` is another. The temporary addresses sites get under the server's own name don't count.
+
+Creating something an account's plan has no room for, such as a sixth site on a plan of five, is refused with `hosting.limit_reached`, which names the limit, so the person can choose a bigger plan or remove something first. What can't be refused as it is made, such as disk space, bandwidth or domains, is measured, and the plan says what happens when an account goes over it, as [Usage and limits](#usage-and-limits) describes.
 
 A plan also chooses:
 
@@ -92,7 +94,7 @@ The customer is emailed when an account is suspended and again when it is **unsu
 
 A reseller sells hosting from this server under their own brand. Only the server's admins add resellers, under **Resellers → New reseller**, and change their allocations and addresses; resellers change the rest of their own settings, such as their brand and name servers.
 
-- **Allocation**: how many accounts the reseller may have, and how much of each meter their customers' plans may add up to, such as 100 GiB of disk space across all of them. **Oversell** lets the plans add up to more, as long as what the customers really use fits. The reseller's screen shows what their customers' plans and usage add up to.
+- **Allocation**: how many accounts the reseller may have, and how much of each meter their customers' plans may add up to, such as 100 GiB of disk space across all of them. **Oversell** lets the plans add up to more than the allocation, which then only shows how far they went. The reseller's screen shows what their customers' plans add up to, and what the customers really use together, against the allocation.
 - **Plans and customers of their own**: a reseller signs in to the same panel and sees only their own plans, accounts and customers. Their customers can only be on their plans, and their plans can't give more than the allocation.
 - **Panel host name**: a name of the reseller's, such as `panel.example.net`, pointed at the server. The edge serves the panel there with a certificate of its own, and the reseller's customers sign in there.
 - **Theme**: the reseller sets their own under **Settings → Appearance**, a layer over the server's, as [theme layers](../../themes/layers/) describes. Their panel, their customers' emails and the suspension pages of their customers' sites wear it, its own email and suspension page templates and logo included, and its brand name signs what their customers get.
@@ -185,4 +187,13 @@ The server's admins do everything. Resellers manage their own plans, customers, 
 
 ## Moving accounts
 
-An account's plan and its hosting go with it in the account's portable archive, so an account moved to another Racksail server keeps its plan and limits there, under whoever sells it on the new server. The hook point `hosting.usage.measured` lets add-ons follow every measurement, such as to bill by usage in a system of their own.
+An account's plan and its hosting go with it in the account's portable archive, so an account moved to another Racksail server keeps its plan and limits there, under whoever sells it on the new server.
+
+## Hooks
+
+Besides the hook points every kind has, such as `hosting.customer.suspend.validate`, the module adds two:
+
+| Hook point | What hooks get |
+|---|---|
+| `hosting.usage.measured` | Every measurement of an account, each meter's value with its limit, for observe hooks, such as to bill by usage in a system of your own |
+| `hosting.account.remove` | A terminated account whose data retention ended, before Racksail removes it; a validate hook that refuses holds the removal back, as for a legal hold, until the next round |
