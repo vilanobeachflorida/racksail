@@ -421,6 +421,60 @@ describe("the suspensions screen", () => {
   });
 });
 
+describe("rewording a customer email", () => {
+  it("starts from the words it has now and shows how it reads", async () => {
+    const asked: Record<string, unknown>[] = [];
+    const kind = {
+      ...webhookKind,
+      name: "hosting.email_template",
+      module: "hosting",
+      title: "Customer email",
+      plural: "email-templates",
+      prefix: "etpl",
+      scope: "server",
+      path: "/api/v1/hosting/email-templates",
+      actions: [],
+    };
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds: [kind] }),
+      "GET /api/v1/hosting/email-templates": () => json({ items: [] }),
+      "POST /api/v1/hosting/emails/preview": async (request) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        asked.push(body);
+        const subject = String(body.subject ?? "Your hosting account {account} is ready");
+        return json({
+          subject: subject.replace("{account}", "Example Shop").replace("{name}", "Jo Doe"),
+          text: "Hello Jo Doe,\n\nYour hosting account Example Shop is ready.\n\nRacksail",
+          words: {
+            subject: "Your hosting account {account} is ready",
+            body: "Your hosting account {account} is ready.",
+            own: false,
+          },
+        });
+      },
+    });
+    renderWithProviders(<EmailSettings />, { api, messages: { ...allMessages, ...screenCatalog } });
+    const reword = await screen.findAllByRole("button", { name: "Reword" });
+    await userEvent.click(reword[0] as HTMLElement);
+    const dialog = await screen.findByRole("dialog");
+    const subject = within(dialog).getByRole("textbox", { name: /Subject/ });
+    await waitFor(() => expect(subject).toHaveValue("Your hosting account {account} is ready"));
+    expect(
+      await within(dialog).findByText("Your hosting account Example Shop is ready"),
+    ).toBeInTheDocument();
+    await userEvent.clear(subject);
+    await userEvent.type(subject, "Welcome, {{name}");
+    expect(
+      await within(dialog).findByText("Welcome, Jo Doe", {}, { timeout: 3000 }),
+    ).toBeInTheDocument();
+    expect(asked.at(-1)).toMatchObject({
+      template: "welcome",
+      owner: "server",
+      subject: "Welcome, {name}",
+    });
+  });
+});
+
 describe("the customer emails", () => {
   it("show which emails have words of their own, per language", async () => {
     const api = fakeApi({

@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { useIntl } from "react-intl";
 import { type Kind, useKinds } from "@/app/screens/resources/kinds";
 import { Sparkline } from "@/design/components/charts/sparkline";
@@ -201,6 +201,21 @@ export function CustomerLink({ id, children }: { id: string; children: ReactNode
       {children}
     </Link>
   );
+}
+
+/**
+ * A value once it stopped changing for a moment, so what follows it, such
+ * as a preview, isn't asked for again at every key someone types.
+ */
+export function useSettled<T>(value: T, ms = 400): T {
+  const [settled, setSettled] = useState(value);
+  const key = JSON.stringify(value);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: key changes when the value does
+  useEffect(() => {
+    const timer = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(timer);
+  }, [key, ms]);
+  return settled;
 }
 
 /** A section of a screen, with a heading and what it holds. */

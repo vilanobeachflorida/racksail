@@ -1,5 +1,6 @@
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Mail, Pencil, Plus, RotateCcw } from "lucide-react";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { useSession } from "@/app/identity/session";
 import { usePermission } from "@/app/modules";
@@ -11,10 +12,11 @@ import { Field } from "@/design/components/ui/field";
 import { Input, Textarea } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/design/components/ui/states";
+import { unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { type EmailTemplate, useTemplates } from "../api";
 import { ChangeDialog } from "../change-dialog";
-import { useHostingKind } from "../components";
+import { useHostingKind, useSettled } from "../components";
 import { m } from "../ids";
 
 /** The customer emails, in the order customers meet them. */
@@ -85,6 +87,61 @@ interface Editing {
   existing?: EmailTemplate;
 }
 
+/** What the preview of an email is asked with. */
+interface Draft {
+  template: TemplateName;
+  locale: string;
+  subject: string;
+  body: string;
+}
+
+/** How an email reads as a customer gets it, with the words of a draft or those it has now. */
+function usePreview(owner: string, draft: Draft) {
+  const api = useApi();
+  return useQuery({
+    queryKey: ["resources", "hosting", "email-preview", owner, draft],
+    queryFn: () =>
+      unwrap(
+        api.POST("/api/v1/hosting/emails/preview", {
+          body: {
+            template: draft.template,
+            owner,
+            ...(draft.locale ? { locale: draft.locale } : {}),
+            ...(draft.subject ? { subject: draft.subject } : {}),
+            ...(draft.body ? { body: draft.body } : {}),
+          },
+        }),
+      ),
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+}
+
+/** The email as its customers read it, while it is reworded. */
+function Reading({ owner, draft }: { owner: string; draft: Draft }) {
+  const intl = useIntl();
+  const t = intl.formatMessage;
+  const id = useId();
+  const preview = usePreview(owner, draft);
+  return (
+    <section aria-labelledby={id} className="flex flex-col gap-2">
+      <h3 id={id} className="font-medium text-sm">
+        {t(m("hosting.emails.reads"))}
+      </h3>
+      {preview.isPending ? (
+        <Skeleton className="h-32" />
+      ) : preview.isError ? (
+        <p className="text-muted-foreground text-sm">{t(m("hosting.emails.readsFailed"))}</p>
+      ) : (
+        <div className="flex flex-col gap-2 rounded-md border border-border bg-muted/40 p-3">
+          <p className="font-medium text-sm">{preview.data.subject}</p>
+          <p className="whitespace-pre-wrap text-muted-foreground text-sm">{preview.data.text}</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** The form that rewords one email, in the change dialog. */
 function Editor({
   editing,
@@ -104,6 +161,30 @@ function Editor({
   const [subject, setSubject] = useState(editing.existing?.spec.subject ?? "");
   const [body, setBody] = useState(editing.existing?.spec.body ?? "");
   const unknown = unknownVariables(`${subject} ${body}`, editing.template);
+  const owner = scope.level === "reseller" ? `reseller:${scope.id}` : "server";
+  // New words start from those the email has now.
+  const current = usePreview(owner, {
+    template: editing.template,
+    locale: "",
+    subject: "",
+    body: "",
+  });
+  const started = useRef(Boolean(editing.existing));
+  useEffect(() => {
+    const words = current.data?.words;
+    if (started.current || !words) {
+      return;
+    }
+    started.current = true;
+    setSubject((s) => s || words.subject);
+    setBody((b) => b || words.body);
+  }, [current.data]);
+  const draft = useSettled<Draft>({
+    template: editing.template,
+    locale: locale.trim(),
+    subject: unknown.length > 0 ? "" : subject.trim(),
+    body: unknown.length > 0 ? "" : body.trim(),
+  });
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!kind) {
@@ -165,6 +246,7 @@ function Editor({
           </p>
         ) : null}
       </div>
+      <Reading owner={owner} draft={draft} />
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={onClose}>
           {t(m("hosting.cancel"))}

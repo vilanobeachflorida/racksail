@@ -83,6 +83,8 @@
   "hosting.emails.locale": "Language",
   "hosting.emails.localeHelp": "A language code such as de or pt-BR. Leave it empty for every language without words of its own.",
   "hosting.emails.racksailWords": "Racksail's words, in each customer's language",
+  "hosting.emails.reads": "How it reads",
+  "hosting.emails.readsFailed": "The email can't be shown while its words have a mistake.",
   "hosting.emails.restore": "Put back Racksail's words: {email}",
   "hosting.emails.reword": "Reword the email: {email}",
   "hosting.emails.subject": "Subject",
