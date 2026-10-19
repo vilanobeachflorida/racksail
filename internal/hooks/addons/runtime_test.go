@@ -524,6 +524,44 @@ func (e *env) install(t *testing.T) store.ID {
 	return cs.Changes[0].ID
 }
 
+// What is wrong with an add-on's spec marks the field it's about with the
+// check's own error, worded once: a manifest that can't be used, an
+// approval that is missing, what an account's add-on may not do.
+func TestAddonValidationSaysWhatIsWrongOnce(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	other := guard(true)
+	other.ID = "other-id"
+	unapproved := guard(true)
+	unapproved.Approved.Write = nil
+	uncataloged := account(t, accountManifest)
+	uncataloged.Catalog, uncataloged.Item = "", ""
+	acct := e.newAccount(t)
+	for _, tc := range []struct {
+		name  string
+		kind  string
+		spec  AddonSpec
+		path  string
+		code  i18n.Code
+		words string
+	}{
+		{"another id", "core.addon", other, "spec.manifest", ErrManifest.Code, "The add-on's manifest can't be used: its id is site-guard, not other-id."},
+		{"an approval missing", "core.addon", unapproved, "spec.approved", ErrNotApproved.Code, "Site guard asks for changing web.site, which wasn't approved."},
+		{"an account's add-on from no catalog", "core.account_addon", uncataloged, "spec.manifest", ErrTenancy.Code,
+			"Site guard can't be installed for an account: an account's add-ons are installed from a catalog, which names them by catalog and item."},
+	} {
+		scope := store.ServerScope()
+		if tc.kind == "core.account_addon" {
+			scope = acct
+		}
+		_, err := e.engine.Submit(ctx, changeset.Request{Actor: e.admin, DryRun: true, Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: tc.kind, Scope: scope, Spec: spec(t, tc.spec)}}})
+		fields := i18n.From(err).Fields
+		if len(fields) != 1 || fields[0].Path != tc.path || fields[0].Code != tc.code || fields[0].Message != tc.words {
+			t.Errorf("%s: %s", tc.name, mustJSON(fields))
+		}
+	}
+}
+
 func TestChecks(t *testing.T) {
 	ok := guard(true)
 	if _, err := Check(ok, false); err != nil {
