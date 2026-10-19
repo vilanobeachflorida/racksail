@@ -172,9 +172,8 @@ func (s *Service) Check(ctx context.Context) error {
 
 // Run routes and sends notifications until ctx is done. It starts where it
 // left off; the first run starts with the events published from then on.
+// Check passes once it knows where it starts.
 func (s *Service) Run(ctx context.Context) {
-	s.running.Store(true)
-	defer s.running.Store(false)
 	sub := s.opts.Log.Subscribe(events.Filter{}, 256)
 	defer sub.Close()
 	if _, ok, err := s.db.cursor(ctx); err == nil && !ok {
@@ -186,6 +185,8 @@ func (s *Service) Run(ctx context.Context) {
 			s.opts.Logger.Error("starting notifications", "error", err)
 		}
 	}
+	s.running.Store(true)
+	defer s.running.Store(false)
 	prune := time.NewTicker(time.Hour)
 	defer prune.Stop()
 	for {
