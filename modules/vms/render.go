@@ -21,9 +21,6 @@ import (
 const (
 	isosDir    = system.VirtDir + "/isos"
 	importsDir = system.VirtDir + "/imports"
-	// poolsDir holds the directories of the storage pools of machines whose
-	// disks are on the system disk.
-	defaultPoolDir = system.DefaultVirtPoolSource
 )
 
 // isoPath is where an ISO image of the library is kept, and preparedPath

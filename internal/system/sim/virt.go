@@ -1044,9 +1044,7 @@ func (v simVirt) SendInstance(ctx context.Context, name string, req system.Migra
 	for k, d := range in.Disks {
 		copied.Disks[k] = d.clone()
 	}
-	for _, s := range in.Snapshots {
-		copied.Snapshots = append(copied.Snapshots, s)
-	}
+	copied.Snapshots = append(copied.Snapshots, in.Snapshots...)
 	simMigrations.Lock()
 	simMigrations.by[src.Operation] = simMigration{from: m, name: name, secrets: maps.Clone(src.Secrets), instance: copied}
 	simMigrations.Unlock()

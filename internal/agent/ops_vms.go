@@ -1317,7 +1317,7 @@ func (in RepackInput) Validate() error {
 		return fmt.Errorf("%s isn't under %s", in.Path, system.VirtDir)
 	}
 	if !slices.Contains(WindowsVersions, in.Version) || !slices.Contains(WindowsArches, in.Arch) {
-		return fmt.Errorf("Windows %s on %s isn't one distrobuilder repacks", in.Version, in.Arch)
+		return fmt.Errorf("distrobuilder doesn't repack Windows %s on %s", in.Version, in.Arch)
 	}
 	return checkWrite(in.Path)
 }
