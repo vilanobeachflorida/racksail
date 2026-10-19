@@ -127,7 +127,8 @@ func hijacker(w http.ResponseWriter) http.ResponseWriter {
 }
 
 // sameOrigin lets in WebSockets the panel's own pages open, and clients
-// that aren't browsers, which say no origin and sign in with a token.
+// that aren't browsers, which send no origin. Either way only a person
+// signed in to the panel opens a console: the operation refuses tokens.
 func sameOrigin(r *http.Request) bool {
 	switch r.Header.Get("Sec-Fetch-Site") {
 	case "same-origin", "none":

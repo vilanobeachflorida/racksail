@@ -4,9 +4,11 @@ import (
 	"context"
 	"net/netip"
 	"slices"
+	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -86,6 +88,61 @@ func (m *Module) checkMigration(ctx context.Context, rd store.Reader, obj *store
 		}
 	}
 	return target, nil
+}
+
+// MigrationTarget is a server of the cluster, and whether a machine can
+// move there.
+type MigrationTarget struct {
+	Server  store.ID `json:"server,omitempty" doc:"The server; empty for the one the panel runs on"`
+	Name    string   `json:"name" doc:"The server's name"`
+	Address string   `json:"address,omitempty" doc:"Where the other servers reach it"`
+	Online  bool     `json:"online" doc:"Whether its agent answers"`
+	Current bool     `json:"current,omitempty" doc:"Whether the machine runs there now"`
+	Moves   bool     `json:"moves" doc:"Whether the machine can move there"`
+	Live    bool     `json:"live" doc:"Whether it can move there while it runs"`
+	// Reason says why it can't move there, or can't while it runs.
+	Reason string `json:"reason,omitempty" doc:"Why the machine can't move there, or can't while it runs"`
+}
+
+// migrationTargets lists the cluster's servers and what moving a machine to
+// each of them would do, as the migrate action would check it.
+func (m *Module) migrationTargets(ctx context.Context, rd store.Reader, obj *store.Object[MachineSpec, MachineStatus]) ([]MigrationTarget, error) {
+	servers, err := m.cluster()
+	if err != nil {
+		return nil, err
+	}
+	list, err := servers.Servers(ctx, rd)
+	if err != nil {
+		return nil, err
+	}
+	why := func(err error) string {
+		e := i18n.From(err)
+		if r, ok := e.Params["reason"].(string); ok && ErrMigrate.Is(err) {
+			return r
+		}
+		return strings.TrimSuffix(e.Message, ".")
+	}
+	out := make([]MigrationTarget, 0, len(list))
+	for _, s := range list {
+		t := MigrationTarget{Server: s.ID, Name: s.Name, Online: s.Online, Current: s.ID == obj.Server}
+		if s.Address.IsValid() {
+			t.Address = s.Address.String()
+		}
+		if !t.Current {
+			if _, err := m.checkMigration(ctx, rd, obj, MigrateInput{Server: s.ID}); err != nil {
+				t.Reason = why(err)
+			} else {
+				t.Moves = true
+				if _, err := m.checkMigration(ctx, rd, obj, MigrateInput{Server: s.ID, Live: true}); err != nil {
+					t.Reason = why(err)
+				} else {
+					t.Live = true
+				}
+			}
+		}
+		out = append(out, t)
+	}
+	return out, nil
 }
 
 // migrate moves a machine to another server: the receiving server gets

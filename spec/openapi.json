@@ -12113,6 +12113,25 @@
         ],
         "type": "object"
       },
+      "TargetsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "servers": {
+            "description": "The cluster's servers, the one the machine runs on among them",
+            "items": {
+              "$ref": "#/components/schemas/VmsMigrationTarget"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "servers"
+        ],
+        "type": "object"
+      },
       "TestRequest": {
         "additionalProperties": false,
         "properties": {
@@ -14723,6 +14742,50 @@
         },
         "required": [
           "server",
+          "live"
+        ],
+        "type": "object"
+      },
+      "VmsMigrationTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "Where the other servers reach it",
+            "type": "string"
+          },
+          "current": {
+            "description": "Whether the machine runs there now",
+            "type": "boolean"
+          },
+          "live": {
+            "description": "Whether it can move there while it runs",
+            "type": "boolean"
+          },
+          "moves": {
+            "description": "Whether the machine can move there",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The server's name",
+            "type": "string"
+          },
+          "online": {
+            "description": "Whether its agent answers",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why the machine can't move there, or can't while it runs",
+            "type": "string"
+          },
+          "server": {
+            "description": "The server; empty for the one the panel runs on",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "online",
+          "moves",
           "live"
         ],
         "type": "object"
@@ -38675,6 +38738,62 @@
         "x-racksail-kind": "vms.machine",
         "x-racksail-operation": "history",
         "x-racksail-permission": "vms.machine.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/vms/machines/{id}/targets": {
+      "get": {
+        "description": "Lists the servers of the cluster with whether the machine can move to each, while it runs or stopped, and why not, as moving it would check. It needs the Multi-server module.",
+        "operationId": "listVmsMachineTargets",
+        "parameters": [
+          {
+            "description": "The machine",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The machine",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TargetsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the servers a machine can move to",
+        "tags": [
+          "Virtual machines"
+        ],
+        "x-racksail-kind": "vms.machine",
+        "x-racksail-operation": "targets",
+        "x-racksail-permission": "vms.machine.migrate",
         "x-racksail-risk": "read"
       }
     },

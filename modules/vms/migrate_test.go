@@ -2,6 +2,7 @@ package vms
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/netip"
 	"strings"
 	"testing"
@@ -95,5 +96,37 @@ func TestMigrationNeedsCluster(t *testing.T) {
 	_, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpAction, Kind: Machine.Name(), ID: obj.ID, Action: "migrate", Input: spec(t, MigrateInput{Server: store.NewID("srv")})}}})
 	if !ErrClusterNeeded.Is(err) {
 		t.Errorf("moving without a cluster: %v", err)
+	}
+}
+
+// The servers a machine can move to say whether it moves there, while it
+// runs or not, and why not.
+func TestMigrationTargets(t *testing.T) {
+	te, cl, _, web2 := twoServers(t)
+	s := debian("roamer")
+	s.LiveMigration = true
+	obj := te.create(t, s)
+	far := capabilities.ClusterServer{ID: store.NewID("srv"), Name: "arm1", Address: netip.MustParseAddr("10.0.0.13"), Online: true, Arch: "arm64", KVM: true}
+	cl.Join(far, agent.NewLocal(sim.New(sim.Options{Hostname: "arm1"}).Backend(), nil))
+	srv := te.apiServer(t, te.Admin)
+	var out TargetsOutput
+	if code := call(t, http.MethodGet, srv.URL+"/api/v1/vms/machines/"+string(obj.ID)+"/targets", nil, &out.Body); code != http.StatusOK {
+		t.Fatalf("targets = %d", code)
+	}
+	byName := map[string]MigrationTarget{}
+	for _, tg := range out.Body.Servers {
+		byName[tg.Name] = tg
+	}
+	if own := byName["panel"]; !own.Current || own.Moves {
+		t.Errorf("its own server = %+v", own)
+	}
+	if got := byName["web2"]; got.Server != web2.ID || !got.Moves || !got.Live || got.Address != "10.0.0.12" {
+		t.Errorf("web2 = %+v", got)
+	}
+	if got := byName["arm1"]; got.Moves || !strings.Contains(got.Reason, "arm64") {
+		t.Errorf("an arm64 server = %+v", got)
+	}
+	if code := call(t, http.MethodGet, te.apiServer(t, nobody()).URL+"/api/v1/vms/machines/"+string(obj.ID)+"/targets", nil, nil); code != http.StatusNotFound && code != http.StatusForbidden {
+		t.Errorf("targets without a grant = %d", code)
 	}
 }

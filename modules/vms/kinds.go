@@ -461,6 +461,26 @@ func validateMachine(ctx context.Context, obj, old *store.Object[MachineSpec, Ma
 	if s.Type != TypeVM && s.Type != TypeContainer {
 		bad("spec.type", "use vm or container")
 	}
+	if obj.Scope.Level != store.ScopeServer {
+		// An account's machine runs beside other people's, so what the server
+		// has to itself, its devices, CPUs, memory set aside and storage
+		// pools, stays the admin's to hand out.
+		if len(s.PCI) > 0 {
+			bad("spec.pci", "only the server's own machines get its PCI devices")
+		}
+		if len(s.USB) > 0 {
+			bad("spec.usb", "only the server's own machines get its USB devices")
+		}
+		if len(s.CPUSet) > 0 {
+			bad("spec.cpuSet", "only the server's own machines are pinned to its CPUs")
+		}
+		if s.Hugepages {
+			bad("spec.hugepages", "only the server's own machines keep memory in huge pages")
+		}
+		if s.StoragePool != "" {
+			bad("spec.storagePool", "only the server's own machines keep their disks on its storage pools")
+		}
+	}
 	fields = append(fields, validateSource(s, old == nil, obj.Scope)...)
 	if len(s.CPUSet) > 0 {
 		if len(s.CPUSet) != s.CPUs {

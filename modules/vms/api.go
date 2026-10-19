@@ -47,6 +47,48 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 	m.registerImport(a, svc)
 	m.registerUploads(a, svc)
 	m.registerConsole(a, svc)
+	m.registerTargets(a, svc)
+}
+
+type targetsInput struct {
+	ID store.ID `path:"id" doc:"The machine"`
+}
+
+// TargetsOutput is the servers a machine could move to.
+type TargetsOutput struct {
+	Body struct {
+		Servers []MigrationTarget `json:"servers" doc:"The cluster's servers, the one the machine runs on among them"`
+	}
+}
+
+func (m *Module) registerTargets(a huma.API, svc *modules.Services) {
+	op := huma.Operation{
+		OperationID: "listVmsMachineTargets", Method: http.MethodGet, Path: api.Prefix + "/vms/machines/{id}/targets", Tags: []string{tag}, Security: api.Protected,
+		Summary: "List the servers a machine can move to",
+		Description: "Lists the servers of the cluster with whether the machine can move to each, while it runs or stopped, and why not, as " +
+			"moving it would check. It needs the Multi-server module.",
+	}
+	perm := auth.KindPermission(Machine.Name(), "migrate")
+	api.Describe(&op, api.Info{Kind: Machine.Name(), Operation: "targets", Permission: string(perm), Risk: store.RiskRead})
+	huma.Register(a, op, func(ctx context.Context, in *targetsInput) (*TargetsOutput, error) {
+		obj, err := Machine.Get(ctx, svc.Store, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		if err := api.AuthorizeRead(ctx, svc.Authorizer, obj.Meta); err != nil {
+			return nil, err
+		}
+		if err := api.Authorize(ctx, svc.Authorizer, perm, auth.Target{Scope: obj.Scope, Object: obj.ID}); err != nil {
+			return nil, err
+		}
+		targets, err := m.migrationTargets(ctx, svc.Store, obj)
+		if err != nil {
+			return nil, err
+		}
+		out := &TargetsOutput{}
+		out.Body.Servers = targets
+		return out, nil
+	})
 }
 
 // HostOutput is the server's hardware for machines, with Incus's state.

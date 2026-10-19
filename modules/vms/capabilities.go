@@ -287,6 +287,10 @@ func (a accountArchive) specOf(req capabilities.ArchiveImport, it capabilities.A
 	}
 	s.Name = machineName(s.Name)
 	s.State, s.Source, s.PCI, s.USB, s.Media, s.StoragePool, s.CPUSet = StateStopped, Source{Type: "empty"}, nil, nil, nil, "", nil
+	if req.Scope.Level != store.ScopeServer {
+		// Huge pages are the server's to set aside, for its own machines.
+		s.Hugepages = false
+	}
 	s.Description = strings.TrimSpace(s.Description)
 	if s.Description == "" {
 		s.Description = "Imported from " + vm.Name

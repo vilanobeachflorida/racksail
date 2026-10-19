@@ -297,6 +297,7 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"listVmsCatalog":        {query: url.Values{"owner": {"account:" + string(account.ID)}}},
 		"inspectVmsImport":      {body: map[string]any{"definition": "<domain><name>a</name></domain>"}},
 		"openVmsMachineConsole": {path: ids},
+		"listVmsMachineTargets": {path: ids},
 		"startVmsUpload":        {body: map[string]any{"name": "tools.iso", "sizeBytes": 10}},
 		"getVmsUpload":          {path: map[string]string{"upload": "0123456789abcdef"}},
 		"putVmsUploadChunk":     {path: map[string]string{"upload": "0123456789abcdef", "index": "0"}, body: "a piece"},

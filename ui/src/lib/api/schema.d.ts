@@ -4492,6 +4492,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vms/machines/{id}/targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the servers a machine can move to
+         * @description Lists the servers of the cluster with whether the machine can move to each, while it runs or stopped, and why not, as moving it would check. It needs the Multi-server module.
+         */
+        get: operations["listVmsMachineTargets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vms/templates": {
         parameters: {
             query?: never;
@@ -10001,6 +10021,10 @@ export interface components {
              */
             items: number;
         };
+        TargetsOutputBody: {
+            /** @description The cluster's servers, the one the machine runs on among them */
+            servers: components["schemas"]["VmsMigrationTarget"][] | null;
+        };
         TestRequest: {
             /**
              * @description The kind of the resource
@@ -11140,6 +11164,24 @@ export interface components {
             live: boolean;
             /** @description The server it runs on now */
             server: string;
+        };
+        VmsMigrationTarget: {
+            /** @description Where the other servers reach it */
+            address?: string;
+            /** @description Whether the machine runs there now */
+            current?: boolean;
+            /** @description Whether it can move there while it runs */
+            live: boolean;
+            /** @description Whether the machine can move there */
+            moves: boolean;
+            /** @description The server's name */
+            name: string;
+            /** @description Whether its agent answers */
+            online: boolean;
+            /** @description Why the machine can't move there, or can't while it runs */
+            reason?: string;
+            /** @description The server; empty for the one the panel runs on */
+            server?: string;
         };
         VmsNIC: {
             /**
@@ -23705,6 +23747,38 @@ export interface operations {
                 };
             };
             /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listVmsMachineTargets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The machine */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TargetsOutputBody"];
+                };
+            };
+            /** @description Error */
             default: {
                 headers: {
                     [name: string]: unknown;

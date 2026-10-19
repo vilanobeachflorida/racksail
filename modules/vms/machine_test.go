@@ -241,6 +241,38 @@ func TestPassthrough(t *testing.T) {
 	_ = obj
 }
 
+// An account's machine runs like the server's, but what the server has to
+// itself, its devices, CPUs, huge pages and storage pools, is refused, and
+// it imports only from the account's own directory.
+func TestAccountMachine(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	acct := te.Account(t)
+	s := debian("customer")
+	s.PCI = []PCIDevice{{Address: "0000:01:00.0", GPU: true}, {Address: "0000:01:00.1"}}
+	s.USB = []USBDevice{{VendorID: "10c4", ProductID: "ea60"}}
+	s.CPUSet = []int{0, 1}
+	s.Hugepages = true
+	s.StoragePool = store.NewID("pool")
+	_, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: acct, Spec: spec(t, s)}}})
+	for _, path := range []string{"spec.pci", "spec.usb", "spec.cpuSet", "spec.hugepages", "spec.storagePool"} {
+		if !hasField(err, path) {
+			t.Errorf("%s of an account's machine: %v", path, err)
+		}
+	}
+
+	imp := debian("imported")
+	imp.Source = Source{Type: "import", Disks: []ImportDisk{{Path: "/mnt/racksail/disk1/domains/vm/vdisk1.img", Format: "raw"}}}
+	if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: acct, Spec: spec(t, imp)}}}); !hasField(err, "spec.source.disks[0].path") {
+		t.Errorf("an account importing from a data disk: %v", err)
+	}
+
+	id := store.NewID("vm")
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), ID: id, Scope: acct, Spec: spec(t, debian("customer"))}}})
+	if got := te.machine(t, id); got.Status.State != "running" || got.Scope != acct {
+		t.Errorf("the account's machine = %+v in %v", got.Status, got.Scope)
+	}
+}
+
 // Huge pages are kept for the machines that use them, as many as they need.
 func TestHugepages(t *testing.T) {
 	te := newEnv(t, modulestest.Options{})
