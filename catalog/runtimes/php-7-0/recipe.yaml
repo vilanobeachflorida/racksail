@@ -1,0 +1,55 @@
+# Written from the builder's tables by go test ./modules/builder -update; edit those instead.
+format: 1
+kind: runtime
+id: php-7-0
+name: PHP 7.0
+version: "7.0.33"
+summary: PHP 7.0, at its end of life, with the extensions the applications that still need it use.
+description: >-
+  PHP 7.0.33 with apcu, bcmath, curl, exif, gd, imagick, intl, mbstring, mcrypt, mysqli, opcache, pdo_mysql,
+  pdo_pgsql, redis, soap, xmlrpc and zip, besides the extensions every build has. The builder downloads it
+  prebuilt and signed by Racksail's builds workflow, or compiles it on the server in a Debian 8 build root.
+  PHP 7.0 is at its end of life: upstream no longer fixes it, even for security. It stays available for the
+  sites that can't leave it yet, which run in the strictest sandbox with a warning in the panel.
+license: PHP-3.01
+licenseClass: open-source
+homepage: https://www.php.net/
+source: https://github.com/php/php-src
+icon: icon.svg
+categories: [php]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires:
+  modules: [builder]
+resources:
+  - name: php
+    kind: builder.recipe
+    spec:
+      runtime: php
+      version: "7.0.33"
+      extensions:
+        - {name: apcu, version: "5.1.28"}
+        - {name: bcmath}
+        - {name: curl}
+        - {name: exif}
+        - {name: gd}
+        - {name: imagick, version: "3.8.1"}
+        - {name: intl}
+        - {name: mbstring}
+        - {name: mcrypt}
+        - {name: mysqli}
+        - {name: opcache}
+        - {name: pdo_mysql}
+        - {name: pdo_pgsql}
+        - {name: redis, version: "5.3.7"}
+        - {name: soap}
+        - {name: xmlrpc}
+        - {name: zip}
+downloads:
+  - {url: "https://www.php.net/distributions/php-7.0.33.tar.xz", sha256: ab8c5be6e32b1f8d032909dedaaaa4bbb1a209e519abb01a52ce3914f9a13d96, size: 12033040}
+  - {url: "https://pecl.php.net/get/apcu-5.1.28.tgz", sha256: ca9c1820810a168786f8048a4c3f8c9e3fd941407ad1553259fb2e30b5f057bf, size: 94004}
+  - {url: "https://pecl.php.net/get/imagick-3.8.1.tgz", sha256: 3a3587c0a524c17d0dad9673a160b90cd776e836838474e173b549ed864352ee, size: 364008}
+  - {url: "https://pecl.php.net/get/redis-5.3.7.tgz", sha256: b958166ccda4f40bd17c6998f9e2239021ae644467cd8ad5c15def420aad65b0, size: 275200}
+health:
+  - {type: resource, target: php}
+tests:
+  timeoutSeconds: 3600
