@@ -23,9 +23,11 @@ type SnapshotRequests interface {
 	// Before returns the agent steps that snapshot a resource's data, as
 	// its kind's data contribution names it, quiescing it while they run.
 	// The consumer puts them before its own steps, as an app's update does
-	// before it pulls the new image. The steps are the same for the same
-	// request and state, since previews are planned again before they
-	// apply, and the snapshot is listed as a restore point once they ran.
+	// before it pulls the new image. A snapshot is named by the resource,
+	// its generation and the reason, so a preview and its apply, which
+	// both plan, answer the same steps for one snapshot, steps run again
+	// take no second one, and the snapshot is listed as a restore point
+	// once they ran.
 	Before(ctx context.Context, rd store.Reader, req SnapshotRequest) ([]agent.Step, error)
 	// Snapshots lists a resource's restore points, newest first.
 	Snapshots(ctx context.Context, rd store.Reader, resource store.ID) ([]DataSnapshot, error)
@@ -38,7 +40,9 @@ type SnapshotRequests interface {
 type SnapshotRequest struct {
 	Resource *store.Resource
 	// Reason says why, for the list of restore points, such as "Before
-	// updating to 1.2.3".
+	// updating to 1.2.3". It names what is about to happen, since asking
+	// again with the same reason while the resource's settings stay as
+	// they are answers the same snapshot.
 	Reason string
 	// Keep is how long the snapshot is kept; the backup policy's default
 	// when zero.

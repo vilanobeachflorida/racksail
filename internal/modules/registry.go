@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks/addons"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -117,21 +118,29 @@ func (r *Registry) Err() error {
 }
 
 // capabilityProblems checks that every capability a module needs is
-// provided by a module that is on whenever it is: a required module, one
-// it requires, directly or through the modules those require, or each of
-// the modules it requires one of. A capability only a module it merely uses
-// provides could be missing while it runs.
+// provided by the panel itself or by a module that is on whenever it is: a
+// required module, one it requires, directly or through the modules those
+// require, or each of the modules it requires one of. A capability only a
+// module it merely uses provides could be missing while it runs. No module
+// may claim to provide what the panel does.
 func capabilityProblems(mods map[string]Module) []error {
+	var errs []error
 	providers := map[string][]string{}
 	for id, m := range mods {
 		for _, c := range m.Manifest().Capabilities.Provides {
+			if capabilities.PanelProvides(capabilities.Name(c)) {
+				errs = append(errs, fmt.Errorf("modules: %s lists %s under capabilities.provides, which the panel provides itself", id, c))
+				continue
+			}
 			providers[c] = append(providers[c], id)
 		}
 	}
-	var errs []error
 	for id, m := range mods {
 		man := m.Manifest()
 		for _, c := range man.Capabilities.Needs {
+			if capabilities.PanelProvides(capabilities.Name(c)) {
+				continue
+			}
 			from := providers[c]
 			if len(from) == 0 {
 				errs = append(errs, fmt.Errorf("modules: %s needs the capability %s, which no module provides", id, c))

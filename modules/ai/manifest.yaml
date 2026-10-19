@@ -42,4 +42,4 @@ upstream:
       When you download a model from the catalog. Downloads run in the background, resume and are
       verified.
 capabilities:
-  provides: [ai.chat, ai.mcp, ai.diagnostics]
+  provides: [ai.chat, ai.mcp, ai.diagnostics, monitoring.targets, hosting.usage]

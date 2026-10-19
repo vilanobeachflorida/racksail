@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"strings"
 	"testing"
 
@@ -90,6 +91,51 @@ func TestRemoteDNSProvider(t *testing.T) {
 	if _, err := p.Zones(ctx); err == nil {
 		t.Error("an add-on's error was lost")
 	}
+
+	// Zones are zones' names, records come from the zone asked about, and
+	// nothing goes out about a name outside the zone it is set in.
+	for name, zones := range map[string][]string{
+		"a zone with a final dot": {"example.com."},
+		"a wildcard zone":         {"*.example.com"},
+		"a zone in capitals":      {"Example.com"},
+		"a zone twice":            {"example.com", "example.com"},
+		"an empty zone":           {""},
+	} {
+		c.answers[MethodDNSZones] = DNSZoneList{Zones: zones}
+		if _, err := p.Zones(ctx); err == nil {
+			t.Errorf("%s passed", name)
+		}
+	}
+	for name, rec := range map[string]capabilities.DNSRecord{
+		"a record of another zone":  {Name: "example.net", Type: capabilities.DNSA, Value: "203.0.113.10"},
+		"a record of a longer name": {Name: "badexample.com", Type: capabilities.DNSA, Value: "203.0.113.10"},
+		"a record kept for a site":  {Name: "example.com", Type: capabilities.DNSA, Value: "203.0.113.10", Owner: store.NewID("site")},
+	} {
+		c.answers[MethodDNSRecords] = DNSRecordList{Records: []capabilities.DNSRecord{rec}}
+		if _, err := p.Records(ctx, "example.com"); err == nil {
+			t.Errorf("%s passed", name)
+		}
+	}
+	c.answers[MethodDNSRecords] = DNSRecordList{Records: []capabilities.DNSRecord{{Name: "*.shop.example.com", Type: capabilities.DNSCNAME, Value: "example.com"}}}
+	if _, err := p.Records(ctx, "example.com"); err != nil {
+		t.Errorf("a wildcard in the zone: %v", err)
+	}
+	delete(c.sent, MethodDNSRecords)
+	if _, err := p.Records(ctx, "example.com."); err == nil {
+		t.Error("records of a name that isn't a zone's were asked for")
+	}
+	if _, ok := c.sent[MethodDNSRecords]; ok {
+		t.Error("a refused zone reached the add-on")
+	}
+	if err := p.SetRecords(ctx, "example.com", DNSRecordSet{Name: "home.example.net", Type: capabilities.DNSA, Values: []string{"198.51.100.7"}}); err == nil {
+		t.Error("a name outside the zone was set")
+	}
+	if err := p.SetRecords(ctx, "*.example.com", set); err == nil {
+		t.Error("records were set in a wildcard zone")
+	}
+	if _, ok := c.sent[MethodDNSSetRecords]; ok {
+		t.Error("a refused record set reached the add-on")
+	}
 }
 
 func TestRemoteImporter(t *testing.T) {
@@ -105,6 +151,26 @@ func TestRemoteImporter(t *testing.T) {
 	transfer := ImportTransfer{
 		Item: "site:example.com", Data: "files", Method: TransferRsync, Path: "/home/acme/public_html",
 		SSH: &SSHEndpoint{Host: "old.example.com", User: "root", HostKey: "SHA256:abc", Key: "ssh.key"},
+	}
+	// The source's plans and pools are its own; accounts are on its plans.
+	starter := capabilities.ArchiveItem{Type: capabilities.ItemPlan, Key: "plan:starter", Title: "Starter", Plan: &capabilities.PlanItem{Name: "Starter"}}
+	unraid := capabilities.ArchiveSource{Product: "unraid", Version: "7.1.4"}
+	array := capabilities.ArchiveItem{Type: capabilities.ItemPool, Key: "pool:array", Title: "array", Pool: &capabilities.PoolItem{Name: "array", Type: "parity",
+		Disks: []capabilities.PoolDisk{
+			{Slot: "parity", Role: "parity", Serial: "WD-P1", SizeBytes: 8 << 40},
+			{Slot: "disk1", Role: "data", Serial: "WD-D1", SizeBytes: 8 << 40, FileSystem: "xfs"},
+		}}}
+	media := capabilities.ArchiveItem{Type: capabilities.ItemShare, Key: "share:media", Title: "media", Share: &capabilities.ShareItem{Name: "media", Protocols: []string{"smb"}},
+		Data: []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar}}}
+	for name, good := range map[string]ImportInventory{
+		"a panel's plans": {Source: inv.Source, Items: []capabilities.ArchiveItem{starter}, Accounts: []ImportAccount{
+			{Account: capabilities.ArchivedAccount{Slug: "acme", Plan: "plan:starter"}, Items: []capabilities.ArchiveItem{site}},
+		}},
+		"a home server's pools and shares": {Source: unraid, Items: []capabilities.ArchiveItem{array, media}},
+	} {
+		if err := good.Validate(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 	c := &caller{answers: map[string]any{
 		MethodImportScan:      inv,
@@ -133,10 +199,27 @@ func TestRemoteImporter(t *testing.T) {
 			{Account: capabilities.ArchivedAccount{Slug: "acme"}, Items: []capabilities.ArchiveItem{site}},
 			{Account: capabilities.ArchivedAccount{Slug: "beta"}, Items: []capabilities.ArchiveItem{site}},
 		}},
-		"no product":          ImportInventory{Accounts: inv.Accounts},
-		"an unnamed account":  ImportInventory{Source: inv.Source, Accounts: []ImportAccount{{Items: []capabilities.ArchiveItem{site}}}},
-		"data named oddly":    ImportInventory{Source: inv.Source, Items: []capabilities.ArchiveItem{withData(site, capabilities.ItemData{Name: "../../etc", Type: capabilities.ContentFiles, Format: capabilities.FormatTar})}},
-		"an add-on's failure": errors.New("the source is down"),
+		"no product":                 ImportInventory{Accounts: inv.Accounts},
+		"an unnamed account":         ImportInventory{Source: inv.Source, Accounts: []ImportAccount{{Items: []capabilities.ArchiveItem{site}}}},
+		"data named oddly":           ImportInventory{Source: inv.Source, Accounts: []ImportAccount{{Account: capabilities.ArchivedAccount{Slug: "acme"}, Items: []capabilities.ArchiveItem{withData(site, capabilities.ItemData{Name: "../../etc", Type: capabilities.ContentFiles, Format: capabilities.FormatTar})}}}},
+		"an add-on's failure":        errors.New("the source is down"),
+		"a site of the source's own": ImportInventory{Source: inv.Source, Items: []capabilities.ArchiveItem{site}},
+		"a plan in an account": ImportInventory{Source: inv.Source, Accounts: []ImportAccount{
+			{Account: capabilities.ArchivedAccount{Slug: "acme"}, Items: []capabilities.ArchiveItem{starter}},
+		}},
+		"an account on a plan the source hasn't": ImportInventory{Source: inv.Source, Accounts: []ImportAccount{
+			{Account: capabilities.ArchivedAccount{Slug: "acme", Plan: "plan:gold"}, Items: []capabilities.ArchiveItem{site}},
+		}, Items: []capabilities.ArchiveItem{starter}},
+		"an account on a site": ImportInventory{Source: inv.Source, Accounts: []ImportAccount{
+			{Account: capabilities.ArchivedAccount{Slug: "acme", Plan: "site:example.com"}, Items: []capabilities.ArchiveItem{site}},
+		}},
+		"a pool that isn't valid": ImportInventory{Source: unraid, Items: []capabilities.ArchiveItem{
+			{Type: capabilities.ItemPool, Key: "pool:array", Title: "array", Pool: &capabilities.PoolItem{Name: "array", Type: "parity"}},
+		}},
+		"two pools with a place of one name": ImportInventory{Source: unraid, Items: []capabilities.ArchiveItem{array,
+			{Type: capabilities.ItemPool, Key: "pool:disk1", Title: "disk1", Pool: &capabilities.PoolItem{Name: "disk1", Type: "xfs",
+				Disks: []capabilities.PoolDisk{{Slot: "disk1", Role: "data", Serial: "USB-1", SizeBytes: 1 << 40}}}},
+		}},
 	} {
 		c.answers[MethodImportScan] = answer
 		if _, err := imp.Scan(ctx); err == nil {
@@ -155,6 +238,7 @@ func TestRemoteImporter(t *testing.T) {
 		"an item not asked about":       func(t *ImportTransfer) { t.Item = "site:other.example" },
 		"data the item doesn't have":    func(t *ImportTransfer) { t.Data = "logs" },
 		"this server":                   func(t *ImportTransfer) { t.SSH.Host = "127.0.0.1" },
+		"this server in shorthand":      func(t *ImportTransfer) { t.SSH.Host = "127.1" },
 	} {
 		tr := transfer
 		ssh := *transfer.SSH
@@ -244,18 +328,64 @@ func TestImportTransferValidate(t *testing.T) {
 		}
 	}
 
+	// Paths start with a place in the source's pools, which the storage
+	// module says where it mounted.
+	mounts := map[string]string{"array": "/mnt/racksail/media", "disk1": "/mnt/racksail/disks/media/disk1", "cache": "/mnt/racksail/cache"}
 	mounted := ImportTransfer{Item: "share:media", Data: "files", Method: TransferAdopt, Path: "disk1/media"}
-	if got, err := mounted.Under("/srv/racksail/migrations/mig_1/disks"); err != nil || got != "/srv/racksail/migrations/mig_1/disks/disk1/media" {
+	if got, err := mounted.Under(mounts); err != nil || got != "/mnt/racksail/disks/media/disk1/media" {
 		t.Errorf("Under = %q, %v", got, err)
 	}
-	if _, err := mounted.Under("disks"); err == nil {
-		t.Error("a relative mount directory was taken")
+	mounted.Path = "array/media"
+	if got, err := mounted.Under(mounts); err != nil || got != "/mnt/racksail/media/media" {
+		t.Errorf("Under = %q, %v", got, err)
+	}
+	mounted.Path = "cache"
+	if got, err := mounted.Under(mounts); err != nil || got != "/mnt/racksail/cache" {
+		t.Errorf("a whole pool = %q, %v", got, err)
+	}
+	mounted.Path = "disk2/media"
+	if _, err := mounted.Under(mounts); err == nil {
+		t.Error("a place that isn't mounted was joined")
+	}
+	mounted.Path = "disk1/media"
+	if _, err := mounted.Under(map[string]string{"disk1": "mnt/disk1"}); err == nil {
+		t.Error("a relative mount was taken")
 	}
 	mounted.Path = "../../../etc"
-	if _, err := mounted.Under("/srv/racksail/migrations/mig_1/disks"); err == nil {
+	if _, err := mounted.Under(mounts); err == nil {
 		t.Error("a path out of the mounted disks was joined")
 	}
-	if _, err := good[0].Under("/srv"); err == nil {
+	if _, err := good[0].Under(mounts); err == nil {
 		t.Error("an rsync transfer was taken for mounted disks")
+	}
+}
+
+// Hosts written as this server, however they are written, are refused
+// before anything connects; names are checked again once resolved.
+func TestSourceHosts(t *testing.T) {
+	for _, host := range []string{
+		"old.example.com", "192.0.2.10", "10.0.0.5", "[2001:db8::10]", "2001:db8::10", "cwp-1.example.net", "0.pool.example.com", "1password.example",
+	} {
+		if err := remoteHost(host); err != nil {
+			t.Errorf("%s: %v", host, err)
+		}
+	}
+	for _, host := range []string{
+		"127.0.0.1", "127.1", "0x7f.1", "0177.0.0.1", "2130706433", "0", "0x7f000001", "127.0.1", "10.1", "0.0.0.0",
+		"::1", "[::1]", "::ffff:127.0.0.1", "::", "169.254.169.254", "fe80::1%eth0", "ff02::1", "224.0.0.1",
+		"localhost", "LOCALHOST.", "app.localhost", "example.123", "host.0x10", "a b", "",
+	} {
+		if err := remoteHost(host); err == nil {
+			t.Errorf("%q passed", host)
+		}
+	}
+	own := []netip.Addr{netip.MustParseAddr("203.0.113.5"), netip.MustParseAddr("2001:db8::5")}
+	for addr, ok := range map[string]bool{
+		"203.0.113.6": true, "192.168.1.20": true, "203.0.113.5": false, "::ffff:203.0.113.5": false, "2001:db8::5": false,
+		"127.0.0.1": false, "::1": false, "169.254.169.254": false, "0.0.0.0": false,
+	} {
+		if err := SourceAddress(netip.MustParseAddr(addr), own); (err == nil) != ok {
+			t.Errorf("SourceAddress(%s) = %v", addr, err)
+		}
 	}
 }

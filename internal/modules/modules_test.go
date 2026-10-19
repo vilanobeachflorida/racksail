@@ -120,9 +120,9 @@ func TestRegistry(t *testing.T) {
 	}
 }
 
-// A module that needs a capability must be able to count on it: some
-// module provides it, and that module is on whenever the one needing it
-// is.
+// A module that needs a capability must be able to count on it: the panel
+// or some module provides it, and that module is on whenever the one
+// needing it is.
 func TestNeededCapabilities(t *testing.T) {
 	reg := NewRegistry()
 	for _, m := range []Module{
@@ -134,6 +134,7 @@ func TestNeededCapabilities(t *testing.T) {
 		testModule{NewBase(manifestYAML("share", "dependencies: {requires: [store]}\ncapabilities: {needs: [store.pools]}\n"))},
 		testModule{NewBase(manifestYAML("deep", "dependencies: {requires: [share]}\ncapabilities: {needs: [store.pools]}\n"))},
 		testModule{NewBase(manifestYAML("perf", "dependencies: {requiresAny: [web, db]}\ncapabilities: {needs: [web.cache]}\n"))},
+		testModule{NewBase(manifestYAML("keep", "dependencies: {requires: [store]}\ncapabilities: {needs: [core.data, store.pools]}\n"))},
 	} {
 		if err := reg.Add(m, nil); err != nil {
 			t.Fatal(err)
@@ -145,11 +146,13 @@ func TestNeededCapabilities(t *testing.T) {
 	reg.Add(testModule{NewBase(manifestYAML("lonely", "dependencies: {}\ncapabilities: {needs: [ghost.things]}\n"))}, nil)
 	reg.Add(testModule{NewBase(manifestYAML("app", "dependencies: {uses: [db]}\ncapabilities: {needs: [db.sql]}\n"))}, nil)
 	reg.Add(testModule{NewBase(manifestYAML("shop", "dependencies: {requiresAny: [web, db]}\ncapabilities: {needs: [web.sites]}\n"))}, nil)
+	reg.Add(testModule{NewBase(manifestYAML("claim", "dependencies: {}\ncapabilities: {provides: [core.data]}\n"))}, nil)
 	err := reg.Err()
 	for _, want := range []string{
 		"lonely needs the capability ghost.things, which no module provides",
 		"app needs the capability db.sql, which only db provides, and app doesn't require it",
 		"shop needs the capability web.sites, which only web provides",
+		"claim lists core.data under capabilities.provides, which the panel provides itself",
 	} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q isn't reported: %v", want, err)

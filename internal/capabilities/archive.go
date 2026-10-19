@@ -427,6 +427,13 @@ func (m *ArchiveManifest) Validate() error {
 		if it.Resource != "" && !resources[it.Resource] {
 			errs = append(errs, fmt.Errorf("item %s comes from %s, which isn't among the archive's resources", it.Key, it.Resource))
 		}
+		// An account's archive holds its things and the plan it is on.
+		if it.Type != ItemPlan && !it.Type.At(store.ScopeAccount) {
+			errs = append(errs, fmt.Errorf("item %s is a %s, which an account's archive doesn't hold", it.Key, it.Type))
+		}
+	}
+	if plan := m.Account.Plan; plan != "" && items[plan].Type != ItemPlan {
+		errs = append(errs, fmt.Errorf("the account is on %s, which isn't a plan among the archive's items", plan))
 	}
 	paths := map[string]bool{}
 	for _, c := range m.Contents {
@@ -537,10 +544,17 @@ type ArchiveExport struct {
 	Secrets []ArchiveSecret
 }
 
-// ArchiveImport asks a module to import items.
+// ArchiveImport asks a module to import items into one scope.
 type ArchiveImport struct {
-	// Account is the account the items go to.
-	Account store.ID
+	// Scope is where the items go, and every item is of a type imported at
+	// its level (ItemType.At): an account's for its items; the server's or
+	// a reseller's for plans, which belong to whoever sells them; and the
+	// server's for what a source holds besides its accounts, such as a home
+	// server's shares, users, apps and VMs. Whoever builds imports makes one
+	// per scope, plans first: an account archive's plan goes to the
+	// account's reseller, or the server, and the account's items then refer
+	// to it through IDs.
+	Scope store.Scope
 	// Source is what the items come from.
 	Source ArchiveSource
 	// Items are those of the types the module takes, in ItemOrder.
@@ -561,6 +575,25 @@ type ArchiveImport struct {
 	// Domains renames domains of the items, for an import under other
 	// names; a domain it doesn't name keeps its name.
 	Domains map[string]string
+}
+
+// Validate checks that an import has a scope and that every item is valid
+// and of a type imported at the scope's level. Importers check it first.
+func (req ArchiveImport) Validate() error {
+	if err := req.Scope.Validate(); err != nil {
+		return fmt.Errorf("the import's scope: %w", err)
+	}
+	var errs []error
+	for _, it := range req.Items {
+		if err := it.Validate(); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if !it.Type.At(req.Scope.Level) {
+			errs = append(errs, fmt.Errorf("item %s is a %s, which isn't imported at the %s level", it.Key, it.Type, req.Scope.Level))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // Domain returns the name a domain of the items is imported as.

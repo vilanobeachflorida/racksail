@@ -2,9 +2,11 @@ package capabilities
 
 import (
 	"context"
+	"net/http"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -31,10 +33,15 @@ var (
 
 // EdgePublishing serves resources' web interfaces through the edge.
 type EdgePublishing interface {
+	// Supports reports whether publications can have an access mode on
+	// this server. EdgePublic always can; EdgePanel needs the core's
+	// forward authentication, as internals.md says.
+	Supports(access EdgeAccess) bool
 	// Publish returns the changes that make an owner's publications the
 	// ones asked for, replacing those it asked for before, with the
 	// certificates they need and DNS records where this server serves
-	// their zones. Asking for none unpublishes them all.
+	// their zones. Asking for none unpublishes them all. It refuses panel
+	// access with ErrPanelAccessUnavailable while Supports says no.
 	Publish(ctx context.Context, rd store.Reader, req PublishRequest) (PublishPlan, error)
 	// Unpublish returns the changes that take every publication of an
 	// owner off the edge.
@@ -54,11 +61,35 @@ const (
 	EdgePublic EdgeAccess = "public"
 	// EdgePanel lets through only people signed in to the panel who may
 	// use the owner: the edge asks the panel about every request first
-	// (forward authentication) and passes the person's name on. The
-	// provider brings the edge's check and the panel's answer to it, as
-	// internals.md says, and refuses EdgePanel while it has neither.
+	// (forward authentication) and passes who the person is on in the
+	// headers EdgeHeaders lists.
 	EdgePanel EdgeAccess = "panel"
 )
+
+// ErrPanelAccessUnavailable is what Publish answers for panel access while
+// the edge can't ask the panel about requests, so no interface is published
+// without the check it was asked to have.
+var ErrPanelAccessUnavailable = i18n.Define("capabilities.panel_access_unavailable", http.StatusConflict,
+	"Signing in through the panel isn't available on this server yet, so {publication} can't have it in front. Publish it for everyone if it has a sign-in of its own.")
+
+// The headers the edge passes upstream about the person panel access let
+// through. It removes any of them a client sent first, so an app that
+// trusts them, as single sign-on for apps configures it to, signs the
+// person in as the panel did.
+const (
+	// EdgeUserHeader holds the person's username.
+	EdgeUserHeader = "Remote-User"
+	// EdgeEmailHeader holds their email address, when they have one.
+	EdgeEmailHeader = "Remote-Email"
+	// EdgeNameHeader holds their display name.
+	EdgeNameHeader = "Remote-Name"
+	// EdgeGroupsHeader holds their roles on the publication's owner, such
+	// as admin or owner, separated by commas.
+	EdgeGroupsHeader = "Remote-Groups"
+)
+
+// EdgeHeaders are every header the edge passes upstream about the person.
+var EdgeHeaders = []string{EdgeUserHeader, EdgeEmailHeader, EdgeNameHeader, EdgeGroupsHeader}
 
 // EdgeUpstream is where the edge sends a publication's requests.
 type EdgeUpstream struct {

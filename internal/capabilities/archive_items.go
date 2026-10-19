@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"regexp"
 	"slices"
 	"time"
 
@@ -15,6 +16,7 @@ type ItemType string
 
 // Item types.
 const (
+	ItemPool          ItemType = "pool"
 	ItemPlan          ItemType = "plan"
 	ItemDNSZone       ItemType = "dns_zone"
 	ItemCertificate   ItemType = "certificate"
@@ -34,11 +36,47 @@ const (
 )
 
 // ItemOrder is the order items are imported in, so that what an item
-// refers to is there first: databases before the sites that use them,
-// mail domains before their mailboxes.
+// refers to is there first: pools before the shares, apps and VMs on them,
+// databases before the sites that use them, mail domains before their
+// mailboxes.
 var ItemOrder = []ItemType{
-	ItemPlan, ItemDNSZone, ItemCertificate, ItemDatabase, ItemDatabaseUser, ItemMailDomain, ItemMailbox,
+	ItemPool, ItemPlan, ItemDNSZone, ItemCertificate, ItemDatabase, ItemDatabaseUser, ItemMailDomain, ItemMailbox,
 	ItemMailAlias, ItemAutoresponder, ItemSite, ItemCronJob, ItemSFTPUser, ItemShareUser, ItemShare, ItemApp, ItemVM,
+}
+
+// itemLevels are the scope levels items of each type are imported at; the
+// types it leaves out are an account's things alone.
+var itemLevels = map[ItemType][]store.ScopeLevel{
+	// A pool is the disks of a source, such as a home server's, that become
+	// this server's own.
+	ItemPool: {store.ScopeServer},
+	// A plan belongs to whoever sells it: the server's admins or a reseller.
+	ItemPlan: {store.ScopeServer, store.ScopeReseller},
+	// Share users, shares, apps and VMs are an account's in an account's
+	// archive, and the server's on a home server a migration reads.
+	ItemShareUser: {store.ScopeAccount, store.ScopeServer},
+	ItemShare:     {store.ScopeAccount, store.ScopeServer},
+	ItemApp:       {store.ScopeAccount, store.ScopeServer},
+	ItemVM:        {store.ScopeAccount, store.ScopeServer},
+}
+
+// Levels returns the scope levels items of the type are imported at: the
+// server for pools, the server or a reseller for plans, an account or the
+// server for share users, shares, apps and VMs, and an account for
+// everything else.
+func (t ItemType) Levels() []store.ScopeLevel {
+	if levels, ok := itemLevels[t]; ok {
+		return slices.Clone(levels)
+	}
+	return []store.ScopeLevel{store.ScopeAccount}
+}
+
+// At reports whether items of the type are imported at a scope level.
+func (t ItemType) At(level store.ScopeLevel) bool {
+	if levels, ok := itemLevels[t]; ok {
+		return slices.Contains(levels, level)
+	}
+	return level == store.ScopeAccount
 }
 
 // SortItems orders items as ItemOrder imports them, keeping the order of
@@ -54,7 +92,7 @@ func SortItems(items []ArchiveItem) {
 // the one Type names. Items say what their data is, never where it is, and
 // carry no secret values: an archive keeps those in its secrets file.
 type ArchiveItem struct {
-	Type ItemType `json:"type" enum:"plan,dns_zone,certificate,database,database_user,mail_domain,mailbox,mail_alias,autoresponder,site,cron_job,sftp_user,share_user,share,app,vm" doc:"What the item is"`
+	Type ItemType `json:"type" enum:"pool,plan,dns_zone,certificate,database,database_user,mail_domain,mailbox,mail_alias,autoresponder,site,cron_job,sftp_user,share_user,share,app,vm" doc:"What the item is"`
 	// Key identifies the item within the archive or the migration, and is
 	// how items, contents, secrets and transfers refer to it, such as
 	// "site:example.com" or "database:acme_wp".
@@ -69,6 +107,7 @@ type ArchiveItem struct {
 	// Data says what the item's data is: its files, dumps, mail or disks.
 	Data []ItemData `json:"data,omitempty" doc:"What the item's data is"`
 
+	Pool          *PoolItem          `json:"pool,omitempty" doc:"A pool of disks a source keeps its data on"`
 	Plan          *PlanItem          `json:"plan,omitempty" doc:"A hosting plan"`
 	DNSZone       *DNSZoneItem       `json:"dnsZone,omitempty" doc:"A DNS zone with its records"`
 	Certificate   *CertificateItem   `json:"certificate,omitempty" doc:"A certificate"`
@@ -89,7 +128,7 @@ type ArchiveItem struct {
 
 // payloads maps item types to the field of ArchiveItem that holds them.
 var payloads = map[ItemType]string{
-	ItemPlan: "Plan", ItemDNSZone: "DNSZone", ItemCertificate: "Certificate", ItemDatabase: "Database",
+	ItemPool: "Pool", ItemPlan: "Plan", ItemDNSZone: "DNSZone", ItemCertificate: "Certificate", ItemDatabase: "Database",
 	ItemDatabaseUser: "DatabaseUser", ItemMailDomain: "MailDomain", ItemMailbox: "Mailbox", ItemMailAlias: "MailAlias",
 	ItemAutoresponder: "Autoresponder", ItemSite: "Site", ItemCronJob: "CronJob", ItemSFTPUser: "SFTPUser",
 	ItemShareUser: "ShareUser", ItemShare: "Share", ItemApp: "App", ItemVM: "VM",
@@ -139,6 +178,102 @@ func (it ArchiveItem) DataNamed(name string) (ItemData, bool) {
 		return ItemData{}, false
 	}
 	return it.Data[i], true
+}
+
+// PoolItem is a pool of disks a source keeps its data on, such as an Unraid
+// server's array or one of its pools. Only a source's inventory has pools,
+// never an account's archive: the migration has the storage module adopt
+// them (StorageAllocation.Adopt) when the disks are moved into this server.
+type PoolItem struct {
+	// Name is the pool's on the source, which mounted and adopt transfers'
+	// paths start with for data anywhere in it, as Unraid's /mnt/user has
+	// an array's disks together.
+	Name string `json:"name" doc:"The pool's name on the source" example:"array"`
+	// Type is parity for disks that each keep a file system of their own
+	// beside disks of parity, as Unraid's array does, and btrfs, zfs or xfs
+	// for a pool that is one file system on its disks.
+	Type  string     `json:"type" enum:"parity,btrfs,zfs,xfs" doc:"How the source keeps the pool: disks with file systems of their own and parity, or one file system"`
+	Disks []PoolDisk `json:"disks" doc:"Its disks"`
+	// Encrypted says its file systems are in LUKS containers, opened with
+	// the item's key secret, the key file the source opens them with.
+	Encrypted bool `json:"encrypted,omitempty" doc:"Whether its file systems are encrypted, opened with the key the source keeps"`
+}
+
+// PoolDisk is a disk of a source's pool.
+type PoolDisk struct {
+	// Slot is the disk's place in the pool on the source, such as disk1 or
+	// parity2. The data disks of a parity pool are mounted one by one too,
+	// so mounted and adopt transfers' paths may start with their slots.
+	Slot string `json:"slot" doc:"The disk's place in the pool on the source" example:"disk1"`
+	// Role is data for a disk that holds files, or a part of the pool's
+	// file system, and parity for a parity pool's disks of parity.
+	Role string `json:"role" enum:"data,parity" doc:"Whether the disk holds files or parity"`
+	// Serial finds the disk among this server's once it is moved in.
+	Serial    string `json:"serial" doc:"The disk's serial number, which finds it once it is moved in" example:"WD-WX12D3456789"`
+	SizeBytes int64  `json:"sizeBytes" doc:"The disk's size, in bytes"`
+	// FileSystem is a parity pool's data disk's own: xfs, btrfs or zfs.
+	FileSystem string `json:"fileSystem,omitempty" enum:"xfs,btrfs,zfs" doc:"The file system of a parity pool's data disk"`
+}
+
+var poolNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+
+// PoolTypes are the types of pools a source keeps.
+var PoolTypes = []string{"parity", "btrfs", "zfs", "xfs"}
+
+// Validate checks that a pool has a name, a type and disks, each in a slot
+// of its own and found by its serial, and that a parity pool's data disks
+// say their file systems.
+func (p PoolItem) Validate() error {
+	switch {
+	case !poolNamePattern.MatchString(p.Name):
+		return fmt.Errorf("the pool %q needs a name of lowercase letters, digits, - and _", p.Name)
+	case !slices.Contains(PoolTypes, p.Type):
+		return fmt.Errorf("the pool %s has the type %q", p.Name, p.Type)
+	case len(p.Disks) == 0:
+		return fmt.Errorf("the pool %s has no disks", p.Name)
+	}
+	var errs []error
+	slots, serials := map[string]bool{}, map[string]bool{}
+	data := 0
+	for _, d := range p.Disks {
+		switch {
+		// A parity pool's data disks are found by their slots beside the
+		// pool's name, so none may be called as the pool is.
+		case !poolNamePattern.MatchString(d.Slot) || slots[d.Slot] || p.Type == "parity" && d.Slot == p.Name:
+			errs = append(errs, fmt.Errorf("the pool %s has a disk in the slot %q, which isn't a name of its own", p.Name, d.Slot))
+		case d.Serial == "" || serials[d.Serial]:
+			errs = append(errs, fmt.Errorf("the disk in %s of the pool %s needs a serial number of its own", d.Slot, p.Name))
+		case d.SizeBytes <= 0:
+			errs = append(errs, fmt.Errorf("the disk in %s of the pool %s has no size", d.Slot, p.Name))
+		case d.Role != "data" && d.Role != "parity" || d.Role == "parity" && p.Type != "parity":
+			errs = append(errs, fmt.Errorf("the disk in %s of the pool %s has the role %q", d.Slot, p.Name, d.Role))
+		case p.Type == "parity" && d.Role == "data" && !slices.Contains([]string{"xfs", "btrfs", "zfs"}, d.FileSystem):
+			errs = append(errs, fmt.Errorf("the data disk in %s of the pool %s needs its file system", d.Slot, p.Name))
+		}
+		slots[d.Slot], serials[d.Serial] = true, true
+		if d.Role == "data" {
+			data++
+		}
+	}
+	if data == 0 {
+		errs = append(errs, fmt.Errorf("the pool %s has no disk that holds its data", p.Name))
+	}
+	return errors.Join(errs...)
+}
+
+// Places returns the names a pool's data is found by, which mounted and
+// adopt transfers' paths start with: the pool's own name, and the slots of
+// a parity pool's data disks.
+func (p PoolItem) Places() []string {
+	out := []string{p.Name}
+	if p.Type == "parity" {
+		for _, d := range p.Disks {
+			if d.Role == "data" {
+				out = append(out, d.Slot)
+			}
+		}
+	}
+	return out
 }
 
 // PlanItem is a hosting plan.

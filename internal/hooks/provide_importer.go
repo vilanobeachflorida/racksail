@@ -43,9 +43,12 @@ type ImportInventory struct {
 	Source capabilities.ArchiveSource `json:"source" doc:"What the source is"`
 	// Accounts are its accounts, each with what it has.
 	Accounts []ImportAccount `json:"accounts" doc:"The source's accounts with what each has"`
-	// Items are what it holds besides its accounts, such as its plans, or
-	// a home server's shares, apps and VMs.
-	Items []capabilities.ArchiveItem `json:"items,omitempty" doc:"What the source holds besides its accounts, such as plans, shares, apps and VMs"`
+	// Items are what it holds besides its accounts, of types imported at
+	// the server or a reseller (ItemType.At): its plans, which
+	// the migration imports for the server or a reseller people choose,
+	// and a home server's pools, share users, shares, apps and VMs, which
+	// it imports for the server.
+	Items []capabilities.ArchiveItem `json:"items,omitempty" doc:"What the source holds besides its accounts, such as plans, pools, shares, apps and VMs"`
 	// Warnings are what won't come over as it is, for the migration's plan.
 	Warnings []ImportWarning `json:"warnings,omitempty" doc:"What won't come over as it is"`
 }
@@ -54,38 +57,70 @@ type ImportInventory struct {
 type ImportAccount struct {
 	// Account's Slug is the account's name on the source, which the
 	// migration keeps when it is free and a valid slug here, and has
-	// people choose another otherwise.
+	// people choose another otherwise. Its Plan is the key of one of the
+	// source's plan items.
 	Account capabilities.ArchivedAccount `json:"account" doc:"The account, by its name on the source"`
-	Items   []capabilities.ArchiveItem   `json:"items" doc:"What the account has"`
+	// Items are of types imported at an account.
+	Items []capabilities.ArchiveItem `json:"items" doc:"What the account has"`
 }
 
-// Validate checks the source and every item of the inventory, and that
-// item keys are unique in it, since transfers refer to items by key alone.
+// Validate checks the source and every item of the inventory: item keys
+// are unique in it, since transfers refer to items by key alone, accounts
+// have items of types imported at an account and the source the rest, the
+// plans accounts are on are among them, its pools are valid, and no two
+// places in them, which mounted and adopt transfers' paths start with,
+// have one name.
 func (inv *ImportInventory) Validate() error {
 	var errs []error
 	if err := inv.Source.Validate(); err != nil {
 		errs = append(errs, err)
 	}
-	seen := map[string]bool{}
-	check := func(where string, items []capabilities.ArchiveItem) {
+	seen := map[string]capabilities.ItemType{}
+	check := func(where string, items []capabilities.ArchiveItem, at func(capabilities.ItemType) bool) {
 		for _, it := range items {
 			if err := it.Validate(); err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", where, err))
+				continue
 			}
-			if seen[it.Key] {
+			if _, dup := seen[it.Key]; dup {
 				errs = append(errs, fmt.Errorf("%s: two items are %s", where, it.Key))
 			}
-			seen[it.Key] = true
+			seen[it.Key] = it.Type
+			if !at(it.Type) {
+				errs = append(errs, fmt.Errorf("%s: item %s is a %s, which doesn't belong there", where, it.Key, it.Type))
+			}
 		}
 	}
+	check("the source", inv.Items, func(t capabilities.ItemType) bool {
+		return t.At(store.ScopeServer) || t.At(store.ScopeReseller)
+	})
 	for _, acct := range inv.Accounts {
 		if strings.TrimSpace(acct.Account.Slug) == "" {
 			errs = append(errs, errors.New("an account of the source has no name"))
 			continue
 		}
-		check("account "+acct.Account.Slug, acct.Items)
+		where := "account " + acct.Account.Slug
+		check(where, acct.Items, func(t capabilities.ItemType) bool { return t.At(store.ScopeAccount) })
+		if plan := acct.Account.Plan; plan != "" && seen[plan] != capabilities.ItemPlan {
+			errs = append(errs, fmt.Errorf("%s is on %s, which isn't one of the source's plans", where, plan))
+		}
 	}
-	check("the source", inv.Items)
+	places := map[string]string{}
+	for _, it := range inv.Items {
+		if it.Type != capabilities.ItemPool || it.Pool == nil {
+			continue
+		}
+		if err := it.Pool.Validate(); err != nil {
+			errs = append(errs, fmt.Errorf("the source: item %s: %w", it.Key, err))
+			continue
+		}
+		for _, place := range it.Pool.Places() {
+			if other, taken := places[place]; taken {
+				errs = append(errs, fmt.Errorf("the source: the pools %s and %s both have a place called %s", other, it.Key, place))
+			}
+			places[place] = it.Key
+		}
+	}
 	return errors.Join(errs...)
 }
 
@@ -116,14 +151,14 @@ const (
 	// TransferArchive takes a directory or file out of an archive: one a
 	// person uploaded, or one a download fetched.
 	TransferArchive TransferMethod = "archive"
-	// TransferMounted copies from the source's disks, which the migration
-	// mounts read-only on this server, such as an Unraid server's data
-	// disks moved into it.
+	// TransferMounted copies from the source's disks moved into this
+	// server, such as an Unraid server's, which the storage module mounts
+	// read-only for the migration (StorageAllocation.Adopt).
 	TransferMounted TransferMethod = "mounted"
-	// TransferAdopt takes data where it is on the source's disks mounted on
-	// this server, without copying it, for disks that stay and become this
-	// server's own, as an imported Unraid array's do: the import gets it
-	// as capabilities.ImportData with InPlace.
+	// TransferAdopt takes data where it is on the source's disks, without
+	// copying it, for disks that stay and become a pool of this server's,
+	// as an imported Unraid array's do: the import gets it as
+	// capabilities.ImportData with InPlace.
 	TransferAdopt TransferMethod = "adopt"
 )
 
@@ -148,10 +183,12 @@ type ImportTransfer struct {
 	// IMAP is the server and user a mailbox is copied from.
 	IMAP *IMAPEndpoint `json:"imap,omitempty" doc:"The IMAP server and user a mailbox is copied from"`
 	// Path is, for rsync, the absolute path on the source; for archive,
-	// the path inside the archive; and for mounted and adopt, the path
-	// below where the migration mounted the source's disks, each at a
-	// directory of its name, such as disk1/appdata/jellyfin.
-	Path string `json:"path,omitempty" doc:"The path on the source, inside the archive, or below the source's mounted disks" example:"/home/acme/public_html"`
+	// the path inside the archive; and for mounted and adopt, the path in
+	// the source's pools, starting with the name of a place in one
+	// (PoolItem.Places): the pool's name for data anywhere in it, such as
+	// array/media, or the slot of a parity pool's data disk, such as
+	// disk1/appdata/jellyfin.
+	Path string `json:"path,omitempty" doc:"The path on the source, inside the archive, or in the source's pools, starting with a pool's name or a disk's slot" example:"/home/acme/public_html"`
 	// Archive is the ID of the download an archive transfer takes data
 	// out of; the archive a person uploaded when empty.
 	Archive string `json:"archive,omitempty" doc:"The download an archive transfer takes data out of; the uploaded archive when left out"`
@@ -327,20 +364,26 @@ func (t ImportTransfer) Validate() error {
 }
 
 // Under returns where a mounted or adopt transfer's data is on this
-// server, below mounts, the directory the migration mounted the source's
-// disks in.
-func (t ImportTransfer) Under(mounts string) (string, error) {
+// server, with mounts saying where the places of the source's pools are
+// mounted, by the names paths start with, as StorageAllocation.Adopt
+// answers.
+func (t ImportTransfer) Under(mounts map[string]string) (string, error) {
 	if t.Method != TransferMounted && t.Method != TransferAdopt {
 		return "", fmt.Errorf("the %s transfer of %s isn't of the source's mounted disks", t.Method, t.what())
 	}
-	if !path.IsAbs(mounts) || path.Clean(mounts) != mounts {
-		return "", fmt.Errorf("the mounted disks' directory %q isn't a clean absolute path", mounts)
-	}
 	clean, err := capabilities.CleanRelativePath(t.Path)
 	if err != nil || clean == "" {
-		return "", fmt.Errorf("the %s transfer of %s needs a path below the source's mounted disks", t.Method, t.what())
+		return "", fmt.Errorf("the %s transfer of %s needs a path in the source's pools", t.Method, t.what())
 	}
-	return path.Join(mounts, clean), nil
+	place, rest, _ := strings.Cut(clean, "/")
+	dir, ok := mounts[place]
+	if !ok {
+		return "", fmt.Errorf("the %s transfer of %s is in %s, which isn't a place of the source's pools mounted here", t.Method, t.what(), place)
+	}
+	if !path.IsAbs(dir) || path.Clean(dir) != dir {
+		return "", fmt.Errorf("%s is mounted at %q, which isn't a clean absolute path", place, dir)
+	}
+	return path.Join(dir, rest), nil
 }
 
 func (h *HTTPEndpoint) validate() error {
@@ -366,24 +409,49 @@ func (h *HTTPEndpoint) validate() error {
 	return nil
 }
 
-// remoteHost refuses hosts that are this server itself rather than a
-// source: loopback and unspecified addresses, and link-local ones, where
-// cloud machines answer metadata. Names are checked again by the migration
-// when it connects.
+// numericLabel is a label the C library reads as a number, which makes a
+// name it ends an address in shorthand, such as 127.1 or 0x7f.1, however
+// many labels it has.
+var numericLabel = regexp.MustCompile(`^([0-9]+|0[xX][0-9A-Fa-f]*)$`)
+
+// remoteHost refuses hosts written as this server itself rather than a
+// source: loopback and unspecified addresses, link-local ones, where cloud
+// machines answer metadata, multicast ones, localhost, and names that end
+// in a number, which ssh, rsync and curl read as addresses in shorthand.
+// The addresses names resolve to are checked with SourceAddress when the
+// migration connects.
 func remoteHost(host string) error {
 	if addr, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
-		addr = addr.Unmap()
-		if addr.IsLoopback() || addr.IsUnspecified() || addr.IsLinkLocalUnicast() || addr.IsMulticast() {
-			return fmt.Errorf("%s isn't an address a source is reached at", host)
-		}
-		return nil
+		return SourceAddress(addr, nil)
 	}
 	name := strings.ToLower(strings.TrimSuffix(host, "."))
+	labels := strings.Split(name, ".")
 	switch {
 	case !hostPattern.MatchString(host):
 		return fmt.Errorf("%q isn't a host name or an address", host)
+	case numericLabel.MatchString(labels[len(labels)-1]):
+		return fmt.Errorf("%s isn't a host name, and addresses are written in full", host)
 	case name == "localhost" || strings.HasSuffix(name, ".localhost"):
 		return fmt.Errorf("%s is this server", host)
+	}
+	return nil
+}
+
+// SourceAddress checks an address a source is reached at, as written in a
+// transfer or as its name resolved when the migration connects, which then
+// connects to the address it checked: never loopback or unspecified, nor
+// one of own, this server's addresses, nor link-local, where cloud machines
+// answer metadata, nor multicast. Sources may be on private networks, as
+// the server a home server replaces often is.
+func SourceAddress(addr netip.Addr, own []netip.Addr) error {
+	addr = addr.Unmap().WithZone("")
+	if addr.IsLoopback() || addr.IsUnspecified() || addr.IsLinkLocalUnicast() || addr.IsMulticast() {
+		return fmt.Errorf("%s isn't an address a source is reached at", addr)
+	}
+	for _, mine := range own {
+		if mine.Unmap().WithZone("") == addr {
+			return fmt.Errorf("%s is one of this server's own addresses", addr)
+		}
 	}
 	return nil
 }

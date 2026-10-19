@@ -30,4 +30,4 @@ upstream:
     install: Only when an admin turns on malware scanning.
     optIn: true
 capabilities:
-  provides: [security.scanning, security.integrity]
+  provides: [security.scanning, security.integrity, monitoring.targets]

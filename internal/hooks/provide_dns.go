@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
@@ -85,8 +86,22 @@ type DNSSetRecords struct {
 	Set  DNSRecordSet `json:"set"`
 }
 
+// ValidDNSZone reports whether zone is a zone's name: a fully qualified
+// name in lowercase without the final dot, and no wildcard.
+func ValidDNSZone(zone string) bool {
+	return capabilities.ValidDNSName(zone) && !strings.HasPrefix(zone, "*.")
+}
+
+// InDNSZone reports whether a name is a zone's own or one below it.
+func InDNSZone(name, zone string) bool {
+	return name == zone || strings.HasSuffix(name, "."+zone)
+}
+
 // RemoteDNSProvider returns a Caller, as an add-on's provider opens to, as
-// a DNSProvider speaking the methods above.
+// a DNSProvider speaking the methods above. It checks what goes out and
+// what comes back: zones are zones' names, once each, and records are
+// valid, in the zone asked about and kept for no resource, since only
+// Racksail knows which records it keeps for what.
 func RemoteDNSProvider(c auth.Caller) DNSProvider { return remoteDNS{c} }
 
 type remoteDNS struct{ c auth.Caller }
@@ -96,25 +111,49 @@ func (r remoteDNS) Zones(ctx context.Context) ([]string, error) {
 	if err := r.c.Call(ctx, MethodDNSZones, struct{}{}, &out); err != nil {
 		return nil, err
 	}
+	seen := map[string]bool{}
+	for _, z := range out.Zones {
+		switch {
+		case !ValidDNSZone(z):
+			return nil, fmt.Errorf("the provider answered with %q, which isn't a zone's name", z)
+		case seen[z]:
+			return nil, fmt.Errorf("the provider answered with %s twice", z)
+		}
+		seen[z] = true
+	}
 	return out.Zones, nil
 }
 
 func (r remoteDNS) Records(ctx context.Context, zone string) ([]capabilities.DNSRecord, error) {
+	if !ValidDNSZone(zone) {
+		return nil, fmt.Errorf("%q isn't a zone's name", zone)
+	}
 	var out DNSRecordList
 	if err := r.c.Call(ctx, MethodDNSRecords, DNSZoneName{Zone: zone}, &out); err != nil {
 		return nil, err
 	}
 	for _, rec := range out.Records {
-		if err := rec.Validate(); err != nil {
+		switch err := rec.Validate(); {
+		case err != nil:
 			return nil, fmt.Errorf("the provider answered with a record that isn't valid: %w", err)
+		case !InDNSZone(rec.Name, zone):
+			return nil, fmt.Errorf("the provider answered for %s with a record of %s, which isn't in it", zone, rec.Name)
+		case rec.Owner != "":
+			return nil, fmt.Errorf("the provider answered with a record of %s kept for %s, which only Racksail knows", rec.Name, rec.Owner)
 		}
 	}
 	return out.Records, nil
 }
 
 func (r remoteDNS) SetRecords(ctx context.Context, zone string, set DNSRecordSet) error {
+	if !ValidDNSZone(zone) {
+		return fmt.Errorf("%q isn't a zone's name", zone)
+	}
 	if err := set.Validate(); err != nil {
 		return err
+	}
+	if !InDNSZone(set.Name, zone) {
+		return fmt.Errorf("%s isn't in %s", set.Name, zone)
 	}
 	return r.c.Call(ctx, MethodDNSSetRecords, DNSSetRecords{Zone: zone, Set: set}, &struct{}{})
 }

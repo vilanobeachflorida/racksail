@@ -42,6 +42,9 @@ type Info struct {
 	// as usage reporting for plans: consumers ask every provider with All.
 	// Otherwise one module provides it, and consumers reach it with Get.
 	Many bool
+	// Core says the panel provides it itself, as Core, so it is always
+	// there: manifests may list it under needs, and never under provides.
+	Core bool
 }
 
 // Capability is one contract between modules: what it is and the Go
@@ -126,6 +129,13 @@ func Known() []Info {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+// PanelProvides reports whether the panel provides a capability itself,
+// so modules that need it can count on it and none may provide it.
+func PanelProvides(name Name) bool {
+	info, ok := Lookup(name)
+	return ok && info.Core
 }
 
 // Info says what the capability is.

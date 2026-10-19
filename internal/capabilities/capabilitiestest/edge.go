@@ -20,6 +20,11 @@ type Edge struct {
 	// Hostname is the server's, which temporary names are under;
 	// server.example.com when empty.
 	Hostname string
+	// PanelAccess says the edge can ask the panel about requests, so
+	// publications may have panel access. Without it Publish refuses that
+	// with capabilities.ErrPanelAccessUnavailable, as the provider does
+	// until the core has forward authentication.
+	PanelAccess bool
 
 	mu        sync.Mutex
 	published map[store.ID][]capabilities.EdgePublication
@@ -35,6 +40,11 @@ func (e *Edge) hostname() string {
 		return "server.example.com"
 	}
 	return e.Hostname
+}
+
+// Supports implements capabilities.EdgePublishing.
+func (e *Edge) Supports(access capabilities.EdgeAccess) bool {
+	return access == capabilities.EdgePublic || access == capabilities.EdgePanel && e.PanelAccess
 }
 
 // Publish implements capabilities.EdgePublishing. Publications without a
@@ -57,6 +67,8 @@ func (e *Edge) Publish(ctx context.Context, rd store.Reader, req capabilities.Pu
 			return capabilities.PublishPlan{}, fmt.Errorf("publication %s needs an upstream", p.Name)
 		case p.Access != capabilities.EdgePublic && p.Access != capabilities.EdgePanel:
 			return capabilities.PublishPlan{}, fmt.Errorf("publication %s: access %q", p.Name, p.Access)
+		case !e.Supports(p.Access):
+			return capabilities.PublishPlan{}, capabilities.ErrPanelAccessUnavailable.New("publication", p.Name)
 		}
 		if p.Host == "" {
 			id := string(req.Owner.ID)

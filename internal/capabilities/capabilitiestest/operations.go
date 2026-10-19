@@ -170,7 +170,10 @@ func (u *Usage) Usage(ctx context.Context, rd store.Reader, account store.ID) ([
 }
 
 // Snapshots is a fake of backups.snapshots. Before answers with the steps
-// Steps returns, none without it, and lists the snapshot as taken.
+// Steps returns, none without it, and lists the snapshot as taken: one per
+// resource, generation and reason, as the provider names them, so a
+// preview and its apply give one restore point. It can't see the steps
+// run, so it lists the snapshot from the first Before on.
 type Snapshots struct {
 	// Err, when set, is what every call answers.
 	Err error
@@ -180,7 +183,7 @@ type Snapshots struct {
 	Now func() time.Time
 
 	mu       sync.Mutex
-	taken    []capabilities.DataSnapshot
+	taken    []restorePoint
 	restored []string
 }
 
@@ -210,18 +213,29 @@ func (s *Snapshots) Before(ctx context.Context, rd store.Reader, req capabilitie
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	taken := now().UTC()
-	snap := capabilities.DataSnapshot{
-		ID: fmt.Sprintf("%s@%d", req.Resource.ID, len(s.taken)+1), Resource: req.Resource.ID, Reason: req.Reason, Taken: taken,
+	if !slices.ContainsFunc(s.taken, func(d restorePoint) bool {
+		return d.Resource == req.Resource.ID && d.generation == req.Resource.Generation && d.Reason == req.Reason
+	}) {
+		taken := now().UTC()
+		snap := restorePoint{DataSnapshot: capabilities.DataSnapshot{
+			ID: fmt.Sprintf("%s@%d", req.Resource.ID, len(s.taken)+1), Resource: req.Resource.ID, Reason: req.Reason, Taken: taken,
+		}, generation: req.Resource.Generation}
+		if req.Keep > 0 {
+			snap.Expires = taken.Add(req.Keep)
+		}
+		s.taken = append(s.taken, snap)
 	}
-	if req.Keep > 0 {
-		snap.Expires = taken.Add(req.Keep)
-	}
-	s.taken = append(s.taken, snap)
 	if s.Steps == nil {
 		return nil, nil
 	}
 	return s.Steps(req), nil
+}
+
+// restorePoint is a snapshot with the generation of the resource it was
+// asked for at.
+type restorePoint struct {
+	capabilities.DataSnapshot
+	generation int64
 }
 
 // Snapshots implements capabilities.SnapshotRequests.
@@ -234,7 +248,7 @@ func (s *Snapshots) Snapshots(ctx context.Context, rd store.Reader, resource sto
 	var out []capabilities.DataSnapshot
 	for i := len(s.taken) - 1; i >= 0; i-- {
 		if s.taken[i].Resource == resource {
-			out = append(out, s.taken[i])
+			out = append(out, s.taken[i].DataSnapshot)
 		}
 	}
 	return out, nil
@@ -247,7 +261,7 @@ func (s *Snapshots) Restore(ctx context.Context, rd store.Reader, snapshot strin
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !slices.ContainsFunc(s.taken, func(d capabilities.DataSnapshot) bool { return d.ID == snapshot }) {
+	if !slices.ContainsFunc(s.taken, func(d restorePoint) bool { return d.ID == snapshot }) {
 		return nil, store.ErrNotFound.New("what", snapshot)
 	}
 	s.restored = append(s.restored, snapshot)

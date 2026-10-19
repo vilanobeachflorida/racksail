@@ -90,6 +90,8 @@ func (a *Archive) Export(ctx context.Context, rd store.Reader, r *store.Resource
 // a resource the fake knows nothing more about has.
 func setPayload(it *capabilities.ArchiveItem) error {
 	switch it.Type {
+	case capabilities.ItemPool:
+		it.Pool = &capabilities.PoolItem{Name: it.Title}
 	case capabilities.ItemPlan:
 		it.Plan = &capabilities.PlanItem{Name: it.Title}
 	case capabilities.ItemDNSZone:
@@ -128,12 +130,16 @@ func setPayload(it *capabilities.ArchiveItem) error {
 	return nil
 }
 
-// Import implements capabilities.AccountArchive. Every item's data the
-// import names must be at an absolute path, as whoever builds an import
-// resolves it.
+// Import implements capabilities.AccountArchive. The import must go to a
+// scope every item is imported at, as ArchiveImport.Validate checks, and
+// every item's data it names must be at an absolute path, as whoever
+// builds an import resolves it.
 func (a *Archive) Import(ctx context.Context, rd store.Reader, req capabilities.ArchiveImport) (capabilities.ArchivePlan, error) {
 	if a.Err != nil {
 		return capabilities.ArchivePlan{}, a.Err
+	}
+	if err := req.Validate(); err != nil {
+		return capabilities.ArchivePlan{}, err
 	}
 	plan := capabilities.ArchivePlan{IDs: map[string]store.ID{}}
 	var errs []error
@@ -143,10 +149,6 @@ func (a *Archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 		}
 	}
 	for _, it := range req.Items {
-		if err := it.Validate(); err != nil {
-			errs = append(errs, err)
-			continue
-		}
 		if !slices.Contains(a.types, it.Type) {
 			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: "the module doesn't import " + string(it.Type) + " items"})
 			continue
@@ -255,7 +257,7 @@ func (p *DNSProvider) SetRecords(ctx context.Context, zone string, set hooks.DNS
 	if err := set.Validate(); err != nil {
 		return err
 	}
-	if set.Name != zone && !strings.HasSuffix(set.Name, "."+zone) {
+	if !hooks.InDNSZone(set.Name, zone) {
 		return fmt.Errorf("%s isn't in %s", set.Name, zone)
 	}
 	p.mu.Lock()

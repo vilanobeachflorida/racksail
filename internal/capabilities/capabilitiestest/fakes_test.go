@@ -154,6 +154,82 @@ func TestStorage(t *testing.T) {
 	}
 }
 
+// unraidArray is an Unraid server's array as its inventory describes it.
+func unraidArray() capabilities.PoolItem {
+	return capabilities.PoolItem{Name: "array", Type: "parity", Disks: []capabilities.PoolDisk{
+		{Slot: "parity", Role: "parity", Serial: "WD-P1", SizeBytes: 8 << 40},
+		{Slot: "disk1", Role: "data", Serial: "WD-D1", SizeBytes: 8 << 40, FileSystem: "xfs"},
+		{Slot: "disk2", Role: "data", Serial: "WD-D2", SizeBytes: 4 << 40, FileSystem: "xfs"},
+	}}
+}
+
+func TestStorageAdopt(t *testing.T) {
+	s := NewStorage()
+	mig := owner("migration.migration")
+	mig.Scope = store.ServerScope()
+
+	// Disks only mounted to copy from are the migration's until Release.
+	look, err := s.Adopt(ctx, nil, capabilities.AdoptRequest{Owner: mig, Pool: unraidArray()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if look.Pool.ID != "" || len(look.Mounts) != 3 || look.Mounts["disk1"] != "/mnt/racksail/import/"+string(mig.ID)+"/disk1" {
+		t.Errorf("mounted to copy from = %+v", look)
+	}
+	if len(s.Mounted(mig.ID)) != 3 {
+		t.Errorf("mounted = %v", s.Mounted(mig.ID))
+	}
+	s.Release(ctx, nil, mig.ID, false)
+	if len(s.Mounted(mig.ID)) != 0 {
+		t.Errorf("after Release = %v", s.Mounted(mig.ID))
+	}
+
+	// Disks kept become a read-only parity pool, its union at the pool's
+	// mount and each data disk at its own.
+	kept, err := s.Adopt(ctx, nil, capabilities.AdoptRequest{Owner: mig, Pool: unraidArray(), Name: "media", Keep: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept.Pool.Type != "parity" || !kept.Pool.ReadOnly || kept.Pool.SizeBytes != 12<<40 || kept.Mounts["array"] != "/mnt/racksail/media" ||
+		kept.Mounts["disk2"] != "/mnt/racksail/disks/media/disk2" || kept.Mounts["parity"] != "" {
+		t.Errorf("kept = %+v", kept)
+	}
+	share := owner("shares.share")
+	if _, err := s.Allocate(ctx, nil, capabilities.VolumeRequest{Owner: share, Name: "data", Purpose: capabilities.VolumeShare, Pool: kept.Pool.ID}); err == nil {
+		t.Error("a new volume was made on a read-only pool")
+	}
+	media, err := s.Allocate(ctx, nil, capabilities.VolumeRequest{Owner: share, Name: "data", Purpose: capabilities.VolumeShare, Pool: kept.Pool.ID, Existing: "/mnt/racksail/media/media"})
+	if err != nil || media.Volume.Path != "/mnt/racksail/media/media" {
+		t.Errorf("a volume of data taken in place = %+v, %v", media.Volume, err)
+	}
+	if _, err := s.Allocate(ctx, nil, capabilities.VolumeRequest{Owner: share, Name: "etc", Purpose: capabilities.VolumeShare, Pool: kept.Pool.ID, Existing: "/etc"}); err == nil {
+		t.Error("a directory outside the pool became a volume")
+	}
+	s.Release(ctx, nil, mig.ID, false)
+	if pools, _ := s.Pools(ctx, nil); !slices.ContainsFunc(pools, func(p capabilities.StoragePool) bool { return p.ID == kept.Pool.ID }) {
+		t.Error("releasing the migration took the pool it adopted away")
+	}
+
+	cache := capabilities.PoolItem{Name: "cache", Type: "btrfs", Disks: []capabilities.PoolDisk{
+		{Slot: "cache", Role: "data", Serial: "NVME-1", SizeBytes: 1 << 40}, {Slot: "cache2", Role: "data", Serial: "NVME-2", SizeBytes: 1 << 40},
+	}}
+	if plan, err := s.Adopt(ctx, nil, capabilities.AdoptRequest{Owner: mig, Pool: cache, Keep: true}); err != nil || plan.Pool.Type != "btrfs" || len(plan.Mounts) != 1 || plan.Mounts["cache"] != "/mnt/racksail/cache" {
+		t.Errorf("a Btrfs pool = %+v, %v", plan, err)
+	}
+	for name, req := range map[string]capabilities.AdoptRequest{
+		"a name taken":           {Owner: mig, Pool: unraidArray(), Name: "media", Keep: true},
+		"a disk that isn't here": {Owner: mig, Pool: capabilities.PoolItem{Name: "old", Type: "xfs", Disks: []capabilities.PoolDisk{{Slot: "old", Role: "data", Serial: "GONE", SizeBytes: 1}}}},
+		"no owner":               {Pool: unraidArray()},
+		"a pool without disks":   {Owner: mig, Pool: capabilities.PoolItem{Name: "empty", Type: "btrfs"}},
+		"a name with a slash":    {Owner: mig, Pool: unraidArray(), Name: "../etc", Keep: true},
+	} {
+		s.Missing = []string{"GONE"}
+		if _, err := s.Adopt(ctx, nil, req); err == nil {
+			t.Errorf("%s was adopted", name)
+		}
+	}
+}
+
 func TestAddressesAndBridgesAndFirewall(t *testing.T) {
 	a := NewAddresses()
 	site := owner("web.site")
@@ -234,6 +310,19 @@ func TestAddressesAndBridgesAndFirewall(t *testing.T) {
 func TestEdgeAndCertificates(t *testing.T) {
 	e := NewEdge()
 	app := owner("containers.app")
+	web := capabilities.EdgePublication{Name: "web", Upstream: capabilities.EdgeUpstream{Network: "tcp", Address: "127.0.0.1:8096"}, Access: capabilities.EdgePanel}
+	// Until the edge can ask the panel about requests, panel access is
+	// refused rather than published without its check.
+	if e.Supports(capabilities.EdgePanel) || !e.Supports(capabilities.EdgePublic) {
+		t.Error("the fake supports panel access from the start")
+	}
+	if _, err := e.Publish(ctx, nil, capabilities.PublishRequest{Owner: app, Publications: []capabilities.EdgePublication{web}}); !capabilities.ErrPanelAccessUnavailable.Is(err) {
+		t.Errorf("panel access without forward authentication = %v", err)
+	}
+	if list, _ := e.Publications(ctx, nil, app.ID); len(list) != 0 {
+		t.Errorf("a refused publication was kept: %+v", list)
+	}
+	e.PanelAccess = true
 	plan, err := e.Publish(ctx, nil, capabilities.PublishRequest{Owner: app, Publications: []capabilities.EdgePublication{
 		{Name: "web", Upstream: capabilities.EdgeUpstream{Network: "tcp", Address: "127.0.0.1:8096"}, Access: capabilities.EdgePanel},
 		{Name: "api", Host: "media.example.com", Path: "/api", Upstream: capabilities.EdgeUpstream{Network: "unix", Address: "/run/app.sock"}, Access: capabilities.EdgePublic},
@@ -317,12 +406,24 @@ func TestOperationsFakes(t *testing.T) {
 
 	s := NewSnapshots()
 	s.Now = func() time.Time { return now }
-	res := &store.Resource{Meta: store.Meta{ID: store.NewID("app"), Kind: "containers.app"}}
-	if _, err := s.Before(ctx, nil, capabilities.SnapshotRequest{Resource: res, Reason: "Before updating to 1.2.3", Keep: 24 * time.Hour}); err != nil {
-		t.Fatal(err)
+	res := &store.Resource{Meta: store.Meta{ID: store.NewID("app"), Kind: "containers.app", Generation: 3}}
+	update := capabilities.SnapshotRequest{Resource: res, Reason: "Before updating to 1.2.3", Keep: 24 * time.Hour}
+	// A preview and its apply both plan, and give one restore point.
+	for range 2 {
+		if _, err := s.Before(ctx, nil, update); err != nil {
+			t.Fatal(err)
+		}
 	}
 	snaps, _ := s.Snapshots(ctx, nil, res.ID)
 	if len(snaps) != 1 || !snaps[0].Expires.Equal(now.Add(24*time.Hour)) {
+		t.Fatalf("snapshots = %+v", snaps)
+	}
+	// Another reason, or the settings changed since, is another snapshot.
+	s.Before(ctx, nil, capabilities.SnapshotRequest{Resource: res, Reason: "Before cloning to staging"})
+	later := *res
+	later.Generation++
+	s.Before(ctx, nil, capabilities.SnapshotRequest{Resource: &later, Reason: update.Reason})
+	if snaps, _ = s.Snapshots(ctx, nil, res.ID); len(snaps) != 3 || snaps[0].ID == snaps[2].ID {
 		t.Fatalf("snapshots = %+v", snaps)
 	}
 	if _, err := s.Restore(ctx, nil, snaps[0].ID); err != nil || len(s.Restored()) != 1 {
@@ -441,15 +542,31 @@ func TestArchiveAndImporter(t *testing.T) {
 		t.Error("an export into a relative directory was taken")
 	}
 	mailbox := capabilities.ArchiveItem{Type: capabilities.ItemMailbox, Key: "mailbox:jo@example.com", Title: "jo@example.com", Mailbox: &capabilities.MailboxItem{Address: "jo@example.com"}}
-	plan, err := a.Import(ctx, nil, capabilities.ArchiveImport{Account: store.NewID("acct"), Items: append(items, mailbox)})
+	acct := store.AccountScope(store.NewID("acct"))
+	plan, err := a.Import(ctx, nil, capabilities.ArchiveImport{Scope: acct, Items: append(items, mailbox)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !plan.IDs[items[0].Key].Valid() || len(plan.Skipped) != 1 || plan.Skipped[0].Key != mailbox.Key || len(a.Imports()) != 1 {
 		t.Errorf("plan = %+v", plan)
 	}
-	if _, err := a.Import(ctx, nil, capabilities.ArchiveImport{Items: items, Data: []capabilities.ImportData{{Item: items[0].Key, Name: "files", Path: "../files"}}}); err == nil {
+	if _, err := a.Import(ctx, nil, capabilities.ArchiveImport{Scope: acct, Items: items, Data: []capabilities.ImportData{{Item: items[0].Key, Name: "files", Path: "../files"}}}); err == nil {
 		t.Error("data at a relative path was imported")
+	}
+	// Every item goes where items of its type are imported.
+	if _, err := a.Import(ctx, nil, capabilities.ArchiveImport{Items: items}); err == nil {
+		t.Error("an import to no scope was taken")
+	}
+	if _, err := a.Import(ctx, nil, capabilities.ArchiveImport{Scope: store.ServerScope(), Items: items}); err == nil {
+		t.Error("a site was imported for the server")
+	}
+	starter := capabilities.ArchiveItem{Type: capabilities.ItemPlan, Key: "plan:starter", Title: "Starter", Plan: &capabilities.PlanItem{Name: "Starter"}}
+	plans := NewArchive([]string{"hosting.plan"}, capabilities.ItemPlan)
+	if _, err := plans.Import(ctx, nil, capabilities.ArchiveImport{Scope: acct, Items: []capabilities.ArchiveItem{starter}}); err == nil {
+		t.Error("a plan was imported into an account")
+	}
+	if got, err := plans.Import(ctx, nil, capabilities.ArchiveImport{Scope: store.ResellerScope(store.NewID("rsl")), Items: []capabilities.ArchiveItem{starter}}); err != nil || !got.IDs[starter.Key].Valid() {
+		t.Errorf("a reseller's plan = %+v, %v", got, err)
 	}
 
 	// The fake source answers what it is given, and the migration's checks

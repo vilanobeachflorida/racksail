@@ -3,6 +3,8 @@ package capabilitiestest
 import (
 	"context"
 	"fmt"
+	"maps"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -143,16 +145,21 @@ func (d *Databases) Connection(ctx context.Context, rd store.Reader, database st
 	return m.conn, nil
 }
 
-// Storage is a fake of storage.pools.
+// Storage is a fake of storage.pools. Adopt finds every disk it is asked
+// for unless Missing names its serial.
 type Storage struct {
 	// Err, when set, is what every call answers.
 	Err error
+	// Missing are serials of disks that aren't in the server, which Adopt
+	// refuses.
+	Missing []string
 
 	mu       sync.Mutex
 	pools    []capabilities.StoragePool
 	volumes  []capabilities.StorageVolume
 	kept     []capabilities.StorageVolume
 	requests []capabilities.VolumeRequest
+	mounted  map[store.ID]map[string]string
 }
 
 var _ capabilities.StorageAllocation = (*Storage)(nil)
@@ -166,7 +173,7 @@ func NewStorage(pools ...capabilities.StoragePool) *Storage {
 			SizeBytes: 4 << 40, FreeBytes: 3 << 40, Default: true, Snapshots: true, Quotas: true, Healthy: true,
 		}}
 	}
-	return &Storage{pools: pools}
+	return &Storage{pools: pools, mounted: map[store.ID]map[string]string{}}
 }
 
 // Requests lists what Allocate was asked, in order.
@@ -217,6 +224,15 @@ func (s *Storage) Allocate(ctx context.Context, rd store.Reader, req capabilitie
 	if req.QuotaBytes > pool.FreeBytes {
 		return capabilities.VolumePlan{}, fmt.Errorf("pool %s has %d bytes free, fewer than the %d asked for", pool.Name, pool.FreeBytes, req.QuotaBytes)
 	}
+	dir := fmt.Sprintf("%s/%ss/%s/%s", pool.Mount, req.Purpose, req.Owner.ID, req.Name)
+	if req.Existing != "" {
+		if !strings.HasPrefix(req.Existing, pool.Mount+"/") || path.Clean(req.Existing) != req.Existing {
+			return capabilities.VolumePlan{}, fmt.Errorf("%q isn't a directory of the pool %s", req.Existing, pool.Name)
+		}
+		dir = req.Existing
+	} else if pool.ReadOnly {
+		return capabilities.VolumePlan{}, fmt.Errorf("the pool %s is read-only until someone makes it writable", pool.Name)
+	}
 	for j, v := range s.volumes {
 		if v.Owner == req.Owner.ID && v.Name == req.Name {
 			v.QuotaBytes = req.QuotaBytes
@@ -225,11 +241,84 @@ func (s *Storage) Allocate(ctx context.Context, rd store.Reader, req capabilitie
 		}
 	}
 	v := capabilities.StorageVolume{
-		ID: store.NewID("vol"), Owner: req.Owner.ID, Name: req.Name, Pool: pool.ID, QuotaBytes: req.QuotaBytes,
-		Path: fmt.Sprintf("%s/%ss/%s/%s", pool.Mount, req.Purpose, req.Owner.ID, req.Name),
+		ID: store.NewID("vol"), Owner: req.Owner.ID, Name: req.Name, Pool: pool.ID, QuotaBytes: req.QuotaBytes, Path: dir,
 	}
 	s.volumes = append(s.volumes, v)
 	return capabilities.VolumePlan{Volume: v}, nil
+}
+
+// Adopt implements capabilities.StorageAllocation. A pool it keeps is
+// mounted at /mnt/racksail/<name>, with a parity pool's data disks at
+// /mnt/racksail/disks/<name>/<slot>; disks it doesn't keep are mounted
+// under /mnt/racksail/import/<owner>.
+func (s *Storage) Adopt(ctx context.Context, rd store.Reader, req capabilities.AdoptRequest) (capabilities.AdoptPlan, error) {
+	if s.Err != nil {
+		return capabilities.AdoptPlan{}, s.Err
+	}
+	if err := req.Validate(); err != nil {
+		return capabilities.AdoptPlan{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, d := range req.Pool.Disks {
+		if slices.Contains(s.Missing, d.Serial) {
+			return capabilities.AdoptPlan{}, store.ErrNotFound.New("what", d.Serial)
+		}
+	}
+	name := req.Name
+	if name == "" {
+		name = req.Pool.Name
+	}
+	plan := capabilities.AdoptPlan{Mounts: map[string]string{}}
+	top, disks := "/mnt/racksail/import/"+string(req.Owner.ID)+"/"+req.Pool.Name, "/mnt/racksail/import/"+string(req.Owner.ID)
+	if req.Keep {
+		if slices.ContainsFunc(s.pools, func(p capabilities.StoragePool) bool { return p.Name == name }) {
+			return capabilities.AdoptPlan{}, fmt.Errorf("there is a pool called %s already", name)
+		}
+		top, disks = "/mnt/racksail/"+name, "/mnt/racksail/disks/"+name
+		plan.Pool = capabilities.StoragePool{
+			ID: store.NewID("pool"), Name: name, Type: adoptedType(req.Pool.Type), Mount: top,
+			Snapshots: req.Pool.Type != "parity" && req.Pool.Type != "xfs", Quotas: req.Pool.Type != "parity" && req.Pool.Type != "xfs",
+			Healthy: true, ReadOnly: true,
+		}
+		for _, d := range req.Pool.Disks {
+			if d.Role == "data" {
+				plan.Pool.SizeBytes += d.SizeBytes
+			}
+		}
+		s.pools = append(s.pools, plan.Pool)
+	}
+	for _, place := range req.Pool.Places() {
+		if place == req.Pool.Name {
+			plan.Mounts[place] = top
+		} else {
+			plan.Mounts[place] = disks + "/" + place
+		}
+	}
+	if !req.Keep {
+		if s.mounted[req.Owner.ID] == nil {
+			s.mounted[req.Owner.ID] = map[string]string{}
+		}
+		maps.Copy(s.mounted[req.Owner.ID], plan.Mounts)
+	}
+	return plan, nil
+}
+
+// adoptedType is the type of pool a source's pool becomes here: its disks
+// with file systems of their own make a parity pool.
+func adoptedType(source string) string {
+	if source == "btrfs" || source == "zfs" {
+		return source
+	}
+	return "parity"
+}
+
+// Mounted returns where the disks Adopt mounted for an owner without
+// keeping them are, until Release.
+func (s *Storage) Mounted(owner store.ID) map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.mounted[owner])
 }
 
 // Release implements capabilities.StorageAllocation.
@@ -245,6 +334,7 @@ func (s *Storage) Release(ctx context.Context, rd store.Reader, owner store.ID, 
 		}
 		return v.Owner == owner
 	})
+	delete(s.mounted, owner)
 	return nil, nil
 }
 

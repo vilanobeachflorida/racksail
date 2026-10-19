@@ -14,7 +14,7 @@ import (
 // data; backups, the portable account archive, migration, snapshot
 // requests and uninstalls that keep data use it.
 var Data = Define[DataContributions](Info{
-	Name: "core.data", Title: "Data of every kind",
+	Name: "core.data", Title: "Data of every kind", Core: true,
 	Description: "Says which directories, files and dumps hold the data of a kind's resources, and how to quiesce it while it is copied.",
 })
 

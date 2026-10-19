@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -134,6 +135,11 @@ func TestArchiveManifestRefuses(t *testing.T) {
 		"two data of one name":            func(m *ArchiveManifest) { m.Items[1].Data = append(m.Items[1].Data, m.Items[1].Data[0]) },
 		"data named with a path":          func(m *ArchiveManifest) { m.Items[1].Data[0].Name = "../files" },
 		"a resource of a kind not a kind": func(m *ArchiveManifest) { m.Resources[0].Kind = "site" },
+		"a plan that isn't there":         func(m *ArchiveManifest) { m.Account.Plan = "plan:starter" },
+		"a plan that isn't a plan":        func(m *ArchiveManifest) { m.Account.Plan = "site:example.com" },
+		"a pool of the server's": func(m *ArchiveManifest) {
+			m.Items = append(m.Items, ArchiveItem{Type: ItemPool, Key: "pool:array", Title: "array", Pool: &PoolItem{Name: "array", Type: "btrfs"}})
+		},
 	} {
 		m := archiveManifest()
 		change(m)
@@ -237,6 +243,125 @@ func TestArchiveSecrets(t *testing.T) {
 	m.Secrets = nil
 	if err := m.ValidateSecrets(f); err == nil {
 		t.Error("secrets were read for an archive that says it carries none")
+	}
+}
+
+// The account's plan travels with its archive, as an item its account
+// names.
+func TestArchiveManifestPlan(t *testing.T) {
+	m := archiveManifest()
+	m.Items = append(m.Items, ArchiveItem{Type: ItemPlan, Key: "plan:starter", Title: "Starter", Plan: &PlanItem{Name: "Starter", Limits: map[string]int64{"web.sites": 5}}})
+	m.Account.Plan = "plan:starter"
+	if err := m.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Items go to the scope that keeps things of their type, and an import
+// goes to one scope, so whoever builds one splits an archive's plan from
+// its account's things.
+func TestArchiveImportScope(t *testing.T) {
+	for typ, levels := range map[ItemType][]store.ScopeLevel{
+		ItemPool:    {store.ScopeServer},
+		ItemPlan:    {store.ScopeServer, store.ScopeReseller},
+		ItemShare:   {store.ScopeAccount, store.ScopeServer},
+		ItemVM:      {store.ScopeAccount, store.ScopeServer},
+		ItemSite:    {store.ScopeAccount},
+		ItemMailbox: {store.ScopeAccount},
+	} {
+		if got := typ.Levels(); !slices.Equal(got, levels) {
+			t.Errorf("%s is imported at %v", typ, got)
+		}
+		for _, l := range []store.ScopeLevel{store.ScopeServer, store.ScopeReseller, store.ScopeAccount} {
+			if typ.At(l) != slices.Contains(levels, l) {
+				t.Errorf("%s at %s = %v", typ, l, typ.At(l))
+			}
+		}
+	}
+	for _, typ := range ItemOrder {
+		if len(typ.Levels()) == 0 {
+			t.Errorf("%s is imported nowhere", typ)
+		}
+	}
+
+	m := archiveManifest()
+	acct := store.AccountScope(store.NewID("acct"))
+	if err := (ArchiveImport{Scope: acct, Items: m.Items}).Validate(); err != nil {
+		t.Error(err)
+	}
+	plan := ArchiveItem{Type: ItemPlan, Key: "plan:starter", Title: "Starter", Plan: &PlanItem{Name: "Starter"}}
+	share := ArchiveItem{Type: ItemShare, Key: "share:media", Title: "media", Share: &ShareItem{Name: "media", Protocols: []string{"smb"}}}
+	for name, req := range map[string]ArchiveImport{
+		"the server's plans":       {Scope: store.ServerScope(), Items: []ArchiveItem{plan}},
+		"a reseller's plans":       {Scope: store.ResellerScope(store.NewID("rsl")), Items: []ArchiveItem{plan}},
+		"a home server's shares":   {Scope: store.ServerScope(), Items: []ArchiveItem{share}},
+		"an account's shares":      {Scope: acct, Items: []ArchiveItem{share}},
+		"nothing for the reseller": {Scope: store.ResellerScope(store.NewID("rsl"))},
+	} {
+		if err := req.Validate(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for name, req := range map[string]ArchiveImport{
+		"no scope":                  {Items: m.Items},
+		"an account without its ID": {Scope: store.Scope{Level: store.ScopeAccount}, Items: m.Items},
+		"a plan in the account":     {Scope: acct, Items: []ArchiveItem{plan}},
+		"a site for the server":     {Scope: store.ServerScope(), Items: m.Items[1:2]},
+		"a share for a reseller":    {Scope: store.ResellerScope(store.NewID("rsl")), Items: []ArchiveItem{share}},
+		"an item that isn't valid":  {Scope: acct, Items: []ArchiveItem{{Type: ItemSite, Key: "site:a", Title: "a"}}},
+		"a mailbox among the plans": {Scope: store.ServerScope(), Items: []ArchiveItem{plan, m.Items[2]}},
+		"a pool in an account":      {Scope: acct, Items: []ArchiveItem{{Type: ItemPool, Key: "pool:a", Title: "a", Pool: &PoolItem{Name: "a"}}}},
+		"a scope of no level":       {Scope: store.Scope{Level: "cluster"}, Items: []ArchiveItem{plan}},
+	} {
+		if err := req.Validate(); err == nil {
+			t.Errorf("%s passed", name)
+		}
+	}
+}
+
+func TestPoolItem(t *testing.T) {
+	array := PoolItem{Name: "array", Type: "parity", Disks: []PoolDisk{
+		{Slot: "parity", Role: "parity", Serial: "P1", SizeBytes: 8 << 40},
+		{Slot: "disk1", Role: "data", Serial: "D1", SizeBytes: 8 << 40, FileSystem: "xfs"},
+		{Slot: "disk2", Role: "data", Serial: "D2", SizeBytes: 4 << 40, FileSystem: "btrfs"},
+	}}
+	if err := array.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := array.Places(); !slices.Equal(got, []string{"array", "disk1", "disk2"}) {
+		t.Errorf("places = %v", got)
+	}
+	cache := PoolItem{Name: "cache", Type: "btrfs", Disks: []PoolDisk{{Slot: "cache", Role: "data", Serial: "N1", SizeBytes: 1 << 40}, {Slot: "cache2", Role: "data", Serial: "N2", SizeBytes: 1 << 40}}}
+	if err := cache.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if got := cache.Places(); !slices.Equal(got, []string{"cache"}) {
+		t.Errorf("a pool of one file system is found by its name alone: %v", got)
+	}
+	for name, change := range map[string]func(p *PoolItem){
+		"no name":                     func(p *PoolItem) { p.Name = "" },
+		"a name with a slash":         func(p *PoolItem) { p.Name = "a/b" },
+		"an unknown type":             func(p *PoolItem) { p.Type = "raid5" },
+		"no disks":                    func(p *PoolItem) { p.Disks = nil },
+		"no data disks":               func(p *PoolItem) { p.Disks = p.Disks[:1] },
+		"two disks in a slot":         func(p *PoolItem) { p.Disks[2].Slot = "disk1" },
+		"a disk called as the pool":   func(p *PoolItem) { p.Disks[1].Slot = "array" },
+		"two disks of one serial":     func(p *PoolItem) { p.Disks[2].Serial = "D1" },
+		"a disk without its serial":   func(p *PoolItem) { p.Disks[1].Serial = "" },
+		"a disk of no size":           func(p *PoolItem) { p.Disks[1].SizeBytes = 0 },
+		"a data disk without its fs":  func(p *PoolItem) { p.Disks[1].FileSystem = "" },
+		"a disk of an unknown role":   func(p *PoolItem) { p.Disks[1].Role = "cache" },
+		"parity in a Btrfs pool":      func(p *PoolItem) { p.Type = "btrfs" },
+		"a data disk on reiserfs":     func(p *PoolItem) { p.Disks[2].FileSystem = "reiserfs" },
+		"a slot that climbs out":      func(p *PoolItem) { p.Disks[1].Slot = ".." },
+		"a slot with capital letters": func(p *PoolItem) { p.Disks[1].Slot = "Disk1" },
+	} {
+		p := array
+		p.Disks = slices.Clone(array.Disks)
+		change(&p)
+		if err := p.Validate(); err == nil {
+			t.Errorf("%s passed", name)
+		}
 	}
 }
 

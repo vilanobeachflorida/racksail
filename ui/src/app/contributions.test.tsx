@@ -298,7 +298,7 @@ describe("working out what modules add", () => {
     rerender();
     expect(result.current.allowed).toBe(first.allowed);
     expect(result.current.tabs).toBe(first.tabs);
-    expect(first.tabs.map((t) => t.key)).not.toContain("files:secret");
+    expect(first.tabs.map((t) => t.key)).toEqual(["files.deliveries", "files.everywhere"]);
   });
 });
 

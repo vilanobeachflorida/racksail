@@ -90,9 +90,15 @@ func TestProvideCapabilitiesSkipsModulesWithoutProvisions(t *testing.T) {
 	if _, err := capabilities.Firewall.Get(caps); !capabilities.ErrNotProvided.Is(err) {
 		t.Errorf("Get = %v", err)
 	}
-	// What the panel provides is there all the same.
+	// What the panel provides is there all the same: every capability
+	// marked as the panel's, which modules may need without a provider.
 	if _, err := capabilities.Data.Get(caps); err != nil {
 		t.Error(err)
+	}
+	for _, info := range capabilities.Known() {
+		if got := caps.Providers(info.Name); info.Core != slices.Equal(got, []string{capabilities.Core}) {
+			t.Errorf("%s is provided by %v", info.Name, got)
+		}
 	}
 }
 

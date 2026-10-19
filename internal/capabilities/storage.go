@@ -2,6 +2,7 @@ package capabilities
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -10,11 +11,12 @@ import (
 
 // Storage is storage.pools: volumes in the server's pools, Btrfs
 // subvolumes or ZFS datasets with their own quotas and settings, for
-// shares, apps, VMs and backups. The storage module provides it. Without
+// shares, apps, VMs and backups, and the pools of disks moved in from
+// another server, for migrations. The storage module provides it. Without
 // it, consumers keep their data on the system disk under /srv/racksail.
 var Storage = Define[StorageAllocation](Info{
 	Name: "storage.pools", Title: "Storage pools",
-	Description: "Makes volumes in the server's pools for shares, apps, VMs and backups, with their own quotas and settings.",
+	Description: "Makes volumes in the server's pools for shares, apps, VMs and backups, with their own quotas and settings, and takes in pools of disks moved in from another server.",
 })
 
 // StorageAllocation makes volumes for the resources that keep data.
@@ -27,11 +29,65 @@ type StorageAllocation interface {
 	// use it in the same change set.
 	Allocate(ctx context.Context, rd store.Reader, req VolumeRequest) (VolumePlan, error)
 	// Release returns the changes that remove the volumes made for an
-	// owner. With keepData the volumes' data stays on its pool, out of the
-	// owner's reach, and the storage module lists it as kept.
+	// owner, and unmount the disks Adopt mounted for it alone. With
+	// keepData the volumes' data stays on its pool, out of the owner's
+	// reach, and the storage module lists it as kept. Pools Adopt made are
+	// the server's, and stay.
 	Release(ctx context.Context, rd store.Reader, owner store.ID, keepData bool) ([]changeset.Change, error)
 	// Volumes lists the volumes made for an owner.
 	Volumes(ctx context.Context, rd store.Reader, owner store.ID) ([]StorageVolume, error)
+	// Adopt returns the changes that take in the disks of another server's
+	// pool once they are moved into this one, such as an Unraid server's
+	// array or one of its pools, which a migration's inventory describes.
+	// The storage module finds the disks by their serials and mounts their
+	// file systems read-only, every file where it is, and says up front
+	// where (AdoptPlan.Mounts), for the migration's mounted and adopt
+	// transfers. With Keep the disks become a pool of this server's, which
+	// stays read-only until a person makes it writable with a typed
+	// confirmation, when its parity is rebuilt; without it they are the
+	// owner's to copy from until Release.
+	Adopt(ctx context.Context, rd store.Reader, req AdoptRequest) (AdoptPlan, error)
+}
+
+// AdoptRequest asks for the disks of another server's pool.
+type AdoptRequest struct {
+	// Owner is what the disks are mounted for, such as a migration.
+	Owner Owner
+	// Pool is the pool as the source kept it.
+	Pool PoolItem
+	// Name is the pool's name here when Keep makes it one; the source's
+	// when empty.
+	Name string
+	// Keep makes the disks a pool of this server's: a parity pool, its
+	// data disks keeping their file systems with mergerfs over them, for
+	// an array or one XFS disk, and a Btrfs or ZFS pool for a pool that is
+	// one of those.
+	Keep bool
+}
+
+// Validate checks the owner, the pool and the name.
+func (req AdoptRequest) Validate() error {
+	if err := req.Owner.Validate(); err != nil {
+		return err
+	}
+	if req.Name != "" && !poolNamePattern.MatchString(req.Name) {
+		return fmt.Errorf("the pool can't be called %q", req.Name)
+	}
+	return req.Pool.Validate()
+}
+
+// AdoptPlan is what Adopt answers.
+type AdoptPlan struct {
+	Changes []changeset.Change
+	// Pool is the pool the disks become with Keep, its ID chosen up front;
+	// empty without it.
+	Pool StoragePool
+	// Mounts are where the pool's data is mounted here, read-only, by the
+	// names on the source that mounted and adopt transfers' paths start
+	// with (PoolItem.Places): the pool's name for all of it, and a parity
+	// pool's data disks by their slots. ImportTransfer.Under resolves
+	// those paths with them.
+	Mounts map[string]string
 }
 
 // StoragePool is a pool volumes can be made in.
@@ -52,6 +108,9 @@ type StoragePool struct {
 	// Healthy is false while the pool is degraded, scrubbing found errors
 	// or a disk is failing.
 	Healthy bool `json:"healthy" doc:"Whether the pool and its disks are healthy"`
+	// ReadOnly is true while the disks of a pool Adopt made stay as they
+	// came, until a person makes it writable.
+	ReadOnly bool `json:"readOnly,omitempty" doc:"Whether its disks are mounted read-only, as an adopted pool's are until a person makes it writable"`
 }
 
 // VolumePurpose says what a volume holds, which picks its place in the
@@ -85,6 +144,11 @@ type VolumeRequest struct {
 	// processes can write to it.
 	FileOwner system.Owner
 	Mode      uint32
+	// Existing is a directory of the pool's that becomes the volume as it
+	// is, data and all, instead of a new one: data an import takes in
+	// place (ImportData.InPlace), such as a share on an adopted pool. The
+	// volume's Path is the directory.
+	Existing string
 }
 
 // VolumePlan is what Allocate answers.

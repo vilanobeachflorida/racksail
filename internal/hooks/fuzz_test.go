@@ -79,7 +79,7 @@ func FuzzMatchPoint(f *testing.F) {
 
 // Transfers come from importers, add-ons among them. Whatever one says,
 // checking it never panics, and the data of a mounted or adopted one that
-// passes is below the source's mounted disks.
+// passes is below where a place of the source's pools is mounted.
 func FuzzImportTransfer(f *testing.F) {
 	f.Add([]byte(`{"item":"share:media","data":"files","method":"adopt","path":"disk1/media"}`))
 	f.Add([]byte(`{"item":"site:a","data":"files","method":"rsync","path":"/home/a","ssh":{"host":"old.example.com","user":"root","hostKey":"SHA256:x","key":"ssh.key"}}`))
@@ -95,8 +95,9 @@ func FuzzImportTransfer(f *testing.F) {
 			}
 		}
 		if tr.Method == TransferMounted || tr.Method == TransferAdopt {
-			p, err := tr.Under("/srv/mig/disks")
-			if err != nil || !strings.HasPrefix(p, "/srv/mig/disks/") {
+			place, _, _ := strings.Cut(tr.Path, "/")
+			p, err := tr.Under(map[string]string{place: "/srv/mig/" + place})
+			if err != nil || p != "/srv/mig/"+place && !strings.HasPrefix(p, "/srv/mig/"+place+"/") {
 				t.Fatalf("Under = %q, %v", p, err)
 			}
 		}

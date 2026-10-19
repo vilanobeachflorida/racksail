@@ -26,7 +26,7 @@ upstream:
       Part of every Racksail server; Racksail manages SFTP users, keys and shell access in its
       configuration.
 capabilities:
-  provides: [files.manager, files.sftp, files.terminal]
+  provides: [files.manager, files.sftp, files.terminal, files.access, accounts.archive]
 hooks:
   - point: system.sshd.config
     description: Patches to the SSH server configuration.

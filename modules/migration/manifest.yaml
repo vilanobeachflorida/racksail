@@ -37,3 +37,4 @@ upstream:
     install: Part of every Racksail server; used to read the old server over SSH.
 capabilities:
   provides: [migration.importers]
+  needs: [core.data]

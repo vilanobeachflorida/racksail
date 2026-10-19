@@ -38,7 +38,7 @@ upstream:
       packages: [unbound]
     install: "When the first zone is created, as the server's local resolver."
 capabilities:
-  provides: [dns.zones, dns.dns01]
+  provides: [dns.zones, dns.dns01, dns.records, monitoring.targets, accounts.archive]
   needs: [network.firewall]
 hooks:
   - point: system.knot.zone
