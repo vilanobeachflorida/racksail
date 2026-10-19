@@ -1,0 +1,115 @@
+package builder
+
+import (
+	"strings"
+	"testing"
+)
+
+// The scripts, the build's unit and mmdebstrap's arguments are rendered
+// without asking the machine, so they are kept as golden files.
+func TestRenderedBuilds(t *testing.T) {
+	cases := []struct {
+		file   string
+		recipe RecipeSpec
+		arch   string
+	}{
+		{"php-8.4.sh", RecipeSpec{Runtime: PHP, Version: "8.4.26", Extensions: []RecipeExtension{
+			{Name: "intl"}, {Name: "gd"}, {Name: "opcache"}, {Name: "redis"}, {Name: "xdebug"}, {Name: "pdo_mysql"},
+		}, Flags: []string{"argon2"}, Ini: map[string]string{"memory_limit": "256M", "upload_max_filesize": "64M"}}, AMD64},
+		{"php-5.4.sh", RecipeSpec{Runtime: PHP, Version: "5.4.45", Extensions: []RecipeExtension{
+			{Name: "mysql"}, {Name: "opcache"}, {Name: "gmp"}, {Name: "mcrypt"}, {Name: "sodium"},
+		}}, AMD64},
+		{"php-8.5.sh", RecipeSpec{Runtime: PHP, Version: "8.5.11", Extensions: []RecipeExtension{{Name: "opcache"}, {Name: "xhprof"}}, Flags: []string{"zts"}}, ARM64},
+		{"node-24.sh", RecipeSpec{Runtime: Node, Version: "24.22.0"}, ARM64},
+		{"python-3.13.sh", RecipeSpec{Runtime: Python, Version: "3.13.16", Flags: []string{"lto", "optimizations"}}, AMD64},
+		{"ruby-3.4.sh", RecipeSpec{Runtime: Ruby, Version: "3.4.11", Flags: []string{"yjit"}}, AMD64},
+	}
+	for _, c := range cases {
+		normalizeRecipe(&c.recipe)
+		p, err := planBuild(c.recipe.Content(), c.arch)
+		if err != nil {
+			t.Fatalf("%s: %v", c.file, err)
+		}
+		golden(t, c.file, []byte(RenderScript(p)))
+		if c.file == "php-8.4.sh" {
+			cmd := BuildCommand(p, 4, 2048, 240)
+			golden(t, "unit-php-8.4.txt", []byte(cmd.Path+"\n"+strings.Join(cmd.Args, "\n")+"\n"))
+		}
+	}
+}
+
+func TestBuildPlans(t *testing.T) {
+	s := RecipeSpec{Runtime: PHP, Version: "8.4.26", Extensions: []RecipeExtension{{Name: "redis"}, {Name: "intl"}, {Name: "opcache"}}}
+	normalizeRecipe(&s)
+	p, err := planBuild(s.Content(), AMD64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Prefix != "/opt/racksail/runtimes/php/8.4.26-"+shortHash(p.Hash) || p.Debian != "bookworm" || !strings.HasPrefix(p.Root, "bookworm-amd64-") {
+		t.Errorf("plan: %+v", p)
+	}
+	if names := strings.Join(p.sourceNames(), " "); names != "pecl-redis php" {
+		t.Errorf("sources: %s", names)
+	}
+	for _, e := range p.Extensions {
+		switch e.Name {
+		case "redis":
+			if e.Module != "redis" || e.Source == "" || e.Zend {
+				t.Errorf("redis: %+v", e)
+			}
+		case "opcache":
+			if e.Module != "opcache" || !e.Zend || len(e.Configure) == 0 {
+				t.Errorf("opcache: %+v", e)
+			}
+		case "intl":
+			if e.Module != "" || len(e.Configure) == 0 {
+				t.Errorf("intl: %+v", e)
+			}
+		}
+	}
+	node, _ := planBuild(RecipeSpec{Runtime: Node, Version: "22.23.3"}.Content(), ARM64)
+	if !node.Binary || len(node.Sources) != 1 || !strings.HasSuffix(node.Sources[0].URL, "-linux-arm64.tar.xz") || node.Sources[0].Format != "tar.xz" || node.Sources[0].Strip != 1 {
+		t.Errorf("node: %+v", node)
+	}
+	if _, err := planBuild(s.Content(), "riscv64"); err == nil {
+		t.Error("a build for riscv64 was planned")
+	}
+	bad := s.Content()
+	bad.Extensions = append(bad.Extensions, RecipeExtension{Name: "nope"})
+	if _, err := planBuild(bad, AMD64); err == nil {
+		t.Error("a recipe with an unknown extension was planned")
+	}
+}
+
+func TestBuildRootsAreNamedByWhatTheyHold(t *testing.T) {
+	deb, _ := Debian("jessie")
+	name := rootName(deb, AMD64)
+	if !strings.HasPrefix(name, "jessie-amd64-") || name != rootName(deb, AMD64) {
+		t.Errorf("root %q", name)
+	}
+	if rootName(deb, ARM64) == name {
+		t.Error("roots of two architectures share a name")
+	}
+	pkgs := rootPackagesFor(deb)
+	for _, want := range []string{"build-essential", "patchelf", "libpng12-dev", "libc-client2007e-dev"} {
+		if !strings.Contains(strings.Join(pkgs, " "), want) {
+			t.Errorf("the jessie root lacks %s", want)
+		}
+	}
+	trixie, _ := Debian("trixie")
+	if strings.Contains(strings.Join(rootPackagesFor(trixie), " "), "c-client") {
+		t.Error("the trixie root names a package trixie doesn't have")
+	}
+	cmd := mmdebstrapCommand(deb, AMD64, "/var/cache/racksail/builder/roots/x")
+	golden(t, "mmdebstrap-jessie.txt", []byte(cmd.Path+"\n"+strings.Join(cmd.Args, "\n")+"\n"))
+}
+
+func TestShellQuoting(t *testing.T) {
+	for in, want := range map[string]string{
+		"--with-gd": "--with-gd", "a b": "'a b'", "it's": `'it'\''s'`, "": "''", "$HOME": "'$HOME'",
+	} {
+		if got := shellQuote(in); got != want {
+			t.Errorf("shellQuote(%q) = %s, want %s", in, got, want)
+		}
+	}
+}

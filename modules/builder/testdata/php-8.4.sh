@@ -1,0 +1,114 @@
+#!/bin/sh
+# Builds PHP 8.4.26 for linux/amd64; recipe 1aa4210709c2eca3f6288662ccfdd38f2662038ad8d8dbf32ee0da0b7714cd74.
+# Written by Racksail's builder; it runs in a Debian bookworm build root without network.
+set -eu
+PREFIX=/opt/racksail/runtimes/php/8.4.26-1aa4210709c2
+SRC=/build/src
+WORK=/build/tmp
+JOBS="${RACKSAIL_JOBS:-2}"
+export LC_ALL=C.UTF-8 HOME="$WORK" TMPDIR="$WORK"
+MULTIARCH="$(gcc -print-multiarch)"
+
+step() { printf '==> %s\n' "$*"; }
+
+step 'Unpacking PHP 8.4.26'
+mkdir -p "$WORK/php"
+cp -R "$SRC/php/." "$WORK/php"/
+mkdir -p /build/tmp/compat/include "/build/tmp/compat/lib/$MULTIARCH"
+for h in gmp.h; do
+	if [ -e "/usr/include/$MULTIARCH/$h" ]; then ln -sf "/usr/include/$MULTIARCH/$h" /build/tmp/compat/include/$h; fi
+done
+for l in libgmp.so; do
+	if [ -e "/usr/lib/$MULTIARCH/$l" ]; then ln -sf "/usr/lib/$MULTIARCH/$l" "/build/tmp/compat/lib/$MULTIARCH/$l"; fi
+done
+cd "$WORK/php"
+step 'Configuring PHP 8.4.26'
+./configure \
+	--prefix="$PREFIX" \
+	--with-config-file-path="$PREFIX/etc" \
+	--with-config-file-scan-dir="$PREFIX/etc/conf.d" \
+	--with-libdir="lib/$MULTIARCH" \
+	--enable-fpm \
+	--disable-cgi \
+	--with-openssl \
+	--with-zlib \
+	--with-password-argon2 \
+	--enable-gd \
+	--with-jpeg \
+	--with-webp \
+	--with-freetype \
+	--with-avif \
+	--enable-intl \
+	--enable-opcache \
+	--with-pdo-mysql=mysqlnd
+step 'Compiling PHP 8.4.26'
+make -j"$JOBS"
+step 'Installing PHP 8.4.26'
+make install
+mkdir -p "$PREFIX/etc/conf.d"
+cp php.ini-production "$PREFIX/etc/php.ini"
+step 'Building redis 6.3.0'
+mkdir -p "$WORK/pecl/redis"
+cp -R "$SRC/pecl-redis/." "$WORK/pecl/redis"/
+cd "$(find "$WORK/pecl/redis" -maxdepth 3 -name config.m4 | awk '{ print length($0), $0 }' | sort -n | head -n 1 | cut -d' ' -f2- | xargs dirname)"
+"$PREFIX/bin/phpize"
+./configure --with-php-config="$PREFIX/bin/php-config"
+make -j"$JOBS"
+make install
+step 'Building xdebug 3.5.3'
+mkdir -p "$WORK/pecl/xdebug"
+cp -R "$SRC/pecl-xdebug/." "$WORK/pecl/xdebug"/
+cd "$(find "$WORK/pecl/xdebug" -maxdepth 3 -name config.m4 | awk '{ print length($0), $0 }' | sort -n | head -n 1 | cut -d' ' -f2- | xargs dirname)"
+"$PREFIX/bin/phpize"
+./configure --with-php-config="$PREFIX/bin/php-config"
+make -j"$JOBS"
+make install
+step 'Writing the ini files'
+cat > "$PREFIX/etc/conf.d/10-extensions.ini" <<'EOF'
+; The extensions this build loads.
+zend_extension=opcache.so
+zend_extension=xdebug.so
+extension=redis.so
+EOF
+cat > "$PREFIX/etc/conf.d/90-defaults.ini" <<'EOF'
+; Defaults the recipe sets.
+memory_limit = "256M"
+upload_max_filesize = "64M"
+EOF
+step 'Bundling the libraries'
+LIBS="$PREFIX/lib/racksail"
+mkdir -p "$LIBS"
+is_glibc() {
+	case "$1" in
+	ld-linux-x86-64.so.*|ld-linux-aarch64.so.*|libc.so.*|libm.so.*|libpthread.so.*|libdl.so.*|librt.so.*|libresolv.so.*|libutil.so.*|libcrypt.so.*|libnsl.so.*|libanl.so.*|libmvec.so.*|libBrokenLocale.so.*|libnss_*.so.*|linux-vdso.so.*) return 0 ;;
+	esac
+	return 1
+}
+find "$PREFIX" -type f ! -path "$LIBS/*" > "$WORK/files"
+while read -r f; do
+	file -b "$f" | grep -q '^ELF' || continue
+	ldd "$f" 2>/dev/null | awk '$2 == "=>" && $3 ~ /^\// { print $3 }' | while read -r lib; do
+		name="$(basename "$lib")"
+		is_glibc "$name" && continue
+		[ -e "$LIBS/$name" ] || cp -L "$lib" "$LIBS/$name"
+	done
+	echo "$f" >> "$WORK/elves"
+done < "$WORK/files"
+touch "$WORK/elves"
+chmod u+w "$LIBS"/* 2>/dev/null || true
+for lib in "$LIBS"/*; do
+	[ -e "$lib" ] || continue
+	patchelf --set-rpath '$ORIGIN' "$lib"
+done
+while read -r f; do
+	rel="$(realpath --relative-to="$(dirname "$f")" "$LIBS")"
+	chmod u+w "$f"
+	patchelf --set-rpath "\$ORIGIN/$rel" "$f"
+done < "$WORK/elves"
+step 'Checking the build'
+"$PREFIX/bin/php" -v
+"$PREFIX/bin/php" -m > "$WORK/modules"
+for m in gd intl 'Zend OPcache' pdo_mysql redis xdebug; do
+	grep -qix "$m" "$WORK/modules" || { echo "The build doesn't load $m." >&2; exit 1; }
+done
+step 'Done'

@@ -11,14 +11,19 @@ profiles: []
 hardware:
   arch: [amd64, arm64]
   minMemoryMB: 1024
-  notes: Builds run at low priority in capped sandboxes.
+  notes: >-
+    Builds compiled on the server run at idle priority, without network, in capped sandboxes; 2 GB of
+    memory is enough for most, and the limit is a setting of the build cache.
 cost:
   idleMemoryMB: 5
   activeMemoryMB: 300
   diskMB: 2000
   notes: >-
-    Memory is used only during builds; build roots and the build cache take the disk, and unused
-    builds are cleaned up.
+    Memory is used only while a build compiles. Build roots take about 1.5 GB each and builds 50 to
+    300 MB; builds and roots nothing uses are removed after the days the build cache keeps them.
+services:
+  - unit: "racksail-build-*.service"
+    description: Compiles a recipe in its build root; it runs only while a build does.
 upstream:
   - id: mmdebstrap
     name: mmdebstrap
@@ -27,18 +32,83 @@ upstream:
     source:
       type: debian
       packages: [mmdebstrap]
-    install: When the first custom build needs a build root.
-  - id: build-tools
-    name: Build tools
-    license: GPL-3.0-or-later
+    install: When the first recipe has to be compiled on the server and needs a build root.
+  - id: build-roots
+    name: Debian build roots
+    license: GPL-2.0-or-later
     homepage: https://snapshot.debian.org/
     source:
       type: debian
-      packages: [build-essential]
       repository: https://snapshot.debian.org/
-      verification: "Debian archive signatures of the snapshot's era."
+      verification: >-
+        apt checks the Release files of each snapshot against Debian's archive keys, the removed ones
+        included for releases that have gone from the mirrors.
     install: >-
-      Inside each build root, from snapshot.debian.org for the era of the runtime being built; never
-      on the host.
+      One per Debian release and architecture, the first time a recipe of that release's years is compiled,
+      made with mmdebstrap from snapshot.debian.org as it was on a fixed day; never installed on the host.
+    downloadMB: 350
+    diskMB: 1500
+  - id: prebuilt
+    name: Prebuilt runtime bundles
+    license: PHP-3.01 AND MIT AND PSF-2.0 AND (Ruby OR BSD-2-Clause)
+    homepage: https://github.com/vilanobeachflorida/racksail/pkgs/container/racksail%2Fruntimes
+    source:
+      type: racksail-build
+      url: https://ghcr.io/v2/vilanobeachflorida/racksail/runtimes
+      verification: >-
+        Each bundle is signed keyless with Sigstore by the builds workflow of Racksail's repository, which
+        the agent checks against the trusted root the binary pins before it unpacks anything.
+    install: When a recipe the registry has a build of is used, instead of compiling it.
+    downloadMB: 60
+    diskMB: 150
+  - id: php
+    name: PHP sources
+    license: PHP-3.01
+    homepage: https://www.php.net/
+    source:
+      type: vendor-archive
+      url: https://www.php.net/distributions/
+      verification: SHA-256 checksums php.net publishes, pinned in the builder's tables for every release from 5.4 to 8.5.
+    install: When a PHP recipe is compiled on the server.
+    downloadMB: 13
+  - id: pecl
+    name: PECL extensions
+    license: PHP-3.01
+    homepage: https://pecl.php.net/
+    source:
+      type: vendor-archive
+      url: https://pecl.php.net/get/
+      verification: SHA-256 checksums of each release, pinned in the builder's tables.
+    install: When a PHP recipe with an extension from PECL is compiled on the server.
+  - id: nodejs
+    name: Node.js
+    license: MIT
+    homepage: https://nodejs.org/
+    source:
+      type: vendor-archive
+      url: https://nodejs.org/dist/
+      verification: SHA-256 checksums from each release's SHASUMS256.txt, signed by the Node.js release keys, pinned in the builder's tables.
+    install: When a Node.js recipe is built; the project's own binaries are unpacked into the bundle.
+    downloadMB: 32
+  - id: python
+    name: Python sources
+    license: PSF-2.0
+    homepage: https://www.python.org/
+    source:
+      type: vendor-archive
+      url: https://www.python.org/ftp/python/
+      verification: SHA-256 checksums pinned in the builder's tables.
+    install: When a Python recipe is compiled on the server.
+    downloadMB: 24
+  - id: ruby
+    name: Ruby sources
+    license: Ruby OR BSD-2-Clause
+    homepage: https://www.ruby-lang.org/
+    source:
+      type: vendor-archive
+      url: https://cache.ruby-lang.org/pub/ruby/
+      verification: SHA-256 checksums from the release index of cache.ruby-lang.org, pinned in the builder's tables.
+    install: When a Ruby recipe is compiled on the server.
+    downloadMB: 23
 capabilities:
-  provides: [builder.runtimes]
+  provides: [builder.runtimes, monitoring.targets]
