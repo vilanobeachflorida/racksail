@@ -1,7 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { ArrowLeft, FileUp } from "lucide-react";
-import { type ChangeEvent, type FormEvent, useId, useMemo, useState } from "react";
+import { type ChangeEvent, type FormEvent, useId, useMemo, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
 import {
@@ -108,6 +108,7 @@ function SourceStep({
   const intl = useIntl();
   const connections = useConnections();
   const formId = useId();
+  const upload = useRef<HTMLInputElement>(null);
   const [tried, setTried] = useState(false);
   const nameError =
     tried && !target && !validZoneName(values.name)
@@ -228,17 +229,18 @@ function SourceStep({
                 />
               </Field>
               <div>
-                <Button variant="outline" size="sm" asChild>
-                  <label htmlFor={`${formId}-upload`} className="cursor-pointer">
-                    <FileUp aria-hidden="true" />
-                    {intl.formatMessage(m("dns.import.upload"))}
-                  </label>
+                {/* The button opens the file input, which stays out of sight and out of the tab order. */}
+                <Button variant="outline" size="sm" onClick={() => upload.current?.click()}>
+                  <FileUp aria-hidden="true" />
+                  {intl.formatMessage(m("dns.import.upload"))}
                 </Button>
                 <input
-                  id={`${formId}-upload`}
+                  ref={upload}
                   type="file"
                   accept=".zone,.db,.txt,text/plain"
-                  className="sr-only"
+                  className="hidden"
+                  tabIndex={-1}
+                  aria-hidden="true"
                   onChange={(e) => void readFile(e)}
                 />
               </div>

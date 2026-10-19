@@ -405,3 +405,66 @@ describe("a zone's other tabs", () => {
     expect(sent.find((s) => s.path.endsWith("/propagation"))?.search).toBe("?name=%40&type=A");
   });
 });
+
+describe("importing a zone", () => {
+  it("reads an uploaded zone file, shows what it read and imports what was chosen", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel({
+      "POST /api/v1/dns/import/preview": () =>
+        json({
+          zone: {
+            name: "example.net",
+            ttl: 3600,
+            records: [
+              { name: "@", type: "A", value: "203.0.113.20" },
+              { name: "www", type: "CNAME", value: "example.net" },
+            ],
+            skipped: [
+              { name: "old.example.net", type: "HINFO", reason: "zones here don't hold it" },
+            ],
+          },
+          findings: [],
+        }),
+      "POST /api/v1/dns/zones/import": () =>
+        json(changeSet({ id: "chg_import", title: "Import example.net" })),
+    });
+    render("/dns/import", api);
+    await user.type(await screen.findByRole("textbox", { name: /Domain/ }), "example.net");
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+    expect(input).not.toBeNull();
+    const file = new File(
+      ["@ 3600 IN A 203.0.113.20\nwww 3600 IN CNAME example.net.\n"],
+      "example.net.zone",
+      {
+        type: "text/plain",
+      },
+    );
+    await user.click(screen.getByRole("button", { name: "Upload a zone file" }));
+    await user.upload(input as HTMLInputElement, file);
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: /Zone file/ })).toHaveValue(
+        "@ 3600 IN A 203.0.113.20\nwww 3600 IN CNAME example.net.\n",
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "Read the records" }));
+    expect(await screen.findByText("2 records read for example.net")).toBeInTheDocument();
+    expect(screen.getByText("1 record left out")).toBeInTheDocument();
+    const preview = sent.find((s) => s.path === "/api/v1/dns/import/preview");
+    expect(preview?.body).toMatchObject({
+      name: "example.net",
+      source: "file",
+      scope: { level: "server" },
+    });
+
+    await user.click(screen.getByRole("checkbox", { name: /www CNAME/ }));
+    await user.click(screen.getByRole("button", { name: "Preview importing 1 record" }));
+    await waitFor(() => expect(sent.some((s) => s.path === "/api/v1/dns/zones/import")).toBe(true));
+    const request = sent.find((s) => s.path === "/api/v1/dns/zones/import");
+    expect(request?.search).toBe("?dryRun=true");
+    expect(request?.body).toMatchObject({
+      name: "example.net",
+      source: "file",
+      records: [{ name: "@", type: "A", value: "203.0.113.20" }],
+    });
+  });
+});
