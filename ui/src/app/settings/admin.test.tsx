@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { shellMessages } from "@/lib/i18n";
-import { axeViolations } from "@/test/axe";
+import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 
 afterEach(() => {
@@ -46,7 +46,9 @@ const manifest = (id: string, extra: Record<string, unknown> = {}) => ({
 });
 
 describe("the modules page", () => {
-  it("lists modules and previews turning one on before applying it", async () => {
+  it("lists modules and previews turning one on before applying it", {
+    timeout: axeTimeout(1),
+  }, async () => {
     const user = userEvent.setup();
     const calls: string[] = [];
     const api = fakeApi({
@@ -364,7 +366,9 @@ describe("the rules page", () => {
     expect(sent).toBeUndefined();
   });
 
-  it("lists hooks and points, switches a hook back on and turns safe mode on and off", async () => {
+  it("lists hooks and points, switches a hook back on and turns safe mode on and off", {
+    timeout: axeTimeout(1),
+  }, async () => {
     const user = userEvent.setup();
     let breakerOff = true;
     let enabled: unknown;
@@ -906,7 +910,12 @@ describe("the notifications page, live", () => {
     expect(screen.getByRole("textbox", { name: "Server" })).toHaveValue("relay.example.net");
   });
 
-  it("reads the delivery log again as events arrive and waiting deliveries come due", async () => {
+  // The log reads again in real time, a second after a delivery is due and
+  // two after the timeline moves, which with the waits for both takes more
+  // than Vitest's usual five seconds on a slow runner.
+  it("reads the delivery log again as events arrive and waiting deliveries come due", {
+    timeout: 15_000,
+  }, async () => {
     const { live, sources } = fakeLive();
     const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
     const delivery = (id: string, title: string, state: string, extra = {}) => ({

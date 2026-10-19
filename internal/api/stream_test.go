@@ -156,19 +156,24 @@ func TestResourceStreamResync(t *testing.T) {
 	}
 	w := st.Watch(store.WatchFilter{}, 2)
 	defer w.Close()
-	gate := make(chan struct{})
+	gate, stuck := make(chan struct{}), make(chan struct{})
 	got := make(chan string, 64)
 	first := true
 	go followResources(ctx, w, func(store.Notice) bool { return true }, func(event, id string, data any) error {
 		if first {
 			first = false
+			close(stuck)
 			<-gate
 		}
 		got <- event
 		return nil
 	})
 	create()
-	time.Sleep(20 * time.Millisecond)
+	select {
+	case <-stuck:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stream never sent the first notice")
+	}
 	// The stream is stuck on the first notice; two fit in the buffer and
 	// the rest are lost.
 	for range 5 {

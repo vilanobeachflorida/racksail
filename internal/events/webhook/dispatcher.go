@@ -199,10 +199,8 @@ func (d *Dispatcher) signal() {
 
 // Run delivers events until ctx is done. It starts where it left off: a
 // dispatcher that never ran before starts with the events published from
-// now on.
+// now on. Check passes once it knows where it starts.
 func (d *Dispatcher) Run(ctx context.Context) {
-	d.running.Store(true)
-	defer d.running.Store(false)
 	sub := d.opts.Log.Subscribe(events.Filter{}, 256)
 	defer sub.Close()
 	if _, ok, err := d.storage.cursor(ctx); err == nil && !ok {
@@ -214,6 +212,8 @@ func (d *Dispatcher) Run(ctx context.Context) {
 			d.opts.Logger.Error("starting the webhook dispatcher", "error", err)
 		}
 	}
+	d.running.Store(true)
+	defer d.running.Store(false)
 	prune := time.NewTicker(time.Hour)
 	defer prune.Stop()
 	for {

@@ -7,7 +7,7 @@ import { ApiError } from "@/lib/api/client";
 import type { TimelineEvent } from "@/lib/events";
 import { shellMessages } from "@/lib/i18n";
 import type { AssistantPanelProps, ModuleUI } from "@/modules/types";
-import { axeViolations } from "@/test/axe";
+import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 import { dockQuery } from "./shell-state";
 
@@ -171,9 +171,9 @@ describe("keyboard shortcuts", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeInTheDocument();
 
     await user.keyboard("{Control>}{Shift>}n{/Shift}{/Control}");
-    // The shell moves focus to the new page's heading a moment after
-    // navigating; typing before then could lose the keys to the heading.
     const heading = await screen.findByRole("heading", { name: "All sites" });
+    // The page has settled once focus has moved to it; typing sooner is for
+    // the tests of going to another page.
     await waitFor(() => expect(heading).toHaveFocus());
     const field = screen.getByRole("textbox", { name: "Site name" });
     await user.type(field, "gs");
@@ -202,6 +202,55 @@ describe("keyboard shortcuts", () => {
     await user.keyboard("{Control>}j{/Control}");
     const jobs = await screen.findByRole("dialog", { name: "Jobs" });
     expect(await within(jobs).findByText("No jobs yet")).toBeInTheDocument();
+  });
+});
+
+describe("going to another page", () => {
+  // A page that puts focus in its first field itself, as a form may.
+  const forms: ModuleUI = {
+    ...web,
+    routes: [
+      {
+        path: "/sites/new",
+        title: { id: "web.newSite" },
+        screen: async () => ({
+          default: () => (
+            <div>
+              <h1>New site</h1>
+              <label>
+                Site name
+                <input ref={(input) => input?.focus()} />
+              </label>
+            </div>
+          ),
+        }),
+      },
+    ],
+  };
+
+  it("moves focus to the new page's heading and announces it", async () => {
+    const user = userEvent.setup();
+    await shell();
+    await user.keyboard("gs");
+    const heading = await screen.findByRole("heading", { level: 1, name: "Settings" });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(screen.getByText("Settings · Racksail")).toHaveAttribute("aria-live", "polite");
+  });
+
+  it("leaves focus where the page put it, so nothing typed there is lost", async () => {
+    const user = userEvent.setup();
+    const { router } = await shell({ modules: [forms] });
+    await act(() => router.navigate({ to: "/web/sites/new" }));
+    const field = await screen.findByRole("textbox", { name: "Site name" });
+    // The page is announced once the shell would have moved focus.
+    expect(await screen.findByText("Create a site · Racksail")).toHaveAttribute(
+      "aria-live",
+      "polite",
+    );
+    expect(field).toHaveFocus();
+    await user.keyboard("gs");
+    expect(field).toHaveValue("gs");
+    expect(screen.getByRole("heading", { level: 1, name: "New site" })).toBeInTheDocument();
   });
 });
 
@@ -560,14 +609,16 @@ describe("appearance settings", () => {
 });
 
 describe("the shell's accessibility", () => {
-  it("has no problems axe can find on the home screen, with the dock open", async () => {
+  it("has no problems axe can find on the home screen, with the dock open", {
+    timeout: axeTimeout(1),
+  }, async () => {
     matchMediaQueries(...desktop);
     await shell({ modules: [web, ai] });
     await screen.findByRole("heading", { name: "How can I help?" });
     expect(await axeViolations(document, { page: true })).toEqual([]);
   });
 
-  it("has none in the command bar or the shortcut help", async () => {
+  it("has none in the command bar or the shortcut help", { timeout: axeTimeout(2) }, async () => {
     const user = userEvent.setup();
     await shell();
     await user.keyboard("{Control>}k{/Control}");
@@ -579,7 +630,7 @@ describe("the shell's accessibility", () => {
     expect(await axeViolations()).toEqual([]);
   });
 
-  it("has none on the settings and appearance pages", async () => {
+  it("has none on the settings and appearance pages", { timeout: axeTimeout(2) }, async () => {
     const { router } = await shell({ path: "/settings" });
     expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
     expect(await axeViolations(document, { page: true })).toEqual([]);

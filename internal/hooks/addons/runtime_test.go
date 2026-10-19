@@ -428,6 +428,9 @@ func newEnv(t *testing.T) *env {
 		}
 	}
 	go runner.Run(ctx, time.Hour)
+	// Its first pass queues what the store holds as it starts, which
+	// shouldn't take what a test creates next too.
+	waitFor(t, "the reconcile queue made its first pass", func() bool { return runner.Stats().Resyncs > 0 })
 	fake := &fakeAddon{}
 	fake.serve(t, filepath.Join(dir, "site-guard.sock"))
 	e.engine, e.queue, e.registry, e.runtime, e.runner, e.machine, e.agent, e.bus, e.dir, e.fake = engine, queue, reg, rt, runner, m, ag, bus, dir, fake

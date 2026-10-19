@@ -63,6 +63,7 @@ func (r *Runner) sweep(ctx context.Context) {
 			r.log().Warn("the resync couldn't list every resource; it tries again at the next pass", "error", err)
 		}
 	}
+	r.stats.resyncs.Add(1)
 }
 
 // work reconciles queued resources as they come due.

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { ChangeSet } from "@/lib/changes";
 import { shellMessages } from "@/lib/i18n";
-import { axeViolations } from "@/test/axe";
+import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 import {
   accountKind,
@@ -166,7 +166,9 @@ const removal = changeSet({
 });
 
 describe("a kind's list", () => {
-  it("shows the columns the kind's hints name, with links, badges and states", async () => {
+  it("shows the columns the kind's hints name, with links, badges and states", {
+    timeout: axeTimeout(1),
+  }, async () => {
     render("/core/webhooks");
     expect(await screen.findByRole("heading", { level: 1, name: "Webhooks" })).toBeInTheDocument();
     const table = await screen.findByRole("table", { name: "Webhooks" });
@@ -352,7 +354,9 @@ describe("a kind's list", () => {
 });
 
 describe("a resource's page", () => {
-  it("shows its settings, state, conditions, history and actions", async () => {
+  it("shows its settings, state, conditions, history and actions", {
+    timeout: axeTimeout(1),
+  }, async () => {
     const user = userEvent.setup();
     render("/core/webhooks/whk_01jq0000000000000000000001");
     expect(
@@ -888,6 +892,72 @@ describe("resources that belong to accounts", () => {
     expect(new Set(marks)).toEqual(new Set(["required"]));
   });
 
+  it("show once the accounts have loaded, so no field changes under someone typing", async () => {
+    const user = userEvent.setup();
+    let answer: () => void = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const { api, sent } = accountsPanel({
+      "GET /api/v1/core/accounts": async () => {
+        await answered;
+        return json({ items: accounts });
+      },
+    });
+    render("/web/sites/new", api);
+    await screen.findByRole("heading", { level: 1, name: "New site" });
+    await waitFor(() =>
+      expect(sent.some((s) => s.method === "GET" && s.path === "/api/v1/core/accounts")).toBe(true),
+    );
+    // The databases and the schema have loaded by now; the accounts haven't.
+    await waitFor(() =>
+      expect(sent.some((s) => s.path === "/api/v1/databases/databases")).toBe(true),
+    );
+    expect(screen.queryByRole("textbox", { name: /Account/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: /Domain/ })).not.toBeInTheDocument();
+    answer();
+    const owner = await screen.findByRole("combobox", { name: /Account/ });
+    const domain = screen.getByRole("textbox", { name: /Domain/ });
+    await user.type(domain, "shop.example.com");
+    await user.click(owner);
+    await user.click(await screen.findByRole("option", { name: "Shop" }));
+    expect(screen.getByRole("textbox", { name: /Domain/ })).toBe(domain);
+    expect(domain).toHaveValue("shop.example.com");
+  });
+
+  it("keep taking IDs as text when the lists load only after the form showed", async () => {
+    const user = userEvent.setup();
+    let refuse = true;
+    const listing = (items: unknown[]) => () =>
+      refuse ? refusal(403, "core.forbidden") : json({ items });
+    const { api } = accountsPanel({
+      "GET /api/v1/core/accounts": listing(accounts),
+      "GET /api/v1/databases/databases": listing([database]),
+    });
+    const { queryClient } = render("/web/sites/new", api);
+    const owner = await screen.findByRole("textbox", { name: /Account/ });
+    const db = screen.getByRole("textbox", { name: /Database/ });
+    await user.type(owner, "acct_01jq");
+    await user.type(db, "db_01jq");
+    // The lists load when they're fetched again, such as when the window
+    // gets focus back.
+    refuse = false;
+    await act(() => queryClient.refetchQueries({ queryKey: ["resources"] }));
+    expect(queryClient.getQueryData(["resources", "core.account", "owners"])).toEqual({
+      items: accounts,
+    });
+    expect(queryClient.getQueryData(["resources", "databases.database", "choices"])).toEqual({
+      items: [database],
+    });
+    await user.type(owner, "0000000000000000000001");
+    await user.type(db, "0000000000000000000001");
+    expect(screen.getByRole("textbox", { name: /Account/ })).toBe(owner);
+    expect(screen.getByRole("textbox", { name: /Database/ })).toBe(db);
+    expect(owner).toHaveValue("acct_01jq0000000000000000000001");
+    expect(db).toHaveValue("db_01jq0000000000000000000001");
+    expect(screen.queryByRole("combobox", { name: /Account|Database/ })).not.toBeInTheDocument();
+  });
+
   it("say what's wrong with the owner the panel was given", async () => {
     const user = userEvent.setup();
     const { api } = accountsPanel({
@@ -1007,7 +1077,9 @@ describe("kinds add-ons add", () => {
     expect(within(card).queryByRole("button", { name: "New guard rule" })).not.toBeInTheDocument();
   });
 
-  it("list their resources from the path the kind's description gives", async () => {
+  it("list their resources from the path the kind's description gives", {
+    timeout: axeTimeout(1),
+  }, async () => {
     const { api, sent } = withRules();
     render("/guard/rules", api);
     expect(await screen.findByRole("heading", { level: 1, name: "Rules" })).toBeInTheDocument();

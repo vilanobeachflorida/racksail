@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { Job } from "@/lib/changes";
 import { shellMessages } from "@/lib/i18n";
-import { axeViolations } from "@/test/axe";
+import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 import { webhookKind } from "@/test/resources";
 
@@ -73,7 +73,9 @@ function panel(extra: Record<string, (request: Request) => Response> = {}) {
 }
 
 describe("the jobs screens", () => {
-  it("list every job with its state, and run failed ones again", async () => {
+  it("list every job with its state, and run failed ones again", {
+    timeout: axeTimeout(1),
+  }, async () => {
     const user = userEvent.setup();
     const { api, sent } = panel();
     renderShell({ modules: [], messages: shellMessages, path: "/jobs", api });

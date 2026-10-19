@@ -5,7 +5,7 @@ import screenMessages from "@/app/screens/messages/en.json";
 import { builtinTheme } from "@/design/theme/spec";
 import type { PanelSession } from "@/lib/api/session";
 import { shellMessages } from "@/lib/i18n";
-import { axeViolations } from "@/test/axe";
+import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, json, renderWithProviders } from "@/test/render";
 import { changeSet } from "@/test/resources";
 import { SessionProvider } from "../identity/session";
@@ -84,7 +84,9 @@ function render(who: PanelSession, existing: ReturnType<typeof resource> | null 
 }
 
 describe("the theme the panel applies", () => {
-  it("is set by admins for the server from an uploaded package, after a preview", async () => {
+  it("is set by admins for the server from an uploaded package, after a preview", {
+    timeout: axeTimeout(1),
+  }, async () => {
     const user = userEvent.setup();
     const { container, sent } = render(session({ level: "server" }));
     const card = await screen.findByRole("region", { name: "The server's theme" });

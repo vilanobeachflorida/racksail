@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { shellMessages } from "@/lib/i18n";
-import { axeViolations } from "@/test/axe";
+import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, json, renderShell } from "@/test/render";
 import { webhookKind } from "@/test/resources";
 
@@ -37,7 +37,9 @@ function panel() {
 }
 
 describe("the search screen", () => {
-  it("finds resources of every kind, grouped by kind, with the text in the address", async () => {
+  it("finds resources of every kind, grouped by kind, with the text in the address", {
+    timeout: axeTimeout(1),
+  }, async () => {
     const user = userEvent.setup();
     const { api, asked } = panel();
     const { router } = renderShell({ modules: [], messages: shellMessages, path: "/search", api });

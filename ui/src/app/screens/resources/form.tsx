@@ -1,7 +1,7 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Plus, RefreshCw, Trash2 } from "lucide-react";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { usePageTitle } from "@/app/page-title";
 import { DiffRow } from "@/design/components/change-preview";
@@ -172,31 +172,50 @@ function ownsItself(kind: Kind, kinds: readonly Kind[]): boolean {
   return kind.scope !== "server" && ownerKind(kinds, kind.scope)?.name === kind.name;
 }
 
-/** Who a new resource belongs to: an account or a reseller, chosen from those the person can see. */
-function OwnerField({
-  kind,
-  kinds,
-  value,
-  onChange,
-  error,
-}: {
-  kind: Kind;
-  kinds: readonly Kind[];
-  value: string;
-  onChange: (id: string) => void;
-  error: string | undefined;
-}) {
-  const intl = useIntl();
+/**
+ * Those a new resource can belong to, loaded with the rest of what the
+ * form needs before it shows.
+ */
+function useOwners(kind: Kind, kinds: readonly Kind[], asked: boolean) {
   const api = useApi();
   const owners = ownerKind(kinds, kind.scope);
   const list = useQuery({
     queryKey: ["resources", owners?.name ?? "", "owners"],
     queryFn: () => listResources(api, owners as Kind, { limit: 1000 }),
-    enabled: owners !== undefined,
+    enabled: asked && owners !== undefined,
   });
+  return {
+    kind: owners,
+    items: list.data?.items,
+    pending: asked && owners !== undefined && list.isPending,
+  };
+}
+
+/** Who a new resource belongs to: an account or a reseller, chosen from those the person can see. */
+function OwnerField({
+  kind,
+  owners,
+  choices,
+  value,
+  onChange,
+  error,
+}: {
+  kind: Kind;
+  /** The kind whose resources own this one's, when there is one. */
+  owners: Kind | undefined;
+  /** The owners the person can see, unless they couldn't be listed. */
+  choices: readonly Resource[] | undefined;
+  value: string;
+  onChange: (id: string) => void;
+  error: string | undefined;
+}) {
+  const intl = useIntl();
+  // Settled as the form shows, so owners that load or go away later never
+  // swap the field for another under someone typing an ID.
+  const [listed] = useState(() => owners !== undefined && (choices?.length ?? 0) > 0);
   const label = intl.formatMessage(m.owner, { level: kind.scope });
   const help = intl.formatMessage(m.ownerHelp, { level: kind.scope });
-  if (owners && list?.data && list.data.items.length > 0) {
+  if (listed && owners) {
     return (
       <Field
         label={label}
@@ -211,7 +230,7 @@ function OwnerField({
               <SelectValue placeholder={intl.formatMessage(m.choose)} />
             </SelectTrigger>
             <SelectContent>
-              {list.data.items.map((r) => (
+              {(choices ?? []).map((r) => (
                 <SelectItem key={r.id} value={r.id}>
                   {resourceTitle(owners, r)}
                 </SelectItem>
@@ -276,7 +295,9 @@ function placeProblems(error: unknown): {
 /**
  * Choices for fields that name other resources of a kind their hints name,
  * loaded before the form shows. A field whose kind isn't known, or whose
- * resources the person can't list, takes the ID as text instead.
+ * resources the person can't list, takes the ID as text instead, for as
+ * long as the form is open: a list that loads later doesn't swap the field
+ * for another under someone typing.
  */
 function useResourceChoices(kind: Kind, kinds: readonly Kind[]) {
   const api = useApi();
@@ -300,10 +321,15 @@ function useResourceChoices(kind: Kind, kinds: readonly Kind[]) {
     })),
   });
   const pending = lists.some((l) => l.isPending);
+  // The kinds whose lists had loaded once all of them had answered.
+  const listed = useRef<ReadonlySet<string> | null>(null);
+  if (!pending && listed.current === null) {
+    listed.current = new Set(targets.filter((_, i) => lists[i]?.data).map((t) => t.name));
+  }
   const choices = (field: FieldNode) => {
     const i = targets.findIndex((t) => t.name === field.hint.kind);
     const target = targets[i];
-    const items = lists[i]?.data?.items;
+    const items = target && listed.current?.has(target.name) ? lists[i]?.data?.items : undefined;
     return target && items
       ? items.map((r) => ({ value: r.id, label: resourceTitle(target, r) }))
       : undefined;
@@ -410,6 +436,8 @@ function ResourceForm({
   const hints = useMemo(() => formHints(kind), [kind]);
   const [resource] = useState(latest);
   const self = !resource && ownsItself(kind, kinds);
+  const asksOwner = !resource && kind.scope !== "server" && !self;
+  const owners = useOwners(kind, kinds, asksOwner);
   const [newID] = useState(() => (self ? newResourceID(kind.prefix) : ""));
   const [owner, setOwner] = useState("");
   const [rows, setRows] = useState<LabelRow[]>(() => rowsOf(resource?.labels));
@@ -439,7 +467,7 @@ function ResourceForm({
     }
   }, [conflict, queryClient, kind.name]);
   const schema = schemas.data?.spec as JSONSchema | undefined;
-  if (schemas.isPending || choices.pending || !schema) {
+  if (schemas.isPending || choices.pending || owners.pending || !schema) {
     return <Skeleton className="h-64 w-full" />;
   }
   // Someone else changed it, as the live resource or a refusal says. The
@@ -529,10 +557,11 @@ function ResourceForm({
           {errorMessage(intl, error)}
         </Alert>
       ) : null}
-      {!resource && kind.scope !== "server" && !self ? (
+      {asksOwner ? (
         <OwnerField
           kind={kind}
-          kinds={kinds}
+          owners={owners.kind}
+          choices={owners.items}
           value={owner}
           onChange={setOwner}
           error={problems?.owner}

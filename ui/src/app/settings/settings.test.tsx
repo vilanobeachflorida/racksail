@@ -5,7 +5,7 @@ import screenMessages from "@/app/screens/messages/en.json";
 import { builtinTheme, themeSpec } from "@/design/theme/spec";
 import { themeToJSON } from "@/design/theme/validate";
 import { shellMessages } from "@/lib/i18n";
-import { axeViolations } from "@/test/axe";
+import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, json, renderShell } from "@/test/render";
 
 afterEach(() => {
@@ -338,7 +338,7 @@ describe("the theme editor", () => {
     }
   });
 
-  it("has no problems axe can find", async () => {
+  it("has no problems axe can find", { timeout: axeTimeout(5) }, async () => {
     const user = userEvent.setup();
     await editor();
     expect(await axeViolations(document, { page: true })).toEqual([]);
