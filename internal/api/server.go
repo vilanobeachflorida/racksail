@@ -31,6 +31,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
 )
 
@@ -121,6 +122,9 @@ type Options struct {
 	// Answers keeps the answers of keyed requests that don't go through the
 	// change pipeline; in memory when nil.
 	Answers Answers
+	// Themes keeps the files of the themes' packages; without it, packages
+	// can't be uploaded and themes' files aren't served.
+	Themes *themes.Service
 	// UI serves everything outside /api.
 	UI  http.Handler
 	Log *slog.Logger
@@ -238,6 +242,7 @@ func New(opts Options) *Server {
 	s.registerSearch()
 	s.registerInbox()
 	s.registerMetrics()
+	s.registerThemes()
 	if opts.Modules != nil {
 		for _, m := range opts.Modules.All() {
 			if p, ok := m.(modules.APIProvider); ok {

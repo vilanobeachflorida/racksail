@@ -33,6 +33,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
 	"github.com/vilanobeachflorida/racksail/internal/webui"
 )
@@ -55,6 +56,8 @@ type core struct {
 	// answers keeps what keyed requests outside the change pipeline
 	// answered, so a retry gets the first answer.
 	answers api.Answers
+	// themes keeps the files of the themes' packages.
+	themes *themes.Service
 	// identity signs people in; owners says whose each account is.
 	identity *identity.Service
 	owners   *account.Ownership
@@ -273,7 +276,12 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	if err := recs.Register(updater.Reconciler()); err != nil {
 		return nil, err
 	}
-	for _, h := range slices.Concat(manager.Hooks(), addonRuntime.Hooks(), notifier.Hooks(), recipeEngine.Hooks()) {
+	themeFiles, err := themes.NewSQLFiles(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	looks := themes.New(themes.Options{Files: themeFiles, Store: st, Log: log})
+	for _, h := range slices.Concat(manager.Hooks(), addonRuntime.Hooks(), notifier.Hooks(), recipeEngine.Hooks(), looks.Hooks()) {
 		if err := hookReg.Register(h); err != nil {
 			return nil, err
 		}
@@ -327,7 +335,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	}
 	c = &core{
 		log: log, agent: agentClient, modules: reg, manager: manager, services: svc, db: db, timeline: timeline, webhooks: dispatcher,
-		queue: queue, runner: runner, inbox: attention, answers: answers, identity: ids, owners: ownership, cancel: cancel,
+		queue: queue, runner: runner, inbox: attention, answers: answers, themes: looks, identity: ids, owners: ownership, cancel: cancel,
 	}
 	// These are what a new release must have working to confirm itself.
 	coreHealth = []api.HealthCheck{
@@ -375,6 +383,9 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	// The sign-in policy follows its resource, and expired sessions go.
 	c.work.Go(func() { ids.Run(ctx) })
 	c.work.Go(func() { attention.Run(ctx, time.Minute) })
+	// The files of themes' packages stay while a theme uses them, and a
+	// while after.
+	c.work.Go(func() { looks.Run(ctx) })
 	// Modules become active as resources start to use them.
 	c.work.Go(func() { manager.Run(ctx) })
 	// Add-ons are watched for safe mode and crash loops, and reach the
@@ -502,7 +513,7 @@ func (c *core) apiServer(authn auth.Authenticator, dev bool) (*api.Server, error
 		Auth: authn, Dev: dev, Modules: c.modules, Services: c.services, Timeline: c.timeline, Webhooks: c.webhooks,
 		Identity: c.identity, Accounts: c.owners, ModuleStates: states,
 		Inbox: c.inbox, Health: c.health, AllowFrom: allow, RateLimit: api.RateLimit{PerActor: cfg.API.RateLimit, PerAddress: cfg.API.AnonymousRateLimit},
-		Metrics: c.metrics, Answers: c.answers, UI: webui.Handler(assets), Log: c.log,
+		Metrics: c.metrics, Answers: c.answers, Themes: c.themes, UI: webui.Handler(assets), Log: c.log,
 	}), nil
 }
 

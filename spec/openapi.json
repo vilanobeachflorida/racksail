@@ -4017,6 +4017,177 @@
         ],
         "type": "object"
       },
+      "CoreTheme": {
+        "additionalProperties": false,
+        "description": "Theme: How the panel looks over Racksail's own theme: the server's theme, which an admin sets, or a reseller's, which their customers see over the server's. A theme is a package of design tokens, fonts and images, with no code; upload its package to POST /api/v1/themes/packages first, which answers with the theme and its files for this resource.",
+        "properties": {
+          "createdAt": {
+            "description": "When the resource was created",
+            "format": "date-time",
+            "type": "string"
+          },
+          "deletedAt": {
+            "description": "Set when the resource has been deleted and its system state is being removed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "generation": {
+            "description": "Increases whenever the desired state changes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Immutable TypeID",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Kind name, \u003cmodule\u003e.\u003cname\u003e",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Free-form labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "Increases on every write except status updates; send it back to detect conflicting edits",
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "Who the resource belongs to: the server, a reseller or an account"
+          },
+          "server": {
+            "description": "Cluster server the resource is placed on; empty for the panel's own server",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ThemeSpec",
+            "description": "What the theme should be: its settings"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ThemeStatus",
+            "description": "What Racksail last saw of the theme, as its reconciler reports"
+          },
+          "updatedAt": {
+            "description": "When its settings, labels or placement last changed",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec",
+          "id",
+          "kind",
+          "scope",
+          "generation",
+          "revision",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "CoreThemeCreateRequest": {
+        "additionalProperties": false,
+        "description": "A new theme.",
+        "properties": {
+          "id": {
+            "description": "An ID chosen up front, starting with theme_; one is made when left out",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "scope": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Scope"
+              }
+            ],
+            "description": "Where it belongs: the server or the reseller; the server when left out"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
+            "type": "object"
+          },
+          "server": {
+            "description": "The cluster server to place it on; the panel's own server when left out",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ThemeSpec",
+            "description": "The new theme's settings"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
+      "CoreThemeList": {
+        "additionalProperties": false,
+        "description": "One page of themes.",
+        "properties": {
+          "items": {
+            "description": "The themes on this page",
+            "items": {
+              "$ref": "#/components/schemas/CoreTheme"
+            },
+            "type": "array"
+          },
+          "next": {
+            "description": "The cursor of the next page; empty on the last one",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "CoreThemeUpdateRequest": {
+        "additionalProperties": false,
+        "description": "New settings for a theme.",
+        "properties": {
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "The revision the settings were read at; when someone changed them since, the update fails with a conflict",
+            "format": "int64",
+            "type": "integer"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
+            "type": "object"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ThemeSpec",
+            "description": "The theme's new settings, which replace the old ones whole"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
       "CoreUpdateSettings": {
         "additionalProperties": false,
         "description": "Update settings: How the server updates Racksail and its own packages: the release channel, whether new releases install themselves and when, mirrors, and how Debian's updates are installed. Releases are signed by Racksail's release workflow and checked before anything is installed; the system is snapshotted first, and a release that doesn't come up healthy is rolled back by itself.",
@@ -10674,6 +10845,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "theme": {
+            "$ref": "#/components/schemas/SessionTheme",
+            "description": "How the panel looks for the person beyond Racksail's own theme: the server's theme, their reseller's, the brand name and the custom CSS"
+          },
           "token": {
             "$ref": "#/components/schemas/SessionToken",
             "description": "The API token the request came with, when it did"
@@ -10713,6 +10888,44 @@
           "name",
           "slug"
         ],
+        "type": "object"
+      },
+      "SessionTheme": {
+        "additionalProperties": false,
+        "properties": {
+          "brandName": {
+            "description": "The name the logos stand for: the reseller's, or else the server's",
+            "type": "string"
+          },
+          "customCSS": {
+            "description": "Where the server admin's custom CSS is served, when there is some",
+            "type": "string"
+          },
+          "files": {
+            "$ref": "#/components/schemas/SessionThemeFiles",
+            "description": "Where each theme's package files are served from"
+          },
+          "reseller": {
+            "description": "The theme of the reseller whose customer the person is, or who the person works for, over the server's"
+          },
+          "server": {
+            "description": "The server's theme, which an admin set over Racksail's own, as the JSON of its theme.yaml"
+          }
+        },
+        "type": "object"
+      },
+      "SessionThemeFiles": {
+        "additionalProperties": false,
+        "properties": {
+          "reseller": {
+            "description": "Where the reseller's theme's files are served from, ending in a slash",
+            "type": "string"
+          },
+          "server": {
+            "description": "Where the server's theme's files are served from, ending in a slash",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "SessionToken": {
@@ -11780,6 +11993,97 @@
           "applies",
           "cost",
           "costLimit"
+        ],
+        "type": "object"
+      },
+      "ThemeSpec": {
+        "additionalProperties": false,
+        "description": "The settings: what should exist, which Racksail puts in place",
+        "properties": {
+          "brandName": {
+            "description": "The name the theme's logos stand for, such as the company's, which the panel shows where it would say Racksail",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "customCSS": {
+            "description": "CSS a server admin wrote for their own server, which the panel adds after the theme; only the server's theme has it, and it's off while empty. It can't load anything from the network or restyle safety-critical parts of the panel",
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "files": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The package's files the theme refers to, such as logos and fonts, by their paths in the package, as the SHA-256 of their contents; the panel keeps them once the package is uploaded",
+            "type": "object"
+          },
+          "theme": {
+            "description": "The theme, as the JSON of its package's theme.yaml: its tokens, and the files it refers to by their paths in the package"
+          }
+        },
+        "required": [
+          "theme"
+        ],
+        "type": "object"
+      },
+      "ThemeStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The error code that translates the message, when it has one",
+            "type": "string"
+          },
+          "conditions": {
+            "description": "What the reconciler found about each aspect of the resource, such as whether it is Ready",
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "English summary of the current state",
+            "type": "string"
+          },
+          "observedGeneration": {
+            "description": "The generation the reconciler last acted on",
+            "format": "int64",
+            "type": "integer"
+          },
+          "phase": {
+            "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
+            "enum": [
+              "pending",
+              "applying",
+              "ready",
+              "degraded",
+              "failed",
+              "deleting"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ThemeUpload": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The files the theme refers to, such as logos and fonts, by their paths in the package, as the SHA-256 of their contents",
+            "type": "object"
+          },
+          "theme": {
+            "description": "The package's theme, as the JSON of its theme.yaml"
+          }
+        },
+        "required": [
+          "theme",
+          "files"
         ],
         "type": "object"
       },
@@ -23786,6 +24090,526 @@
         "x-racksail-risk": "read"
       }
     },
+    "/api/v1/core/themes": {
+      "get": {
+        "description": "How the panel looks over Racksail's own theme: the server's theme, which an admin sets, or a reseller's, which their customers see over the server's. A theme is a package of design tokens, fonts and images, with no code; upload its package to POST /api/v1/themes/packages first, which answers with the theme and its files for this resource. Lists the themes you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "operationId": "listCoreThemes",
+        "parameters": [
+          {
+            "description": "Only those of one owner: server, reseller:\u003cid\u003e or account:\u003cid\u003e",
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those placed on this cluster server",
+            "in": "query",
+            "name": "server",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those with this label, as key=value; repeat it to require several",
+            "explode": true,
+            "in": "query",
+            "name": "label",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those in one of these phases: pending, applying, ready, degraded, failed or deleting",
+            "explode": true,
+            "in": "query",
+            "name": "phase",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those whose ID or indexed fields, title or subtitle contain this text",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also list those being removed",
+            "in": "query",
+            "name": "includeDeleted",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Continues a list where the page before it ended: the next of that page",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many to return, from 1 to 1000; 50 when left out",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreThemeList"
+                }
+              }
+            },
+            "description": "A page of themes"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List themes",
+        "tags": [
+          "Themes"
+        ],
+        "x-racksail-kind": "core.theme",
+        "x-racksail-operation": "list",
+        "x-racksail-permission": "core.theme.read",
+        "x-racksail-risk": "read"
+      },
+      "post": {
+        "description": "How the panel looks over Racksail's own theme: the server's theme, which an admin sets, or a reseller's, which their customers see over the server's. A theme is a package of design tokens, fonts and images, with no code; upload its package to POST /api/v1/themes/packages first, which answers with the theme and its files for this resource. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "operationId": "createCoreTheme",
+        "parameters": [
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoreThemeCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create a theme",
+        "tags": [
+          "Themes"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.theme",
+        "x-racksail-operation": "create",
+        "x-racksail-permission": "core.theme.create",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/core/themes/{id}": {
+      "delete": {
+        "description": "Deletes the theme and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.",
+        "operationId": "deleteCoreTheme",
+        "parameters": [
+          {
+            "description": "The theme's ID, which starts with theme_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The revision you read; when someone changed the theme since, the delete fails with a conflict",
+            "in": "query",
+            "name": "revision",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job removes the theme from the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a theme",
+        "tags": [
+          "Themes"
+        ],
+        "x-racksail-destructive": true,
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.theme",
+        "x-racksail-operation": "delete",
+        "x-racksail-permission": "core.theme.delete",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "low"
+      },
+      "get": {
+        "description": "Returns one theme: its settings (spec), and what Racksail last saw of it (status). How the panel looks over Racksail's own theme: the server's theme, which an admin sets, or a reseller's, which their customers see over the server's. A theme is a package of design tokens, fonts and images, with no code; upload its package to POST /api/v1/themes/packages first, which answers with the theme and its files for this resource.",
+        "operationId": "getCoreTheme",
+        "parameters": [
+          {
+            "description": "The theme's ID, which starts with theme_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreTheme"
+                }
+              }
+            },
+            "description": "The theme"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Get a theme",
+        "tags": [
+          "Themes"
+        ],
+        "x-racksail-kind": "core.theme",
+        "x-racksail-operation": "get",
+        "x-racksail-permission": "core.theme.read",
+        "x-racksail-risk": "read"
+      },
+      "put": {
+        "description": "Replaces the theme's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "operationId": "updateCoreTheme",
+        "parameters": [
+          {
+            "description": "The theme's ID, which starts with theme_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoreThemeUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change a theme",
+        "tags": [
+          "Themes"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.theme",
+        "x-racksail-operation": "update",
+        "x-racksail-permission": "core.theme.update",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/core/themes/{id}/history": {
+      "get": {
+        "description": "Returns every recorded version of the theme's settings, oldest first, with the change set that wrote it and who made the change.",
+        "operationId": "getCoreThemeHistory",
+        "parameters": [
+          {
+            "description": "The theme's ID, which starts with theme_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryBody"
+                }
+              }
+            },
+            "description": "The versions"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show a theme's history",
+        "tags": [
+          "Themes"
+        ],
+        "x-racksail-kind": "core.theme",
+        "x-racksail-operation": "history",
+        "x-racksail-permission": "core.theme.read",
+        "x-racksail-risk": "read"
+      }
+    },
     "/api/v1/core/update-settings": {
       "get": {
         "description": "How the server updates Racksail and its own packages: the release channel, whether new releases install themselves and when, mirrors, and how Debian's updates are installed. Releases are signed by Racksail's release workflow and checked before anything is installed; the system is snapshotted first, and a release that doesn't come up healthy is rolled back by itself. Lists the update settings you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
@@ -33050,6 +33874,92 @@
         ],
         "x-racksail-risk": "read",
         "x-racksail-session": true
+      }
+    },
+    "/api/v1/themes/packages": {
+      "post": {
+        "description": "Checks a theme package, a zip archive of a theme.yaml and the files it refers to, as the panel checks every theme: its schema, contrast in both palettes, fonts, images and templates. It keeps the files and answers with the theme and the hashes of its files, which are what the core.theme resource of the server, or of a reseller with owner, takes. With dryRun=true it only checks the package.",
+        "operationId": "uploadThemePackage",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Whose theme the package is for: server, the default, or reseller:\u003cid\u003e",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Whose theme the package is for: server, the default, or reseller:\u003cid\u003e",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/zip": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThemeUpload"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Upload a theme package",
+        "tags": [
+          "Themes"
+        ],
+        "x-racksail-permission": "core.theme.update",
+        "x-racksail-risk": "low"
       }
     },
     "/api/v1/version": {

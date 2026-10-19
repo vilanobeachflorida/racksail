@@ -1812,6 +1812,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/core/themes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List themes
+         * @description How the panel looks over Racksail's own theme: the server's theme, which an admin sets, or a reseller's, which their customers see over the server's. A theme is a package of design tokens, fonts and images, with no code; upload its package to POST /api/v1/themes/packages first, which answers with the theme and its files for this resource. Lists the themes you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listCoreThemes"];
+        put?: never;
+        /**
+         * Create a theme
+         * @description How the panel looks over Racksail's own theme: the server's theme, which an admin sets, or a reseller's, which their customers see over the server's. A theme is a package of design tokens, fonts and images, with no code; upload its package to POST /api/v1/themes/packages first, which answers with the theme and its files for this resource. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createCoreTheme"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/themes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a theme
+         * @description Returns one theme: its settings (spec), and what Racksail last saw of it (status). How the panel looks over Racksail's own theme: the server's theme, which an admin sets, or a reseller's, which their customers see over the server's. A theme is a package of design tokens, fonts and images, with no code; upload its package to POST /api/v1/themes/packages first, which answers with the theme and its files for this resource.
+         */
+        get: operations["getCoreTheme"];
+        /**
+         * Change a theme
+         * @description Replaces the theme's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateCoreTheme"];
+        post?: never;
+        /**
+         * Delete a theme
+         * @description Deletes the theme and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteCoreTheme"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/themes/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a theme's history
+         * @description Returns every recorded version of the theme's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getCoreThemeHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/core/update-settings": {
         parameters: {
             query?: never;
@@ -3976,6 +4048,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/themes/packages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload a theme package
+         * @description Checks a theme package, a zip archive of a theme.yaml and the files it refers to, as the panel checks every theme: its schema, contrast in both palettes, fonts, images and templates. It keeps the files and answers with the theme and the hashes of its files, which are what the core.theme resource of the server, or of a reseller with owner, takes. With dryRun=true it only checks the package.
+         */
+        post: operations["uploadThemePackage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/version": {
         parameters: {
             query?: never;
@@ -5960,6 +6052,94 @@ export interface components {
             };
             /** @description The mail relay's new settings, which replace the old ones whole */
             spec: components["schemas"]["RelaySpec"];
+        };
+        /** @description Theme: How the panel looks over Racksail's own theme: the server's theme, which an admin sets, or a reseller's, which their customers see over the server's. A theme is a package of design tokens, fonts and images, with no code; upload its package to POST /api/v1/themes/packages first, which answers with the theme and its files for this resource. */
+        CoreTheme: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the theme should be: its settings */
+            spec: components["schemas"]["ThemeSpec"];
+            /** @description What Racksail last saw of the theme, as its reconciler reports */
+            status?: components["schemas"]["ThemeStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new theme. */
+        CoreThemeCreateRequest: {
+            /** @description An ID chosen up front, starting with theme_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the reseller; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new theme's settings */
+            spec: components["schemas"]["ThemeSpec"];
+        };
+        /** @description One page of themes. */
+        CoreThemeList: {
+            /** @description The themes on this page */
+            items: components["schemas"]["CoreTheme"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description New settings for a theme. */
+        CoreThemeUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The theme's new settings, which replace the old ones whole */
+            spec: components["schemas"]["ThemeSpec"];
         };
         /** @description Update settings: How the server updates Racksail and its own packages: the release channel, whether new releases install themselves and when, mirrors, and how Debian's updates are installed. Releases are signed by Racksail's release workflow and checked before anything is installed; the system is snapshotted first, and a release that doesn't come up healthy is rolled back by itself. */
         CoreUpdateSettings: {
@@ -8752,6 +8932,8 @@ export interface components {
              * @description Until when sensitive actions go ahead without confirming it's them again
              */
             steppedUpUntil?: string;
+            /** @description How the panel looks for the person beyond Racksail's own theme: the server's theme, their reseller's, the brand name and the custom CSS */
+            theme?: components["schemas"]["SessionTheme"];
             /** @description The API token the request came with, when it did */
             token?: components["schemas"]["SessionToken"];
             /** @description Who is signed in */
@@ -8764,6 +8946,24 @@ export interface components {
             name: string;
             /** @description Its short name, which is also its Linux user */
             slug: string;
+        };
+        SessionTheme: {
+            /** @description The name the logos stand for: the reseller's, or else the server's */
+            brandName?: string;
+            /** @description Where the server admin's custom CSS is served, when there is some */
+            customCSS?: string;
+            /** @description Where each theme's package files are served from */
+            files?: components["schemas"]["SessionThemeFiles"];
+            /** @description The theme of the reseller whose customer the person is, or who the person works for, over the server's */
+            reseller?: unknown;
+            /** @description The server's theme, which an admin set over Racksail's own, as the JSON of its theme.yaml */
+            server?: unknown;
+        };
+        SessionThemeFiles: {
+            /** @description Where the reseller's theme's files are served from, ending in a slash */
+            reseller?: string;
+            /** @description Where the server's theme's files are served from, ending in a slash */
+            server?: string;
         };
         SessionToken: {
             /** @description The token's ID */
@@ -9222,6 +9422,45 @@ export interface components {
             refused?: boolean;
             /** @description The resource's settings after a default rule filled them in */
             spec?: unknown;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        ThemeSpec: {
+            /** @description The name the theme's logos stand for, such as the company's, which the panel shows where it would say Racksail */
+            brandName?: string;
+            /** @description CSS a server admin wrote for their own server, which the panel adds after the theme; only the server's theme has it, and it's off while empty. It can't load anything from the network or restyle safety-critical parts of the panel */
+            customCSS?: string;
+            /** @description The package's files the theme refers to, such as logos and fonts, by their paths in the package, as the SHA-256 of their contents; the panel keeps them once the package is uploaded */
+            files?: {
+                [key: string]: string;
+            };
+            /** @description The theme, as the JSON of its package's theme.yaml: its tokens, and the files it refers to by their paths in the package */
+            theme: unknown;
+        };
+        ThemeStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        ThemeUpload: {
+            /** @description The files the theme refers to, such as logos and fonts, by their paths in the package, as the SHA-256 of their contents */
+            files: {
+                [key: string]: string;
+            };
+            /** @description The package's theme, as the JSON of its theme.yaml */
+            theme: unknown;
         };
         TokenInput: {
             /** @description The accounts the token may act on; leave it out for wherever you may */
@@ -15278,6 +15517,271 @@ export interface operations {
             };
         };
     };
+    listCoreThemes: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of themes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoreThemeList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createCoreTheme: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoreThemeCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCoreTheme: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The theme's ID, which starts with theme_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The theme */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoreTheme"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateCoreTheme: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The theme's ID, which starts with theme_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoreThemeUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteCoreTheme: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the theme since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The theme's ID, which starts with theme_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the theme from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCoreThemeHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The theme's ID, which starts with theme_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listCoreUpdateSettings: {
         parameters: {
             query?: {
@@ -20265,6 +20769,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    uploadThemePackage: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+                /** @description Whose theme the package is for: server, the default, or reseller:<id> */
+                owner?: string;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/zip": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThemeUpload"];
                 };
             };
             /** @description Error */

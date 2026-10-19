@@ -79,6 +79,16 @@ var coreCommands = map[string]string{
 
 	"openCoreAccount": "account open",
 
+	// racksail theme works on theme files, so the themes the panel applies
+	// have a group of their own.
+	"listCoreThemes":      "panel-theme list",
+	"getCoreTheme":        "panel-theme get",
+	"createCoreTheme":     "panel-theme create",
+	"updateCoreTheme":     "panel-theme update",
+	"deleteCoreTheme":     "panel-theme delete",
+	"getCoreThemeHistory": "panel-theme history",
+	"uploadThemePackage":  "panel-theme upload",
+
 	"listHooks":          "hook list",
 	"listHookPoints":     "hook points",
 	"enableHook":         "hook enable",
@@ -134,6 +144,7 @@ var groupTitles = map[string]string{
 	"inbox":        "See what needs your attention, and dismiss it",
 	"hook":         "List hooks and hook points, and switch hooks back on",
 	"notification": "Read the notifications sent, and set your own preferences",
+	"panel-theme":  "Set the themes the panel applies, the server's and resellers', and upload their packages",
 }
 
 // CommandPath is the words of the command for an operation, after

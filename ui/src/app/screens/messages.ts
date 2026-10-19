@@ -302,6 +302,26 @@ export const appearanceMessages = {
   layersOnlyDefault: m("app.themeLayers.layersOnlyDefault"),
 };
 
+/** The themes the panel applies: the server's, and a reseller's for their customers. */
+export const panelThemeMessages = {
+  title: m("app.panelTheme.title"),
+  description: m("app.panelTheme.description"),
+  current: m("app.panelTheme.current"),
+  none: m("app.panelTheme.none"),
+  loadFailed: m("app.panelTheme.loadFailed"),
+  upload: m("app.panelTheme.upload"),
+  uploadHelp: m("app.panelTheme.uploadHelp"),
+  uploadFailed: m("app.panelTheme.uploadFailed"),
+  brandName: m("app.panelTheme.brandName"),
+  brandNameHelp: m("app.panelTheme.brandNameHelp"),
+  saveBrandName: m("app.panelTheme.saveBrandName"),
+  customCSS: m("app.panelTheme.customCSS"),
+  customCSSWarning: m("app.panelTheme.customCSSWarning"),
+  customCSSHelp: m("app.panelTheme.customCSSHelp"),
+  saveCustomCSS: m("app.panelTheme.saveCustomCSS"),
+  reset: m("app.panelTheme.reset"),
+};
+
 /** The change dialog of the server's settings screens. */
 export const settingsChangeMessages = {
   changeApplied: m("app.change.applied"),

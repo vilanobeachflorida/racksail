@@ -260,6 +260,9 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 			"operation": "create", "kind": "core.webhook", "scope": server,
 		}},
 
+		// A theme's package is uploaded by whoever may change the theme.
+		"uploadThemePackage": {body: map[string]any{}},
+
 		// The module manager.
 		"listModules":        {},
 		"getModule":          {path: map[string]string{"id": "web"}},

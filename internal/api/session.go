@@ -94,6 +94,9 @@ type Session struct {
 	Accounts []SessionAccount `json:"accounts" doc:"The accounts the person's grants name, for switching between them"`
 	// Dev says the panel is racksail dev, which signs everyone in.
 	Dev bool `json:"dev,omitempty" doc:"Whether this is racksail dev, which signs everyone in as its developer"`
+	// Theme is how the panel looks for the person beyond Racksail's own
+	// theme, when the server or their reseller has a theme.
+	Theme *SessionTheme `json:"theme,omitempty" doc:"How the panel looks for the person beyond Racksail's own theme: the server's theme, their reseller's, the brand name and the custom CSS"`
 }
 
 type sessionOutput struct {
@@ -291,6 +294,11 @@ func (s *Server) session(ctx context.Context, actor *auth.Actor) (Session, error
 		}
 	}
 	doc.Accounts = s.sessionAccounts(ctx, actor)
+	theme, err := s.sessionTheme(ctx, doc.User.Home)
+	if err != nil {
+		return doc, err
+	}
+	doc.Theme = theme
 	return doc, nil
 }
 
