@@ -19,11 +19,8 @@ import (
 )
 
 func init() {
-	// Database servers keep their configuration, data and sockets here,
-	// and PostgreSQL's packages read whether to make a cluster of their
-	// own from the last.
-	agent.AllowWrite(dataRoot)
-	agent.AllowWrite(configRoot)
+	// PostgreSQL's packages read whether to make a cluster of their own
+	// from here; servers keep everything else under Racksail's own roots.
 	agent.AllowWrite("/etc/postgresql-common/createcluster.d")
 	// The packages start servers of their own when they're installed,
 	// which Racksail stops: every server is one of its units.

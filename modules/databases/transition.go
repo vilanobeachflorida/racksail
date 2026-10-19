@@ -17,10 +17,13 @@ import (
 // for PostgreSQL's packages and vendors' keys; servers' data goes with
 // their resources unless it is kept.
 func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionRequest) (reconcile.Plan, error) {
-	var units []string
+	var units, users []string
 	if err := eachServer(ctx, req.Read, func(s *store.Object[ServerSpec, ServerStatus]) {
 		if s.Status.Unit != "" {
 			units = append(units, s.Status.Unit)
+		}
+		if s.Scope.Level == store.ScopeServer {
+			users = append(users, ServerRef{Name: s.Spec.Name}.OSUser())
 		}
 	}); err != nil {
 		return reconcile.Plan{}, err
@@ -32,6 +35,7 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 	for _, a := range adminers {
 		if !a.Deleted() && a.Status.Phase != "" {
 			units = append(units, adminerUnit)
+			users = append(users, adminerOSUser)
 		}
 	}
 	var plan reconcile.Plan
@@ -56,6 +60,14 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 	for _, u := range units {
 		plan.Steps = append(plan.Steps, agent.RemoveUnit.Step(agent.UnitInput{Name: u}))
 	}
+	// The users servers ran as go too; the data they kept stays, and a
+	// server that comes back takes it over as its new user.
+	for _, u := range users {
+		plan.Steps = append(plan.Steps,
+			agent.DeleteUser.Step(agent.DeleteUserInput{Name: u}),
+			agent.DeleteGroup.Step(agent.NameInput{Name: u}),
+		)
+	}
 	var pkgs []string
 	for _, e := range engines {
 		if e.Source != sourcePGDG {
@@ -74,13 +86,11 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 	if len(pkgs) > 0 {
 		plan.Steps = append(plan.Steps, agent.RemovePackages.Titled("Uninstall PostgreSQL", agent.RemovePackagesInput{Names: pkgs, Purge: true}))
 	}
-	plan.Steps = append(plan.Steps,
+	// Servers' configuration is made again from their settings when they
+	// come back, so it goes even when their data stays.
+	return reconcile.Plan{Steps: append(plan.Steps,
 		agent.RemoveUnit.Step(agent.UnitInput{Name: serversSlice}),
-		agent.RemovePath.Titled("Remove the vendors' keys", agent.RemovePathInput{Path: keyDir, Recursive: true}),
+		agent.RemovePath.Titled("Remove the servers' configuration and the vendors' keys", agent.RemovePathInput{Path: configRoot, Recursive: true}),
 		agent.RemovePath.Step(agent.RemovePathInput{Path: clusterConfigPath}),
-	)
-	if !req.KeepData {
-		plan.Steps = append(plan.Steps, agent.RemovePath.Titled("Remove the databases' directories", agent.RemovePathInput{Path: configRoot, Recursive: true}))
-	}
-	return plan, nil
+	), Effects: plan.Effects}, nil
 }

@@ -56,7 +56,7 @@ var InitServer = agent.Register(agent.Def[ServerInput, agent.Result]{
 			return agent.Result{}, err
 		}
 		if mark == engineMark(s) {
-			return agent.Unchanged(), nil
+			return takeOver(ctx, env, s)
 		}
 		if mark != "" {
 			return agent.Result{}, fmt.Errorf("the data of %s was made by %s, not %s: %w", s.Name, mark, engineTitle(s.Engine, s.Version), system.ErrExists)
@@ -100,6 +100,64 @@ var InitServer = agent.Register(agent.Def[ServerInput, agent.Result]{
 		return agent.Changed(effect), env.System.Files.Beneath(s.Root()).WriteFile(ctx, initializedFile(s), []byte(engineMark(s)+"\n"), 0o644, system.Owner{})
 	},
 })
+
+// takeOver gives a server's data and logs to the user it runs as, when
+// they belong to another: a server that comes back after its module was
+// removed keeping the data runs as a new user. It never follows a link.
+func takeOver(ctx context.Context, env *agent.Env, s ServerRef) (agent.Result, error) {
+	files := env.System.Files.Beneath(s.Root())
+	owner := system.Owner{User: s.OSUser(), Group: s.OSUser()}
+	var effects []system.Effect
+	for _, dir := range []string{s.DataDir(), s.LogDir()} {
+		info, err := files.Stat(ctx, dir)
+		if errors.Is(err, system.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return agent.Result{}, err
+		}
+		if info.Owner == owner.User && info.Group == owner.Group {
+			continue
+		}
+		effects = append(effects, system.Effect{Type: system.EffectStorage, Action: "take over", Target: dir, Detail: "for " + owner.User})
+		if env.Check {
+			continue
+		}
+		if err := chownTree(ctx, files, dir, owner); err != nil {
+			return agent.Result{}, err
+		}
+	}
+	if len(effects) == 0 {
+		return agent.Unchanged(), nil
+	}
+	return agent.Changed(effects...), nil
+}
+
+// chownTree gives a directory and everything in it to owner, leaving links
+// alone.
+func chownTree(ctx context.Context, files system.Files, dir string, owner system.Owner) error {
+	if err := files.Chown(ctx, dir, owner); err != nil {
+		return err
+	}
+	entries, err := files.ReadDir(ctx, dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		switch {
+		case e.IsSymlink():
+		case e.IsDir():
+			if err := chownTree(ctx, files, e.Path, owner); err != nil {
+				return err
+			}
+		default:
+			if err := files.Chown(ctx, e.Path, owner); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
 
 // ConfigureInput is a server's configuration.
 type ConfigureInput struct {
