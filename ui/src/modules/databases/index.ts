@@ -101,18 +101,25 @@ export default defineModule({
   ],
   tabs: [
     {
+      id: "server-connect",
+      kinds: [kindNames.server],
+      title: m("databases.tab.serverConnect"),
+      tab: () => import("./server-connect"),
+      order: 1,
+    },
+    {
       id: "slow-queries",
       kinds: [kindNames.server],
       title: m("databases.tab.slowQueries"),
       tab: () => import("./slow-queries"),
-      order: 1,
+      order: 2,
     },
     {
       id: "switch-engine",
       kinds: [kindNames.server],
       title: m("databases.tab.switchEngine"),
       tab: () => import("./switch-engine"),
-      order: 2,
+      order: 3,
       permission: "databases.server.switch_engine",
     },
     {

@@ -23,6 +23,7 @@ import catalog from "./messages/en.json";
 import screensOwn from "./messages/screens/en.json";
 import DatabasesOverview from "./overview";
 import Password from "./password";
+import ServerConnect from "./server-connect";
 import SlowQueries from "./slow-queries";
 import SwitchEngine from "./switch-engine";
 
@@ -497,6 +498,63 @@ describe("a database's Connect tab", () => {
     await userEvent.type(name, "acme_shop_staging");
     await userEvent.click(screen.getByRole("button", { name: "Preview the copy" }));
     await waitFor(() => expect(body).toEqual({ name: "acme_shop_staging", copyGrants: true }));
+  });
+});
+
+describe("a server's Connect tab", () => {
+  const valkey = (
+    id: string,
+    level: "server" | "account",
+    spec: Record<string, unknown>,
+    socket: string,
+  ) =>
+    resource(
+      id,
+      { name: id, engine: "valkey", version: "8.1", ...spec },
+      { phase: "ready", running: true, socket, ...(spec.port ? { port: spec.port } : {}) },
+      { scope: { level, id: level === "account" ? "acct_01" : "" } } as Partial<Resource>,
+    );
+
+  it("says a shared cache's clients sign in with the password Racksail made", async () => {
+    renderPart(ServerConnect, {
+      kind: "databases.server",
+      resource: valkey("kv", "server", { port: 6379 }, "/run/racksail-db/kv/valkey.sock"),
+    } as ResourceContext);
+    expect(await screen.findByText("6379")).toBeInTheDocument();
+    expect(screen.getByText("/run/racksail-db/kv/valkey.sock")).toBeInTheDocument();
+    expect(screen.getByText(/a password Racksail made/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Set a password" })).toHaveAttribute(
+      "href",
+      "/databases/servers/kv/edit",
+    );
+  });
+
+  it("says a site's cache on its socket takes no password", async () => {
+    renderPart(ServerConnect, {
+      kind: "databases.server",
+      resource: valkey("cache-0a1b", "account", {}, "/run/racksail-db/cache-0a1b/valkey.sock"),
+    } as ResourceContext);
+    expect(await screen.findByText(/Only the account's own processes/)).toBeInTheDocument();
+    expect(screen.queryByText("Port")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Set a password" })).not.toBeInTheDocument();
+  });
+
+  it("warns that a shared Memcached server is open to the machine", async () => {
+    renderPart(ServerConnect, {
+      kind: "databases.server",
+      resource: resource(
+        "memo",
+        { name: "memo", engine: "memcached", version: "1.6", port: 11211 },
+        { phase: "ready", port: 11211 },
+      ),
+    } as ResourceContext);
+    expect(await screen.findByText(/every process on this machine can reach/)).toBeInTheDocument();
+  });
+
+  it("sends people to the users of an SQL server", async () => {
+    renderPart(ServerConnect, { kind: "databases.server", resource: mariadb } as ResourceContext);
+    expect(await screen.findByText(/as the server's users/)).toBeInTheDocument();
+    expect(screen.getByText("/run/racksail-db/main/mysqld.sock")).toBeInTheDocument();
   });
 });
 

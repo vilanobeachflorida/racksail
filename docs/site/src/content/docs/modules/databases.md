@@ -42,7 +42,7 @@ What a server's settings choose:
 - **Remote access**, below.
 - For Valkey, what it keeps on disk (nothing, snapshots or a log of every write) and what it drops when its memory is full, and the **password** its clients sign in with.
 
-**Restart** stops and starts a server. Deleting a server deletes its databases and users with it, as its preview lists; undoing the delete brings them all back.
+A server's **Connect** tab says where it listens, its socket and its port, and how its clients sign in. **Restart** stops and starts a server. Deleting a server deletes its databases and users with it, as its preview lists; undoing the delete brings them all back.
 
 ### Caches and who reaches them
 

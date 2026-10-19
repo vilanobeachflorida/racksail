@@ -21,6 +21,7 @@
   "databases.command.adminer": "Open {name} in Adminer",
   "databases.command.rotatePassword": "Change the password of {name}",
   "databases.command.slowQueries": "See the slow queries of {name}",
+  "databases.tab.serverConnect": "Connect",
   "databases.tab.slowQueries": "Slow queries",
   "databases.tab.switchEngine": "Switch engine",
   "databases.tab.connect": "Connect",
