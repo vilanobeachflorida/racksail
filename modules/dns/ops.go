@@ -30,6 +30,7 @@ const (
 	kzonecheckPath   = "/usr/bin/kzonecheck"
 	unboundCheckPath = "/usr/sbin/unbound-checkconf"
 	knotUnit         = "knot.service"
+	knotUser         = "knot"
 	unboundUnit      = "unbound.service"
 	knotDir          = "/etc/knot"
 	unboundDir       = "/etc/unbound"
@@ -55,7 +56,7 @@ func init() {
 }
 
 // knotOwner owns what Knot DNS reads: root writes it, the knot group reads.
-var knotOwner = system.Owner{User: "root", Group: "knot"}
+var knotOwner = system.Owner{User: "root", Group: knotUser}
 
 func unitActive(ctx context.Context, env *agent.Env, unit string) bool {
 	st, err := env.System.Units.Status(ctx, unit)
@@ -64,6 +65,12 @@ func unitActive(ctx context.Context, env *agent.Env, unit string) bool {
 
 func runProgram(ctx context.Context, env *agent.Env, program string, args ...string) (system.Output, error) {
 	return env.System.Exec.Run(ctx, system.Command{Path: program, Args: args, Timeout: 2 * time.Minute})
+}
+
+// runKeymgr runs keymgr as Knot DNS's own user, as Knot's documentation
+// asks, so nothing it opens in the key database ends up owned by root.
+func runKeymgr(ctx context.Context, env *agent.Env, args ...string) (system.Output, error) {
+	return env.System.Exec.Run(ctx, system.Command{Path: keymgrPath, Args: args, User: knotUser, Timeout: 2 * time.Minute})
 }
 
 // reason keeps what a program said about a failure short enough for a
@@ -512,7 +519,7 @@ var ZoneKeys = agent.Register(agent.Def[ZoneKeysInput, ZoneKeysOutput]{
 		}
 		now := time.Now()
 		for attempt := 0; ; attempt++ {
-			list, err := runProgram(ctx, env, keymgrPath, "-c", KnotConfigFile, in.Zone, "list")
+			list, err := runKeymgr(ctx, env, "-c", KnotConfigFile, in.Zone, "list")
 			if err == nil {
 				out.Keys = parseKeyList(string(list.Stdout), now)
 			}
@@ -528,7 +535,7 @@ var ZoneKeys = agent.Register(agent.Def[ZoneKeysInput, ZoneKeysOutput]{
 		if len(out.Keys) == 0 {
 			return out, nil
 		}
-		ds, err := runProgram(ctx, env, keymgrPath, "-c", KnotConfigFile, in.Zone, "ds")
+		ds, err := runKeymgr(ctx, env, "-c", KnotConfigFile, in.Zone, "ds")
 		if err != nil {
 			return out, ErrKnotFailed.New("what", "list the DS records of "+in.Zone, "reason", reason(ds, err))
 		}
