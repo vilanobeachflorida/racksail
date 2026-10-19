@@ -31,6 +31,20 @@ type PackageInfo struct {
 	Units []string
 	// Depends lists packages installed along with it.
 	Depends []string
+	// Users are the system users the package adds, each with a group of
+	// its own name, as its maintainer scripts would.
+	Users []string
+	// Dirs are the directories it creates, after its users. Purging the
+	// package removes them with what they hold, and its users.
+	Dirs []PackageDir
+}
+
+// PackageDir is a directory a simulated package creates.
+type PackageDir struct {
+	Path  string
+	Perm  fs.FileMode
+	User  string
+	Group string
 }
 
 type catalogItem struct {
@@ -40,6 +54,8 @@ type catalogItem struct {
 	installed int64
 	units     []string
 	depends   []string
+	users     []string
+	dirs      []PackageDir
 }
 
 func (c catalogItem) pkg(name, arch string) system.Package {
@@ -127,6 +143,7 @@ func RegisterPackage(name string, info PackageInfo) {
 	catalog[name] = catalogItem{
 		version: info.Version, origin: info.Origin, download: info.DownloadBytes,
 		installed: info.InstalledBytes, units: slices.Clone(info.Units), depends: slices.Clone(info.Depends),
+		users: slices.Clone(info.Users), dirs: slices.Clone(info.Dirs),
 	}
 }
 
@@ -276,6 +293,9 @@ func (p simPackages) Install(ctx context.Context, pkgs ...system.PackageRequest)
 	for _, pkg := range add {
 		pkg.Version = m.newestVersion(pkg.Name)
 		m.packages[pkg.Name] = pkg
+		if err := m.addPackageFiles(catalogEntry(pkg.Name)); err != nil {
+			return err
+		}
 		// Debian starts and enables the services a package ships.
 		for _, u := range catalogEntry(pkg.Name).units {
 			if strings.Contains(u, "@.") {
@@ -312,8 +332,52 @@ func (p simPackages) Remove(ctx context.Context, purge bool, names ...string) er
 			delete(m.enabled, u)
 		}
 		delete(m.packages, n)
+		if purge {
+			m.purgePackageFiles(catalogEntry(n))
+		}
 	}
 	return nil
+}
+
+// addPackageFiles adds the users and directories a package creates, leaving
+// those already there. The caller holds m.mu.
+func (m *Machine) addPackageFiles(e catalogItem) error {
+	for _, name := range e.users {
+		if _, ok := m.users[name]; ok {
+			continue
+		}
+		id := m.freeID(true)
+		if _, ok := m.groups[name]; !ok {
+			m.groups[name] = &system.Group{Name: name, GID: id, System: true}
+		}
+		m.users[name] = &system.User{Name: name, UID: id, GID: m.groups[name].GID, Home: "/nonexistent", Shell: "/usr/sbin/nologin", System: true, Locked: true}
+	}
+	for _, d := range e.dirs {
+		if _, ok := m.files[d.Path]; ok {
+			continue
+		}
+		if err := m.mkdirParents(d.Path); err != nil {
+			return err
+		}
+		if err := m.mkdir(d.Path, d.Perm, system.Owner{User: d.User, Group: d.Group}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// purgePackageFiles removes what addPackageFiles added. The caller holds
+// m.mu.
+func (m *Machine) purgePackageFiles(e catalogItem) {
+	for _, d := range slices.Backward(e.dirs) {
+		m.removeTree(d.Path)
+	}
+	for _, name := range e.users {
+		delete(m.users, name)
+		if g, ok := m.groups[name]; ok && len(g.Members) == 0 {
+			delete(m.groups, name)
+		}
+	}
 }
 
 func (p simPackages) Upgradable(ctx context.Context, full bool) ([]system.Package, error) {
