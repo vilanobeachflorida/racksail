@@ -3,6 +3,7 @@ package dns
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -263,5 +264,58 @@ func TestKeyListsAndStats(t *testing.T) {
 	stats := parseStats("server.zone-count = 2\nmod-stats.request-protocol[udp4] = 10\nnot a counter\n")
 	if stats["server.zone-count"] != 2 || stats["mod-stats.request-protocol[udp4]"] != 10 || len(stats) != 2 {
 		t.Errorf("stats: %v", stats)
+	}
+}
+
+// A simulated server kept between runs of racksail dev signs its zones with
+// the keys it had, as Knot DNS keeps them in its storage, and forgets them
+// once the package is purged.
+func TestSimulatedKnotKeepsItsKeys(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	open := func() (*sim.Machine, *agent.Local) {
+		m, err := sim.Open(dir, sim.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m, agent.NewLocal(m.Backend(), slog.New(slog.DiscardHandler))
+	}
+	signed := simpleConfig("example.com")
+	signed.Policies = []KnotPolicy{{ID: "p", Algorithm: "ecdsap256sha256", KSKLifetime: "0", ZSKLifetime: "90d"}}
+	signed.Zones[0].Policy = "p"
+	serve := func(m *sim.Machine, a *agent.Local) []string {
+		t.Helper()
+		if err := m.Backend().Packages.Install(ctx, system.PackageRequest{Name: "knot"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := PublishZone.Call(ctx, a, PublishZoneInput{Zone: "example.com", Content: string(smallZone())}, agent.CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ApplyServerConfig.Call(ctx, a, ServerConfigInput{Config: signed}, agent.CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		keys, err := ZoneKeys.Call(ctx, a, ZoneKeysInput{Zone: "example.com"}, agent.CallOptions{})
+		if err != nil || len(keys.DS) != 1 {
+			t.Fatalf("the zone's keys: %+v %v", keys, err)
+		}
+		return keys.DS
+	}
+	m, a := open()
+	first := serve(m, a)
+	if err := m.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	m, a = open()
+	defer m.Close()
+	keys, err := ZoneKeys.Call(ctx, a, ZoneKeysInput{Zone: "example.com"}, agent.CallOptions{})
+	if err != nil || !slices.Equal(keys.DS, first) {
+		t.Fatalf("after a restart the DS records are %v, not %v: %v", keys.DS, first, err)
+	}
+	if err := m.Backend().Packages.Remove(ctx, true, "knot"); err != nil {
+		t.Fatal(err)
+	}
+	if again := serve(m, a); slices.Equal(again, first) {
+		t.Error("a purged Knot DNS kept its keys")
 	}
 }

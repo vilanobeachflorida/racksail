@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"path"
@@ -46,23 +48,28 @@ func init() {
 }
 
 // knotSim is one simulated server's Knot DNS: the zones it serves and its
-// KASP database, which outlives the zones as Knot's does.
+// KASP database, which outlives the zones as Knot's does. It is kept in
+// Knot's storage on the simulated server, as a real one keeps its journal,
+// timers and keys there, so a server kept between runs of racksail dev
+// signs its zones with the same keys, and purging the package forgets it.
 type knotSim struct {
-	mu      sync.Mutex
-	zones   map[string]*simZone
-	keys    map[string][]*simKey
-	queries float64
+	Zones   map[string]*simZone  `json:"zones"`
+	Keys    map[string][]*simKey `json:"keys"`
+	Queries float64              `json:"queries"`
 }
 
 type simZone struct {
-	file       []byte
-	serial     uint32
-	loaded     bool
-	configured bool
-	policy     string
-	dynamic    map[string][]string
-	txn        map[string][]string
-	inTxn      bool
+	Serial     uint32 `json:"serial"`
+	Loaded     bool   `json:"loaded"`
+	Configured bool   `json:"configured"`
+	Policy     string `json:"policy,omitempty"`
+	// Sum is the SHA-256 of the file loaded last.
+	Sum string `json:"sum,omitempty"`
+	// Dynamic are records set with zone transactions, by owner name, until
+	// the file is loaded again.
+	Dynamic map[string][]string `json:"dynamic,omitempty"`
+	Txn     map[string][]string `json:"txn,omitempty"`
+	InTxn   bool                `json:"inTxn,omitempty"`
 }
 
 type simKey struct {
@@ -77,11 +84,47 @@ type simKey struct {
 	DS        string `json:"ds"`
 }
 
-var knotSims sync.Map
+// simStateFile is where the simulation keeps a server's Knot DNS.
+const simStateFile = KnotStorage + "/racksail-sim.json"
 
-func knotOf(m *sim.Machine) *knotSim {
-	k, _ := knotSims.LoadOrStore(m, &knotSim{zones: map[string]*simZone{}, keys: map[string][]*simKey{}})
-	return k.(*knotSim)
+// knotLocks keeps one server's simulated programs from changing its Knot
+// DNS at the same time.
+var knotLocks sync.Map
+
+// withKnot runs fn on a server's simulated Knot DNS, read from its storage
+// and written back when fn changed it.
+func withKnot(ctx context.Context, m *sim.Machine, fn func(k *knotSim) (system.Output, error)) (system.Output, error) {
+	l, _ := knotLocks.LoadOrStore(m, &sync.Mutex{})
+	mu := l.(*sync.Mutex)
+	mu.Lock()
+	defer mu.Unlock()
+	files := m.Backend().Files
+	k := &knotSim{}
+	before, err := files.ReadFile(ctx, simStateFile, 0)
+	if err == nil {
+		if err := json.Unmarshal(before, k); err != nil {
+			return simFail("the key database at %s is damaged", KnotStorage)
+		}
+	}
+	if k.Zones == nil {
+		k.Zones = map[string]*simZone{}
+	}
+	if k.Keys == nil {
+		k.Keys = map[string][]*simKey{}
+	}
+	out, ferr := fn(k)
+	after, err := json.Marshal(k)
+	if err != nil {
+		return system.Output{}, err
+	}
+	if !bytes.Equal(before, after) {
+		if _, err := files.Stat(ctx, KnotStorage); err == nil {
+			if err := files.WriteFile(ctx, simStateFile, after, 0o640, system.Owner{User: knotUser, Group: knotUser}); err != nil {
+				return system.Output{}, err
+			}
+		}
+	}
+	return out, ferr
 }
 
 func simOut(format string, args ...any) (system.Output, error) {
@@ -168,24 +211,24 @@ func (k *knotSim) sync(ctx context.Context, m *sim.Machine) {
 	conf, _ := m.Backend().Files.ReadFile(ctx, KnotConfigFile, 0)
 	c := readSimConfig(string(conf))
 	now := time.Now().Unix()
-	for name, z := range k.zones {
+	for name, z := range k.Zones {
 		if _, ok := c.zones[name]; !ok {
-			z.configured = false
+			z.Configured = false
 		}
 	}
 	for name, policy := range c.zones {
-		z := k.zones[name]
+		z := k.Zones[name]
 		if z == nil {
-			z = &simZone{dynamic: map[string][]string{}}
-			k.zones[name] = z
+			z = &simZone{}
+			k.Zones[name] = z
 		}
-		z.configured, z.policy = true, policy
-		if !z.loaded {
+		z.Configured, z.Policy = true, policy
+		if !z.Loaded {
 			k.load(ctx, m, name, z)
 		}
-		if policy != "" && len(k.keys[name]) == 0 {
+		if policy != "" && len(k.Keys[name]) == 0 {
 			alg := algorithmNumbers[c.algorithms[policy]]
-			k.keys[name] = []*simKey{newSimKey(name, alg, true, now), newSimKey(name, alg, false, now)}
+			k.Keys[name] = []*simKey{newSimKey(name, alg, true, now), newSimKey(name, alg, false, now)}
 		}
 	}
 }
@@ -194,23 +237,24 @@ func (k *knotSim) sync(ctx context.Context, m *sim.Machine) {
 // changed.
 func (k *knotSim) load(ctx context.Context, m *sim.Machine, name string, z *simZone) {
 	if name == CatalogZone {
-		z.loaded = true
-		if z.serial == 0 {
-			z.serial = today()
+		z.Loaded = true
+		if z.Serial == 0 {
+			z.Serial = today()
 		}
 		return
 	}
 	data, err := m.Backend().Files.ReadFile(ctx, zoneFilePath(name), 0)
 	if err != nil {
-		z.loaded = false
+		z.Loaded = false
 		return
 	}
-	if !z.loaded || !bytes.Equal(data, z.file) {
-		z.serial = max(z.serial+1, today())
+	sum := sha256.Sum256(data)
+	if !z.Loaded || hex.EncodeToString(sum[:]) != z.Sum {
+		z.Serial = max(z.Serial+1, today())
 	}
-	z.file, z.loaded = data, true
+	z.Sum, z.Loaded = hex.EncodeToString(sum[:]), true
 	// Loading the file drops changes made to the zone directly.
-	z.dynamic = map[string][]string{}
+	z.Dynamic = nil
 }
 
 // knotcArgs separates knotc's options from its command.
@@ -248,28 +292,32 @@ func simKnotc(ctx context.Context, m *sim.Machine, cmd system.Command) (system.O
 		}
 		return simOut("Configuration is valid\n")
 	}
-	k := knotOf(m)
 	if !simRunning(ctx, m) {
 		return simFail("failed to connect to socket '/run/knot/knot.sock' (not exists)")
 	}
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	k.sync(ctx, m)
+	return withKnot(ctx, m, func(k *knotSim) (system.Output, error) {
+		k.sync(ctx, m)
+		return k.control(ctx, m, args)
+	})
+}
+
+// control runs one knotc command on a running Knot DNS.
+func (k *knotSim) control(ctx context.Context, m *sim.Machine, args []string) (system.Output, error) {
 	zoneArg := func() (string, *simZone, bool) {
 		if len(args) < 2 {
 			return "", nil, false
 		}
 		name := strings.TrimSuffix(args[1], ".")
-		z, ok := k.zones[name]
-		return name, z, ok && z.configured
+		z, ok := k.Zones[name]
+		return name, z, ok && z.Configured
 	}
 	switch args[0] {
 	case "reload":
 		return simOut("Reloaded\n")
 	case "stats":
-		k.queries += 3
+		k.Queries += 3
 		return simOut("server.zone-count = %d\nmod-stats.server-operation[query] = %.0f\nmod-stats.request-protocol[udp4] = %.0f\n",
-			len(k.configuredZones()), k.queries, k.queries)
+			len(k.configuredZones()), k.Queries, k.Queries)
 	case "zone-purge":
 		name, z, configured := zoneArg()
 		if z == nil {
@@ -278,7 +326,7 @@ func simKnotc(ctx context.Context, m *sim.Machine, cmd system.Command) (system.O
 		if configured {
 			return simFail("[%s.] the zone is configured, purge it with +orphan once it isn't", name)
 		}
-		delete(k.zones, name)
+		delete(k.Zones, name)
 		return simOut("OK\n")
 	}
 	name, z, ok := zoneArg()
@@ -288,8 +336,8 @@ func simKnotc(ctx context.Context, m *sim.Machine, cmd system.Command) (system.O
 	switch args[0] {
 	case "zone-status":
 		serial := "none"
-		if z.loaded {
-			serial = strconv.FormatUint(uint64(z.serial), 10)
+		if z.Loaded {
+			serial = strconv.FormatUint(uint64(z.Serial), 10)
 		}
 		if slices.Contains(args, "+serial") {
 			return simOut("[%s.] serial: %s\n", name, serial)
@@ -297,14 +345,14 @@ func simKnotc(ctx context.Context, m *sim.Machine, cmd system.Command) (system.O
 		return simOut("[%s.] role: master | serial: %s | transaction: none | freeze: no\n", name, serial)
 	case "zone-reload":
 		k.load(ctx, m, name, z)
-		if !z.loaded {
+		if !z.Loaded {
 			return simFail("[%s.] failed to load the zone file", name)
 		}
 		return simOut("OK\n")
 	case "zone-sign", "zone-notify":
 		return simOut("OK\n")
 	case "zone-key-rollover":
-		if z.policy == "" || len(args) < 3 {
+		if z.Policy == "" || len(args) < 3 {
 			return simFail("[%s.] the zone isn't signed", name)
 		}
 		k.rollover(name, args[2] == "ksk")
@@ -319,52 +367,60 @@ func simKnotc(ctx context.Context, m *sim.Machine, cmd system.Command) (system.O
 		if len(args) >= 3 {
 			owner = strings.TrimSuffix(args[2], ".")
 		}
+		owners := make([]string, 0, len(z.Dynamic))
+		for o := range z.Dynamic {
+			owners = append(owners, o)
+		}
+		sort.Strings(owners)
 		var b strings.Builder
-		for o, values := range z.dynamic {
+		for _, o := range owners {
 			if owner == "" || o == owner {
-				for _, v := range values {
+				for _, v := range z.Dynamic[o] {
 					fmt.Fprintf(&b, "[%s.] %s. 60 TXT %s\n", name, o, v)
 				}
 			}
 		}
 		return simOut("%s", b.String())
 	case "zone-begin":
-		if z.inTxn {
+		if z.InTxn {
 			return simFail("[%s.] a transaction is open already", name)
 		}
-		z.inTxn, z.txn = true, map[string][]string{}
-		for o, v := range z.dynamic {
-			z.txn[o] = slices.Clone(v)
+		z.InTxn, z.Txn = true, map[string][]string{}
+		for o, v := range z.Dynamic {
+			z.Txn[o] = slices.Clone(v)
 		}
 		return simOut("OK\n")
 	case "zone-set", "zone-unset":
-		if !z.inTxn {
+		if !z.InTxn {
 			return simFail("[%s.] no transaction is open", name)
 		}
 		if len(args) < 5 {
 			return simFail("[%s.] the record is incomplete", name)
 		}
 		owner, value := strings.TrimSuffix(args[2], "."), args[len(args)-1]
+		if z.Txn == nil {
+			z.Txn = map[string][]string{}
+		}
 		if args[0] == "zone-set" {
-			if !slices.Contains(z.txn[owner], value) {
-				z.txn[owner] = append(z.txn[owner], value)
+			if !slices.Contains(z.Txn[owner], value) {
+				z.Txn[owner] = append(z.Txn[owner], value)
 			}
 		} else {
-			z.txn[owner] = slices.DeleteFunc(z.txn[owner], func(v string) bool { return v == value })
-			if len(z.txn[owner]) == 0 {
-				delete(z.txn, owner)
+			z.Txn[owner] = slices.DeleteFunc(z.Txn[owner], func(v string) bool { return v == value })
+			if len(z.Txn[owner]) == 0 {
+				delete(z.Txn, owner)
 			}
 		}
 		return simOut("OK\n")
 	case "zone-commit":
-		if !z.inTxn {
+		if !z.InTxn {
 			return simFail("[%s.] no transaction is open", name)
 		}
-		z.dynamic, z.txn, z.inTxn = z.txn, nil, false
-		z.serial++
+		z.Dynamic, z.Txn, z.InTxn = z.Txn, nil, false
+		z.Serial++
 		return simOut("OK\n")
 	case "zone-abort":
-		z.txn, z.inTxn = nil, false
+		z.Txn, z.InTxn = nil, false
 		return simOut("OK\n")
 	case "zone-backup", "zone-restore":
 		dir := ""
@@ -383,8 +439,8 @@ func simKnotc(ctx context.Context, m *sim.Machine, cmd system.Command) (system.O
 
 func (k *knotSim) configuredZones() []string {
 	var out []string
-	for name, z := range k.zones {
-		if z.configured {
+	for name, z := range k.Zones {
+		if z.Configured {
 			out = append(out, name)
 		}
 	}
@@ -395,7 +451,7 @@ func (k *knotSim) configuredZones() []string {
 // record, a new zone-signing key takes over at once.
 func (k *knotSim) rollover(zone string, ksk bool) {
 	now := time.Now().Unix()
-	keys := k.keys[zone]
+	keys := k.Keys[zone]
 	alg := uint8(mdns.ECDSAP256SHA256)
 	if len(keys) > 0 {
 		alg = keys[0].Algorithm
@@ -410,7 +466,7 @@ func (k *knotSim) rollover(zone string, ksk bool) {
 			}
 		}
 	}
-	k.keys[zone] = append(keys, key)
+	k.Keys[zone] = append(keys, key)
 }
 
 // submitted carries a key-signing key rollover on once the DS record is
@@ -418,7 +474,7 @@ func (k *knotSim) rollover(zone string, ksk bool) {
 func (k *knotSim) submitted(zone string) bool {
 	now := time.Now().Unix()
 	var ready *simKey
-	for _, key := range k.keys[zone] {
+	for _, key := range k.Keys[zone] {
 		if key.KSK && key.Ready != 0 && key.Active == 0 {
 			ready = key
 		}
@@ -426,7 +482,7 @@ func (k *knotSim) submitted(zone string) bool {
 	if ready == nil {
 		return false
 	}
-	for _, key := range k.keys[zone] {
+	for _, key := range k.Keys[zone] {
 		if key.KSK && key != ready && key.Remove == 0 {
 			key.Retire, key.Remove = now, now
 		}
@@ -447,16 +503,16 @@ func (k *knotSim) backup(ctx context.Context, m *sim.Machine, zone, dir string, 
 		if err := json.Unmarshal(data, &keys); err != nil {
 			return simFail("[%s.] the backup at %s is damaged", zone, dir)
 		}
-		k.keys[zone] = keys
+		k.Keys[zone] = keys
 		return simOut("OK\n")
 	}
-	data, _ := json.Marshal(k.keys[zone])
+	data, _ := json.Marshal(k.Keys[zone])
 	if _, err := files.Stat(ctx, dir); err != nil {
-		if err := files.Mkdir(ctx, dir, 0o700, system.Owner{User: "knot", Group: "knot"}); err != nil {
+		if err := files.Mkdir(ctx, dir, 0o700, system.Owner{User: knotUser, Group: knotUser}); err != nil {
 			return simFail("[%s.] can't make %s: %v", zone, dir, err)
 		}
 	}
-	if err := files.WriteFile(ctx, file, data, 0o600, system.Owner{User: "knot", Group: "knot"}); err != nil {
+	if err := files.WriteFile(ctx, file, data, 0o600, system.Owner{User: knotUser, Group: knotUser}); err != nil {
 		return simFail("[%s.] can't write the backup: %v", zone, err)
 	}
 	return simOut("OK\n")
@@ -471,30 +527,29 @@ func simKeymgr(ctx context.Context, m *sim.Machine, cmd system.Command) (system.
 		return simFail("keymgr needs a zone and a command")
 	}
 	zone := strings.TrimSuffix(args[0], ".")
-	k := knotOf(m)
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	keys := slices.Clone(k.keys[zone])
-	sort.SliceStable(keys, func(i, j int) bool { return keys[i].KSK && !keys[j].KSK })
-	var b strings.Builder
-	switch args[1] {
-	case "list":
-		for _, key := range keys {
-			yes := map[bool]string{true: "yes", false: "no"}
-			fmt.Fprintf(&b, "%x ksk=%s zsk=%s tag=%05d algorithm=%d size=256 public-only=no pre-active=0 publish=%d ready=%d active=%d retire-active=0 retire=%d post-active=0 revoke=0 remove=%d\n",
-				key.Tag, yes[key.KSK], yes[!key.KSK], key.Tag, key.Algorithm, key.Publish, key.Ready, key.Active, key.Retire, key.Remove)
-		}
-	case "ds":
-		now := time.Now().Unix()
-		for _, key := range keys {
-			if key.KSK && (key.Remove == 0 || key.Remove > now) {
-				b.WriteString(key.DS + "\n")
+	return withKnot(ctx, m, func(k *knotSim) (system.Output, error) {
+		keys := slices.Clone(k.Keys[zone])
+		sort.SliceStable(keys, func(i, j int) bool { return keys[i].KSK && !keys[j].KSK })
+		var b strings.Builder
+		switch args[1] {
+		case "list":
+			for _, key := range keys {
+				yes := map[bool]string{true: "yes", false: "no"}
+				fmt.Fprintf(&b, "%x ksk=%s zsk=%s tag=%05d algorithm=%d size=256 public-only=no pre-active=0 publish=%d ready=%d active=%d retire-active=0 retire=%d post-active=0 revoke=0 remove=%d\n",
+					key.Tag, yes[key.KSK], yes[!key.KSK], key.Tag, key.Algorithm, key.Publish, key.Ready, key.Active, key.Retire, key.Remove)
 			}
+		case "ds":
+			now := time.Now().Unix()
+			for _, key := range keys {
+				if key.KSK && (key.Remove == 0 || key.Remove > now) {
+					b.WriteString(key.DS + "\n")
+				}
+			}
+		default:
+			return simFail("keymgr %s isn't simulated", args[1])
 		}
-	default:
-		return simFail("keymgr %s isn't simulated", args[1])
-	}
-	return simOut("%s", b.String())
+		return simOut("%s", b.String())
+	})
 }
 
 func simKzonecheck(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
