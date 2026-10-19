@@ -82,6 +82,7 @@
   "error.dns.nothing_to_import": "There are no records to import.",
   "error.dns.cluster_placement": "A cluster secondary is placed on the server of the cluster that serves the zones, not on this one.",
   "error.dns.challenge_zone": "No zone on this server serves {name}, so its certificate's challenge can't be published here.",
+  "error.dns.service_down": "{service} is {state}, not running.",
   "error.dns.connection_in_use": "Zones still use this connection: {zones}. Delete them, or move them to another connection, first.",
   "error.dns.knot_missing": "Knot DNS isn't installed on this server yet.",
   "error.dns.knot_stopped": "Knot DNS isn't running, so it can't {what}.",

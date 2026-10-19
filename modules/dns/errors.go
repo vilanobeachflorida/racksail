@@ -27,4 +27,5 @@ var (
 	ErrNothingToImport   = i18n.Define("dns.nothing_to_import", http.StatusUnprocessableEntity, "There are no records to import.")
 	ErrClusterPlacement  = i18n.Define("dns.cluster_placement", http.StatusUnprocessableEntity, "A cluster secondary is placed on the server of the cluster that serves the zones, not on this one.")
 	ErrChallengeZone     = i18n.Define("dns.challenge_zone", http.StatusNotFound, "No zone on this server serves {name}, so its certificate's challenge can't be published here.")
+	ErrServiceDown       = i18n.Define("dns.service_down", http.StatusServiceUnavailable, "{service} is {state}, not running.")
 )

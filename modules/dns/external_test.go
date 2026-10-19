@@ -12,10 +12,12 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -378,5 +380,53 @@ func TestMonitoringTargets(t *testing.T) {
 		if err := hc.Check(ctx, e.Services); err != nil {
 			t.Errorf("health check %s: %v", hc.Name, err)
 		}
+	}
+}
+
+// unknownAddresses is a network module that doesn't know the server's
+// addresses yet.
+type unknownAddresses struct{ capabilities.AddressAllocation }
+
+func (unknownAddresses) Addresses(ctx context.Context, rd store.Reader, f capabilities.AddressFilter) ([]capabilities.NetworkAddress, error) {
+	return nil, nil
+}
+
+func (unknownAddresses) For(ctx context.Context, rd store.Reader, owner capabilities.Owner) ([]capabilities.NetworkAddress, error) {
+	return nil, nil
+}
+
+// Without the server's addresses, Knot DNS answers on every address and the
+// local resolver doesn't run, so neither the health checks nor monitoring
+// expect it; a stopped Knot DNS fails its check with what it is.
+func TestHealthFollowsWhatRuns(t *testing.T) {
+	m := New()
+	e := modulestest.New(t, modulestest.Options{}, modulestest.StandIn("network",
+		capabilities.Addresses.Provide(unknownAddresses{}),
+		capabilities.Firewall.Provide(capabilitiestest.NewFirewall()),
+	), m)
+	e.TurnOn(t, "dns")
+	ctx := context.Background()
+	zc := zoneChange(t, e.Account(t), ZoneSpec{Name: "example.com"})
+	e.MustApply(t, changeset.Request{Title: "Create example.com", Changes: []changeset.Change{zc}})
+	if conf := readFile(t, e, KnotConfigFile); !strings.Contains(conf, "listen: [ 0.0.0.0@53, ::@53 ]") {
+		t.Errorf("Knot DNS doesn't answer on every address:\n%s", conf)
+	}
+	e.RequireUnit(t, unboundUnit, "inactive")
+	targets, err := (&monitor{m: m}).Targets(ctx, e.Store)
+	if err != nil || len(targets) != 1 || targets[0].Units[0] != knotUnit {
+		t.Errorf("targets: %+v %v", targets, err)
+	}
+	checks := map[string]modules.HealthCheck{}
+	for _, hc := range m.HealthChecks() {
+		checks[hc.Name] = hc
+		if err := hc.Check(ctx, e.Services); err != nil {
+			t.Errorf("health check %s: %v", hc.Name, err)
+		}
+	}
+	if err := e.Machine.Backend().Units.Stop(ctx, knotUnit); err != nil {
+		t.Fatal(err)
+	}
+	if err := checks["knot"].Check(ctx, e.Services); !ErrServiceDown.Is(err) {
+		t.Errorf("the check of a stopped Knot DNS: %v", err)
 	}
 }

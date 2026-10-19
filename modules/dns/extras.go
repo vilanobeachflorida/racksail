@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -15,6 +14,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // The module's events, beyond those every kind has.
@@ -112,7 +112,8 @@ func (m *Module) Backups() []modules.Backup {
 }
 
 // HealthChecks implements modules.HealthProvider: Knot DNS runs while the
-// server serves zones, and the local resolver while it should.
+// server serves zones, and the local resolver while it should, as the plans
+// decide it.
 func (m *Module) HealthChecks() []modules.HealthCheck {
 	unit := func(name, label string, needed func(ctx context.Context, svc *modules.Services) (bool, error)) modules.HealthCheck {
 		return modules.HealthCheck{Name: label, Check: func(ctx context.Context, svc *modules.Services) error {
@@ -124,7 +125,7 @@ func (m *Module) HealthChecks() []modules.HealthCheck {
 				return err
 			}
 			if !st.Active() {
-				return errors.New(name + " is " + st.ActiveState + ", not active")
+				return ErrServiceDown.New("service", name, "state", st.ActiveState)
 			}
 			return nil
 		}}
@@ -137,10 +138,19 @@ func (m *Module) HealthChecks() []modules.HealthCheck {
 		if err != nil || !ok {
 			return false, err
 		}
-		settings, err := settingsOf(ctx, svc.Store)
-		return !settings.Resolver.Disabled, err
+		return m.resolverRuns(ctx, svc.Store)
 	}
 	return []modules.HealthCheck{unit(knotUnit, "knot", serving), unit(unboundUnit, "resolver", resolver)}
+}
+
+// resolverRuns says whether this server runs the local resolver, as its
+// plans decide it from the settings and the server's addresses.
+func (m *Module) resolverRuns(ctx context.Context, rd store.Reader) (bool, error) {
+	env, err := m.environment(ctx, rd, system.MachineFacts{})
+	if err != nil {
+		return false, err
+	}
+	return env.resolverOn(""), nil
 }
 
 // Hints implements modules.HintProvider.
@@ -225,16 +235,19 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 		if err != nil || !serving {
 			return reconcile.Plan{}, err
 		}
-		settings, err := settingsOf(ctx, req.Read)
+		env, err := m.environment(ctx, req.Read, system.MachineFacts{})
 		if err != nil {
 			return reconcile.Plan{}, err
 		}
-		units := []string{knotUnit}
-		if !settings.Resolver.Disabled {
-			units = append(units, unboundUnit)
+		if !env.resolverOn("") {
+			return reconcile.Plan{Steps: []agent.Step{
+				StartServices.Titled("Start Knot DNS again", StopServicesInput{Units: []string{knotUnit}}),
+			}}, nil
 		}
-		steps := []agent.Step{StartServices.Titled("Start Knot DNS and the local resolver again", StopServicesInput{Units: units})}
-		if !settings.Resolver.Disabled && !settings.Resolver.KeepSystem {
+		steps := []agent.Step{
+			StartServices.Titled("Start Knot DNS and the local resolver again", StopServicesInput{Units: []string{knotUnit, unboundUnit}}),
+		}
+		if !env.settings.Resolver.KeepSystem {
 			steps = append(steps, UseLocalResolver.Step(LocalResolverInput{Enable: true}))
 		}
 		return reconcile.Plan{Steps: steps}, nil

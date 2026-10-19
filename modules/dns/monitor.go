@@ -26,11 +26,11 @@ func (t *monitor) Targets(ctx context.Context, rd store.Reader) ([]capabilities.
 		Name: "Knot DNS", Scope: store.ServerScope(), Units: []string{knotUnit},
 		Checks: []reconcile.HealthCheck{{Name: "Knot DNS runs", Type: reconcile.CheckUnit, Target: knotUnit}},
 	}}
-	settings, err := settingsOf(ctx, rd)
+	resolver, err := t.m.resolverRuns(ctx, rd)
 	if err != nil {
 		return nil, err
 	}
-	if !settings.Resolver.Disabled {
+	if resolver {
 		out = append(out, capabilities.MonitoringTarget{
 			Name: "Unbound", Scope: store.ServerScope(), Units: []string{unboundUnit},
 			Checks: []reconcile.HealthCheck{{Name: "The local resolver runs", Type: reconcile.CheckUnit, Target: unboundUnit}},
