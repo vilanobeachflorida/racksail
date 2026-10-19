@@ -1,9 +1,9 @@
 // @vitest-environment node
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { trackedFiles } from "../../scripts/tracked.mjs";
 
 const ui = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -12,20 +12,9 @@ const ui = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 // ALM, LRM and RLM, embeddings, overrides and isolates.
 const hidden = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/;
 
-/**
- * The UI's sources that git tracks. Other checkouts and worktrees can sit
- * inside the repository, untracked and in hidden directories, so neither
- * counts; a file deleted but not yet committed doesn't either.
- */
+/** The UI's sources among the files its tools look at (trackedFiles). */
 function trackedSources(): string[] {
-  return execFileSync("git", ["ls-files", "-z", "--cached", "--", "."], {
-    cwd: ui,
-    encoding: "utf8",
-  })
-    .split("\0")
-    .filter((file) => /\.(?:[cm]?[jt]sx?|json|css|html|svg|webmanifest)$/.test(file))
-    .filter((file) => !file.split("/").some((part) => part.startsWith(".")))
-    .filter((file) => existsSync(join(ui, file)));
+  return trackedFiles(ui).filter((file) => /\.(?:[cm]?[jt]sx?|json|css|html|svg|webmanifest)$/.test(file));
 }
 
 describe("the UI's sources", () => {
