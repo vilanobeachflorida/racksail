@@ -468,3 +468,186 @@ describe("importing a zone", () => {
     });
   });
 });
+
+describe("the server's DNS settings", () => {
+  it("save the zones' defaults through a preview", { timeout: axeTimeout(1) }, async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel({
+      "GET /api/v1/dns/settings": () => json({ items: [] }),
+      "GET /api/v1/dns/nameservers": () => json({ items: [] }),
+      "POST /api/v1/dns/settings": () =>
+        json(changeSet({ id: "chg_settings", title: "Create DNS settings" })),
+    });
+    render("/settings/dns/server", api);
+    expect(await screen.findByRole("heading", { level: 1, name: "DNS" })).toBeInTheDocument();
+    expect(await axeViolations(document.body)).toEqual([]);
+    const defaults = screen.getByText("Zone defaults").closest("form") as HTMLElement;
+    await user.type(within(defaults).getByRole("textbox", { name: /^TTL/ }), "600");
+    await user.click(within(defaults).getByRole("button", { name: "Preview" }));
+    await waitFor(() =>
+      expect(sent.some((s) => s.path === "/api/v1/dns/settings" && s.method === "POST")).toBe(true),
+    );
+    const request = sent.find((s) => s.path === "/api/v1/dns/settings" && s.method === "POST");
+    expect(request?.search).toBe("?dryRun=true");
+    expect(request?.body).toEqual({ spec: { ttl: 600 } });
+  });
+});
+
+describe("a zone's templates", () => {
+  // A recipe's placeholder, as the catalog writes it.
+  const input = (name: string) => `\${inputs.${name}}`;
+  const item = {
+    catalog: "cat_01jq0000000000000000000001",
+    catalogName: "official",
+    catalogTitle: "Racksail",
+    id: "fastmail",
+    kind: "dns-template",
+    licenseClass: "open-source",
+    name: "Fastmail",
+    official: true,
+    path: "dns-templates/fastmail/recipe.yaml",
+    sha256: "0".repeat(64),
+    summary: "The records Fastmail needs.",
+    version: "1",
+  };
+  const recipe = {
+    inputs: [
+      { name: "zone", type: "resource", label: "Zone", kind: "dns.zone", required: true },
+      { name: "domain", type: "domain", label: "Domain", required: true },
+    ],
+    resources: [
+      {
+        name: "mx",
+        kind: "dns.record",
+        spec: { zone: input("zone"), name: "@", type: "MX", value: "10 mail.example.com" },
+      },
+      {
+        name: "dkim",
+        kind: "dns.record",
+        spec: {
+          zone: input("zone"),
+          name: "fm1._domainkey",
+          type: "CNAME",
+          value: `fm1.${input("domain")}.dkim.fmhosted.com`,
+        },
+      },
+    ],
+  };
+
+  it("show what a template adds and install it through its preview", {
+    timeout: axeTimeout(1),
+  }, async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel({
+      "GET /api/v1/catalog/items": () => json({ items: [item] }),
+      [`GET /api/v1/catalog/items/${item.catalog}/fastmail`]: () => json({ ...item, recipe }),
+      "POST /api/v1/catalog/install": () =>
+        json(changeSet({ id: "chg_template", title: "Install Fastmail" })),
+    });
+    render(`/dns/zones/${zoneId}/templates`, api);
+    const dialog = await screen.findByRole("dialog", { name: "Add from a template" });
+    await user.click(await within(dialog).findByRole("button", { name: /Fastmail/ }));
+    await user.type(await within(dialog).findByRole("textbox", { name: /Domain/ }), "example.com");
+    // The values the inputs fill in show, and the record the zone has
+    // already is marked as there.
+    expect(within(dialog).getByText("fm1.example.com.dkim.fmhosted.com")).toBeInTheDocument();
+    const mx = within(dialog).getByText("10 mail.example.com").closest("li") as HTMLElement;
+    expect(within(mx).getByText("Already in the zone")).toBeInTheDocument();
+    expect(within(dialog).getAllByText("Already in the zone")).toHaveLength(1);
+    expect(await axeViolations(dialog)).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "Preview" }));
+    await waitFor(() => expect(sent.some((s) => s.path === "/api/v1/catalog/install")).toBe(true));
+    const request = sent.find((s) => s.path === "/api/v1/catalog/install");
+    expect(request?.search).toBe("?dryRun=true");
+    expect(request?.body).toEqual({
+      catalog: item.catalog,
+      item: "fastmail",
+      scope: zone.scope,
+      inputs: { zone: zoneId, domain: "example.com" },
+    });
+  });
+
+  it("say where templates come from while the catalog can't be read", async () => {
+    render(`/dns/zones/${zoneId}/templates`);
+    const dialog = await screen.findByRole("dialog", { name: "Add from a template" });
+    expect(await within(dialog).findByText("No templates to offer")).toBeInTheDocument();
+  });
+});
+
+describe("a zone's secondaries", () => {
+  it("make a transfer key to give the secondary service", { timeout: axeTimeout(1) }, async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel({
+      [`PUT /api/v1/dns/zones/${zoneId}`]: () =>
+        json(changeSet({ id: "chg_transfers", title: "Change the zone" })),
+    });
+    render(`/dns/zones/${zoneId}/transfers`, api);
+    const form = (await screen.findByText("This zone's own secondaries")).closest(
+      "form",
+    ) as HTMLElement;
+    await user.type(
+      within(form).getByRole("textbox", { name: "Secondaries' addresses" }),
+      "216.218.133.2",
+    );
+    await user.type(within(form).getByRole("textbox", { name: "Key name" }), "example-he");
+    await user.click(within(form).getByRole("button", { name: "Make a key" }));
+    const key = within(form).getByLabelText("Key") as HTMLInputElement;
+    expect(key.type).toBe("text");
+    expect(atob(key.value)).toHaveLength(32);
+    expect(await axeViolations(form)).toEqual([]);
+    await user.click(within(form).getByRole("button", { name: "Preview" }));
+    await waitFor(() =>
+      expect(sent.some((s) => s.path === `/api/v1/dns/zones/${zoneId}` && s.method === "PUT")).toBe(
+        true,
+      ),
+    );
+    const request = sent.find(
+      (s) => s.path === `/api/v1/dns/zones/${zoneId}` && s.method === "PUT",
+    );
+    expect(request?.body).toMatchObject({
+      spec: {
+        name: "example.com",
+        transfers: {
+          addresses: ["216.218.133.2"],
+          tsigName: "example-he",
+          algorithm: "hmac-sha256",
+        },
+      },
+      secrets: { tsigKey: key.value },
+    });
+  });
+});
+
+describe("a zone's history", () => {
+  it("lists the changes of its records and settings, each to undo", async () => {
+    const { api } = panel({
+      [`GET /api/v1/dns/zones/${zoneId}/changes`]: () =>
+        json({
+          changes: [
+            {
+              id: "chg_01jq0000000000000000000002",
+              title: "Change the records of example.com",
+              actor: "Dana",
+              state: "applied",
+              changes: 3,
+              createdAt: "2026-10-14T09:30:00Z",
+            },
+            {
+              id: "chg_01jq0000000000000000000001",
+              title: "Import example.com",
+              state: "undone",
+              changes: 12,
+              createdAt: "2026-10-01T10:00:00Z",
+            },
+          ],
+        }),
+    });
+    render(`/dns/zones/${zoneId}/history`, api);
+    const link = await screen.findByRole("link", { name: "Change the records of example.com" });
+    expect(link).toHaveAttribute("href", "/changes/chg_01jq0000000000000000000002");
+    expect(screen.getByText("3 records or settings")).toBeInTheDocument();
+    expect(screen.getByText("Dana")).toBeInTheDocument();
+    // Only what is applied can be undone.
+    expect(screen.getAllByRole("button", { name: "Undo" })).toHaveLength(1);
+  });
+});
