@@ -56,10 +56,16 @@ func (r *siteReconciler) gather(ctx context.Context, obj *store.Object[SiteSpec,
 	for _, t := range siteTools(obj.Spec, &p) {
 		refs = append(refs, runtimeRef(t.Name, t.Version, ""))
 	}
+	wanted := needed([]*store.Object[SiteSpec, SiteStatus]{obj})
 	for _, ref := range refs {
 		rt, err := findRuntime(ctx, req.Read, ref)
 		if err != nil {
 			return in, err
+		}
+		if rt == nil || !rt.Status.Installed {
+			if spec, ok := wanted[ref]; ok {
+				in.Missing = append(in.Missing, spec)
+			}
 		}
 		if rt == nil {
 			continue
@@ -238,7 +244,7 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 	if obj.Deleted() {
 		return r.planDelete(ctx, obj, req)
 	}
-	c, _, err := r.config(ctx, obj, req)
+	c, in, err := r.config(ctx, obj, req)
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
@@ -248,6 +254,9 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 	}
 	site := c.siteDir()
 	owner := system.Owner{User: c.Account, Group: c.Account}
+	// runsNow says the plan runs the site's runtime itself: it builds a
+	// release or starts the site's processes.
+	runsNow := false
 	steps := []agent.Step{
 		agent.EnsureDir.Titled("Make the site's directory", agent.EnsureDirInput{Path: c.Dir, Mode: 0o750, Owner: owner, Parents: true}),
 	}
@@ -299,6 +308,7 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 					return reconcile.Plan{}, err
 				}
 				steps = append(steps, deploy...)
+				runsNow = true
 			}
 		}
 	}
@@ -335,6 +345,7 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 	}
 	for _, u := range out.Start {
 		steps = append(steps, agent.StartUnit.Step(agent.UnitInput{Name: u}))
+		runsNow = runsNow || strings.HasSuffix(u, ".service")
 	}
 	if obj.Spec.Staging != nil && !obj.Status.Cloned {
 		clone, err := r.planClone(ctx, obj, req, c, false)
@@ -342,10 +353,46 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 			return reconcile.Plan{}, err
 		}
 		steps = append(steps, clone...)
+		runsNow = true
+	}
+	if runsNow && len(in.Missing) > 0 {
+		// The runtimes come in the same change as the site, after it: the
+		// site installs them first, and their own reconcile finds them in
+		// place.
+		install, err := missingRuntimes(in.Missing, req.Facts.Arch)
+		if err != nil {
+			return reconcile.Plan{}, err
+		}
+		steps = append(install, steps...)
 	}
 	steps = append(steps, r.observeSteps(obj, c, site)...)
 	effects := append(routeEffects(out.Routes), hookEffects...)
 	return reconcile.Plan{Steps: steps, Effects: effects}, nil
+}
+
+// missingRuntimes are the steps that install runtimes and tools a site
+// needs now, the runtimes first, as their own change set orders them.
+func missingRuntimes(missing []RuntimeSpec, arch string) ([]agent.Step, error) {
+	ordered := slices.Clone(missing)
+	slices.SortStableFunc(ordered, func(a, b RuntimeSpec) int {
+		ta, tb := isTool(a.Name), isTool(b.Name)
+		switch {
+		case ta == tb:
+			return strings.Compare(a.Ref, b.Ref)
+		case ta:
+			return 1
+		}
+		return -1
+	})
+	var steps []agent.Step
+	for _, spec := range ordered {
+		s, err := runtimeInstallSteps(spec, RuntimeStatusFull{}, arch)
+		if err != nil {
+			return nil, err
+		}
+		steps = append(steps, s...)
+	}
+	return steps, nil
 }
 
 // releaseOf is the newest complete release built from an app's release,

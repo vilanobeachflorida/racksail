@@ -159,7 +159,9 @@ export function CatalogApps({
                 <span className="text-muted-foreground text-xs">{item.version}</span>
                 {item.licenseClass === "open-source" ? null : (
                   <Badge variant="warning">
-                    {intl.formatMessage(m("web.catalog.license"), { license: item.licenseClass })}
+                    {intl.formatMessage(m("web.catalog.license"), {
+                      license: item.licenseClass === "free-to-use" ? "free" : item.licenseClass,
+                    })}
                   </Badge>
                 )}
                 {item.official ? null : (

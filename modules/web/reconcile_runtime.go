@@ -131,10 +131,29 @@ func (r *runtimeReconciler) Plan(ctx context.Context, req reconcile.Request) (re
 	if obj.Deleted() {
 		return r.planRemove(ctx, obj, req, info)
 	}
-	if spec.Build != "" {
-		return reconcile.Plan{Steps: []agent.Step{CheckBundle.Step(BundleInput{Build: spec.Build})}}, nil
+	steps, err := runtimeInstallSteps(spec, obj.Status, req.Facts.Arch)
+	if err != nil {
+		return reconcile.Plan{}, err
 	}
-	arch := req.Facts.Arch
+	// A line that follows its vendor looks for new patch releases once it
+	// is installed; one that pins a patch stays on it.
+	if spec.Name == RuntimeNode && spec.Patch == "" && obj.Status.Installed && nodeCheckDue(obj.Status, time.Now()) {
+		steps = append(steps, NodeReleases.Titled("Look for new releases of "+info.Title+" "+spec.Version, NodeReleasesInput{Line: spec.Version}))
+	}
+	return reconcile.Plan{Steps: steps}, nil
+}
+
+// runtimeInstallSteps install a runtime, or check it is in place. Each
+// step does nothing when its part is there already, so a site that needs
+// a runtime before the runtime's own reconcile has run plans them too.
+func runtimeInstallSteps(spec RuntimeSpec, st RuntimeStatusFull, arch string) ([]agent.Step, error) {
+	info, ok := runtimeInfo(spec.Name)
+	if !ok {
+		return nil, fmt.Errorf("unknown runtime %s", spec.Name)
+	}
+	if spec.Build != "" {
+		return []agent.Step{CheckBundle.Step(BundleInput{Build: spec.Build})}, nil
+	}
 	if arch == "" {
 		arch = "amd64"
 	}
@@ -145,7 +164,7 @@ func (r *runtimeReconciler) Plan(ctx context.Context, req reconcile.Request) (re
 		if spec.Name == RuntimePHP {
 			steps = append(steps, agent.EnsureAptSource.Step(agent.SourceInput{Name: surySource().Name}))
 		}
-		if !obj.Status.Installed || !sameStrings(obj.Status.Packages, pkgs) {
+		if !st.Installed || !sameStrings(st.Packages, pkgs) {
 			steps = append(steps, agent.UpdatePackageIndex.Step(agent.Empty{}))
 		}
 		steps = append(steps, agent.InstallPackages.Titled("Install "+info.Title+" "+spec.Version, agent.InstallPackagesInput{Packages: packageRequests(pkgs)}))
@@ -153,28 +172,23 @@ func (r *runtimeReconciler) Plan(ctx context.Context, req reconcile.Request) (re
 			steps = append(steps, QuietUnits.Step(QuietUnitsInput{Units: quiet}))
 		}
 	case "archive":
-		patch := patchOf(spec, obj.Status)
+		patch := patchOf(spec, st)
 		archive, err := archiveFor(spec.Name, patch, arch)
 		if err != nil {
-			return reconcile.Plan{}, err
+			return nil, err
 		}
 		steps = append(steps,
 			agent.InstallArchive.Titled("Install "+info.Title+" "+patch, agent.InstallArchiveInput{Archive: archive}),
 			agent.EnsureSymlink.Titled("Point "+info.Title+" "+spec.Version+" at "+patch, agent.EnsureSymlinkInput{Path: runtimeDir(spec.Name, spec.Version), Target: patch}),
 		)
-		if old := obj.Status.Patch; old != "" && old != patch {
+		if old := st.Patch; old != "" && old != patch {
 			steps = append(steps, agent.RemovePath.Titled("Remove "+info.Title+" "+old, agent.RemovePathInput{Path: runtimeDir(spec.Name, old), Recursive: true}))
-		}
-		// A line that follows its vendor looks for new patch releases once
-		// it is installed; one that pins a patch stays on it.
-		if spec.Name == RuntimeNode && spec.Patch == "" && obj.Status.Installed && nodeCheckDue(obj.Status, time.Now()) {
-			steps = append(steps, NodeReleases.Titled("Look for new releases of "+info.Title+" "+spec.Version, NodeReleasesInput{Line: spec.Version}))
 		}
 	case "uv":
 		uvLine := runtimesUV()
 		archive, err := archiveFor(RuntimeUV, uvLine.Patch, arch)
 		if err != nil {
-			return reconcile.Plan{}, err
+			return nil, err
 		}
 		steps = append(steps,
 			agent.InstallArchive.Titled("Install uv "+uvLine.Patch, agent.InstallArchiveInput{Archive: archive}),
@@ -182,10 +196,10 @@ func (r *runtimeReconciler) Plan(ctx context.Context, req reconcile.Request) (re
 			InstallPython.Titled("Install Python "+spec.Version, InstallPythonInput{UV: path.Join(runtimeDir(RuntimeUV, uvLine.Patch), "uv"), Line: spec.Version}),
 		)
 	case "file":
-		patch := patchOf(spec, obj.Status)
+		patch := patchOf(spec, st)
 		f, ok := pinnedFiles[spec.Name][patch]
 		if !ok {
-			return reconcile.Plan{}, fmt.Errorf("%s %s isn't available", info.Title, patch)
+			return nil, fmt.Errorf("%s %s isn't available", info.Title, patch)
 		}
 		steps = append(steps,
 			agent.InstallArchive.Titled("Install "+info.Title+" "+patch, agent.InstallArchiveInput{Archive: system.Archive{
@@ -193,11 +207,11 @@ func (r *runtimeReconciler) Plan(ctx context.Context, req reconcile.Request) (re
 			}}),
 			agent.EnsureSymlink.Step(agent.EnsureSymlinkInput{Path: runtimeDir(spec.Name, spec.Version), Target: patch}),
 		)
-		if old := obj.Status.Patch; old != "" && old != patch {
+		if old := st.Patch; old != "" && old != patch {
 			steps = append(steps, agent.RemovePath.Step(agent.RemovePathInput{Path: runtimeDir(spec.Name, old), Recursive: true}))
 		}
 	}
-	return reconcile.Plan{Steps: steps}, nil
+	return steps, nil
 }
 
 // runtimesUV is the uv line Python is installed with.

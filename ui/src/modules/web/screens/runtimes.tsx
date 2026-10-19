@@ -55,6 +55,11 @@ function Runtimes() {
                       {r.status.patch}
                     </span>
                   ) : null}
+                  {r.status?.latest && r.status.latest !== r.status.patch ? (
+                    <span className="text-muted-foreground text-xs">
+                      {intl.formatMessage(m("web.runtimes.moving"), { patch: r.status.latest })}
+                    </span>
+                  ) : null}
                   {r.status?.legacy ? (
                     <Badge variant="warning">{intl.formatMessage(m("web.runtimes.legacy"))}</Badge>
                   ) : null}

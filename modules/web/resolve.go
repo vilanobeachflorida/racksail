@@ -126,6 +126,9 @@ type siteInputs struct {
 	FQDN        string
 	Address     string
 	Now         time.Time
+	// Missing are the runtimes and tools the site needs that aren't
+	// installed yet, as when they come in the same change as the site.
+	Missing []RuntimeSpec
 }
 
 // idleDefault is how long a sleeping site waits after its last request.

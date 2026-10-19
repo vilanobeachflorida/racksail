@@ -196,3 +196,41 @@ func TestArchiveSourceChecked(t *testing.T) {
 		t.Errorf("a release whose format is given: %v", err)
 	}
 }
+
+// A PHP app built as it is made needs PHP and Composer before its build
+// runs, though they come in the same change, after the site: the site
+// installs them first, and their own reconciles find them in place.
+func TestArchiveSiteInstallsItsRuntimeFirst(t *testing.T) {
+	e := newTestEnv(t)
+	app := e.release(t, "https://downloads.example.com/shop-1.0.zip", map[string]string{
+		"composer.json": `{"require":{"php":">=8.2"}}`, "public/index.php": "<?php echo 'shop';",
+	})
+	e.Machine.ResetCalls()
+	s := e.create(t, SiteSpec{Name: "shop", Domains: []SiteDomain{{Name: "shop.example.com"}}, Stack: StackPHP, Runtime: RuntimeRef{Version: "8.4"},
+		Root: "public", Source: SiteSource{Type: SourceArchive, Archive: app}, Build: BuildSettings{Commands: []string{"composer install --no-dev"}}}, nil)
+	if s.Status.Phase != store.PhaseReady || s.Status.Release != "r1" {
+		t.Fatalf("the site is %s on %q: %s", s.Status.Phase, s.Status.Release, s.Status.Message)
+	}
+	installed, built := -1, -1
+	for i, c := range e.Machine.Calls() {
+		switch {
+		case c.Area == "packages" && c.Op == "install" && c.Target == "php8.4-fpm" && installed < 0:
+			installed = i
+		case c.Area == "exec" && c.Op == "run" && strings.HasSuffix(c.Target, "systemd-run") && built < 0:
+			built = i
+		}
+	}
+	if installed < 0 || built < 0 || installed > built {
+		t.Fatalf("PHP was installed at call %d and the build ran at %d", installed, built)
+	}
+	for _, ref := range []string{"php", "composer"} {
+		rt := e.runtimeOf(t, ref, map[string]string{"php": "8.4", "composer": "2"}[ref])
+		if rt.Status.Phase != store.PhaseReady || !rt.Status.Installed {
+			t.Errorf("%s is %s: %s", ref, rt.Status.Phase, rt.Status.Message)
+		}
+	}
+	log := e.file(t, path.Join(siteDirOf(e.slug, "shop"), "logs", "deploy-r1.log"))
+	if !strings.Contains(log, "$ composer install --no-dev") {
+		t.Errorf("the build's log:\n%s", log)
+	}
+}
