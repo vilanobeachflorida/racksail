@@ -1,0 +1,43 @@
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Adminer for Racksail's databases
+After=network.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/php8.4 -d session.save_path=/var/lib/racksail-db/adminer/sessions -d session.use_strict_mode=1 -d upload_max_filesize=64M -d post_max_size=64M -d memory_limit=256M -d max_execution_time=300 -d display_errors=0 -d expose_php=0 -S 127.0.0.1:8732 -t /var/lib/racksail-db/adminer/www /var/lib/racksail-db/adminer/www/router.php
+Environment="PHP_CLI_SERVER_WORKERS=4"
+User=racksail-adminer
+Group=racksail-adminer
+Restart=on-failure
+RestartSec=5s
+Slice=racksail-databases.slice
+SyslogIdentifier=racksail-adminer
+ProtectSystem=strict
+ReadWritePaths=/var/lib/racksail-db/adminer/sessions /var/lib/racksail-db/adminer/tickets
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+InaccessiblePaths=-/run/racksail
+SocketBindDeny=any
+SocketBindAllow=tcp:8732
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,99 @@
+==> mysql create database
+SET NAMES utf8mb4;
+SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',NO_BACKSLASH_ESCAPES');
+CREATE DATABASE IF NOT EXISTS `acme_shop` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+ALTER DATABASE `acme_shop` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+==> mariadb new user
+SET NAMES utf8mb4;
+SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',NO_BACKSLASH_ESCAPES');
+CREATE USER 'acme_shop'@'localhost' IDENTIFIED BY 'it''s a secret' WITH MAX_USER_CONNECTIONS 10 MAX_STATEMENT_TIME 30;
+GRANT SELECT, LOCK TABLES, SHOW VIEW ON `acme\_reports`.* TO 'acme_shop'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, REFERENCES, INDEX, ALTER, CREATE TEMPORARY TABLES, LOCK TABLES, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, EXECUTE, EVENT, TRIGGER ON `acme\_shop`.* TO 'acme_shop'@'localhost';
+CREATE USER 'acme_shop'@'127.0.0.1' IDENTIFIED BY 'it''s a secret' WITH MAX_USER_CONNECTIONS 10 MAX_STATEMENT_TIME 30;
+GRANT SELECT, LOCK TABLES, SHOW VIEW ON `acme\_reports`.* TO 'acme_shop'@'127.0.0.1';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, REFERENCES, INDEX, ALTER, CREATE TEMPORARY TABLES, LOCK TABLES, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, EXECUTE, EVENT, TRIGGER ON `acme\_shop`.* TO 'acme_shop'@'127.0.0.1';
+CREATE USER 'acme_shop'@'::1' IDENTIFIED BY 'it''s a secret' WITH MAX_USER_CONNECTIONS 10 MAX_STATEMENT_TIME 30;
+GRANT SELECT, LOCK TABLES, SHOW VIEW ON `acme\_reports`.* TO 'acme_shop'@'::1';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, REFERENCES, INDEX, ALTER, CREATE TEMPORARY TABLES, LOCK TABLES, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, EXECUTE, EVENT, TRIGGER ON `acme\_shop`.* TO 'acme_shop'@'::1';
+CREATE USER 'acme_shop'@'203.0.113.0/255.255.255.0' IDENTIFIED BY 'it''s a secret' WITH MAX_USER_CONNECTIONS 10 MAX_STATEMENT_TIME 30;
+GRANT SELECT, LOCK TABLES, SHOW VIEW ON `acme\_reports`.* TO 'acme_shop'@'203.0.113.0/255.255.255.0';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, REFERENCES, INDEX, ALTER, CREATE TEMPORARY TABLES, LOCK TABLES, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, EXECUTE, EVENT, TRIGGER ON `acme\_shop`.* TO 'acme_shop'@'203.0.113.0/255.255.255.0';
+CREATE USER 'acme_shop'@'198.51.100.7' IDENTIFIED BY 'it''s a secret' WITH MAX_USER_CONNECTIONS 10 MAX_STATEMENT_TIME 30;
+GRANT SELECT, LOCK TABLES, SHOW VIEW ON `acme\_reports`.* TO 'acme_shop'@'198.51.100.7';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, REFERENCES, INDEX, ALTER, CREATE TEMPORARY TABLES, LOCK TABLES, CREATE VIEW, SHOW VIEW, CREATE ROUTINE, ALTER ROUTINE, EXECUTE, EVENT, TRIGGER ON `acme\_shop`.* TO 'acme_shop'@'198.51.100.7';
+FLUSH PRIVILEGES;
+==> mysql user over its quota
+SET NAMES utf8mb4;
+SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',NO_BACKSLASH_ESCAPES');
+DROP USER 'acme_shop'@'10.0.0.5';
+REVOKE ALL PRIVILEGES ON `acme\_old`.* FROM 'acme_shop'@'localhost';
+REVOKE ALL PRIVILEGES ON `acme\_shop`.* FROM 'acme_shop'@'localhost';
+GRANT SELECT, DELETE, DROP, LOCK TABLES, SHOW VIEW, EXECUTE ON `acme\_shop`.* TO 'acme_shop'@'localhost';
+GRANT SELECT, DELETE, DROP, LOCK TABLES, SHOW VIEW, EXECUTE ON `acme\_shop`.* TO 'acme_shop'@'127.0.0.1';
+GRANT SELECT, DELETE, DROP, LOCK TABLES, SHOW VIEW, EXECUTE ON `acme\_shop`.* TO 'acme_shop'@'::1';
+FLUSH PRIVILEGES;
+==> postgresql create database
+SET client_encoding = 'UTF8';
+SET standard_conforming_strings = on;
+SET client_min_messages = warning;
+DO $racksail$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'acme_stats__owner') THEN CREATE ROLE "acme_stats__owner" NOLOGIN; END IF; END $racksail$;
+DO $racksail$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'acme_stats__write') THEN CREATE ROLE "acme_stats__write" NOLOGIN; END IF; END $racksail$;
+DO $racksail$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'acme_stats__read') THEN CREATE ROLE "acme_stats__read" NOLOGIN; END IF; END $racksail$;
+DO $racksail$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'acme_stats__locked') THEN CREATE ROLE "acme_stats__locked" NOLOGIN; END IF; END $racksail$;
+CREATE DATABASE "acme_stats" OWNER "acme_stats__owner" ENCODING 'UTF8' TEMPLATE template0;
+REVOKE ALL ON DATABASE "acme_stats" FROM PUBLIC;
+GRANT CONNECT, TEMPORARY ON DATABASE "acme_stats" TO "acme_stats__owner", "acme_stats__write", "acme_stats__read", "acme_stats__locked";
+ALTER SCHEMA public OWNER TO "acme_stats__owner";
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO "acme_stats__write", "acme_stats__read", "acme_stats__locked";
+GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public TO "acme_stats__write";
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO "acme_stats__read";
+GRANT SELECT, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public TO "acme_stats__locked";
+GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO "acme_stats__write";
+GRANT SELECT ON ALL SEQUENCES IN SCHEMA public TO "acme_stats__read", "acme_stats__locked";
+ALTER DEFAULT PRIVILEGES FOR ROLE "acme_stats__owner" IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON TABLES TO "acme_stats__write";
+ALTER DEFAULT PRIVILEGES FOR ROLE "acme_stats__owner" IN SCHEMA public GRANT SELECT ON TABLES TO "acme_stats__read";
+ALTER DEFAULT PRIVILEGES FOR ROLE "acme_stats__owner" IN SCHEMA public GRANT SELECT, DELETE, TRUNCATE ON TABLES TO "acme_stats__locked";
+ALTER DEFAULT PRIVILEGES FOR ROLE "acme_stats__owner" IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO "acme_stats__write";
+ALTER DEFAULT PRIVILEGES FOR ROLE "acme_stats__owner" IN SCHEMA public GRANT SELECT ON SEQUENCES TO "acme_stats__read", "acme_stats__locked";
+==> postgresql new user
+SET client_encoding = 'UTF8';
+SET standard_conforming_strings = on;
+SET client_min_messages = warning;
+CREATE ROLE "acme_app" LOGIN PASSWORD 'it''s a secret' CONNECTION LIMIT -1;
+ALTER ROLE "acme_app" SET statement_timeout = '30s';
+GRANT "acme_reports__write" TO "acme_app";
+GRANT "acme_stats__owner" TO "acme_app";
+ALTER ROLE "acme_app" IN DATABASE "acme_stats" SET role = 'acme_stats__owner';
+==> postgresql user over its quota
+SET client_encoding = 'UTF8';
+SET standard_conforming_strings = on;
+SET client_min_messages = warning;
+ALTER ROLE "acme_app" CONNECTION LIMIT 5;
+ALTER ROLE "acme_app" RESET statement_timeout;
+REVOKE "acme_reports__write" FROM "acme_app";
+REVOKE "acme_stats__owner" FROM "acme_app";
+GRANT "acme_stats__locked" TO "acme_app";
+ALTER ROLE "acme_app" IN DATABASE "acme_stats" RESET role;
+==> postgresql drop database
+SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = 'acme_stats' AND pid <> pg_backend_pid();
+DROP DATABASE IF EXISTS "acme_stats";
+DROP ROLE IF EXISTS "acme_stats__owner";
+DROP ROLE IF EXISTS "acme_stats__write";
+DROP ROLE IF EXISTS "acme_stats__read";
+DROP ROLE IF EXISTS "acme_stats__locked";
+==> postgresql release user
+SET client_encoding = 'UTF8';
+SET standard_conforming_strings = on;
+SET client_min_messages = warning;
+DO $racksail$ BEGIN IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'acme_app') THEN EXECUTE 'REASSIGN OWNED BY "acme_app" TO "acme_stats__owner"'; EXECUTE 'DROP OWNED BY "acme_app"'; END IF; END $racksail$;
+SET client_encoding = 'UTF8';
+SET standard_conforming_strings = on;
+SET client_min_messages = warning;
+SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'acme_app';
+DROP ROLE IF EXISTS "acme_app";
+==> mysql drop user
+SET NAMES utf8mb4;
+SET SESSION sql_mode = CONCAT(@@SESSION.sql_mode, ',NO_BACKSLASH_ESCAPES');
+DROP USER IF EXISTS 'acme_shop'@'localhost';
+DROP USER IF EXISTS 'acme_shop'@'127.0.0.1';

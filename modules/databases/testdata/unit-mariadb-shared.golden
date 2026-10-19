@@ -1,0 +1,48 @@
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=MariaDB 11.8 database server main
+After=network.target
+PartOf=racksail-databases.slice
+
+[Service]
+Type=notify
+ExecStart=/usr/sbin/mariadbd --defaults-file=/etc/racksail/databases/main/my.cnf
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=300s
+TimeoutStopSec=600s
+LimitNOFILE=65536
+RuntimeDirectory=racksail-db/main
+SyslogIdentifier=racksail-db-main
+Slice=racksail-databases.slice
+RuntimeDirectoryMode=0755
+User=racksail-db-main
+Group=racksail-db-main
+MemoryMax=2147483648
+CPUQuota=200%
+ProtectSystem=strict
+ReadWritePaths=/var/lib/racksail-db/main/data /var/lib/racksail-db/main/log
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+InaccessiblePaths=-/run/racksail
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target
