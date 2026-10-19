@@ -51,7 +51,8 @@ function matches(chord: Chord, event: KeyboardEvent): boolean {
   );
 }
 
-function typing(target: EventTarget | null): boolean {
+/** Whether keys pressed on the target go into a field, an editor or a terminal. */
+export function typing(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
     return false;
   }
