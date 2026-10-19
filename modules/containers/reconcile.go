@@ -400,10 +400,19 @@ func (r *appReconciler) Plan(ctx context.Context, obj *store.Object[AppSpec, App
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
+	pull := obj.Spec.Refresh != obj.Status.Image.Refresh
 	plan.Steps = append(plan.Steps, EnsureContainer.Titled("Run "+obj.Spec.Name, EnsureContainerInput{
-		Engine: eng, Name: spec.Name, Spec: spec, Running: !obj.Spec.Stopped, Pull: obj.Spec.Refresh != obj.Status.Image.Refresh,
+		Engine: eng, Name: spec.Name, Spec: spec, Running: !obj.Spec.Stopped, Pull: pull,
 		Auth: auth, WaitSeconds: 60,
 	}))
+	// The image the app ran stays to roll back to; what nothing uses goes.
+	if moved(obj.Status.Image, obj.Spec.Image, obj.Spec.Digest, pull) {
+		prune, err := pruneAfter(ctx, rd, obj.Scope, eng, settings.Spec, []string{obj.Status.Image.Digest})
+		if err != nil {
+			return reconcile.Plan{}, err
+		}
+		plan.Steps = append(plan.Steps, prune...)
+	}
 	if mem := obj.Spec.Resources.MemoryMB; mem > 0 {
 		plan.Effects = append(plan.Effects, system.Effect{Type: system.EffectProcess, Action: "run", Target: "container " + obj.Spec.Name, MemoryBytes: int64(mem) << 20})
 	}
@@ -719,7 +728,54 @@ func (r *stackReconciler) Plan(ctx context.Context, obj *store.Object[StackSpec,
 			plan.Steps = append(plan.Steps, RemoveNetwork.Titled("Remove the network "+name, RemoveNetworkInput{Engine: eng, Name: name, IfUnused: true}))
 		}
 	}
+	// After an update, what the services ran stays to roll back to.
+	if obj.Spec.Refresh != obj.Status.Refresh && len(obj.Status.Services) > 0 {
+		var ran []string
+		for _, svc := range obj.Status.Services {
+			if svc.Image.Digest != "" {
+				ran = append(ran, svc.Image.Digest)
+			}
+		}
+		prune, err := pruneAfter(ctx, rd, obj.Scope, eng, settings.Spec, ran)
+		if err != nil {
+			return reconcile.Plan{}, err
+		}
+		plan.Steps = append(plan.Steps, prune...)
+	}
 	return plan, nil
+}
+
+// moved reports whether an app goes to another image than the one it ran:
+// an update, another tag, or a digest it is pinned to.
+func moved(ran ImageState, image, digest string, pull bool) bool {
+	if ran.Digest == "" {
+		return false
+	}
+	if pull || digest != "" && digest != ran.Digest {
+		return true
+	}
+	want, err := system.ParseImageRef(image)
+	if err != nil {
+		return false
+	}
+	was, err := system.ParseImageRef(ran.Reference)
+	return err == nil && want.Tagged() != was.Tagged()
+}
+
+// pruneAfter is the step that removes the images an update leaves that
+// nothing uses, keeping those the owner's apps and stacks keep to roll
+// back to and the ones given, unless the engine's settings keep them all.
+func pruneAfter(ctx context.Context, rd store.Reader, scope store.Scope, eng system.EngineRef, settings EngineSpec, also []string) ([]agent.Step, error) {
+	if settings.KeepUnusedImages {
+		return nil, nil
+	}
+	keep, err := keptImages(ctx, rd, scope)
+	if err != nil {
+		return nil, err
+	}
+	keep = append(keep, also...)
+	slices.Sort(keep)
+	return []agent.Step{PruneImages.Titled("Remove the images nothing uses", PruneInput{Engine: eng, Keep: slices.Compact(keep)})}, nil
 }
 
 func (r *stackReconciler) planDelete(ctx context.Context, obj *store.Object[StackSpec, StackStatus], rd store.Reader, eng system.EngineRef, p *Project) reconcile.Plan {
