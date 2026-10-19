@@ -123,14 +123,12 @@ func openings(ctx context.Context, rd store.Reader, srv *store.Object[ServerSpec
 }
 
 // keepOpenings makes a server's firewall openings what its users need.
+// Without the firewall, a server that needs no openings goes ahead, since
+// it never had any; one that needs them can't take remote users.
 func (m *Module) keepOpenings(ctx context.Context, c *hooks.Context, server store.ID) error {
 	svc := m.services()
 	if svc == nil {
 		return nil
-	}
-	fw, err := capabilities.Firewall.Get(svc.Capabilities)
-	if err != nil {
-		return err
 	}
 	rd, ok := store.ReaderFrom(ctx)
 	if !ok {
@@ -145,6 +143,13 @@ func (m *Module) keepOpenings(ctx context.Context, c *hooks.Context, server stor
 	}
 	want, err := openings(ctx, rd, srv)
 	if err != nil {
+		return err
+	}
+	fw, err := capabilities.Firewall.Get(svc.Capabilities)
+	if err != nil {
+		if len(want) == 0 {
+			return nil
+		}
 		return err
 	}
 	have, err := fw.Openings(ctx, rd, server)
