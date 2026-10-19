@@ -133,7 +133,7 @@ func CheckRspamd(doc Patched) error {
 	// the hooks, which must not send it anywhere else.
 	if r, ok := doc["redis.conf"].(map[string]any); ok {
 		if scalar(r["servers"]) != ValkeySocket {
-			errs = append(errs, errors.New("Rspamd has to keep its statistics in the mail server's own Valkey"))
+			errs = append(errs, errors.New("rspamd has to keep its statistics in the mail server's own Valkey"))
 		}
 		if _, set := r["password"]; set {
 			errs = append(errs, errors.New("the password of Rspamd's Valkey isn't a setting to patch"))

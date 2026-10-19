@@ -158,7 +158,7 @@ func (r *serverReconciler) ApplyAction(ctx context.Context, req reconcile.Action
 				return nil, ErrNotHeld.New("id", id)
 			}
 		}
-		res, err := Learn.Call(ctx, svc.Agent, LearnFromInput{IDs: in.IDs, As: in.As}, agent.CallOptions{Owner: req.Resource.ID})
+		res, err := Learn.Call(ctx, svc.Agent, LearnFromInput(in), agent.CallOptions{Owner: req.Resource.ID})
 		if err != nil {
 			return nil, err
 		}
