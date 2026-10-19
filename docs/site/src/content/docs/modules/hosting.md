@@ -3,4 +3,167 @@ title: "Hosting business"
 description: "Plans and limits, resellers, white-labelling, usage accounting, suspensions, billing integration with FOSSBilling, and customer notifications."
 ---
 
-Plans and limits, resellers, white-labelling, usage accounting, suspensions, billing integration with FOSSBilling, and customer notifications.
+The hosting business module is for selling hosting from your server. You make **plans** with every limit a customer pays for, put accounts on them, and Racksail turns each plan into the limits the kernel, the file system and the other modules enforce. It measures what every account uses, warns customers before they run out, slows down or suspends accounts that stay over a limit if the plan says so, and emails customers in their own language, under your brand. **Resellers** sell plans of their own to customers of their own, under their own brand. Billing systems such as FOSSBilling open, suspend and close accounts through the provisioning API.
+
+Find it under **Hosting business** in the panel: **Customers**, **Plans** and **Resellers** in the navigation, with **Usage** and **Suspensions** from the customers' screen, and **Customer emails** and **Billing** under **Settings**. It needs the web hosting module, and it is part of the all-in-one and web hosting profiles.
+
+## Plans
+
+A plan is everything an account on it gets. Make one under **Plans → New plan**. Its **code**, such as `business-pro`, is how billing systems and the provisioning API refer to it.
+
+**Resources** are what all of an account's processes may use together. They become the limits of the account's systemd slice, so the kernel enforces them whatever runs in the account:
+
+| Resource | What it limits |
+|---|---|
+| CPU | CPU time, as a percentage of one CPU: 200 is two whole CPUs |
+| Memory | The most memory the account's processes use together; from 90% of it they are slowed down and their memory reclaimed |
+| Processes | How many processes and threads the account may run at once |
+| CPU share and disk share | The account's share when the server is busy, from 1 to 10000, where 100 is everyone's default |
+
+**Limits** cap what an account has and uses, each by the meter that measures it. A limit left empty is no limit, and 0 allows none at all.
+
+| Limit | Measured by |
+|---|---|
+| Disk space | The hosting module, from the account's files on disk, which a Btrfs quota enforces |
+| Bandwidth | The web module, from what the edge served for the account's sites this month |
+| Sites, domains | The web module |
+| Databases | The databases module |
+| Mailboxes, mail storage | The mail module |
+| Sending rate | The mail module, as messages sent in the last hour |
+| Assistant budget | The assistant, as tokens used this month |
+
+A plan can limit a module that is off; its limit applies once the module is on. Creating something an account's plan has no room for, such as a sixth site on a plan of five, is refused with `hosting.limit_reached`, which names the limit, so the person can choose a bigger plan or remove something first.
+
+A plan also chooses:
+
+- **Shell access**, over SSH and in the web terminal.
+- **A dedicated IPv4 address** for each account, which the network module assigns from the server's addresses and gives back when the account leaves the plan.
+- **Isolation**: sandboxed services, a container per account, or a system container or VM per account.
+- **Features** it turns on, such as always-on sites, Git deploys, staging copies, scheduled tasks or the web application firewall, which the other modules read from the account's plan.
+- **Backups**: daily, weekly or none, and how many daily, weekly and monthly backups the backups module keeps.
+
+**Retired** plans keep their accounts but take no new ones. A plan accounts are still on can't be deleted. Changing a plan changes every account on it at once, and the preview says so.
+
+An account can have **limits of its own** that differ from its plan's, such as more disk space for one customer, under **Change plan or limits** on the customer's screen.
+
+## Opening accounts
+
+**Open an account** on the customers' screen opens an account on a plan as one change: the account, its hosting and, if you give a username, its owner, who is the person who runs it. Leave the owner out to add people later. The **contact email** is where customer emails go; without one, they go to the account's own people. Every new account gets a welcome email unless the hosting module's settings turn it off.
+
+An existing account without hosting gets a plan from the **Hosting** tab on the account's screen.
+
+Each customer's screen shows the plan, where the account is in its life as a customer, what it uses of each limit, and what its processes use right now: memory, CPU time, processes and disk reads and writes.
+
+## Usage and limits
+
+Every 15 minutes Racksail measures every account: its disk space through the agent, the memory, CPU, processes and disk traffic of its slice, and every module's meters through `hosting.usage`. **Usage** lists every account's usage of each limit, the closest to their limits first. Each account's history is kept a row a day for 400 days, so billing by usage has each month's highest values.
+
+What happens as an account nears and passes a limit is up to its plan:
+
+1. From **Warn from**, 80% of a limit unless the plan says otherwise, the customer is emailed that the limit is near, once.
+2. Over the limit, the customer is emailed that it is reached, and the account shows in the attention inbox.
+3. Once it has stayed over for the plan's **hours over a limit before acting**, at once unless the plan says otherwise, the plan's action is taken: **tell the customer** and nothing more, **slow the account down**, or **suspend the account**. Single meters can have an action of their own, such as suspending for bandwidth only.
+4. Back within the limit, the slowdown or suspension that going over brought is lifted by itself, and the customer is told.
+
+A slowed-down account gets the CPU time and disk share the plan sets for that, 25% of a CPU and a disk share of 10 unless it says otherwise, until it is back within its plan. You can also slow an account down by hand from its screen, and put it back to full speed.
+
+## Suspending and terminating
+
+**Suspend** on a customer's screen asks why: an unpaid bill, abuse, the customer's own request, a limit, or another reason, with a message for the customer. A suspended account:
+
+- has its processes frozen, so nothing in it runs, and nothing is lost;
+- shows a suspension page, in your theme and the visitor's language, on every name its sites and apps are served at;
+- can't be changed by its own people, while its reseller and the server's admins still can;
+- keeps its files, mail, databases and settings as they are.
+
+The customer is emailed when an account is suspended and again when it is **unsuspended**.
+
+**Terminate** closes an account for good, after its data retention: 30 days unless you say otherwise when you terminate it, or change the default in the module's settings. Until then the account is suspended and **Reinstate** brings it back as it was. Once retention ends, Racksail removes the account, everything that belongs to it and its files. The inbox says so three days before, and a validate hook on `hosting.account.remove` can hold a removal back, as for a legal hold.
+
+**Suspensions** lists every account held back, suspended, terminated or slowed down, with why, since when and when a terminated one is removed for good, and the action that lets each go.
+
+## Resellers
+
+A reseller sells hosting from this server under their own brand. Only the server's admins add resellers, under **Resellers → New reseller**, and change their allocations and addresses; resellers change the rest of their own settings, such as their brand and name servers.
+
+- **Allocation**: how many accounts the reseller may have, and how much of each meter their customers' plans may add up to, such as 100 GiB of disk space across all of them. **Oversell** lets the plans add up to more, as long as what the customers really use fits. The reseller's screen shows what their customers' plans and usage add up to.
+- **Plans and customers of their own**: a reseller signs in to the same panel and sees only their own plans, accounts and customers. Their customers can only be on their plans, and their plans can't give more than the allocation.
+- **Panel host name**: a name of the reseller's, such as `panel.example.net`, pointed at the server. The edge serves the panel there with a certificate of its own, and the reseller's customers sign in there.
+- **Theme**: the reseller sets their own under **Settings → Appearance**, a layer over the server's, as [theme layers](../../themes/layers/) describes. Their panel and the suspension pages of their customers' sites wear it, and their customers' emails are signed with its brand name.
+- **Support email and help page**, which their customers' emails and suspension pages show.
+- **Name servers** of their own, such as `ns1.example.net` and `ns2.example.net`, that answer for this server's DNS. When the zone of their names is on this server, the DNS module adds their records to it; otherwise the reseller's screen says which records to make at the domain's DNS host, with glue at its registrar.
+- **Addresses**: IP addresses of the server that the network module dedicates to the reseller, for their customers' sites.
+
+A reseller with accounts can't be removed; move or remove the accounts first.
+
+## Customer emails
+
+Customers get an email when an account is opened, comes close to a limit, goes over one, is slowed down or back to full speed, is suspended, unsuspended, terminated or reinstated, and for every notice you send. Each comes in the customer's language when the panel has it, signed with the brand of whoever sells them hosting and where to get help. The emails' own look is the server's, as for every email the panel sends.
+
+Under **Settings → Customer emails** you can reword any of them, for every language or for one, such as `de`. The server's admins reword them for the server's own customers, and resellers for theirs. The subject and text take the email's variables in braces, such as `{name}`, `{account}`, `{plan}`, `{what}`, `{used}`, `{limit}` or `{panelUrl}`, and the form lists those each email has; a variable an email doesn't have is refused. **Use Racksail's words** goes back to the panel's own words.
+
+To tell customers about an incident or planned maintenance, write a **notice**: the command bar's **Write a notice to customers**, or `hosting.notice` in the API. A notice goes to every customer of whoever sends it, or only to those on some plans or some accounts, and leaves out suspended and terminated accounts unless asked. **Send** emails it; the notice keeps when it was sent and to how many accounts.
+
+## Billing systems
+
+### FOSSBilling
+
+Racksail comes with a server manager for [FOSSBilling](https://fossbilling.org), in `integrations/fossbilling` of the repository. Copy `Racksail.php` into FOSSBilling, add the Racksail server there with an [API token](../../security/api-tokens/), and FOSSBilling opens, suspends, unsuspends, cancels and moves accounts between plans as its orders do. Its README explains each step and what each FOSSBilling action does here.
+
+### The provisioning API
+
+Any billing system can open and change accounts with three requests, signed in with an API token:
+
+| Request | What it does |
+|---|---|
+| `POST /api/v1/hosting/provisioning/accounts` | Opens an account on a plan, by the plan's ID or code, with its owner and where the billing system keeps it, as one change set |
+| `GET /api/v1/hosting/provisioning/accounts/{ref}` | Answers with the account's state, plan, usage, owners and where its people sign in |
+| `POST /api/v1/hosting/provisioning/accounts/{ref}` | `suspend`, `unsuspend`, `terminate`, `reinstate` or `change_plan` |
+
+`{ref}` is the account's ID, its customer's ID, its short name, or `service:` and the billing system's own reference of the service, such as `service:7781`.
+
+```sh
+curl -X POST https://panel.racksail.com:8443/api/v1/hosting/provisioning/accounts \
+  -H "Authorization: Bearer $RACKSAIL_TOKEN" \
+  -H "Idempotency-Key: order-7781" \
+  -H "Content-Type: application/json" \
+  -d '{"slug": "acme", "name": "Acme", "plan": "business-pro",
+       "owner": {"username": "acme", "email": "jo@racksail.com"},
+       "billing": {"system": "mybilling", "service": "7781"}}'
+```
+
+Send an `Idempotency-Key` with each request, as [idempotency keys](../../api/overview/#idempotency-keys) describes, so a retry after a network failure opens the account once. The owner signs in with a link the billing system gets with `POST /api/v1/core/users/{id}/link`, or the password it sets with `PUT /api/v1/core/users/{id}/password`. A reseller's token opens accounts as that reseller's customers.
+
+### Billing connections and webhooks
+
+Billing add-ons from the catalog connect billing systems that want to be told what happens to the accounts they bill. Add one under **Settings → Billing → Connect a billing system**: it is told about suspensions, plan changes and limits reached, the hosting events it asks for, and, if you turn on **usage reports**, every account's highest usage of each month when the month ends, for billing by usage. A connection that can't reach its billing system shows in the inbox.
+
+Anything else can follow the module's events through a signed [webhook](../../api/webhooks/):
+
+| Event | When |
+|---|---|
+| `hosting.customer.suspended`, `.unsuspended`, `.terminated`, `.reinstated` | An account changed state |
+| `hosting.customer.throttled`, `.unthrottled` | An account was slowed down, or put back to full speed |
+| `hosting.usage.warning`, `.exceeded`, `.recovered` | An account came close to a limit, went over it, or is back within it |
+| `hosting.usage.monthly` | A month ended, with each account's highest usage of each meter |
+| `hosting.account.removed` | A terminated account was removed for good |
+
+## Settings
+
+The module's settings are part of its `core.module` resource, which you change like any other: **Edit** on the module's screen under **Panel → Modules**, or `PUT /api/v1/core/modules/{id}`.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `usageIntervalMinutes` | 15 | How often every account is measured and its limits checked, from 5 minutes to a day |
+| `retentionDays` | 30 | How many days a terminated account's data is kept when the termination doesn't say |
+| `brandName` | | The name that signs the server's own customers' emails when the server's theme names no brand |
+| `supportEmail`, `supportUrl` | | Where the server's own customers get help, which their emails and suspension pages show |
+| `noWelcome` | off | Leaves out the welcome email new accounts get |
+
+## Who can do what
+
+The server's admins do everything. Resellers manage their own plans, customers, customer emails and brand, within their allocation, but don't change their allocation or addresses. An account's own people see their plan, limits and usage on the account's **Hosting** tab, and the emails they get, but can't change the plan, suspend or reinstate the account, or give it more.
+
+## Moving accounts
+
+An account's plan and its hosting go with it in the account's portable archive, so an account moved to another Racksail server keeps its plan and limits there, under whoever sells it on the new server. The hook point `hosting.usage.measured` lets add-ons follow every measurement, such as to bill by usage in a system of their own.
