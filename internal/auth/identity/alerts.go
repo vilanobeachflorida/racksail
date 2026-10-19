@@ -72,10 +72,7 @@ func (s *Service) SetAlertChannel(ctx context.Context, actor *auth.Actor, in Ale
 	if err != nil {
 		return err
 	}
-	ref := secretRef(u.ID, alertSettings)
-	if in.Type == "" {
-		s.opts.Secrets.Delete(ctx, ref)
-	} else {
+	if in.Type != "" {
 		if len(in.Settings) == 0 {
 			in.Settings = json.RawMessage("{}")
 		}
@@ -85,9 +82,15 @@ func (s *Service) SetAlertChannel(ctx context.Context, actor *auth.Actor, in Ale
 		if _, err := s.openChannel(ctx, in.Type, in.Settings); err != nil {
 			return i18n.Invalid(i18n.Field("settings", i18n.ErrBadValue, "reason", i18n.From(err).Message))
 		}
-		if err := s.opts.Secrets.Put(ctx, ref, in.Settings); err != nil {
-			return err
-		}
+	}
+	if dryRun(ctx) {
+		return nil
+	}
+	ref := secretRef(u.ID, alertSettings)
+	if in.Type == "" {
+		s.opts.Secrets.Delete(ctx, ref)
+	} else if err := s.opts.Secrets.Put(ctx, ref, in.Settings); err != nil {
+		return err
 	}
 	if err := s.opts.Store.SetAlertChannel(ctx, u.ID, in.Type); err != nil {
 		return err
@@ -116,6 +119,9 @@ func (s *Service) TestAlert(ctx context.Context, actor *auth.Actor) error {
 	ch, err := s.userChannel(ctx, u)
 	if err != nil {
 		return err
+	}
+	if dryRun(ctx) {
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, alertTimeout)
 	defer cancel()

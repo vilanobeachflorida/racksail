@@ -153,8 +153,10 @@ upstream: []
 			t.Errorf("%s = %d %s", path, code, body)
 			continue
 		}
+		// The box's ID is made up afresh, and may spell anything.
+		unseen := strings.ReplaceAll(body, string(box), "")
 		for _, leak := range []string{"private", "team", "red"} {
-			if strings.Contains(body, leak) {
+			if strings.Contains(unseen, leak) {
 				t.Errorf("%s shows %s: %s", path, leak, body)
 			}
 		}

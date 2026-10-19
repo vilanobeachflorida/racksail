@@ -70,8 +70,8 @@ type Runner struct {
 
 // counters count what the runner did since the panel started.
 type counters struct {
-	running                     atomic.Int64
-	reconciles, failures, drift atomic.Int64
+	running                              atomic.Int64
+	reconciles, failures, drift, resyncs atomic.Int64
 }
 
 // Stats describe the reconcile queue for the panel's metrics.
@@ -86,6 +86,9 @@ type Stats struct {
 	// reconciles that ran, those that failed, and the times the machine was
 	// found to differ from a resource.
 	Reconciles, Failures, Drift int64
+	// Resyncs counts the passes that queued every resource, the first of
+	// them as the queue started.
+	Resyncs int64
 }
 
 // Stats describes the queue for the panel's metrics.
@@ -94,6 +97,7 @@ func (r *Runner) Stats() Stats {
 	return Stats{
 		Queued: queued, Retrying: retrying, Running: int(r.stats.running.Load()),
 		Reconciles: r.stats.reconciles.Load(), Failures: r.stats.failures.Load(), Drift: r.stats.drift.Load(),
+		Resyncs: r.stats.resyncs.Load(),
 	}
 }
 

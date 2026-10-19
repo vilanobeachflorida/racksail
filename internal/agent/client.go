@@ -59,7 +59,7 @@ func (l *Local) Runtime() *Runtime { return l.runtime }
 // validation as calls that arrive over the socket. Local operations, which
 // the socket refuses, run here, since the caller shares the agent's process.
 func (l *Local) Call(ctx context.Context, op string, input json.RawMessage, opts CallOptions) (json.RawMessage, error) {
-	env := &Env{System: l.backend, Check: opts.Check, Owner: opts.Owner, Log: l.log, Runtime: l.runtime, Caller: CallerLocal}
+	env := &Env{System: l.backend, Check: opts.Check, Owner: opts.Owner, Log: l.log, Runtime: l.runtime, Caller: CallerLocal, InProcess: true}
 	e, ok := Lookup(op)
 	if !ok {
 		err := ErrUnknownOperation.New("op", op)

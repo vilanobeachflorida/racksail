@@ -105,6 +105,56 @@ func TestRefusalsBeyondTheCapCountTogether(t *testing.T) {
 	})
 }
 
+// Failed attempts, changes the panel allowed but couldn't make, are bounded
+// as refusals are and apart from them: a repeat counts on the first record,
+// and an actor's different failures past the cap count together on one
+// record of FailuresAction, while their refusals keep a cap of their own.
+func TestFailedAttemptsAreBoundedToo(t *testing.T) {
+	forEachLog(t, Options{Denials: Denials{PerActor: 3}}, func(t *testing.T, l *Log) {
+		ctx := context.Background()
+		user := auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Source: auth.SourceAPI, IP: "203.0.113.7"}
+		hook := store.NewID("whk")
+		failed := func(subject store.ID) AuditRecord {
+			return AuditRecord{Actor: user, Action: "core.webhook.update", Kind: "core.webhook", Subject: subject, Outcome: OutcomeFailed, Reason: "Give the webhook a signing secret."}
+		}
+		list := func(outcome Outcome) []AuditRecord {
+			t.Helper()
+			got, _, err := l.QueryAudit(ctx, Query{Outcome: outcome, Actor: user.ID, Limit: 100})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return got
+		}
+		for range 5 {
+			if err := l.Record(ctx, failed(hook)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := list(OutcomeFailed); len(got) != 1 || got[0].Repeats != 4 {
+			t.Fatalf("five failures the same = %+v, want one record with four repeats", got)
+		}
+		for range 200 {
+			if err := l.Record(ctx, failed(store.NewID("whk"))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got := list(OutcomeFailed)
+		if len(got) != 4 {
+			t.Fatalf("201 different failures make %d records, want 3 and one for the rest", len(got))
+		}
+		if r := got[0]; r.Action != FailuresAction || r.Repeats != 197 || r.Outcome != OutcomeFailed || r.Scope != store.ServerScope() || len(r.Details) == 0 {
+			t.Errorf("the record of the rest = %+v", r)
+		}
+		// The actor's refusals still have their own records, up to their cap.
+		if err := l.Record(ctx, AuditRecord{Actor: user, Action: "core.webhook.delete", Subject: hook, Outcome: OutcomeDenied}); err != nil {
+			t.Fatal(err)
+		}
+		if got := list(OutcomeDenied); len(got) != 1 || got[0].Action != "core.webhook.delete" {
+			t.Errorf("a refusal after the failures = %+v", got)
+		}
+	})
+}
+
 // A repeat of a refusal whose record is gone, pruned or rolled back with
 // the transaction that wrote it, is recorded again.
 func TestRepeatsOfARecordThatIsGone(t *testing.T) {

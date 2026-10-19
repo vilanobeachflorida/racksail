@@ -281,7 +281,7 @@ func (l *Local) Upload(ctx context.Context, in UploadInput, r io.Reader) error {
 }
 
 func (l *Local) env() *Env {
-	return &Env{System: l.backend, Log: l.log, Runtime: l.runtime, Caller: CallerLocal}
+	return &Env{System: l.backend, Log: l.log, Runtime: l.runtime, Caller: CallerLocal, InProcess: true}
 }
 
 // registerStreams adds the stream endpoints, documented with the

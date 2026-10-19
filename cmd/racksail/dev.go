@@ -49,7 +49,7 @@ func newDevCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			log := newLogger(os.Stderr, cfg.Log)
+			log := useLogger(os.Stderr, cfg.Log)
 			ctx := cmd.Context()
 			d, err := newDevServer(ctx, cfg, dataDir, fresh, log)
 			if err != nil {

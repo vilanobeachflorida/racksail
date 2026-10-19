@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { builtinTheme } from "@/design/theme/spec";
 import { shellMessages } from "@/lib/i18n";
-import { axeViolations } from "@/test/axe";
+import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, json, renderApp, renderShell } from "@/test/render";
 import {
   defaultGeneral,
@@ -27,7 +27,9 @@ const saved = () =>
   JSON.parse(window.localStorage.getItem(generalKey) ?? "{}") as Record<string, unknown>;
 
 describe("the general settings", () => {
-  it("choose the time zone times show in from every one the browser knows", async () => {
+  it("choose the time zone times show in from every one the browser knows", {
+    timeout: axeTimeout(1),
+  }, async () => {
     const user = userEvent.setup();
     renderApp(api, "/settings/general");
     expect(await screen.findByRole("heading", { level: 1, name: "General" })).toBeInTheDocument();

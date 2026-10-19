@@ -30,19 +30,25 @@ func TestSignedIn(t *testing.T) {
 	if !checker.SignedIn(ctx, actor) {
 		t.Fatal("a session just started")
 	}
-	// Asking counts as using the session, which then doesn't go idle.
-	for range 3 {
+	// The person's own requests keep the session in use; asking doesn't,
+	// since what asks, such as an add-on's screen that keeps calling its
+	// routes, acts on its own.
+	h.clock.add(25 * time.Minute)
+	if _, err := h.authenticate(secret); err != nil {
+		t.Fatalf("the session in use: %v", err)
+	}
+	for range 2 {
 		h.clock.add(25 * time.Minute)
 		if !checker.SignedIn(ctx, actor) {
 			t.Fatal("a session in use went idle")
 		}
 	}
-	if _, err := h.authenticate(secret); err != nil {
-		t.Errorf("the session after its uses: %v", err)
-	}
-	h.clock.add(time.Hour + time.Minute)
+	h.clock.add(11 * time.Minute)
 	if checker.SignedIn(ctx, actor) {
-		t.Error("a session left idle")
+		t.Error("asking kept a session from going idle")
+	}
+	if _, err := h.authenticate(secret); err == nil {
+		t.Error("the session idle for over an hour still works")
 	}
 
 	actor, _ = h.signIn("ada")

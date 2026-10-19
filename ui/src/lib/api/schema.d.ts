@@ -24,6 +24,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/addons/entries/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow add-ons' UI entries
+         * @description Streams the entries of the add-ons you may use, as Server-Sent Events: all of them once the stream opens, and all of them again whenever they change, as they do when an add-on is installed, turned off, removed or stops by itself, and when safe mode comes on or goes off.
+         */
+        get: operations["streamAddonEntries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit": {
         parameters: {
             query?: never;
@@ -711,7 +731,7 @@ export interface paths {
         put?: never;
         /**
          * Open an account
-         * @description Opens an account, which becomes a Linux user, a home under /srv/racksail/accounts and a systemd slice with its limits, and gives it an owner who gets a sign-in link. The account and its owner are one change set, so both are added or neither is. Admins open accounts for anyone; resellers for themselves. An owner is a new user, so in the panel it takes having confirmed it's you, as adding a user does. With dryRun=true the answer is the preview and nothing is added.
+         * @description Opens an account, which becomes a Linux user, a home under /srv/racksail/accounts and a systemd slice with its limits, and gives it an owner who gets a sign-in link. The account and its owner are one change set, so both are added or neither is. Admins open accounts for anyone; resellers for themselves. An owner is a new user, so in the panel it takes having confirmed it's you, as adding a user does. With dryRun=true the answer is the preview and nothing is added. A retry with the first request's Idempotency-Key answers with the same account and owner but no link, which only the first answer shows, so the first link keeps working; if that answer got lost, make another with POST /api/v1/core/users/{id}/link.
          */
         post: operations["openCoreAccount"];
         delete?: never;
@@ -1792,6 +1812,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/core/themes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List themes
+         * @description How the panel looks over Racksail's own theme: the server's theme, which an admin sets, or a reseller's, which their customers see over the server's. A theme is a package of design tokens, fonts and images, with no code; upload its package to POST /api/v1/themes/packages first, which answers with the theme and its files for this resource. Lists the themes you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listCoreThemes"];
+        put?: never;
+        /**
+         * Create a theme
+         * @description How the panel looks over Racksail's own theme: the server's theme, which an admin sets, or a reseller's, which their customers see over the server's. A theme is a package of design tokens, fonts and images, with no code; upload its package to POST /api/v1/themes/packages first, which answers with the theme and its files for this resource. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createCoreTheme"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/themes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a theme
+         * @description Returns one theme: its settings (spec), and what Racksail last saw of it (status). How the panel looks over Racksail's own theme: the server's theme, which an admin sets, or a reseller's, which their customers see over the server's. A theme is a package of design tokens, fonts and images, with no code; upload its package to POST /api/v1/themes/packages first, which answers with the theme and its files for this resource.
+         */
+        get: operations["getCoreTheme"];
+        /**
+         * Change a theme
+         * @description Replaces the theme's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateCoreTheme"];
+        post?: never;
+        /**
+         * Delete a theme
+         * @description Deletes the theme and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteCoreTheme"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/themes/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a theme's history
+         * @description Returns every recorded version of the theme's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getCoreThemeHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/core/update-settings": {
         parameters: {
             query?: never;
@@ -2519,7 +2611,7 @@ export interface paths {
         put?: never;
         /**
          * Switch a hook back on
-         * @description Switches a hook the circuit breaker turned off back on, after it failed too many times in a row. The audit log records who did.
+         * @description Switches a hook the circuit breaker turned off back on, after it failed too many times in a row. The audit log records who did. With dryRun=true it only checks that the hook is switched off and that you may switch it on.
          */
         post: operations["enableHook"];
         delete?: never;
@@ -2663,7 +2755,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel a job
-         * @description Asks a running job to stop, and cancels a queued one before it starts. Canceling a job that already finished, or asking a job to stop again, changes nothing and isn't recorded in the audit log, so sending the request again, with or without the same Idempotency-Key, is safe. What the job did before it stopped stays done; a change set whose job is canceled ends as failed, and the settings it stored are carried out at the next resync unless it is undone. With dryRun=true it only checks that you may cancel the job and answers with the job as it is. You can cancel the jobs you started, and those of the owners you hold core.job.cancel on.
+         * @description Asks a running job to stop, and cancels a queued one before it starts. Canceling a job that already finished, or asking a job to stop again, changes nothing and isn't recorded in the audit log, so sending the request again is safe; with the first request's Idempotency-Key it answers as the first did for a day, even once the job is no longer kept. What the job did before it stopped stays done; a change set whose job is canceled ends as failed, and the settings it stored are carried out at the next resync unless it is undone. With dryRun=true it only checks that you may cancel the job and answers with the job as it is. You can cancel the jobs you started, and those of the owners you hold core.job.cancel on.
          */
         post: operations["cancelJob"];
         delete?: never;
@@ -3659,7 +3751,7 @@ export interface paths {
         put?: never;
         /**
          * Email yourself a test notification
-         * @description Sends a test notification to your email address, as your preferences send them, quiet hours aside.
+         * @description Sends a test notification to your email address, as your preferences send them, quiet hours aside. With dryRun=true the answer is the notification it would send, and nothing is sent.
          */
         post: operations["sendTestNotification"];
         delete?: never;
@@ -3823,12 +3915,12 @@ export interface paths {
         put?: never;
         /**
          * Turn safe mode on
-         * @description Stops every add-on and keeps them out of every change until safe mode is turned off.
+         * @description Stops every add-on and keeps them out of every change until safe mode is turned off. With dryRun=true it only checks that you may, and answers with safe mode as it is.
          */
         post: operations["enterSafeMode"];
         /**
          * Turn safe mode off
-         * @description Lets add-ons run again, unless the server was started with the racksail.safe_mode boot option, which keeps it on until the next boot without it.
+         * @description Lets add-ons run again, unless the server was started with the racksail.safe_mode boot option, which keeps it on until the next boot without it. With dryRun=true it only checks that you may, and answers with safe mode as it is.
          */
         delete: operations["leaveSafeMode"];
         options?: never;
@@ -3950,6 +4042,26 @@ export interface paths {
          * @description Returns the options for navigator.credentials.get() to confirm it's the person with one of their passkeys; send the answer to the step-up operation.
          */
         post: operations["beginStepUpPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/themes/packages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload a theme package
+         * @description Checks a theme package, a zip archive of a theme.yaml and the files it refers to, as the panel checks every theme: its schema, contrast in both palettes, fonts, images and templates. It keeps the files and answers with the theme and the hashes of its files, which are what the core.theme resource of the server, or of a reseller with owner, takes. With dryRun=true it only checks the package.
+         */
+        post: operations["uploadThemePackage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4239,7 +4351,7 @@ export interface components {
             reason?: string;
             /**
              * Format: int64
-             * @description How many more times the same refusal happened within the hour, counted here instead of on records of their own; on a core.refusals record, how many more of the actor's refusals there were beyond the ones recorded one by one
+             * @description How many more times the same refusal or failed attempt happened within the hour, counted here instead of on records of their own; on a core.refusals or core.failures record, how many more of the actor's refusals or failed attempts there were beyond the ones recorded one by one
              */
             repeats?: number;
             /** @description The API request it came through, as the access log names it */
@@ -5941,6 +6053,94 @@ export interface components {
             /** @description The mail relay's new settings, which replace the old ones whole */
             spec: components["schemas"]["RelaySpec"];
         };
+        /** @description Theme: How the panel looks over Racksail's own theme: the server's theme, which an admin sets, or a reseller's, which their customers see over the server's. A theme is a package of design tokens, fonts and images, with no code; upload its package to POST /api/v1/themes/packages first, which answers with the theme and its files for this resource. */
+        CoreTheme: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the theme should be: its settings */
+            spec: components["schemas"]["ThemeSpec"];
+            /** @description What Racksail last saw of the theme, as its reconciler reports */
+            status?: components["schemas"]["ThemeStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new theme. */
+        CoreThemeCreateRequest: {
+            /** @description An ID chosen up front, starting with theme_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the reseller; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new theme's settings */
+            spec: components["schemas"]["ThemeSpec"];
+        };
+        /** @description One page of themes. */
+        CoreThemeList: {
+            /** @description The themes on this page */
+            items: components["schemas"]["CoreTheme"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description New settings for a theme. */
+        CoreThemeUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The theme's new settings, which replace the old ones whole */
+            spec: components["schemas"]["ThemeSpec"];
+        };
         /** @description Update settings: How the server updates Racksail and its own packages: the release channel, whether new releases install themselves and when, mirrors, and how Debian's updates are installed. Releases are signed by Racksail's release workflow and checked before anything is installed; the system is snapshotted first, and a release that doesn't come up healthy is rolled back by itself. */
         CoreUpdateSettings: {
             /**
@@ -6451,6 +6651,10 @@ export interface components {
              * @example An add-on keeps the panel from saving changes.
              */
             reason: string;
+        };
+        EntriesChange: {
+            /** @description The screen entries add-ons declare */
+            entries: components["schemas"]["UIEntry"][] | null;
         };
         EntryListBody: {
             /** @description The screen entries add-ons declare */
@@ -7785,7 +7989,7 @@ export interface components {
         OpenedAccount: {
             /** @description The change set that adds the account and its owner together */
             changeSet: components["schemas"]["ChangeSet"];
-            /** @description The owner's sign-in link to choose their password, shown once */
+            /** @description The owner's sign-in link to choose their password, shown once: a retry with the same Idempotency-Key doesn't have it */
             link?: components["schemas"]["IssuedLink"];
             /** @description The user who owns the account */
             owner?: components["schemas"]["UserView"];
@@ -8728,6 +8932,8 @@ export interface components {
              * @description Until when sensitive actions go ahead without confirming it's them again
              */
             steppedUpUntil?: string;
+            /** @description How the panel looks for the person beyond Racksail's own theme: the server's theme, their reseller's, the brand name and the custom CSS */
+            theme?: components["schemas"]["SessionTheme"];
             /** @description The API token the request came with, when it did */
             token?: components["schemas"]["SessionToken"];
             /** @description Who is signed in */
@@ -8740,6 +8946,24 @@ export interface components {
             name: string;
             /** @description Its short name, which is also its Linux user */
             slug: string;
+        };
+        SessionTheme: {
+            /** @description The name the logos stand for: the reseller's, or else the server's */
+            brandName?: string;
+            /** @description Where the server admin's custom CSS is served, when there is some */
+            customCSS?: string;
+            /** @description Where each theme's package files are served from */
+            files?: components["schemas"]["SessionThemeFiles"];
+            /** @description The theme of the reseller whose customer the person is, or who the person works for, over the server's */
+            reseller?: unknown;
+            /** @description The server's theme, which an admin set over Racksail's own, as the JSON of its theme.yaml */
+            server?: unknown;
+        };
+        SessionThemeFiles: {
+            /** @description Where the reseller's theme's files are served from, ending in a slash */
+            reseller?: string;
+            /** @description Where the server's theme's files are served from, ending in a slash */
+            server?: string;
         };
         SessionToken: {
             /** @description The token's ID */
@@ -9198,6 +9422,45 @@ export interface components {
             refused?: boolean;
             /** @description The resource's settings after a default rule filled them in */
             spec?: unknown;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        ThemeSpec: {
+            /** @description The name the theme's logos stand for, such as the company's, which the panel shows where it would say Racksail */
+            brandName?: string;
+            /** @description CSS a server admin wrote for their own server, which the panel adds after the theme; only the server's theme has it, and it's off while empty. It can't load anything from the network or restyle safety-critical parts of the panel */
+            customCSS?: string;
+            /** @description The package's files the theme refers to, such as logos and fonts, by their paths in the package, as the SHA-256 of their contents; the panel keeps them once the package is uploaded */
+            files?: {
+                [key: string]: string;
+            };
+            /** @description The theme, as the JSON of its package's theme.yaml: its tokens, and the files it refers to by their paths in the package */
+            theme: unknown;
+        };
+        ThemeStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        ThemeUpload: {
+            /** @description The files the theme refers to, such as logos and fonts, by their paths in the package, as the SHA-256 of their contents */
+            files: {
+                [key: string]: string;
+            };
+            /** @description The package's theme, as the JSON of its theme.yaml */
+            theme: unknown;
         };
         TokenInput: {
             /** @description The accounts the token may act on; leave it out for wherever you may */
@@ -9724,6 +9987,45 @@ export interface operations {
                 };
             };
             /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    streamAddonEntries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A stream of Server-Sent Events, one JSON document per event */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": {
+                        /** @description What the event says, as JSON */
+                        data: components["schemas"]["EntriesChange"];
+                        /**
+                         * @description The event's name
+                         * @constant
+                         */
+                        event: "entries";
+                        /** @description Send it back as Last-Event-ID to resume after this event */
+                        id?: string;
+                    }[];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -15215,6 +15517,271 @@ export interface operations {
             };
         };
     };
+    listCoreThemes: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of themes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoreThemeList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createCoreTheme: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoreThemeCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCoreTheme: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The theme's ID, which starts with theme_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The theme */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoreTheme"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateCoreTheme: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The theme's ID, which starts with theme_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoreThemeUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteCoreTheme: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the theme since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The theme's ID, which starts with theme_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the theme from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCoreThemeHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The theme's ID, which starts with theme_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listCoreUpdateSettings: {
         parameters: {
             query?: {
@@ -16218,8 +16785,14 @@ export interface operations {
     };
     setUserPassword: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description The user's ID, which starts with user_ */
                 id: string;
@@ -16384,8 +16957,14 @@ export interface operations {
     };
     revokeUserToken: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description The user's ID */
                 id: string;
@@ -17044,8 +17623,14 @@ export interface operations {
     };
     enableHook: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -17183,7 +17768,7 @@ export interface operations {
                 dryRun?: boolean;
             };
             header?: {
-                /** @description Any unique string. Dismissing an item again only replaces its dismissal, so a repeat is safe with or without it */
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day, even once the item is gone */
                 "Idempotency-Key"?: string;
             };
             path: {
@@ -17223,7 +17808,7 @@ export interface operations {
                 dryRun?: boolean;
             };
             header?: {
-                /** @description Any unique string. Bringing an item back again changes nothing, so a repeat is safe with or without it */
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
                 "Idempotency-Key"?: string;
             };
             path: {
@@ -17335,7 +17920,7 @@ export interface operations {
                 dryRun?: boolean;
             };
             header?: {
-                /** @description Any unique string. Canceling a job again changes nothing, so a repeat is safe with or without it */
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day, even once the job is no longer kept */
                 "Idempotency-Key"?: string;
             };
             path: {
@@ -18052,8 +18637,14 @@ export interface operations {
     };
     setMyAlerts: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -18083,8 +18674,14 @@ export interface operations {
     };
     testMyAlerts: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -18142,8 +18739,14 @@ export interface operations {
     };
     forgetMyDevices: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -18169,8 +18772,14 @@ export interface operations {
     };
     forgetMyDevice: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description The ID, as the list it comes from gives it */
                 id: string;
@@ -18264,8 +18873,14 @@ export interface operations {
     };
     unlinkMyIdentity: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description The sign-in provider's ID */
                 provider: string;
@@ -18388,8 +19003,14 @@ export interface operations {
     };
     disableMfa: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description The ID, as the list it comes from gives it */
                 id: string;
@@ -18543,8 +19164,14 @@ export interface operations {
     };
     removePasskey: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description The ID, as the list it comes from gives it */
                 id: string;
@@ -18573,8 +19200,14 @@ export interface operations {
     };
     renamePasskey: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description The passkey's ID */
                 id: string;
@@ -18698,8 +19331,14 @@ export interface operations {
     };
     endMyOtherSessions: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -18727,8 +19366,14 @@ export interface operations {
     };
     endMySession: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description The ID, as the list it comes from gives it */
                 id: string;
@@ -18943,8 +19588,14 @@ export interface operations {
     };
     revokeMyToken: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description The ID, as the list it comes from gives it */
                 id: string;
@@ -19002,8 +19653,14 @@ export interface operations {
     };
     removeTotp: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -19553,8 +20210,14 @@ export interface operations {
     };
     sendTestNotification: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -19854,8 +20517,14 @@ export interface operations {
     };
     enterSafeMode: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -19887,8 +20556,14 @@ export interface operations {
     };
     leaveSafeMode: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -20009,8 +20684,14 @@ export interface operations {
     };
     saveSessionPreferences: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -20088,6 +20769,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    uploadThemePackage: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+                /** @description Whose theme the package is for: server, the default, or reseller:<id> */
+                owner?: string;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/zip": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThemeUpload"];
                 };
             };
             /** @description Error */

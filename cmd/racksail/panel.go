@@ -34,10 +34,22 @@ func newPanelCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			log := newLogger(os.Stderr, cfg.Log)
+			log := useLogger(os.Stderr, cfg.Log)
 			ctx := cmd.Context()
+			// The edge reaches the panel over the Unix socket systemd passes
+			// in, where requests carry a forwarded client address the panel
+			// believes. Started by hand, or by units from before the socket,
+			// there is none: the panel only serves its own port, and the edge
+			// reaches it there.
+			socket, err := panelSocket()
+			if err != nil {
+				return err
+			}
+			if socket == nil {
+				log.Info("no edge socket from systemd; the panel serves its own port only, which the edge reaches it on")
+			}
 			agentClient := agent.DialUnix(cfg.Agent.Socket)
-			link := edgeLink(ctx, cfg, agentClient, log)
+			link := edgeLink(ctx, cfg, agentClient, socket != nil, log)
 			defer link.Close()
 			c, err := newCore(ctx, cfg, log, agentClient, link)
 			if err != nil {
@@ -54,12 +66,8 @@ func newPanelCommand() *cobra.Command {
 			if len(cfg.Panel.AllowFrom) > 0 {
 				log.Info("the panel only accepts requests from panel.allow_from", "networks", cfg.Panel.AllowFrom)
 			}
-			// The edge reaches the panel over the Unix socket systemd passes
-			// in, where requests carry a forwarded client address the panel
-			// believes. Started by hand, there is no such socket and the panel
-			// only serves its own port.
-			if err := servePanelSocket(ctx, apiServer, log); err != nil {
-				return err
+			if socket != nil {
+				servePanelSocket(ctx, socket, apiServer, log)
 			}
 			srv := newHTTPServer(cfg.Panel.Listen, apiServer, log)
 			if cfg.Panel.Insecure {
@@ -78,26 +86,26 @@ func newPanelCommand() *cobra.Command {
 	return cmd
 }
 
-// servePanelSocket answers the panel's API on the Unix socket systemd passes
-// in for the edge, if there is one. Requests that arrive there are the only
-// ones whose forwarded client address the panel believes, since account
-// sandboxes can't reach /run/racksail. The socket server shuts down with ctx.
-func servePanelSocket(ctx context.Context, apiServer *api.Server, log *slog.Logger) error {
+// panelSocket returns the Unix socket systemd passes in for the edge to
+// reach the panel through, racksail-panel.socket, or nil when there is none.
+func panelSocket() (net.Listener, error) {
 	passed, err := passedListeners()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	var ln net.Listener
 	for _, l := range passed {
 		if _, ok := l.Addr().(*net.UnixAddr); ok {
-			ln = l
-			break
+			return l, nil
 		}
 	}
-	if ln == nil {
-		log.Info("no edge socket from systemd; the panel serves its own port only")
-		return nil
-	}
+	return nil, nil
+}
+
+// servePanelSocket answers the panel's API on the Unix socket systemd passes
+// in for the edge. Requests that arrive there are the only ones whose
+// forwarded client address the panel believes, since account sandboxes
+// can't reach /run/racksail. The socket server shuts down with ctx.
+func servePanelSocket(ctx context.Context, ln net.Listener, apiServer *api.Server, log *slog.Logger) {
 	srv := &http.Server{
 		Handler:           apiServer.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -117,15 +125,15 @@ func servePanelSocket(ctx context.Context, apiServer *api.Server, log *slog.Logg
 			srv.Close()
 		}
 	})
-	return nil
 }
 
 // edgeLink is how the panel reaches the edge, which systemd starts on the
 // first request to its socket: only once modules route something through
 // it. The panel then answers the edge's questions, such as which names may
 // have on-demand certificates, is served under its own hostname on 443, and
-// has the edge start at boot.
-func edgeLink(ctx context.Context, cfg config.Config, agentClient agent.Client, log *slog.Logger) *edge.Link {
+// has the edge start at boot. socket says whether the panel answers the
+// edge on the socket systemd passed in.
+func edgeLink(ctx context.Context, cfg config.Config, agentClient agent.Client, socket bool, log *slog.Logger) *edge.Link {
 	opts := edge.LinkOptions{
 		Client: edge.DialAdmin(cfg.Edge.Socket), Responder: edge.DefaultAnswers, Log: log,
 		Running: func(ctx context.Context) (bool, error) {
@@ -142,17 +150,33 @@ func edgeLink(ctx context.Context, cfg config.Config, agentClient agent.Client, 
 			return err
 		},
 	}
-	if hostname := cfg.Panel.Hostname; hostname != "" && hostname != "localhost" {
-		// The edge reaches the panel over the Unix socket systemd creates, so
-		// the panel can tell the edge's requests from a site's.
-		route, err := edge.PanelRoute(hostname, cfg.Panel.Listen, system.PanelSocket, !cfg.Panel.Insecure)
-		if err != nil {
-			log.Warn("the edge won't serve the panel under its hostname", "hostname", hostname, "error", err)
-		} else {
-			opts.Panel = &route
-		}
+	route, err := panelRoute(cfg, socket)
+	if err != nil {
+		log.Warn("the edge won't serve the panel under its hostname", "hostname", cfg.Panel.Hostname, "error", err)
 	}
+	opts.Panel = route
 	return edge.NewLink(ctx, opts)
+}
+
+// panelRoute is the route that serves the panel under its hostname, or nil
+// without one. The edge reaches the panel over the Unix socket systemd
+// creates, when the panel answers on it, so the panel can tell the edge's
+// requests from a site's; otherwise over the panel's own port, which keeps
+// the hostname working for a panel started without the socket.
+func panelRoute(cfg config.Config, socket bool) (*edge.Route, error) {
+	hostname := cfg.Panel.Hostname
+	if hostname == "" || hostname == "localhost" {
+		return nil, nil
+	}
+	path := ""
+	if socket {
+		path = system.PanelSocket
+	}
+	route, err := edge.PanelRoute(hostname, cfg.Panel.Listen, path, !cfg.Panel.Insecure)
+	if err != nil {
+		return nil, err
+	}
+	return &route, nil
 }
 
 // panelCertificate loads the configured certificate, or the panel's own

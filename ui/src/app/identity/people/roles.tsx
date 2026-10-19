@@ -121,7 +121,7 @@ function Roles() {
             className="ps-9"
           />
         </div>
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <Table aria-label={intl.formatMessage(t.matrixTitle)}>
             <TableHeader>
               <TableRow>

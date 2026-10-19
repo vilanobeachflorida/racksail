@@ -179,6 +179,26 @@ func isDocument(p string) bool {
 	return !strings.Contains(p, "/") && (strings.HasPrefix(base, "LICENSE") || strings.HasPrefix(base, "README"))
 }
 
+// CheckPackage checks a theme package from its files by path, theme.yaml
+// among them, as reading one does: the theme, and every file it refers to
+// for what it is. The package it returns keeps only the files the theme
+// uses.
+func CheckPackage(files map[string][]byte) (*Package, error) {
+	return checkPackage(files)
+}
+
+// FilePaths lists the files of its package the theme refers to, such as
+// its logos and fonts, in a fixed order.
+func (t *Theme) FilePaths() []string {
+	var out []string
+	for _, ref := range t.references() {
+		if !slices.Contains(out, ref.path) {
+			out = append(out, ref.path)
+		}
+	}
+	return out
+}
+
 func checkPackage(files map[string][]byte) (*Package, error) {
 	data, ok := files[ThemeFile]
 	if !ok {

@@ -11,7 +11,8 @@ The catalogs are JSON files, one per part of the panel. Those of the screens are
 
 | Catalog | Holds |
 |---|---|
-| `ui/src/app/messages/en.json` | The shell: navigation, the command bar, the home screen and messages for every error code of the core |
+| `ui/src/app/messages/en.json` | The shell: navigation, the command bar, the home screen and messages for the core's own error codes, `core.*` |
+| `ui/src/app/messages/errors/en.json` | Messages for the panel's other error codes, such as those of signing in, changes and add-ons |
 | `ui/src/app/screens/messages/en.json` | The panel's own screens: resources, jobs, events, changes, search and settings |
 | `ui/src/app/screens/inbox/messages/en.json` | The attention inbox |
 | `ui/src/app/screens/kinds/messages/en.json` | The names and fields of the core's kinds of resources |

@@ -103,6 +103,7 @@ var SignedInOperations = map[string]string{
 	"dismissInboxItem":           "the caller's own dismissals",
 	"restoreInboxItem":           "the caller's own dismissals",
 	"listAddonEntries":           "shows only the entries of add-ons the caller may use",
+	"streamAddonEntries":         "shows only the entries of add-ons the caller may use",
 	"listCatalogItems":           "what catalogs offer is for everyone signed in",
 	"getCatalogItem":             "what catalogs offer is for everyone signed in",
 	"getCatalogItemIcon":         "what catalogs offer is for everyone signed in",

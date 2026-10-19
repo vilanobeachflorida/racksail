@@ -101,6 +101,8 @@ type Runtime struct {
 	added addedKinds
 	// frames are the frames people opened add-ons' screens in.
 	frames frames
+	// watchers are told when add-ons start or stop running.
+	watchers map[chan struct{}]struct{}
 }
 
 // installed is an add-on the runtime attached.
@@ -142,8 +144,9 @@ func NewRuntime(opts Options) *Runtime {
 	}
 	return &Runtime{
 		opts: opts, running: map[string]*installed{},
-		added:  addedKinds{kinds: map[string]*Kind{}, reconciling: map[string]bool{}},
-		frames: frames{open: map[string]*frame{}, now: opts.Now},
+		added:    addedKinds{kinds: map[string]*Kind{}, reconciling: map[string]bool{}},
+		frames:   frames{open: map[string]*frame{}, now: opts.Now},
+		watchers: map[chan struct{}]struct{}{},
 	}
 }
 
@@ -497,6 +500,7 @@ func (r *Runtime) attach(in *installed) (int, []string) {
 	r.mu.Lock()
 	r.running[in.instance] = in
 	r.mu.Unlock()
+	r.changed()
 	return count, problems
 }
 
@@ -619,6 +623,7 @@ func (r *Runtime) detach(ctx context.Context, inst string, forget bool) {
 	r.mu.Unlock()
 	if in != nil {
 		in.client.Close()
+		r.changed()
 	}
 	if !forget {
 		return
@@ -640,6 +645,33 @@ func (r *Runtime) Running(inst string) (resource store.ID, man *hooks.AddonManif
 		return "", nil, Grants{}, nil, false
 	}
 	return in.resource, in.manifest, in.grants, in.client, true
+}
+
+// Changes returns a channel that receives when add-ons start or stop
+// running, which changes what they add to the panel, until stop is called.
+// Changes that come together may arrive as one.
+func (r *Runtime) Changes() (changes <-chan struct{}, stop func()) {
+	ch := make(chan struct{}, 1)
+	r.mu.Lock()
+	r.watchers[ch] = struct{}{}
+	r.mu.Unlock()
+	return ch, func() {
+		r.mu.Lock()
+		delete(r.watchers, ch)
+		r.mu.Unlock()
+	}
+}
+
+// changed tells whoever follows the add-ons that what runs changed.
+func (r *Runtime) changed() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for ch := range r.watchers {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
 }
 
 // Instances lists the add-ons that run, sorted.

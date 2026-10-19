@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -24,6 +25,9 @@ type Extension struct {
 	Name string
 	// Operations registers documented operations.
 	Operations func(api huma.API, svc *modules.Services)
+	// Streams are documented operations that answer with Server-Sent
+	// Events, as the API's own streams do.
+	Streams func(svc *modules.Services) []ExtensionStream
 	// Routes are handlers by ServeMux pattern under Prefix, for what an
 	// operation can't describe, such as an add-on's own routes, which it
 	// documents itself. Requests reach them signed in like any other.
@@ -43,6 +47,27 @@ type Extension struct {
 	// which no module's kinds may.
 	Reserved []string
 }
+
+// ExtensionStream is an extension's operation that answers with
+// Server-Sent Events. Like every stream of the API, it sends a comment now
+// and then so proxies keep it open, and ends when the client goes away or
+// the server closes.
+type ExtensionStream struct {
+	Operation huma.Operation
+	// Events are what the stream sends, by name, with the type of what
+	// each carries.
+	Events map[string]any
+	// Open checks the request before anything is sent, so what it refuses
+	// is a problem like any other operation's, and returns what sends the
+	// stream's events.
+	Open func(ctx context.Context) (Follow, error)
+}
+
+// Follow sends a stream's events with send until ctx ends or what it
+// follows does. It calls ready once it follows what it streams, which is
+// when the client sees the stream open, so nothing after that is missed;
+// sending calls ready too.
+type Follow func(ctx context.Context, send func(event, id string, data any) error, ready func() error) error
 
 var extensions = struct {
 	sync.Mutex
@@ -85,6 +110,18 @@ func (s *Server) addExtensions() {
 		if e.Operations != nil {
 			e.Operations(s.api, s.opts.Services)
 		}
+		if e.Streams != nil {
+			for _, st := range e.Streams(s.opts.Services) {
+				open := st.Open
+				registerStream(s, st.Operation, st.Events, func(ctx context.Context, _ *struct{}) (stream, error) {
+					follow, err := open(ctx)
+					if err != nil {
+						return nil, err
+					}
+					return func(ctx context.Context, out send, ready func() error) error { return follow(ctx, out, ready) }, nil
+				})
+			}
+		}
 		patterns := make([]string, 0, len(e.Routes))
 		for p := range e.Routes {
 			patterns = append(patterns, p)
@@ -92,6 +129,7 @@ func (s *Server) addExtensions() {
 		sort.Strings(patterns)
 		for _, p := range patterns {
 			s.mux.Handle(p, e.Routes[p](s.opts.Services))
+			s.rawRoutes = append(s.rawRoutes, [2]string{p, "a route of " + e.Name})
 		}
 		for _, p := range e.PathCredentials {
 			s.crossOrigin.AddInsecureBypassPattern(p)

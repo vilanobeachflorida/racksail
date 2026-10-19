@@ -113,6 +113,13 @@ func Field(path string, d *Def, params ...any) FieldError {
 	return FieldError{Path: path, Code: d.Code, Message: Format(d.Message, p), Params: p}
 }
 
+// At returns e as what is wrong with the field at path, with its own code,
+// message and parameters, so a check's error marks a field without being
+// worded again inside another error's message.
+func (e *Error) At(path string) FieldError {
+	return FieldError{Path: path, Code: e.Code, Message: e.Message, Params: e.Params}
+}
+
 // Invalid returns a core.invalid error carrying the given field errors.
 func Invalid(fields ...FieldError) *Error {
 	return ErrInvalid.New().WithFields(fields...)

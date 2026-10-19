@@ -176,9 +176,8 @@ func (s *Service) Check(ctx context.Context) error {
 
 // Run routes and sends notifications until ctx is done. It starts where it
 // left off; the first run starts with the events published from then on.
+// Check passes once it knows where it starts.
 func (s *Service) Run(ctx context.Context) {
-	s.running.Store(true)
-	defer s.running.Store(false)
 	sub := s.opts.Log.Subscribe(events.Filter{}, 256)
 	defer sub.Close()
 	if _, ok, err := s.db.cursor(ctx); err == nil && !ok {
@@ -190,6 +189,8 @@ func (s *Service) Run(ctx context.Context) {
 			s.opts.Logger.Error("starting notifications", "error", err)
 		}
 	}
+	s.running.Store(true)
+	defer s.running.Store(false)
 	prune := time.NewTicker(time.Hour)
 	defer prune.Stop()
 	for {
@@ -714,6 +715,20 @@ type Recipient struct {
 // delivery. Quiet hours apply to channels and people; urgent messages go
 // out at once.
 func (s *Service) Send(ctx context.Context, to Recipient, msg Message) (*Notification, error) {
+	dl, err := s.Prepare(ctx, to, msg)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.db.insert(ctx, dl); err != nil {
+		return nil, err
+	}
+	s.signal()
+	return dl, nil
+}
+
+// Prepare returns the delivery Send would queue, checked as Send checks
+// it, without queuing anything.
+func (s *Service) Prepare(ctx context.Context, to Recipient, msg Message) (*Notification, error) {
 	if msg.Severity == "" {
 		msg.Severity = events.SeverityInfo
 	}
@@ -753,12 +768,7 @@ func (s *Service) Send(ctx context.Context, to Recipient, msg Message) (*Notific
 	if msg.Event != nil {
 		e = *msg.Event
 	}
-	dl := s.newDelivery(d, msg, e, quiet)
-	if err := s.db.insert(ctx, dl); err != nil {
-		return nil, err
-	}
-	s.signal()
-	return dl, nil
+	return s.newDelivery(d, msg, e, quiet), nil
 }
 
 // Test sends a channel a test message at once and returns how it went.

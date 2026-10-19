@@ -247,17 +247,21 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"restoreInboxItem": {open: true, path: map[string]string{"id": "suggestion:storage"}},
 
 		// Hooks, rules, safe mode and add-ons.
-		"listHooks":        {},
-		"listHookPoints":   {},
-		"enableHook":       {body: map[string]any{"owner": "addon:site-guard", "point": "web.site.create.validate"}},
-		"listAddonEntries": {open: true},
-		"getSafeMode":      {},
-		"enterSafeMode":    {body: map[string]any{"reason": "testing"}},
-		"leaveSafeMode":    {},
+		"listHooks":          {},
+		"listHookPoints":     {},
+		"enableHook":         {body: map[string]any{"owner": "addon:site-guard", "point": "web.site.create.validate"}},
+		"listAddonEntries":   {open: true},
+		"streamAddonEntries": {open: true},
+		"getSafeMode":        {},
+		"enterSafeMode":      {body: map[string]any{"reason": "testing"}},
+		"leaveSafeMode":      {},
 		"testRule": {body: map[string]any{
 			"rule": map[string]any{"name": "Nothing", "type": "validate", "expression": "false"}, "owner": server,
 			"operation": "create", "kind": "core.webhook", "scope": server,
 		}},
+
+		// A theme's package is uploaded by whoever may change the theme.
+		"uploadThemePackage": {body: map[string]any{}},
 
 		// The module manager.
 		"listModules":        {},

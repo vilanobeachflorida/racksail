@@ -9,9 +9,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -33,7 +35,7 @@ const framePattern = api.Prefix + "/addons/{addon}/frames/{token}/{path...}"
 
 func init() {
 	api.RegisterExtension(api.Extension{
-		Name: "hooks", Operations: register, Reserved: []string{"hooks", "rules", "safe-mode", "addons"},
+		Name: "hooks", Operations: register, Streams: streams, Reserved: []string{"hooks", "rules", "safe-mode", "addons"},
 		Routes: map[string]func(svc *modules.Services) http.Handler{
 			api.Prefix + "/addons/{addon}/{path...}":             addonRoutes,
 			"GET " + api.Prefix + "/addons/{addon}/ui/{path...}": addonScreens,
@@ -88,10 +90,17 @@ type hookList struct {
 }
 
 type enableInput struct {
+	api.KeyedParams
 	Body struct {
 		Owner string      `json:"owner" doc:"Who registered the hook, such as addon:site-guard"`
 		Point hooks.Point `json:"point" doc:"The point it is attached to"`
 	}
+}
+
+// keyedOnly is the input of a request that changes something outside the
+// change pipeline and takes nothing else.
+type keyedOnly struct {
+	api.KeyedParams
 }
 
 type testRuleInput struct {
@@ -107,6 +116,7 @@ type safeModeOutput struct {
 }
 
 type enterSafeModeInput struct {
+	api.KeyedParams
 	Body struct {
 		Reason string `json:"reason" minLength:"1" maxLength:"500" doc:"Why, for the audit log and whoever turns it off" example:"An add-on keeps the panel from saving changes."`
 	}
@@ -184,8 +194,9 @@ func register(a huma.API, svc *modules.Services) {
 
 	op = huma.Operation{
 		OperationID: "enableHook", Method: http.MethodPost, Path: api.Prefix + "/hooks/enable", Tags: tags, Security: api.Protected,
-		Summary:     "Switch a hook back on",
-		Description: "Switches a hook the circuit breaker turned off back on, after it failed too many times in a row. The audit log records who did.",
+		Summary: "Switch a hook back on",
+		Description: "Switches a hook the circuit breaker turned off back on, after it failed too many times in a row. The audit log records who did. " +
+			"With dryRun=true it only checks that the hook is switched off and that you may switch it on.",
 	}
 	api.Describe(&op, api.Info{Permission: string(PermHookEnable), Risk: store.RiskMedium})
 	huma.Register(a, op, func(ctx context.Context, in *enableInput) (*struct{}, error) {
@@ -196,18 +207,26 @@ func register(a huma.API, svc *modules.Services) {
 		if err := serverWide(ctx, svc, PermHookEnable); err != nil {
 			return nil, err
 		}
-		if err := r.Registry.Enable(ctx, in.Body.Owner, in.Body.Point); err != nil {
-			return nil, err
-		}
-		if actor, err := api.Actor(ctx); err == nil && svc.Audit != nil {
-			if err := svc.Audit.Record(ctx, events.AuditRecord{
-				Actor: *actor, Action: string(PermHookEnable), Scope: store.ServerScope(), Outcome: events.OutcomeSuccess,
-				Summary: "Switched " + in.Body.Owner + " back on at " + string(in.Body.Point), RequestID: events.RequestID(ctx),
-			}); err != nil {
+		return api.Keyed(ctx, "enableHook", in.KeyedParams, func() (*struct{}, error) {
+			if in.DryRun {
+				if !slices.ContainsFunc(r.Registry.Disabled(), func(d hooks.DisabledHook) bool { return d.Owner == in.Body.Owner && d.Point == in.Body.Point }) {
+					return nil, hooks.ErrNotDisabled.New("hook", in.Body.Owner, "point", string(in.Body.Point))
+				}
+				return &struct{}{}, nil
+			}
+			if err := r.Registry.Enable(ctx, in.Body.Owner, in.Body.Point); err != nil {
 				return nil, err
 			}
-		}
-		return nil, nil
+			if actor, err := api.Actor(ctx); err == nil && svc.Audit != nil {
+				if err := svc.Audit.Record(ctx, events.AuditRecord{
+					Actor: *actor, Action: string(PermHookEnable), Scope: store.ServerScope(), Outcome: events.OutcomeSuccess,
+					Summary: "Switched " + in.Body.Owner + " back on at " + string(in.Body.Point), RequestID: events.RequestID(ctx),
+				}); err != nil {
+					return nil, err
+				}
+			}
+			return &struct{}{}, nil
+		})
 	})
 
 	op = huma.Operation{
@@ -267,8 +286,9 @@ func register(a huma.API, svc *modules.Services) {
 
 	op = huma.Operation{
 		OperationID: "enterSafeMode", Method: http.MethodPost, Path: api.Prefix + "/safe-mode", Tags: tags, Security: api.Protected,
-		Summary:     "Turn safe mode on",
-		Description: "Stops every add-on and keeps them out of every change until safe mode is turned off.",
+		Summary: "Turn safe mode on",
+		Description: "Stops every add-on and keeps them out of every change until safe mode is turned off. " +
+			"With dryRun=true it only checks that you may, and answers with safe mode as it is.",
 	}
 	api.Describe(&op, api.Info{Permission: string(PermSafeMode), Risk: store.RiskHigh})
 	huma.Register(a, op, func(ctx context.Context, in *enterSafeModeInput) (*safeModeOutput, error) {
@@ -283,19 +303,24 @@ func register(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
-		if err := rt.EnterSafeMode(ctx, actor, in.Body.Reason); err != nil {
-			return nil, err
-		}
-		return &safeModeOutput{Body: rt.SafeMode().Status()}, nil
+		return api.Keyed(ctx, "enterSafeMode", in.KeyedParams, func() (*safeModeOutput, error) {
+			if !in.DryRun {
+				if err := rt.EnterSafeMode(ctx, actor, in.Body.Reason); err != nil {
+					return nil, err
+				}
+			}
+			return &safeModeOutput{Body: rt.SafeMode().Status()}, nil
+		})
 	})
 
 	op = huma.Operation{
 		OperationID: "leaveSafeMode", Method: http.MethodDelete, Path: api.Prefix + "/safe-mode", Tags: tags, Security: api.Protected,
-		Summary:     "Turn safe mode off",
-		Description: "Lets add-ons run again, unless the server was started with the racksail.safe_mode boot option, which keeps it on until the next boot without it.",
+		Summary: "Turn safe mode off",
+		Description: "Lets add-ons run again, unless the server was started with the racksail.safe_mode boot option, which keeps it on until the next boot without it. " +
+			"With dryRun=true it only checks that you may, and answers with safe mode as it is.",
 	}
 	api.Describe(&op, api.Info{Permission: string(PermSafeMode), Risk: store.RiskHigh})
-	huma.Register(a, op, func(ctx context.Context, in *struct{}) (*safeModeOutput, error) {
+	huma.Register(a, op, func(ctx context.Context, in *keyedOnly) (*safeModeOutput, error) {
 		rt, err := safeMode()
 		if err != nil {
 			return nil, err
@@ -307,11 +332,16 @@ func register(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
-		st, err := rt.LeaveSafeMode(ctx, actor)
-		if err != nil {
-			return nil, err
-		}
-		return &safeModeOutput{Body: st}, nil
+		return api.Keyed(ctx, "leaveSafeMode", in.KeyedParams, func() (*safeModeOutput, error) {
+			if in.DryRun {
+				return &safeModeOutput{Body: rt.SafeMode().Status()}, nil
+			}
+			st, err := rt.LeaveSafeMode(ctx, actor)
+			if err != nil {
+				return nil, err
+			}
+			return &safeModeOutput{Body: st}, nil
+		})
 	})
 
 	op = huma.Operation{
@@ -329,24 +359,118 @@ func register(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
-		out := &entryList{}
-		out.Body.Entries = []UIEntry{}
 		points := uiPoints
 		if in.Point != "" {
 			points = []hooks.Point{in.Point}
 		}
-		for _, p := range points {
-			for _, reg := range r.Registry.Extensions(p) {
-				inst := strings.TrimPrefix(reg.Owner, hooks.OwnerAddon+":")
-				if reg.Extension == nil || reg.Extension.UI == nil || !mayUse(ctx, svc, actor, inst) {
-					continue
-				}
-				out.Body.Entries = append(out.Body.Entries, UIEntry{Addon: inst, Label: reg.Name(), Point: p, UI: *reg.Extension.UI})
-			}
-		}
-		sort.SliceStable(out.Body.Entries, func(i, j int) bool { return out.Body.Entries[i].Label < out.Body.Entries[j].Label })
+		out := &entryList{}
+		out.Body.Entries = entries(ctx, svc, r, actor, points)
 		return out, nil
 	})
+}
+
+// entries are the UI entries at some points of the add-ons an actor may
+// use, by label.
+func entries(ctx context.Context, svc *modules.Services, r *hooks.Runner, actor *auth.Actor, points []hooks.Point) []UIEntry {
+	out := []UIEntry{}
+	for _, p := range points {
+		for _, reg := range r.Registry.Extensions(p) {
+			inst := strings.TrimPrefix(reg.Owner, hooks.OwnerAddon+":")
+			if reg.Extension == nil || reg.Extension.UI == nil || !mayUse(ctx, svc, actor, inst) {
+				continue
+			}
+			out = append(out, UIEntry{Addon: inst, Label: reg.Name(), Point: p, UI: *reg.Extension.UI})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Label < out[j].Label })
+	return out
+}
+
+// EntriesChange is every UI entry of the add-ons someone may use, as they
+// are now.
+type EntriesChange struct {
+	Entries []UIEntry `json:"entries" doc:"The screen entries add-ons declare"`
+}
+
+// entriesSettle is how long the stream of entries waits once add-ons
+// start or stop, so a burst, as when safe mode goes off and every add-on
+// starts again, is sent once.
+const entriesSettle = 300 * time.Millisecond
+
+// streams are the extension system's streams.
+func streams(svc *modules.Services) []api.ExtensionStream {
+	op := huma.Operation{
+		OperationID: "streamAddonEntries", Method: http.MethodGet, Path: api.Prefix + "/addons/entries/stream", Tags: tags, Security: api.Protected,
+		Summary: "Follow add-ons' UI entries",
+		Description: "Streams the entries of the add-ons you may use, as Server-Sent Events: all of them once the stream opens, and all of them again " +
+			"whenever they change, as they do when an add-on is installed, turned off, removed or stops by itself, and when safe mode comes on or goes off.",
+	}
+	api.Describe(&op, api.Info{Risk: store.RiskRead, Stream: true})
+	return []api.ExtensionStream{{
+		Operation: op,
+		Events:    map[string]any{"entries": EntriesChange{}},
+		Open: func(ctx context.Context) (api.Follow, error) {
+			r, err := runner(svc)
+			if err != nil {
+				return nil, err
+			}
+			actor, err := api.Actor(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return func(ctx context.Context, send func(event, id string, data any) error, ready func() error) error {
+				return followEntries(ctx, svc, r, actor, send, ready)
+			}, nil
+		},
+	}}
+}
+
+// followEntries sends an actor's entries, and again whenever they change.
+// Add-ons starting or stopping are what changes them; an actor's entries
+// are sent again only when theirs are different, so nobody learns of the
+// add-ons of accounts they can't see.
+func followEntries(ctx context.Context, svc *modules.Services, r *hooks.Runner, actor *auth.Actor, send func(event, id string, data any) error, ready func() error) error {
+	var changes <-chan struct{}
+	if svc.Addons != nil {
+		ch, stop := svc.Addons.Changes()
+		defer stop()
+		changes = ch
+	}
+	if err := ready(); err != nil {
+		return err
+	}
+	last := entries(ctx, svc, r, actor, uiPoints)
+	if err := send("entries", "", EntriesChange{Entries: last}); err != nil {
+		return err
+	}
+	var timer *time.Timer
+	var fire <-chan time.Time
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-changes:
+			if timer == nil {
+				timer = time.NewTimer(entriesSettle)
+				fire = timer.C
+			}
+		case <-fire:
+			timer, fire = nil, nil
+			now := entries(ctx, svc, r, actor, uiPoints)
+			if reflect.DeepEqual(now, last) {
+				continue
+			}
+			last = now
+			if err := send("entries", "", EntriesChange{Entries: now}); err != nil {
+				return err
+			}
+		}
+	}
 }
 
 // mayUse reports whether an actor may use an add-on: everyone signed in

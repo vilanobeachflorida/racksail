@@ -46,10 +46,13 @@ func adminOnly(p hooks.Permissions) []string {
 	return out
 }
 
-// serverAdmin reports whether an actor holds the admin role on the whole
-// server.
+// serverAdmin reports whether an actor is a person holding the admin role
+// on the whole server. A token carries its person's grants, but approving
+// what loosens the server's invariants or reads its secrets is for the
+// person themselves, as is anything else acting for them, such as an
+// automation or the assistant.
 func serverAdmin(a *auth.Actor) bool {
-	if a == nil {
+	if a == nil || a.Type != auth.ActorUser {
 		return false
 	}
 	for _, g := range a.Grants {

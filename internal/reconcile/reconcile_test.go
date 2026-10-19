@@ -392,6 +392,8 @@ func TestResyncPutsBackWhatDrifted(t *testing.T) {
 		c, ok := got.Status.Condition(ConditionDrifted)
 		return ok && c.Status == store.ConditionFalse && c.Reason == "Corrected" && strings.Contains(c.Message, path)
 	})
+	// The pass that put it back is counted once it has queued everything.
+	waitFor(t, "counted the passes", func() bool { return r.Stats().Resyncs >= 2 })
 }
 
 func TestReportedDrift(t *testing.T) {
@@ -716,10 +718,11 @@ func TestQueueHealthAndStats(t *testing.T) {
 	createNote(t, s, "one")
 	run(t, r, time.Hour)
 	waitFor(t, "started the queue", func() bool { return r.Check(context.Background()) == nil })
-	// The first pass takes the note as unfinished, and the second may take
-	// it again.
+	// The first pass is counted once it has queued the note, which it takes
+	// as unfinished and may take again with every resource.
+	waitFor(t, "finished the first pass", func() bool { return r.Stats().Resyncs == 1 })
 	waitFor(t, "reconciled the note", func() bool { st := r.Stats(); return st.Reconciles >= 1 && st.Running == 0 && st.Queued == 0 })
-	if st := r.Stats(); st.Failures != 0 || st.Retrying != 0 {
+	if st := r.Stats(); st.Failures != 0 || st.Retrying != 0 || st.Resyncs != 1 {
 		t.Errorf("stats = %+v", st)
 	}
 }

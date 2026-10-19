@@ -316,7 +316,7 @@ function ContrastChecker({ theme }: { theme: Theme }) {
           </div>
         </div>
         {(["light", "dark", "console"] as const).map((m) => (
-          <TabsContent key={m} value={m} className="max-h-[28rem] overflow-auto">
+          <TabsContent key={m} value={m} className="relative max-h-[28rem] overflow-auto">
             <ContrastTable
               label={intl.formatMessage(tm.themeModeName, { mode: m })}
               rows={rows.filter((r) => r.mode === m && (!onlyFailing || !r.pass))}

@@ -166,7 +166,7 @@ func (u simUsers) UpdateUser(ctx context.Context, usr system.User) error {
 	return nil
 }
 
-func (u simUsers) DeleteUser(ctx context.Context, name string, removeHome bool) error {
+func (u simUsers) DeleteUser(ctx context.Context, name string) error {
 	m := u.m
 	if err := m.lock(ctx); err != nil {
 		return err
@@ -186,9 +186,6 @@ func (u simUsers) DeleteUser(ctx context.Context, name string, removeHome bool) 
 		if p.UID == usr.UID {
 			return invalid("user %s still has running processes", name)
 		}
-	}
-	if removeHome && usr.Home != "" && usr.Home != "/" && usr.Home != "/nonexistent" {
-		m.removeTree(usr.Home)
 	}
 	delete(m.users, name)
 	for _, g := range m.groups {

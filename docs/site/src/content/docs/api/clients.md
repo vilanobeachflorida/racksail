@@ -63,10 +63,15 @@ do {
   cursor = data.next || undefined;
 } while (cursor);
 
-// Preview a new webhook, then create it. The idempotency key makes a retry
-// after a dropped connection return the first change set rather than make
-// a second webhook.
-const body = { spec: { url: "https://hooks.example.com/racksail", events: ["*.failed"] } };
+// Preview a new webhook, then create it. Its signing secret, which the
+// receiver checks deliveries with, goes in secrets, kept apart from its
+// settings and never shown again. The idempotency key makes a retry after
+// a dropped connection return the first change set rather than make a
+// second webhook.
+const body = {
+  spec: { url: "https://hooks.example.com/racksail", events: ["*.failed"] },
+  secrets: { secret: process.env.RACKSAIL_WEBHOOK_SECRET ?? "" },
+};
 const preview = await racksail.POST("/api/v1/core/webhooks", { params: { query: { dryRun: true } }, body });
 console.log(preview.data?.changes);
 const created = await racksail.POST("/api/v1/core/webhooks", {

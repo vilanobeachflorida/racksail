@@ -6,6 +6,10 @@ package architecture
 
 import (
 	"context"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -43,34 +47,56 @@ func (zoneReconciler) Plan(ctx context.Context, z *store.Object[ZoneSpec, ZoneSt
 	if z.Deleted() {
 		return reconcile.Plan{Steps: []agent.Step{agent.RemovePath.Step(agent.RemovePathInput{Path: file})}}, nil
 	}
+	// Each generation of the settings gets a serial of its own, so Knot can
+	// tell whether it serves the file as written.
+	serial := uint32(z.Generation)
 	return reconcile.Plan{Steps: []agent.Step{
 		agent.EnsureDir.Step(agent.EnsureDirInput{Path: "/etc/knot/zones", Mode: 0o750, Parents: true}),
-		agent.WriteFile.Step(agent.WriteFileInput{Path: file, Content: renderZone(z.Spec), Mode: 0o640}),
-		ReloadZones.Step(ReloadZonesInput{}),
+		agent.WriteFile.Step(agent.WriteFileInput{Path: file, Content: renderZone(z.Spec, serial), Mode: 0o640}),
+		ReloadZone.Step(ReloadZoneInput{Zone: z.Spec.Name, Serial: serial}),
 	}}, nil
 }
 
 func (zoneReconciler) Apply(ctx context.Context, z *store.Object[ZoneSpec, ZoneStatus], plan reconcile.Plan, ex reconcile.Executor) (ZoneStatus, error) {
 	st := z.Status
 	err := reconcile.ApplySteps(ctx, z.Generation, plan, ex, &st.Status, time.Now())
+	if err == nil && !z.Deleted() {
+		st.Serial = uint32(z.Generation)
+	}
 	return st, err
 }
 
-// ReloadZonesInput takes no arguments, but every input validates itself.
-type ReloadZonesInput struct{}
+// ReloadZoneInput names a zone and the serial its file has.
+type ReloadZoneInput struct {
+	Zone   string `json:"zone" doc:"The zone's domain name"`
+	Serial uint32 `json:"serial" doc:"The serial of the SOA record in the zone's file"`
+}
 
-func (ReloadZonesInput) Validate() error { return nil }
+var zoneName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
 
-var ReloadZones = agent.Register(agent.Def[ReloadZonesInput, agent.Result]{
-	Name:        "dns.ReloadZones",
-	Summary:     "Reload DNS zones",
-	Description: "Asks Knot DNS to load zone files that changed.",
-	Run: func(ctx context.Context, env *agent.Env, in ReloadZonesInput) (agent.Result, error) {
-		effect := system.Effect{Type: system.EffectService, Action: "reload", Target: "knot.service"}
+// Validate checks every field before anything runs.
+func (in ReloadZoneInput) Validate() error {
+	if !zoneName.MatchString(in.Zone) {
+		return fmt.Errorf("%q isn't a domain name", in.Zone)
+	}
+	return nil
+}
+
+var ReloadZone = agent.Register(agent.Def[ReloadZoneInput, agent.Result]{
+	Name:        "dns.ReloadZone",
+	Summary:     "Load a zone's file",
+	Description: "Has Knot DNS load a zone's file when the serial it serves isn't the file's, and changes nothing when it is.",
+	Run: func(ctx context.Context, env *agent.Env, in ReloadZoneInput) (agent.Result, error) {
+		// What Knot serves now; a zone it hasn't loaded yet has no serial.
+		status, err := env.System.Exec.Run(ctx, system.Command{Path: "/usr/sbin/knotc", Args: []string{"zone-status", in.Zone, "+serial"}})
+		if err == nil && strings.HasSuffix(strings.TrimSpace(string(status.Stdout)), "serial: "+strconv.FormatUint(uint64(in.Serial), 10)) {
+			return agent.Unchanged(), nil
+		}
+		effect := system.Effect{Type: system.EffectService, Action: "reload", Target: "knot.service", Detail: in.Zone}
 		if env.Check {
 			return agent.Changed(effect), nil
 		}
-		if _, err := env.System.Exec.Run(ctx, system.Command{Path: "/usr/sbin/knotc", Args: []string{"zone-reload"}}); err != nil {
+		if _, err := env.System.Exec.Run(ctx, system.Command{Path: "/usr/sbin/knotc", Args: []string{"zone-reload", in.Zone}}); err != nil {
 			return agent.Result{}, err
 		}
 		return agent.Changed(effect), nil

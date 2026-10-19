@@ -19,7 +19,10 @@ type Users interface {
 	// UpdateUser changes the shell, comment, supplementary groups, lock state
 	// and subordinate IDs of an existing user. Names and IDs don't change.
 	UpdateUser(ctx context.Context, u User) error
-	DeleteUser(ctx context.Context, name string, removeHome bool) error
+	// DeleteUser removes a user and its private group. The home directory
+	// is left; callers remove it themselves, without following links, which
+	// userdel --remove would do as root.
+	DeleteUser(ctx context.Context, name string) error
 	// CreateGroup creates a group. A zero GID lets the system pick one.
 	CreateGroup(ctx context.Context, g Group) error
 	// UpdateGroup sets the members of an existing group.

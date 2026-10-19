@@ -76,7 +76,13 @@ func validateInstallation(ctx context.Context, obj, old *store.Object[Installati
 	}
 	r, err := Parse([]byte(s.Recipe))
 	if err != nil {
-		bad("spec.recipe", reasonOf(err))
+		// What the recipe schema found is said in the catalog's words, at
+		// the fields of the recipe it is about.
+		if i18n.IsSchemaFinding(err) {
+			fields = append(fields, i18n.JSONSchemaFields("spec.recipe", err)...)
+		} else {
+			bad("spec.recipe", reasonOf(err))
+		}
 		return invalid(fields)
 	}
 	for _, f := range []struct {

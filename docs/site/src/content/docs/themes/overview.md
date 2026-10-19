@@ -51,6 +51,20 @@ racksail theme validate theme.yaml
 
 To add logos, fonts or templates, put `theme.yaml` in a folder with the files it names, check the folder with `racksail theme validate ./my-theme`, and zip it. See [Theme format](../format/).
 
+## Set the server's theme
+
+Admins set the server's theme in **Settings → Appearance → The server's theme**. **Upload a theme package** takes the zip archive, checks it as above, and shows what the change does before it applies, as every change does. The brand name, which the panel shows where it would say Racksail, and custom CSS are set there too, and **Go back to Racksail's theme** removes the server's theme. A reseller sets their customers' theme the same way, under **Your customers' theme**, without custom CSS.
+
+A theme is a `core.theme` resource, so changing it has a preview, undo, a history and an entry in the audit log. With the API, upload the package first, and then set the theme with what the upload answers:
+
+```sh
+curl -X POST https://panel.example.com/api/v1/themes/packages \
+  -H "Authorization: Bearer $RACKSAIL_TOKEN" -H "Content-Type: application/zip" \
+  --data-binary @acme.zip
+```
+
+The answer has the theme and the hashes of its files, `{"theme": {...}, "files": {"logo.svg": "7d9d…"}}`, which go in the `spec` of `POST /api/v1/core/themes`, with `brandName` and, for the server's theme, `customCSS`. `racksail panel-theme upload` and `racksail panel-theme create` do the same. The panel keeps the files of uploaded packages while a theme uses them, and for 30 days after, so an undo in that time still finds them.
+
 ## Custom CSS
 
 An admin can add CSS of their own to restyle the panel on their own server. It's off by default and shows a warning when turned on, because it isn't checked for contrast the way themes are, and it can't be shared in a catalog: it stays on the server it was written for.
