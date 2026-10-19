@@ -158,6 +158,33 @@ func TestTheServersResolverIsPutBack(t *testing.T) {
 		t.Error("the saved settings stay")
 	}
 
+	// A link written as an absolute path gives its fallbacks the same, and
+	// what it replaced is kept where only the agent reaches.
+	if err := files.Remove(ctx, ResolvConf); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Symlink(ctx, stub, ResolvConf); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UseLocalResolver.Call(ctx, a, LocalResolverInput{Enable: true}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := files.ReadFile(ctx, ResolvConf, 0); !strings.Contains(string(got), "search lan") {
+		t.Errorf("the fallbacks of an absolute link: %s", got)
+	}
+	if !strings.HasPrefix(ResolvConfSaved, system.AgentStateDir+"/") {
+		t.Errorf("the settings are kept at %s, which the panel reaches", ResolvConfSaved)
+	}
+	if saved, err := files.ReadFile(ctx, ResolvConfSaved, 0); err != nil || string(saved) != savedLink+stub+"\n" {
+		t.Errorf("what was kept: %q %v", saved, err)
+	}
+	if _, err := UseLocalResolver.Call(ctx, a, LocalResolverInput{Enable: false}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := files.Stat(ctx, ResolvConf); err != nil || info.Target != stub {
+		t.Errorf("the absolute link wasn't put back: %+v %v", info, err)
+	}
+
 	// With the resolver stopped, the server isn't pointed at it.
 	if err := m.Backend().Units.Stop(ctx, unboundUnit); err != nil {
 		t.Fatal(err)

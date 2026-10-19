@@ -819,7 +819,7 @@ var UseLocalResolver = agent.Register(agent.Def[LocalResolverInput, agent.Result
 	},
 	Run: func(ctx context.Context, env *agent.Env, in LocalResolverInput) (agent.Result, error) {
 		etc := env.System.Files.Beneath("/etc")
-		state := env.System.Files.Beneath(path.Dir(path.Dir(ResolvConfSaved)))
+		state := env.System.Files.Beneath(system.AgentStateDir)
 		effect := system.Effect{Type: system.EffectFile, Action: "write", Target: ResolvConf}
 		info, err := etc.Stat(ctx, ResolvConf)
 		var current []byte
@@ -853,9 +853,16 @@ var UseLocalResolver = agent.Register(agent.Def[LocalResolverInput, agent.Result
 				saved = []byte(savedLink + link + "\n")
 				// What a link points at, such as systemd-resolved's stub, gives
 				// the fallbacks.
-				current, _ = env.System.Files.ReadFile(ctx, path.Join("/etc", link), 1<<20)
+				target := link
+				if !path.IsAbs(target) {
+					target = path.Join("/etc", link)
+				}
+				current, _ = env.System.Files.ReadFile(ctx, target, 1<<20)
 			case missing:
 				saved = []byte(savedMissing)
+			}
+			if err := ensureDir(ctx, env.System.Files.Beneath(path.Dir(system.AgentStateDir)), system.AgentStateDir); err != nil {
+				return agent.Result{}, err
 			}
 			if err := ensureDir(ctx, state, path.Dir(ResolvConfSaved)); err != nil {
 				return agent.Result{}, err

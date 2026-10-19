@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/netip"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // Where the local resolver's configuration and the server's resolver
@@ -15,8 +17,10 @@ const (
 	UnboundConfigFile = "/etc/unbound/unbound.conf.d/racksail.conf"
 	ResolvConf        = "/etc/resolv.conf"
 	// ResolvConfSaved keeps the server's resolver settings from before the
-	// local resolver took over, to put back when it stops.
-	ResolvConfSaved = "/var/lib/racksail/dns/resolv.conf.before"
+	// local resolver took over, to put back when it stops. It is in the
+	// agent's own state, which the panel can't reach, since what it holds
+	// becomes /etc/resolv.conf again, a link included.
+	ResolvConfSaved = system.AgentStateDir + "/dns/resolv.conf.before"
 	resolvConfMark  = "# Set by Racksail's DNS module"
 )
 
