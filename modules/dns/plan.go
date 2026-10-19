@@ -165,8 +165,12 @@ func (r zoneReconciler) Apply(ctx context.Context, req reconcile.Request, plan r
 		return nil, err
 	}
 	st := z.Status
-	if err := reconcile.ApplySteps(ctx, z.Generation, plan, ex, &st.Status, time.Now()); err != nil || z.Deleted() {
+	if err := reconcile.ApplySteps(ctx, z.Generation, plan, ex, &st.Status, time.Now()); err != nil {
 		return st, err
+	}
+	if z.Deleted() {
+		r.m.republishParent(ctx, z, "A zone it delegated to, "+z.Spec.Name+", is gone.")
+		return st, nil
 	}
 	if z.Spec.mode() == ModeExternal {
 		return r.m.applyExternalZone(ctx, req, z, st)
@@ -178,6 +182,11 @@ func (r zoneReconciler) Apply(ctx context.Context, req reconcile.Request, plan r
 	b, err := r.m.buildZone(ctx, req.Read, z, env)
 	if err != nil {
 		return st, err
+	}
+	// A parent zone served here delegates to the zone with its name
+	// servers, so a new zone, or new name servers, change the parent too.
+	if z.Status.ObservedGeneration == 0 || !slices.Equal(st.Nameservers, b.nameservers) {
+		r.m.republishParent(ctx, z, "A zone it delegates to, "+z.Spec.Name+", is new or has other name servers.")
 	}
 	st.Records, st.Nameservers, st.Glue, st.File = b.records, b.nameservers, b.glue, zoneFilePath(z.Spec.Name)
 	before := st.DNSSEC
@@ -231,15 +240,24 @@ func (m *Module) keysChanged(ctx context.Context, z *store.Object[ZoneSpec, Zone
 	if before == nil || !slices.Equal(before.DS, after.DS) {
 		m.publish(ctx, z.Meta, EventKeysChanged, events.SeverityNotice, "The DNSSEC keys of "+z.Spec.Name+" changed.", data)
 		// A parent zone served here holds the zone's DS records itself.
-		if rd := m.store(); rd != nil {
-			if parent, err := servingZone(ctx, rd, parentZone(z.Spec.Name)); err == nil && parent != nil && parent.Spec.mode() == ModePrimary {
-				m.republish(ctx, parent.ID, "The DS records of "+z.Spec.Name+", which it delegates to, changed.")
-			}
-		}
+		m.republishParent(ctx, z, "The DS records of "+z.Spec.Name+", which it delegates to, changed.")
 	}
 	if after.Waiting && (before == nil || !slices.Equal(before.WaitingDS, after.WaitingDS)) {
 		m.publish(ctx, z.Meta, EventDSRequested, events.SeverityWarning,
 			"A new key-signing key of "+z.Spec.Name+" waits until the parent zone has its DS record; give it to the domain's registrar.", data)
+	}
+}
+
+// republishParent has the zone this server serves above a zone published
+// again, as what it delegates to the zone changed.
+func (m *Module) republishParent(ctx context.Context, z *store.Object[ZoneSpec, ZoneStatus], reason string) {
+	rd := m.store()
+	if rd == nil {
+		return
+	}
+	parent, err := servingZone(ctx, rd, parentZone(z.Spec.Name))
+	if err == nil && parent != nil && parent.ID != z.ID && parent.Spec.mode() == ModePrimary {
+		m.republish(ctx, parent.ID, reason)
 	}
 }
 
