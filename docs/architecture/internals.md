@@ -574,6 +574,7 @@ Each fake keeps in memory what its provider would, as if the plans it answered w
 | `backups.snapshots` | `SnapshotRequests` | backups | containers, web, databases, performance |
 | `files.access` | `AccountFiles` | files | files, security, migration |
 | `accounts.archive` | `AccountArchive` | every module that keeps an account's things: hosting, dns, web, databases, mail, files, shares, containers, vms | backups, migration |
+| `cluster.servers` | `ClusterServers` | cluster | vms |
 
 ### DNS records
 
@@ -656,6 +657,10 @@ Sources are a provide point rather than a capability of one module: `provide.imp
 A mounted or adopt transfer's path starts with a place in the source's pools, such as `array/media` or `disk1/appdata/jellyfin`, and `ImportTransfer.Under` joins the rest below where `AdoptPlan.Mounts` says that place is mounted.
 
 Transfers sign in with the migration's own secrets alone. They name a secret setting of the importer (`hooks.SecretSetting`), such as `ssh.password`, never a value or a reference: add-ons get their settings with the values filled in, and the migration resolves the name against the settings it saved, whose secret fields the change pipeline only lets hold references to the migration's own secrets (`ImportScope.Ref`), refusing anything else, so no source can have another resource's secret sent to a host it chose. The migration uses every importer through `hooks.ScopedImporter`, and an add-on's through `hooks.RemoteImporter`, the same checks over the add-on's socket: the inventory is valid, transfers fill only data the items asked about have, once each, their paths stay where their method keeps them, every secret they name resolves to one of the migration's, and no host is written as this server: a loopback, unspecified, link-local or multicast address, `localhost`, or a name ending in a number, which ssh, rsync and curl read as an address in shorthand, such as `127.1` or `2130706433`. A name can still resolve to this server, so the migration resolves every host when it connects, checks each address with `hooks.SourceAddress` against those rules and this server's own addresses, and connects to the address it checked.
+
+### Cluster servers
+
+`capabilities.Servers`, `cluster.servers`, which the cluster module provides. `Servers` lists the servers of a multi-server installation, the panel's own with an empty ID, with where the others reach each one, its roles, whether its agent answers, and what it can run (`Arch`, `KVM`, `CPU`). `Agent` returns a client of a server's agent, so work that spans servers runs from the panel, which reaches them all: the vms module moves a machine by having the receiving server's Incus pull it from the sending one's, at the sending server's cluster address on port 8443, which the cluster keeps open between its servers. `Moved` records that a resource runs on another server once its module moved what it holds there, since updates keep a resource's placement (`Change.Server`); from then on its reconciles and agent steps go to that server. The `capabilitiestest.Cluster` fake keeps servers with the agents that answer for them, such as those of simulated servers, and the moves it was told of.
 
 ### Outside DNS services
 
