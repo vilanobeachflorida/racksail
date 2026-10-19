@@ -171,7 +171,10 @@ describe("keyboard shortcuts", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeInTheDocument();
 
     await user.keyboard("{Control>}{Shift>}n{/Shift}{/Control}");
-    expect(await screen.findByRole("heading", { name: "All sites" })).toBeInTheDocument();
+    // The shell moves focus to the new page's heading a moment after
+    // navigating; typing before then could lose the keys to the heading.
+    const heading = await screen.findByRole("heading", { name: "All sites" });
+    await waitFor(() => expect(heading).toHaveFocus());
     const field = screen.getByRole("textbox", { name: "Site name" });
     await user.type(field, "gs");
     expect(field).toHaveValue("gs");
