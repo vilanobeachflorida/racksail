@@ -16,7 +16,7 @@ import { useApi } from "@/lib/api/context";
 import { containersKey, parseCompose, usePublishing } from "./api";
 import { CheckField, ChoiceField, ProblemAlert, VarsField } from "./components";
 import { messages as m } from "./messages";
-import { type Owner, parseVars, type StackSpec, varLines } from "./model";
+import { compact, type Owner, parseVars, type StackSpec, varLines } from "./model";
 import {
   OpeningFields,
   openingsOf,
@@ -151,7 +151,7 @@ export function StackSettings({
             kind,
             resource.id,
             {
-              spec: next,
+              spec: compact(next),
               revision,
               ...(secretNames.length > 0 ? { secrets: { secretEnv: draft.secretEnv } } : {}),
             },

@@ -68,9 +68,9 @@ function Group({
       className="flex flex-col gap-3"
       aria-describedby={description ? `${id}-help` : undefined}
     >
-      <legend className="font-medium text-sm">{title}</legend>
+      <legend className="mb-1 font-medium text-sm">{title}</legend>
       {description ? (
-        <p id={`${id}-help`} className="-mt-2 text-muted-foreground text-xs">
+        <p id={`${id}-help`} className="text-muted-foreground text-xs">
           {description}
         </p>
       ) : null}
@@ -403,7 +403,9 @@ export function AppForm({
     // Secret variables nobody typed again stay as they are.
     if (secretEnv === undefined && !dropSecrets && was?.secretEnv) {
       spec.secretEnv = was.secretEnv;
-      spec.secretEnvNames = was.secretEnvNames ?? [];
+      if (was.secretEnvNames?.length) {
+        spec.secretEnvNames = was.secretEnvNames;
+      }
     }
     const secrets = secretEnv !== undefined ? { secrets: { secretEnv } } : {};
     setOpen(true);

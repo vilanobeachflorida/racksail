@@ -301,21 +301,9 @@ describe("installing an app from an image", () => {
         name: "jellyfin",
         image: "jellyfin/jellyfin:10.10",
         ports: [{ host: 8096, container: 8096, protocol: "tcp", open: true }],
-        volumes: [
-          {
-            type: "data",
-            name: "config",
-            path: "/config",
-            readOnly: false,
-            excludeFromBackups: false,
-          },
-        ],
+        volumes: [{ type: "data", name: "config", path: "/config" }],
         env: { TZ: "UTC" },
         network: { mode: "bridge" },
-        gpu: false,
-        devices: [],
-        privileged: false,
-        dockerSocket: false,
         updates: { policy: "notify" },
         web: { port: 8096, publish: true, access: "panel" },
       },
@@ -966,9 +954,10 @@ describe("a stack's screen", () => {
         name: "nextcloud",
         env: { TZ: "UTC" },
         web: [{ service: "app", port: 80, publish: true, access: "panel" }],
-        openings: [],
       },
     });
+    // An account's stack opens no ports, and what asks for nothing is left out.
+    expect((request?.body as { spec: object } | undefined)?.spec).not.toHaveProperty("openings");
   });
 
   it("starts a new stack from the compose file", async () => {

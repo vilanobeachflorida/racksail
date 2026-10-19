@@ -203,7 +203,15 @@ function Loaded({
   }, [asked, kind, resource, navigate, allowed, changes, path]);
 
   const run = (action: KindAction) => changes.launch({ kind, resources: [resource], action });
-  const shown = view(kind, resource, { show: setTab, launch: run });
+  // Leaving the settings opened at <id>/edit leaves that address too, for
+  // the screen's own with the tab moved to, so reloading shows that tab.
+  const show = (next: string) => {
+    setTab(next);
+    if (next !== "settings" && pathname.endsWith("/edit")) {
+      void navigate({ to: path, search: next === "overview" ? {} : { tab: next }, replace: true });
+    }
+  };
+  const shown = view(kind, resource, { show, launch: run });
   const deleting = Boolean(resource.deletedAt);
   const status = commonStatus(resource);
   const phase = phaseOf(resource);
@@ -279,7 +287,7 @@ function Loaded({
         </Alert>
       ) : null}
 
-      <Tabs value={tab} onValueChange={setTab} className="flex flex-col">
+      <Tabs value={tab} onValueChange={show} className="flex flex-col">
         <TabsList aria-label={intl.formatMessage(rm.sections)} className="flex-wrap">
           {shown.tabs.map((t) => (
             <TabsTrigger key={t.value} value={t.value}>

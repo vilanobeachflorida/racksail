@@ -124,7 +124,7 @@ function AppsTable({ kind }: { kind: Kind }) {
         title={intl.formatMessage(m.appsNoApps)}
         description={intl.formatMessage(m.appsNoAppsHelp)}
         action={
-          <Button asChild>
+          <Button asChild variant="outline">
             <Link to="/containers/install">
               <Plus aria-hidden="true" />
               {intl.formatMessage(m.appsInstall)}

@@ -488,7 +488,30 @@ export function specFromDraft(
   } else {
     delete spec.web;
   }
-  return secretNames.length > 0 ? { spec, secretEnv: draft.secretEnv } : { spec };
+  const out = compact(spec);
+  out.ports = spec.ports?.map(compact);
+  out.volumes = spec.volumes?.map(compact);
+  const done = compact(out);
+  return secretNames.length > 0 ? { spec: done, secretEnv: draft.secretEnv } : { spec: done };
+}
+
+/**
+ * Settings without the values that ask for nothing, as the panel keeps
+ * them: false, empty text, empty lists and empty maps. Leaving them out
+ * keeps a change's preview to what the person changed.
+ */
+export function compact<T extends object>(value: T): T {
+  const out: Record<string, unknown> = {};
+  for (const [key, v] of Object.entries(value)) {
+    if (v === false || v === undefined || v === null || v === "") {
+      continue;
+    }
+    if (Array.isArray(v) ? v.length === 0 : typeof v === "object" && Object.keys(v).length === 0) {
+      continue;
+    }
+    out[key] = v;
+  }
+  return out as T;
 }
 
 /** The scope of an owner, as the panel takes it. */

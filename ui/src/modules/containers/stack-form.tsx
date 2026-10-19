@@ -143,8 +143,8 @@ export function WebFields({
   const panelAccess = !publishing?.available || publishing.panelAccess;
   return (
     <fieldset className="flex flex-col gap-3">
-      <legend className="font-medium text-sm">{intl.formatMessage(m.composeWeb)}</legend>
-      <p className="-mt-2 text-muted-foreground text-xs">{intl.formatMessage(m.composeWebHelp)}</p>
+      <legend className="mb-1 font-medium text-sm">{intl.formatMessage(m.composeWeb)}</legend>
+      <p className="text-muted-foreground text-xs">{intl.formatMessage(m.composeWebHelp)}</p>
       {Object.values(web).some((c) => c.publish) ? <PublishNote publishing={publishing} /> : null}
       {choices.map(({ service, port }) => {
         const key = `${service}:${port}`;
@@ -203,7 +203,7 @@ export function OpeningFields({
   }
   return (
     <fieldset className="flex flex-col gap-2">
-      <legend className="font-medium text-sm">{intl.formatMessage(m.composeOpenings)}</legend>
+      <legend className="mb-1 font-medium text-sm">{intl.formatMessage(m.composeOpenings)}</legend>
       {ports.map((p) => {
         const key = `${p.port}/${p.protocol}`;
         return (

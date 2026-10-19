@@ -17,7 +17,6 @@ import {
 } from "@/design/components/ui/table";
 import { engineLabel, WebLink } from "./app";
 import { StateBadge } from "./components";
-import { ContainersScreen } from "./i18n";
 import ComposeTab from "./compose-tab";
 import ConsoleTab, { execPermission } from "./console-tab";
 import {
@@ -28,6 +27,7 @@ import {
   WorkloadScreen,
   type WorkloadView,
 } from "./detail";
+import { ContainersScreen } from "./i18n";
 import LogsTab from "./logs-tab";
 import { messages as m } from "./messages";
 import { type StackSpec, type StackStatus, shortDigest, stackKind } from "./model";
@@ -95,7 +95,10 @@ function StackOverview({ resource }: { resource: Resource }) {
                     </TableCell>
                     <TableCell className="font-mono text-xs" translate="no">
                       {(s.container?.ports ?? [])
-                        .map((p) => `${p.hostPort}:${p.containerPort}/${p.protocol}`)
+                        .map(
+                          (p) =>
+                            `${p.hostIp ? `${p.hostIp}:` : ""}${p.hostPort}:${p.containerPort}/${p.protocol}`,
+                        )
                         .join(", ")}
                     </TableCell>
                   </TableRow>

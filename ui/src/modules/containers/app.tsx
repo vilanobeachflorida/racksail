@@ -29,7 +29,6 @@ import {
 import { useFormat } from "@/lib/format";
 import { AppForm } from "./app-form";
 import { StateBadge } from "./components";
-import { ContainersScreen } from "./i18n";
 import ConsoleTab, { execPermission } from "./console-tab";
 import {
   ActionButton,
@@ -39,6 +38,7 @@ import {
   WorkloadScreen,
   type WorkloadView,
 } from "./detail";
+import { ContainersScreen } from "./i18n";
 import LogsTab from "./logs-tab";
 import { messages as m, selectKey } from "./messages";
 import {
@@ -466,9 +466,12 @@ function appView(intl: IntlShape, allowed: (p: string) => boolean) {
         : ["start"];
     return {
       subtitle: (
-        <code className="font-mono text-sm" translate="no">
-          {spec.image}
-        </code>
+        <div className="flex flex-col gap-0.5">
+          <code className="font-mono text-sm" translate="no">
+            {spec.image}
+          </code>
+          {spec.description ? <p>{spec.description}</p> : null}
+        </div>
       ),
       badges: (
         <>

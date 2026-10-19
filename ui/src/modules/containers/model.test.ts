@@ -230,22 +230,14 @@ describe("the app form's draft", () => {
       image: "jellyfin/jellyfin:10.10",
       ports: [{ host: 8096, container: 8096, protocol: "tcp", open: true }],
       volumes: [
-        {
-          type: "data",
-          path: "/config",
-          readOnly: false,
-          name: "config",
-          excludeFromBackups: false,
-        },
+        { type: "data", path: "/config", name: "config" },
         { type: "host", path: "/media", readOnly: true, source: "/mnt/media" },
       ],
       env: { TZ: "UTC" },
       secretEnvNames: ["API_KEY"],
       network: { mode: "bridge" },
       gpu: true,
-      devices: [],
       privileged: true,
-      dockerSocket: false,
       acceptRisks: ["privileged"],
       updates: { policy: "notify" },
       web: { port: 8096, publish: true, access: "panel" },
@@ -280,14 +272,13 @@ describe("the app form's draft", () => {
       },
       true,
     ).spec;
-    expect(account).toMatchObject({
-      gpu: false,
-      privileged: false,
-      dockerSocket: false,
-      devices: [],
+    // What asks for nothing is left out, as the panel keeps it.
+    expect(account).toEqual({
+      name: "web",
+      image: "nginx",
       network: { mode: "bridge" },
+      updates: { policy: "notify" },
     });
-    expect(account.acceptRisks).toBeUndefined();
   });
 
   it("keeps what a template set that the form doesn't show", () => {
@@ -321,7 +312,7 @@ describe("the app form's draft", () => {
       capAdd: ["NET_ADMIN"],
       source: "Unraid template Plex-Media-Server",
       healthCheck: { shell: "curl -f http://localhost:32400/identity" },
-      ports: [{ name: "web", host: 32400, container: 32400, protocol: "tcp", open: false }],
+      ports: [{ name: "web", host: 32400, container: 32400, protocol: "tcp" }],
       volumes: [{ type: "data", name: "config", path: "/config", excludeFromBackups: true }],
       web: { port: 32400, publish: true, access: "public", path: "/web" },
       updates: { policy: "auto", keepImages: 3 },
