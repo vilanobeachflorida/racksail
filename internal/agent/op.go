@@ -58,6 +58,20 @@ func (env *Env) remember(ctx context.Context, kind, target string, content []byt
 	}
 }
 
+// RememberFile records a file a module's operation wrote for its owner, as
+// WriteFile records its own, so drift on it is reported and put back.
+// Operations that render a service's configuration from typed input, and
+// so can't write it with WriteFile, call it once the file is in place.
+func (env *Env) RememberFile(ctx context.Context, path string, content []byte) {
+	env.remember(ctx, ledgerFile, path, content)
+}
+
+// Forget drops files a module's operation removed from what drift is
+// checked for.
+func (env *Env) Forget(ctx context.Context, paths ...string) {
+	env.forget(ctx, paths...)
+}
+
 // forget drops removed targets from the drift ledger.
 func (env *Env) forget(ctx context.Context, targets ...string) {
 	if env.Runtime == nil || env.Check {

@@ -206,6 +206,15 @@ func (m *Manager) Resource(id string) (store.ID, bool) {
 	return rid, ok
 }
 
+// Enqueue asks the reconcile queue to reconcile a resource again, for
+// modules whose resources depend on something that changes outside the
+// change pipeline, such as the addresses an ALIAS record's target has.
+func (m *Manager) Enqueue(id store.ID, reason string) {
+	if m.opts.Enqueue != nil {
+		m.opts.Enqueue(id, reason)
+	}
+}
+
 func (m *Manager) remember(obj *store.Object[ModuleSpec, ModuleStatus]) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
