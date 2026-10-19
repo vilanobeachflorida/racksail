@@ -91,8 +91,10 @@ func (f simFacts) Facts(ctx context.Context) (system.MachineFacts, error) {
 		return system.MachineFacts{}, err
 	}
 	defer m.mu.Unlock()
+	m.syncHugepages()
 	facts := m.facts
 	facts.CPU.Flags = slices.Clone(m.facts.CPU.Flags)
+	facts.PCI, facts.USB = slices.Clone(m.facts.PCI), slices.Clone(m.facts.USB)
 	facts.Hostname = m.hostname
 	for _, d := range m.disks {
 		facts.Disks = append(facts.Disks, system.DiskFact{

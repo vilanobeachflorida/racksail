@@ -39,6 +39,11 @@ type MachineFacts struct {
 	// interfaces, without partitions, loop devices or virtual links.
 	Disks []DiskFact `json:"disks,omitempty" doc:"Physical disks"`
 	NICs  []NICFact  `json:"nics,omitempty" doc:"Network interfaces backed by a device"`
+	// PCI and USB list the devices that can be passed through to virtual
+	// machines, and Hugepages the memory the kernel keeps for them.
+	PCI       []PCIDeviceFact `json:"pci,omitempty" doc:"PCI devices, with their IOMMU groups"`
+	USB       []USBDeviceFact `json:"usb,omitempty" doc:"USB devices plugged in"`
+	Hugepages HugepagesFact   `json:"hugepages,omitzero" doc:"The huge pages the kernel keeps"`
 	// Timezone should be UTC on every Racksail server.
 	Timezone    string    `json:"timezone"`
 	BootTime    time.Time `json:"bootTime"`
@@ -78,8 +83,8 @@ func (c CPUInfo) HasFlag(flag string) bool { return slices.Contains(c.Flags, fla
 
 // Firmware describes how the machine booted.
 type Firmware struct {
-	UEFI       bool `json:"uefi"`
-	SecureBoot bool `json:"secureBoot"`
+	UEFI       bool `json:"uefi" doc:"Whether the server booted with UEFI"`
+	SecureBoot bool `json:"secureBoot" doc:"Whether UEFI Secure Boot is on"`
 }
 
 // DiskFact summarizes a disk for placement and hardware checks. The storage

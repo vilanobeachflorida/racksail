@@ -93,6 +93,7 @@ func NewWith(opts Options) *system.Backend {
 		Journal:   &journal{h},
 		Metrics:   &metrics{h: h, systemd: opts.Systemd},
 		Exec:      opts.Runner,
+		Virt:      newVirt(h),
 	}
 }
 

@@ -300,6 +300,7 @@ type snapshot struct {
 	NextLog  uint64                          `json:"nextLog"`
 	Activity map[string]time.Time            `json:"activity"`
 	Stats    *statsState                     `json:"stats,omitempty"`
+	Virt     *virtState                      `json:"virt,omitempty"`
 }
 
 type fileJSON struct {
@@ -337,7 +338,7 @@ func (m *Machine) snapshot() snapshot {
 		Quotas: m.quotas, NextSub: m.nextSub, BtrfsFS: map[string]btrfsJSON{}, Mounts: m.mounts, Disks: m.disks,
 		Ruleset: m.ruleset, Sets: m.sets, Ifaces: m.ifaces, Routes: m.routes, Hostname: m.hostname, Sysctl: m.sysctl,
 		Procs: m.procs, NextPID: m.nextPID, Holds: m.holds, Smart: m.smart, Journal: m.journal, NextLog: m.nextLog,
-		Activity: m.activity, Stats: m.stats,
+		Activity: m.activity, Stats: m.stats, Virt: m.virt.sorted(),
 	}
 	for p, n := range m.files {
 		s.Files[p] = fileJSON{Mode: n.mode, UID: n.uid, GID: n.gid, Data: n.data, Target: n.target, ModTime: n.modTime, NoCOW: n.noCOW}
@@ -379,7 +380,11 @@ func load(data []byte, opts Options) (*Machine, error) {
 		mounts: s.Mounts, disks: s.Disks, ruleset: s.Ruleset, sets: s.Sets, ifaces: s.Ifaces, routes: s.Routes,
 		hostname: s.Hostname, sysctl: s.Sysctl, procs: s.Procs, nextPID: s.NextPID, holds: orEmpty(s.Holds),
 		smart: s.Smart, journal: s.Journal, nextLog: s.NextLog, activity: s.Activity, stats: s.Stats,
-		programs: map[string]Program{}, failures: map[string][]error{},
+		programs: map[string]Program{}, failures: map[string][]error{}, virt: s.Virt,
+	}
+	// Machines saved before they had devices to pass through get them.
+	if len(m.facts.PCI) == 0 {
+		m.seedHostDevices(m.facts.Arch, !m.facts.KVM)
 	}
 	for p, f := range s.Files {
 		m.files[p] = &node{mode: f.Mode, uid: f.UID, gid: f.GID, data: f.Data, target: f.Target, modTime: f.ModTime, noCOW: f.NoCOW}
