@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { shellMessages } from "@/lib/i18n";
-import { axeViolations } from "@/test/axe";
+import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, json, renderShell } from "@/test/render";
 import { changeSet, webhook, webhookKind } from "@/test/resources";
 
@@ -74,7 +74,9 @@ function panel(routes: Record<string, Route> = {}) {
 }
 
 describe("the changes screens", () => {
-  it("list every change with its state and risk, and undo one at once when that's safe", async () => {
+  it("list every change with its state and risk, and undo one at once when that's safe", {
+    timeout: axeTimeout(1),
+  }, async () => {
     const user = userEvent.setup();
     const undo = changeSet({
       id: "chg_undo",

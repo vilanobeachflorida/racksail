@@ -8,7 +8,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { shellMessages } from "@/lib/i18n";
-import { axeViolations } from "@/test/axe";
+import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, fakeLive, json, Providers, renderShell } from "@/test/render";
 import { webhook, webhookKind } from "@/test/resources";
 import { addonIcon, addonIcons } from "./addon-icons";
@@ -85,7 +85,9 @@ function render(path: string, api = panel().api) {
 }
 
 describe("what add-ons add to the panel", () => {
-  it("lists their navigation entries, which open their pages in a sandboxed frame", async () => {
+  it("lists their navigation entries, which open their pages in a sandboxed frame", {
+    timeout: axeTimeout(1),
+  }, async () => {
     const user = userEvent.setup();
     const { router } = render("/");
     const nav = await screen.findByRole("navigation", { name: "Main" });

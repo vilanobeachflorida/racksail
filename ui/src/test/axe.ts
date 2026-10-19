@@ -2,6 +2,19 @@ import axe from "axe-core";
 
 const wcag = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
+/** How long one run of axe over a screen may take on a slow, busy CI runner. */
+const axeRun = 5_000;
+
+/**
+ * The time limit for a test that runs axe the given number of times:
+ * Vitest's usual five seconds for the rest of the test, and time for each
+ * run, which takes a fraction of a second on a laptop but can take seconds
+ * on CI's runners.
+ */
+export function axeTimeout(runs = 1): number {
+  return 5_000 + runs * axeRun;
+}
+
 /**
  * Runs axe on the document or part of it and lists what fails, one line per
  * element. Whole pages also get axe's best practices, such as landmarks and

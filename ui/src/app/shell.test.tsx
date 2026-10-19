@@ -7,7 +7,7 @@ import { ApiError } from "@/lib/api/client";
 import type { TimelineEvent } from "@/lib/events";
 import { shellMessages } from "@/lib/i18n";
 import type { AssistantPanelProps, ModuleUI } from "@/modules/types";
-import { axeViolations } from "@/test/axe";
+import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 import { dockQuery } from "./shell-state";
 
@@ -609,14 +609,16 @@ describe("appearance settings", () => {
 });
 
 describe("the shell's accessibility", () => {
-  it("has no problems axe can find on the home screen, with the dock open", async () => {
+  it("has no problems axe can find on the home screen, with the dock open", {
+    timeout: axeTimeout(1),
+  }, async () => {
     matchMediaQueries(...desktop);
     await shell({ modules: [web, ai] });
     await screen.findByRole("heading", { name: "How can I help?" });
     expect(await axeViolations(document, { page: true })).toEqual([]);
   });
 
-  it("has none in the command bar or the shortcut help", async () => {
+  it("has none in the command bar or the shortcut help", { timeout: axeTimeout(2) }, async () => {
     const user = userEvent.setup();
     await shell();
     await user.keyboard("{Control>}k{/Control}");
@@ -628,7 +630,7 @@ describe("the shell's accessibility", () => {
     expect(await axeViolations()).toEqual([]);
   });
 
-  it("has none on the settings and appearance pages", async () => {
+  it("has none on the settings and appearance pages", { timeout: axeTimeout(2) }, async () => {
     const { router } = await shell({ path: "/settings" });
     expect(await screen.findByRole("heading", { level: 1, name: "Settings" })).toBeInTheDocument();
     expect(await axeViolations(document, { page: true })).toEqual([]);

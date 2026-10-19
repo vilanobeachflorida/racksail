@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { ChangeSet } from "@/lib/changes";
 import { shellMessages } from "@/lib/i18n";
-import { axeViolations } from "@/test/axe";
+import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 import {
   accountKind,
@@ -166,7 +166,9 @@ const removal = changeSet({
 });
 
 describe("a kind's list", () => {
-  it("shows the columns the kind's hints name, with links, badges and states", async () => {
+  it("shows the columns the kind's hints name, with links, badges and states", {
+    timeout: axeTimeout(1),
+  }, async () => {
     render("/core/webhooks");
     expect(await screen.findByRole("heading", { level: 1, name: "Webhooks" })).toBeInTheDocument();
     const table = await screen.findByRole("table", { name: "Webhooks" });
@@ -352,7 +354,9 @@ describe("a kind's list", () => {
 });
 
 describe("a resource's page", () => {
-  it("shows its settings, state, conditions, history and actions", async () => {
+  it("shows its settings, state, conditions, history and actions", {
+    timeout: axeTimeout(1),
+  }, async () => {
     const user = userEvent.setup();
     render("/core/webhooks/whk_01jq0000000000000000000001");
     expect(
@@ -1073,7 +1077,9 @@ describe("kinds add-ons add", () => {
     expect(within(card).queryByRole("button", { name: "New guard rule" })).not.toBeInTheDocument();
   });
 
-  it("list their resources from the path the kind's description gives", async () => {
+  it("list their resources from the path the kind's description gives", {
+    timeout: axeTimeout(1),
+  }, async () => {
     const { api, sent } = withRules();
     render("/guard/rules", api);
     expect(await screen.findByRole("heading", { level: 1, name: "Rules" })).toBeInTheDocument();
