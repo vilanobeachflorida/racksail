@@ -23,6 +23,7 @@ import (
 //	GET    /routes                         the routing table
 //	PUT    /routes/{owner}                 replace an owner's routes
 //	DELETE /routes/{owner}                 remove an owner's routes
+//	GET    /routes/{owner}/{route}/certificate  a bundle route's certificate and key
 //	GET    /settings, PUT /settings        ACME and protocol settings
 //	GET    /certificates                   certificates and their expiry
 //	GET    /certificates/{subject}/export  an issued certificate and key
@@ -79,6 +80,15 @@ func (e *Edge) adminMux() *http.ServeMux {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("GET /routes/{owner}/{route}/certificate", func(w http.ResponseWriter, r *http.Request) {
+		out, err := e.RouteCertificate(r.Context(), store.ID(r.PathValue("owner")), r.PathValue("route"))
+		if err != nil {
+			writeError(w, statusFor(err), err)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusOK, out)
 	})
 	mux.HandleFunc("GET /settings", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, e.Settings())
@@ -296,6 +306,13 @@ func (c *AdminClient) Certificates(ctx context.Context) ([]Certificate, error) {
 func (c *AdminClient) ExportCertificate(ctx context.Context, subject string) (ExportedCertificate, error) {
 	var out ExportedCertificate
 	err := c.do(ctx, http.MethodGet, "/certificates/"+url.PathEscape(subject)+"/export", nil, &out)
+	return out, err
+}
+
+// RouteCertificate returns a bundle route's certificate and its key.
+func (c *AdminClient) RouteCertificate(ctx context.Context, owner store.ID, route string) (ExportedCertificate, error) {
+	var out ExportedCertificate
+	err := c.do(ctx, http.MethodGet, "/routes/"+url.PathEscape(string(owner))+"/"+url.PathEscape(route)+"/certificate", nil, &out)
 	return out, err
 }
 

@@ -2,6 +2,8 @@ package edge
 
 import (
 	"context"
+	"fmt"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"slices"
@@ -163,6 +165,18 @@ func (l *Link) Certificates(ctx context.Context) ([]Certificate, error) {
 		return []Certificate{}, nil
 	}
 	return l.opts.Client.Certificates(ctx)
+}
+
+// RouteCertificate returns a bundle route's certificate and key. A
+// stopped edge has none and isn't started to say so.
+func (l *Link) RouteCertificate(ctx context.Context, owner store.ID, route string) (ExportedCertificate, error) {
+	l.mu.Lock()
+	active := len(l.active) > 0
+	l.mu.Unlock()
+	if !active && !l.running(ctx) {
+		return ExportedCertificate{}, fmt.Errorf("the edge isn't running: %w", fs.ErrNotExist)
+	}
+	return l.opts.Client.RouteCertificate(ctx, owner, route)
 }
 
 // flush sends the changes that waited. The caller holds l.mu.
