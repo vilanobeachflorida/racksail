@@ -12,7 +12,7 @@ The web hosting module runs websites and web applications. Each site belongs to 
 - **A Git repository.** Each deploy fetches a branch, tag or commit and builds it into a new release. Public repositories work over HTTPS; for a private one, make a deploy key on the site's **Deploys** tab and add it to the repository as a read-only deploy key.
 - **A zip of its files.** Each upload becomes a release, the same way.
 - **Files edited in place.** One copy of the files, changed through the file manager, SFTP or the app's own updates. There is nothing to deploy.
-- **An app from the catalog**, such as WordPress, installed ready to use.
+- **An app from the catalog**, such as WordPress, installed ready to use. The wizard lists the apps and stacks the catalogs offer for sites, asks for the values the chosen one needs, such as its domain and an admin password, and previews everything it installs as one change. Apps appear once the marketplace module is on.
 
 Every site gets a temporary address right away, such as `shop-acme.web1.racksail.com`, which works before its own domain points to the server.
 
@@ -41,7 +41,7 @@ Where the software comes from, and how it is checked:
 - Ruby, Apache, Git, Hugo and Podman come from Debian.
 - A version Racksail doesn't ship can be built by the builder module; sites refer to it by its recipe's hash, and the bundle is used once the builder has made it.
 
-Patch releases follow automatically: a site names a line, such as PHP 8.4 or Node 24, and moves to each new patch release, restarting on it.
+Patch releases follow automatically: a site names a line, such as PHP 8.4 or Node 24, and moves to each new patch release, restarting on it. PHP's come from its repository with the server's updates. Node.js lines also look at nodejs.org's list of releases once a day and move to a new patch release once it has been out three days, or at once when it fixes security problems; the timeline says `web.runtime.updated` when they do.
 
 ### Versions past their end of life
 
@@ -64,9 +64,17 @@ A deploy:
 
 A release that doesn't build never goes live, and the inbox says so with its log. The last five releases are kept, or as many as the site's settings say, and **Go back to this** on the **Deploys** tab makes an older one live again.
 
+### Apps' releases
+
+A site can also deploy an app's release, such as WordPress's zip, which is how apps from the catalog install. Its settings name the release's address, its SHA-256 checksum and its size: the server downloads it into the site's folder, checks both and unpacks it as the site's account, so a release that isn't what its checksum says is refused before anything of it is unpacked.
+
+Such a site deploys the release as soon as it is made, and again whenever its settings name a release it hasn't had, as an upgrade from the catalog does. Going back to an earlier release holds the site there until its settings name a new release or you deploy again. A release that doesn't build isn't tried again by itself. A site whose files are edited in place, such as a WordPress site that updates itself, starts from its app's release once and keeps its files after that.
+
 ### Webhooks and previews
 
 On the **Deploys** tab, **Set up the webhook** gives the address and the secret to add to the repository's webhooks. GitHub, GitLab, Gitea, Forgejo and other hosts that sign their webhooks the same way work. A push to the production branch deploys the site when it deploys automatically. With previews on, every other branch pushed gets a preview of its own at an address of its own, redeployed on each push and removed when the branch is deleted or hasn't had a push for 14 days.
+
+The **Deploys** tab lists the previews with their branch, the commit they run and when it was deployed. **Open** goes to a preview, **Redeploy** builds its branch again, and the remove button next to it takes it away. A preview runs only the site's web process, sleeps after five minutes without visits and never gets the site's database.
 
 ## Domains
 
@@ -77,11 +85,19 @@ A site serves a domain once it is verified, so nobody can take another person's 
 - the verification file is served at the domain, or
 - the domain already points to the server.
 
-When the DNS module hosts the zone, the site's records are made there. Otherwise the **Domains** tab lists the records to make where the domain's DNS is hosted, and **Look them up** says which are in place. The www address can redirect to the bare domain, the other way round, answer as well, or not exist.
+A domain that only points to the server isn't verified when another account's site has a domain above it, such as `example.com` above `shop.example.com`: that account's DNS may send every name below its domain here. The TXT record or the file verify such a domain. Under a domain that isn't verified, **How to verify it** shows the record to make and the address of the file, and **Check again** looks at once rather than at the next check.
+
+When the DNS module hosts the zone, the site's records are made there. Otherwise the **Domains** tab lists the records to make where the domain's DNS is hosted, and **Look them up** says which are in place. The first domain is the main one; a domain's menu makes it the main one, or sends its visitors to the main one rather than serving the site there. The www address can redirect to the bare domain, the other way round, answer as well, or not exist.
+
+## How a site is doing
+
+The **Overview** tab shows what the site uses while you look: its memory and CPU next to its limits or its account's, its requests a minute, how many of its processes run and what its files take, with how each went over the last minutes. The uptime strip below has a bar a day for the last 30 days. A site that sleeps until visited counts as up while it sleeps. When what answers its visitors stops running, the site needs attention, says which unit stopped, and the timeline says `web.site.unreachable`.
+
+An account's own screen has a **Sites** tab with its sites side by side, next to what the whole account uses and may use.
 
 ## Processes, sleeping and scheduled jobs
 
-The web process of a site that isn't busy sleeps: its socket stays open and the first request starts it again within a moment, so idle sites use no memory. **Always on** keeps it running. Workers, such as a queue, run all the time, and each process can run several copies. Scheduled jobs run as systemd timers, with crontab lines, shortcuts such as `@daily`, or systemd calendar events.
+The web process of a site that isn't busy sleeps: its socket stays open and the first request starts it again within a moment, so idle sites use no memory. **Always on** keeps it running. Workers, such as a queue, run all the time, and each process can run several copies. Scheduled jobs run as systemd timers, with crontab lines, shortcuts such as `@daily`, or systemd calendar events. The **Overview** tab lists them, the framework's included, with **Run now**.
 
 Commands are a program and its arguments, quoted as in a shell. They don't run through a shell, so operators such as `&&` and `|` aren't accepted.
 
@@ -111,6 +127,10 @@ A site's rules run on the edge before the site answers:
 - what happens to search engines, AI crawlers and other bots, with robots.txt,
 - the page cache, which answers anonymous visitors without asking the site and leaves alone visitors with the framework's sign-in cookies.
 
+## Tools
+
+**Run a tool** in a site's menu runs WP-CLI, Composer, PHP, Laravel's Artisan, Symfony's console or Drush for PHP sites, npm and Node.js for Node sites, Python and uv for Python sites, and Bundler and Rails for Ruby sites. The tool runs in the site's live release, as its account in its sandbox, and the dialog shows what it printed. Arguments are quoted as in a shell, but no shell runs them.
+
 ## Logs
 
 The **Logs** tab shows the application's log, PHP's errors, the edge's log of visits and each release's deploy log, filtered by text and followed as they grow.
@@ -127,3 +147,5 @@ The **Logs** tab shows the application's log, PHP's errors, the edge's log of vi
 - Every process runs as the account's user with the account sandbox: a read-only system, no access to other accounts or to Racksail's own sockets, no new privileges and no listening sockets but its own.
 - Two system hook points let add-ons patch what the module generates: `system.phpfpm.pool`, a site's PHP-FPM pool, and `system.caddy.config`, each route the edge serves a site with. Patches can't change the pool's sockets and error log, or a route's names and certificates, and a patched document has to load.
 - The module adds the `web.site`, `web.runtime`, `web.preview`, `web.publication` and `web.certificate` kinds, with the usual permissions for each operation and action.
+- Besides the events of those kinds and their actions, it publishes `web.site.domain_verified`, `web.site.unreachable`, `web.preview.expired` and `web.runtime.updated`, which webhooks and automations can follow.
+- Other modules publish their web interfaces through the edge with it, and services that aren't websites, such as mail, get their certificates from it.

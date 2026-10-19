@@ -53,7 +53,10 @@ upstream:
       verification: >-
         SHA-256 from SHASUMS256.txt, whose signature is checked against the Node.js release keys
         pinned in the binary.
-    install: When the first Node.js site uses a release line, into a versioned runtime directory.
+    install: >-
+        When the first Node.js site uses a release line, into a versioned runtime directory. A line
+        moves to new patch releases from nodejs.org's list once they have been out three days, or at
+        once when they fix security problems.
     downloadMB: 30
     diskMB: 190
   - id: uv
