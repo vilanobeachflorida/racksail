@@ -1037,6 +1037,51 @@ func TestNewEmailAddressesNeedConfirming(t *testing.T) {
 	}
 }
 
+// An undo asks what the change it reverts asked: undoing a new name or
+// language goes ahead without confirming it's you, as giving it did, while
+// one that puts back an address, or replaces later changes of the user
+// too, asks as those would.
+func TestUndoingAProfileChangeAsksWhatItDid(t *testing.T) {
+	s := newStack(t, RateLimit{})
+	s.setUp()
+	// Ada, in a browser where she hasn't confirmed it's her.
+	b := s.browser()
+	b.do("POST", "/api/v1/auth/sign-in", map[string]any{"username": "ada", "password": testPassword}, nil)
+	me := func(name, email, locale string) *changeset.ChangeSet {
+		t.Helper()
+		resp := b.do("PUT", "/api/v1/me", map[string]any{"name": name, "email": email, "locale": locale}, nil)
+		if resp.StatusCode >= 300 {
+			t.Fatalf("a new profile = %d %s", resp.StatusCode, bodyOf(resp))
+		}
+		return s.finish("admin", changeSetOf(t, resp))
+	}
+	undo := func(cs *changeset.ChangeSet) *http.Response {
+		t.Helper()
+		return b.do("POST", "/api/v1/changesets/"+string(cs.ID)+"/undo", nil, nil)
+	}
+	asks := func(what string, resp *http.Response) {
+		t.Helper()
+		if resp.StatusCode != http.StatusForbidden || s.problem(resp) != auth.ErrStepUpRequired.Code {
+			t.Errorf("%s = %d %s", what, resp.StatusCode, bodyOf(resp))
+		}
+	}
+
+	if resp := undo(me("Ada Lovelace", "", "pt-BR")); resp.StatusCode != http.StatusAccepted {
+		t.Errorf("undoing a new name and language = %d %s", resp.StatusCode, bodyOf(resp))
+	}
+	// Undoing a change that a later one of the user came after puts that
+	// back too, which is a change of the user like any other.
+	first := me("Ada King", "", "")
+	me("Ada K", "", "")
+	asks("undoing a new name over a later change", undo(first))
+	// Nor does an address go back without asking.
+	b.do("POST", "/api/v1/session/step-up", map[string]any{"password": testPassword}, nil)
+	addressed := me("Ada K", "ada@example.com", "")
+	b2 := s.browser()
+	b2.do("POST", "/api/v1/auth/sign-in", map[string]any{"username": "ada", "password": testPassword}, nil)
+	asks("undoing a new address", b2.do("POST", "/api/v1/changesets/"+string(addressed.ID)+"/undo", nil, nil))
+}
+
 // Someone may be allowed to change a user's profile without being allowed to
 // read the user, as with a grant that names only update_profile on them.
 // Giving that user a new address still takes confirming it's them, whether

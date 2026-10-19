@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/netip"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -266,7 +268,7 @@ func confirmerFor(ctx context.Context, actor *auth.Actor, also changeset.Confirm
 // the changes were sent, previews applied later and undos included.
 func (s *Server) confirmPlan(actor *auth.Actor) changeset.Confirm {
 	return func(ctx context.Context, cs *changeset.ChangeSet) error {
-		if !s.planConfirms(cs) {
+		if !s.planConfirms(ctx, cs) {
 			return nil
 		}
 		return s.stepUpFor(actor, store.RiskCritical)
@@ -279,16 +281,64 @@ func (s *Server) confirmPlan(actor *auth.Actor) changeset.Confirm {
 // address than they have, their own or someone else's, which outside
 // sign-in may match people by the first time they sign in, so it could
 // become a way in. What hooks added counts as much as what was asked for.
-func (s *Server) planConfirms(cs *changeset.ChangeSet) bool {
+// An undo is judged by what it reverts: putting back what an action did,
+// and nothing else, counts as that action, so undoing a new name asks as
+// little as giving it did.
+func (s *Server) planConfirms(ctx context.Context, cs *changeset.ChangeSet) bool {
 	if cs.Risk == store.RiskCritical {
 		return true
 	}
+	reverted := s.reverted(ctx, cs)
 	for _, c := range cs.Changes {
-		if s.confirms(c.Kind, c.Op, c.Action) || signInMatchChanged(c) {
+		if signInMatchChanged(c) {
+			return true
+		}
+		op, action := c.Op, c.Action
+		if was, ok := reverted[c.ID]; ok && revertsOnly(c, was) {
+			op, action = was.Op, was.Action
+		}
+		if s.confirms(c.Kind, op, action) {
 			return true
 		}
 	}
 	return false
+}
+
+// reverted returns the changes of the change set an undo undoes, by the
+// resource each changed; nothing for any other change set, or when it
+// can't be read, which judges the undo by its own changes.
+func (s *Server) reverted(ctx context.Context, cs *changeset.ChangeSet) map[store.ID]changeset.ResourceChange {
+	if cs.UndoOf == "" || s.pipeline() == nil {
+		return nil
+	}
+	orig, err := s.pipeline().Get(ctx, cs.UndoOf)
+	if err != nil {
+		return nil
+	}
+	out := map[store.ID]changeset.ResourceChange{}
+	for _, c := range orig.Changes {
+		out[c.ID] = c
+	}
+	return out
+}
+
+// revertsOnly reports whether a change of an undo puts back exactly what an
+// action of the change set it undoes did: the settings from before the
+// action, over the ones the action left, with the labels as they were. One
+// that also replaces what changed since, or that a hook added or rewrote,
+// is judged as the update it is.
+func revertsOnly(c, was changeset.ResourceChange) bool {
+	return was.Op == changeset.OpAction && c.Op == changeset.OpUpdate && c.Kind == was.Kind && c.Source == changeset.RequestSource &&
+		sameJSON(c.After, was.Before) && sameJSON(c.Before, was.After) && maps.Equal(c.Labels, c.LabelsBefore)
+}
+
+// sameJSON reports whether two JSON documents hold the same values.
+func sameJSON(a, b json.RawMessage) bool {
+	var x, y any
+	if json.Unmarshal(a, &x) != nil || json.Unmarshal(b, &y) != nil {
+		return false
+	}
+	return reflect.DeepEqual(x, y)
 }
 
 // signInMatchChanged reports whether a planned change of a user changes
