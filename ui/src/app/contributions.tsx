@@ -55,8 +55,18 @@ export function lazyContribution<P extends object>(load: LazyComponent<P>): Comp
   return found;
 }
 
+/**
+ * Forgets the component of a loader, so the next render loads it again: a
+ * lazy component keeps the failure of a load that failed, such as a chunk
+ * a network blip or a new release took away.
+ */
+function forgetContribution(load: object) {
+  lazies.delete(load);
+}
+
 interface BoundaryProps {
   module: ModuleUI;
+  onRetry: () => void;
   children: ReactNode;
 }
 
@@ -74,7 +84,7 @@ class Boundary extends Component<BoundaryProps, { error: unknown }> {
         <BoundaryError
           module={this.props.module}
           error={this.state.error}
-          onRetry={() => this.setState({ error: undefined })}
+          onRetry={this.props.onRetry}
         />
       );
     }
@@ -119,9 +129,19 @@ export function Contribution<P extends object>({
   props: P;
   fallback?: ReactNode;
 }) {
+  // Try again loads the part afresh and starts a new boundary, whether it
+  // failed to load or to render.
+  const [attempt, setAttempt] = useState(0);
   const Part = lazyContribution(load);
   return (
-    <Boundary module={module}>
+    <Boundary
+      key={attempt}
+      module={module}
+      onRetry={() => {
+        forgetContribution(load);
+        setAttempt((n) => n + 1);
+      }}
+    >
       <Suspense fallback={fallback ?? <Skeleton className="h-32 w-full rounded-lg" />}>
         <Part {...props} />
       </Suspense>

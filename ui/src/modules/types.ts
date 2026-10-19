@@ -89,8 +89,8 @@ export interface ResourceContext {
 /**
  * A tab a module adds to the detail screen of a kind's resources: its own
  * kinds' or another module's, such as a Files tab on every site. The
- * generic screens show it after their own tabs, and so do modules' own
- * detail screens through ResourceTabs.
+ * generic screens show it after their own tabs, and a module's own detail
+ * screen does the same with useDetailTabs and DetailTabContent.
  */
 export interface DetailTab {
   /** Unique within the module. */

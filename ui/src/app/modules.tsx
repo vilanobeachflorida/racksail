@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useContext, useMemo } from "react";
+import { createContext, type ReactNode, useCallback, useContext, useMemo } from "react";
 import type { IntlShape, MessageDescriptor } from "react-intl";
 import type { ModuleState } from "@/lib/api/session";
 import type { ModuleId } from "@/modules/registry";
@@ -80,7 +80,12 @@ export function useActiveModules(): readonly ModuleUI[] {
 /** Checks the signed-in person's permissions; entries without a permission are always allowed. */
 export function usePermission(): (permission: string | undefined) => boolean {
   const { can } = useContext(ModulesContext);
-  return (permission) => permission === undefined || can(permission);
+  // The same function while the person's permissions stay, so what is
+  // worked out from it keeps between renders.
+  return useCallback(
+    (permission: string | undefined) => permission === undefined || can(permission),
+    [can],
+  );
 }
 
 /** The path of a module's screen, from a path relative to the module. */

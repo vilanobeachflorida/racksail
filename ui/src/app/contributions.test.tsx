@@ -1,7 +1,8 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { FolderOpen, Globe, RotateCcw, Sparkles } from "lucide-react";
-import { createIntl } from "react-intl";
+import type { ReactNode } from "react";
+import { createIntl, IntlProvider } from "react-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { shellMessages } from "@/lib/i18n";
 import type {
@@ -12,12 +13,15 @@ import type {
 } from "@/modules/types";
 import { fakeApi, json, renderShell } from "@/test/render";
 import { webhook, webhookKind } from "@/test/resources";
+import { useDetailTabs } from "./contributions";
 import {
   assistantHints,
   detailTabs,
   inboxActions,
+  ModulesProvider,
   resourceCommands,
   settingsSections,
+  usePermission,
 } from "./modules";
 import { dockQuery } from "./shell-state";
 
@@ -48,6 +52,17 @@ function Panel({ hints = [] }: AssistantPanelProps) {
 
 const runInbox = vi.fn();
 const runCommand = vi.fn();
+
+// A part whose first load fails, as when a chunk doesn't arrive, and
+// whose next one works.
+let flakyLoads = 0;
+const flaky = async () => {
+  flakyLoads += 1;
+  if (flakyLoads === 1) {
+    throw new Error("the chunk didn't load");
+  }
+  return { default: () => <p>Loaded on the second try</p> };
+};
 
 const files: ModuleUI = {
   id: "files",
@@ -111,6 +126,12 @@ const files: ModuleUI = {
       title: { id: "files.broken" },
       section: async () => ({ default: Broken }),
       order: 1,
+    },
+    {
+      id: "flaky",
+      page: "notifications",
+      title: { id: "files.flaky" },
+      section: flaky,
     },
   ],
   inbox: [
@@ -180,6 +201,7 @@ const messages = {
   "files.phpSection": "Uploads",
   "files.generalSection": "Files",
   "files.broken": "Broken",
+  "files.flaky": "Flaky",
   "files.runAgain": "Run it again",
   "web.name": "Web hosting",
   "web.description": "Sites.",
@@ -256,6 +278,30 @@ function detailPanel() {
   });
 }
 
+describe("working out what modules add", () => {
+  const can = (permission: string) => permission !== "files.secret";
+  const loaded = [files];
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <IntlProvider locale="en" messages={messages}>
+      <ModulesProvider modules={loaded} can={can}>
+        {children}
+      </ModulesProvider>
+    </IntlProvider>
+  );
+
+  it("keeps the permission check and the tabs between renders", () => {
+    const { result, rerender } = renderHook(
+      () => ({ allowed: usePermission(), tabs: useDetailTabs("core.webhook") }),
+      { wrapper },
+    );
+    const first = result.current;
+    rerender();
+    expect(result.current.allowed).toBe(first.allowed);
+    expect(result.current.tabs).toBe(first.tabs);
+    expect(first.tabs.map((t) => t.key)).not.toContain("files:secret");
+  });
+});
+
 describe("what modules add to other screens", () => {
   it("adds tabs to a kind's detail screen, which load when opened", async () => {
     const user = userEvent.setup();
@@ -311,6 +357,17 @@ describe("what modules add to other screens", () => {
     expect(await screen.findByText("What Files adds here ran into a problem")).toBeInTheDocument();
     expect(screen.getByText("the part broke")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "General" })).toBeInTheDocument();
+    quiet.mockRestore();
+  });
+
+  it("loads a part again when its load failed and Try again is pressed", async () => {
+    const user = userEvent.setup();
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    renderShell({ modules: [web, files], messages, path: "/settings/notifications" });
+    expect(await screen.findByText("the chunk didn't load")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Loaded on the second try")).toBeInTheDocument();
+    expect(flakyLoads).toBe(2);
     quiet.mockRestore();
   });
 
