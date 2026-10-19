@@ -31,8 +31,15 @@ type testEnv struct {
 
 func newEnv(t *testing.T) *testEnv {
 	t.Helper()
+	return newEnvWith(t, modulestest.Options{})
+}
+
+// newEnvWith is newEnv with a panel set up by opts, such as on another
+// machine.
+func newEnvWith(t *testing.T, opts modulestest.Options) *testEnv {
+	t.Helper()
 	te := &testEnv{m: New(), firewall: capabilitiestest.NewFirewall(), edge: capabilitiestest.NewEdge(), snaps: capabilitiestest.NewSnapshots()}
-	te.Env = modulestest.New(t, modulestest.Options{}, te.deps()...)
+	te.Env = modulestest.New(t, opts, te.deps()...)
 	te.TurnOn(t, "databases")
 	return te
 }

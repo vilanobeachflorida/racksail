@@ -77,7 +77,7 @@ func TestSwitchBlocked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c := compatibility(engineMariaDB, "11.8", engineMySQL, "8.4", facts); !c.Blocked() || !strings.Contains(c.Summary(true), "Aria") {
+	if c := compatibility(engineMariaDB, "11.8", engineMySQL, "8.4", facts, "amd64"); !c.Blocked() || !strings.Contains(c.Summary(true), "Aria") {
 		t.Fatalf("the compatibility check: %+v", c)
 	}
 	// The check is the switch's first step, so nothing of it is done.

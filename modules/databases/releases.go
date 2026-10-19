@@ -114,16 +114,16 @@ func mysqlRelease(series, version string) release {
 	}
 }
 
+// perconaRelease is a version of Percona Server from Percona's archives.
+// Percona builds its binary archives for amd64 alone, so Percona Server
+// runs on amd64 machines.
 func perconaRelease(series, version string) release {
-	file := func(arch string) releaseFile {
-		url := "https://downloads.percona.com/downloads/Percona-Server-" + series + "/Percona-Server-" + version +
-			"/binary/tarball/Percona-Server-" + version + "-Linux." + arch + ".glibc2.35.tar.gz"
-		return releaseFile{URL: url, Checksum: url + ".sha256sum"}
-	}
+	url := "https://downloads.percona.com/downloads/Percona-Server-" + series + "/Percona-Server-" + version +
+		"/binary/tarball/Percona-Server-" + version + "-Linux.x86_64.glibc2.35.tar.gz"
 	return release{
 		Engine: enginePercona, Upstream: "percona-server", Series: series, Version: version, Verify: verifyChecksum,
 		Format: "tar.gz", Strip: 1, MaxBytes: 1 << 30,
-		Files: map[string]releaseFile{"amd64": file("x86_64"), "arm64": file("aarch64")},
+		Files: map[string]releaseFile{"amd64": {URL: url, Checksum: url + ".sha256sum"}},
 	}
 }
 

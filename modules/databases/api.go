@@ -183,7 +183,11 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
-		return &compatibilityOutput{Body: compatibility(ref.Engine, ref.Version, in.Engine, in.Version, facts)}, nil
+		machine, err := agent.GetFacts.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{Owner: srv.ID})
+		if err != nil {
+			return nil, err
+		}
+		return &compatibilityOutput{Body: compatibility(ref.Engine, ref.Version, in.Engine, in.Version, facts, machine.Arch)}, nil
 	})
 
 	op = huma.Operation{

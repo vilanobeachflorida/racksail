@@ -14,12 +14,12 @@ Nothing is installed until it's needed. The first server of an engine and versio
 | MariaDB | 11.8 | Debian |
 | MariaDB | 11.4, 10.11 | MariaDB's archives, checked against the checksum MariaDB publishes; amd64 servers only |
 | MySQL | 8.4, 8.0 | Oracle's archives, checked against their signature |
-| Percona Server | 8.4, 8.0 | Percona's archives, checked against the checksum Percona publishes |
+| Percona Server | 8.4, 8.0 | Percona's archives, checked against the checksum Percona publishes; amd64 servers only |
 | PostgreSQL | 18, 17, 16, 15, 14 | The PostgreSQL project's repository for Debian |
 | Valkey | 8.1 | Debian |
 | Memcached | 1.6 | Debian |
 
-The overview lists the engines with their versions, which of them run on this server already, and those that run on some machines only. A version its vendor builds nothing of for your server's architecture, such as MariaDB 10.11 on an arm64 server, is refused in the preview, before anything is downloaded.
+The overview lists the engines with their versions, which of them run on this server already, and those that run on some machines only. A version its vendor builds nothing of for your server's architecture, such as Percona Server or MariaDB 10.11 on an arm64 server, is refused before anything is downloaded: the preview of a new server says so, and so does the check on the **Switch engine** tab.
 
 MariaDB, MySQL and Percona Server speak the same protocol and make one family: databases and users move between them, and a server can switch from one to another. PostgreSQL is a family of its own. Valkey and Memcached keep no databases or users; apps use them as caches.
 

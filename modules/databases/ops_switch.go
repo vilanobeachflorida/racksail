@@ -107,7 +107,11 @@ var CheckSwitch = agent.Register(agent.Def[CheckSwitchInput, Compatibility]{
 			}
 			return Compatibility{}, err
 		}
-		c := compatibility(s.Engine, s.Version, in.Engine, in.Version, facts)
+		machine, err := env.System.Facts.Facts(ctx)
+		if err != nil {
+			return Compatibility{}, err
+		}
+		c := compatibility(s.Engine, s.Version, in.Engine, in.Version, facts, machine.Arch)
 		switch {
 		case c.Blocked():
 			return c, ErrSwitchBlocked.New("target", c.To, "problems", c.Summary(true))

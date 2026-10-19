@@ -9,8 +9,6 @@ import (
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
-	"github.com/vilanobeachflorida/racksail/internal/capabilities"
-	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
@@ -193,41 +191,72 @@ func TestMariaDBFromItsArchives(t *testing.T) {
 }
 
 // TestArchitectures refuses a version its vendor builds no archive of for
-// the machine, in the preview, and lets one with an archive for it go.
+// the machine, in the preview of a new server and of a switch, before
+// anything is downloaded, and in the switch's check, and lets one with an
+// archive for it go.
 func TestArchitectures(t *testing.T) {
-	m := New()
-	e := modulestest.New(t, modulestest.Options{Machine: sim.New(sim.Options{Arch: "arm64"})},
-		modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall())),
-		modulestest.StandIn("web", capabilities.Edge.Provide(capabilitiestest.NewEdge())),
-		modulestest.StandIn("backups", capabilities.Snapshots.Provide(capabilitiestest.NewSnapshots())),
-		m,
-	)
-	e.TurnOn(t, "databases")
-	_, err := e.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{
-		create(t, Server.Name(), "", store.ServerScope(), ServerSpec{Name: "legacy", Engine: engineMariaDB, Version: "11.4"}, nil),
-	}})
-	if !ErrNoBuild.Is(err) {
-		t.Errorf("MariaDB 11.4 on arm64: %v", err)
+	te := newEnvWith(t, modulestest.Options{Machine: sim.New(sim.Options{Arch: "arm64"})})
+	// MariaDB builds the archives of the versions Debian doesn't ship, and
+	// Percona all of its, for amd64 alone.
+	amd64Only := []string{engineMariaDB + " 11.4", engineMariaDB + " 10.11", enginePercona + " 8.4", enginePercona + " 8.0"}
+	for _, v := range amd64Only {
+		engineID, version, _ := strings.Cut(v, " ")
+		_, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{
+			create(t, Server.Name(), "", store.ServerScope(), ServerSpec{Name: "legacy", Engine: engineID, Version: version}, nil),
+		}})
+		if !ErrNoBuild.Is(err) {
+			t.Errorf("%s on arm64: %v", v, err)
+		}
+		if err := buildFor(ServerRef{Name: "x", Engine: engineID, Version: version}, "amd64"); err != nil {
+			t.Error(err)
+		}
 	}
-	if _, err := e.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{
+	if _, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{
 		create(t, Server.Name(), "", store.ServerScope(), ServerSpec{Name: "oracle", Engine: engineMySQL, Version: "8.4"}, nil),
 	}}); err != nil {
 		t.Errorf("MySQL 8.4 on arm64: %v", err)
 	}
-	if err := buildFor(ServerRef{Name: "x", Engine: engineMariaDB, Version: "10.11"}, "amd64"); err != nil {
-		t.Error(err)
+	// A server can't switch to one either.
+	main := te.server(t, "main", engineMariaDB, "")
+	_, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{
+		action(main, Server.Name(), "switch_engine", SwitchEngineInput{Engine: enginePercona, Version: "8.4"}),
+	}})
+	if !ErrNoBuild.Is(err) {
+		t.Errorf("switching to Percona Server 8.4 on arm64: %v", err)
 	}
-	if err := buildFor(ServerRef{Name: "x", Engine: engineMariaDB, Version: "11.8"}, "arm64"); err != nil {
-		t.Error(err)
+	srv := te.serverObj(t, main)
+	if srv.Spec.Engine != engineMariaDB || srv.Status.Version != "11.8" {
+		t.Errorf("main is %s %s", srv.Spec.Engine, srv.Status.Version)
 	}
+	// Nor does the switch's check clear one.
+	ref, err := refFor(context.Background(), te.Store, srv, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(engineID, version string) error {
+		in := CheckSwitchInput{Server: ref, Engine: engineID, Version: version, Generation: srv.Generation + 1}
+		_, err := CheckSwitch.Call(context.Background(), te.Agent, in, agent.CallOptions{})
+		return err
+	}
+	if err := check(enginePercona, "8.4"); !ErrSwitchBlocked.Is(err) || !strings.Contains(err.Error(), "Percona Server 8.4 has no build for arm64 servers") {
+		t.Errorf("checking a switch to Percona Server 8.4 on arm64: %v", err)
+	}
+	if err := check(engineMySQL, "8.4"); err != nil {
+		t.Errorf("checking a switch to MySQL 8.4 on arm64: %v", err)
+	}
+	// The catalog says which versions run where, for the panel to say so.
 	for _, info := range engineCatalog(nil) {
 		for _, v := range info.Versions {
-			if info.ID == engineMariaDB && v.Version == "11.4" && !slices.Equal(v.Architectures, []string{"amd64"}) {
-				t.Errorf("MariaDB 11.4 runs on %v", v.Architectures)
+			want := machineArchitectures
+			if slices.Contains(amd64Only, info.ID+" "+v.Version) {
+				want = []string{"amd64"}
+			}
+			if !slices.Equal(v.Architectures, want) {
+				t.Errorf("%s %s runs on %v, want %v", info.ID, v.Version, v.Architectures, want)
 			}
 		}
 	}
-	if man := m.Manifest(); !slices.ContainsFunc(man.Upstream, func(u modules.Upstream) bool { return u.ID == "mariadb-archive" }) {
+	if man := te.m.Manifest(); !slices.ContainsFunc(man.Upstream, func(u modules.Upstream) bool { return u.ID == "mariadb-archive" }) {
 		t.Error("the manifest doesn't describe MariaDB's archives")
 	}
 }

@@ -156,6 +156,17 @@ const engines: EngineInfo[] = [
     ],
   },
   {
+    id: "percona",
+    title: "Percona Server",
+    family: "mysql",
+    port: 3306,
+    source: "archive",
+    versions: [
+      { version: "8.4", default: true, source: "archive", architectures: ["amd64"] },
+      { version: "8.0", source: "archive", architectures: ["amd64"] },
+    ],
+  },
+  {
     id: "postgresql",
     title: "PostgreSQL",
     family: "postgresql",
@@ -253,19 +264,41 @@ describe("the databases module", () => {
   it("knows where a server can switch to", () => {
     const names = (engine: string, version: string) =>
       switchTargets(engines, engine, version).map((t) => `${t.engine} ${t.version}`);
-    expect(names("mariadb", "11.8")).toEqual(["mysql 8.4", "mysql 8.0"]);
+    expect(names("mariadb", "11.8")).toEqual([
+      "mysql 8.4",
+      "mysql 8.0",
+      "percona 8.4",
+      "percona 8.0",
+    ]);
     expect(names("mariadb", "10.11")).toEqual([
       "mariadb 11.8",
       "mariadb 11.4",
       "mysql 8.4",
       "mysql 8.0",
+      "percona 8.4",
+      "percona 8.0",
     ]);
-    expect(names("mysql", "8.4")).toEqual(["mariadb 11.8", "mariadb 11.4", "mariadb 10.11"]);
+    expect(names("mysql", "8.4")).toEqual([
+      "mariadb 11.8",
+      "mariadb 11.4",
+      "mariadb 10.11",
+      "percona 8.4",
+      "percona 8.0",
+    ]);
     expect(names("mysql", "8.0")).toEqual([
       "mariadb 11.8",
       "mariadb 11.4",
       "mariadb 10.11",
       "mysql 8.4",
+      "percona 8.4",
+      "percona 8.0",
+    ]);
+    expect(names("percona", "8.4")).toEqual([
+      "mariadb 11.8",
+      "mariadb 11.4",
+      "mariadb 10.11",
+      "mysql 8.4",
+      "mysql 8.0",
     ]);
     expect(names("postgresql", "16")).toEqual(["postgresql 18", "postgresql 17"]);
     expect(names("postgresql", "18")).toEqual([]);
@@ -621,6 +654,9 @@ describe("the module's first screen", () => {
     expect(screen.getByRole("button", { name: "Set up Adminer" })).toBeInTheDocument();
     expect(screen.getByText("11.8 (default), installed")).toBeInTheDocument();
     expect(screen.getByText("11.4, amd64 servers only")).toBeInTheDocument();
+    // Percona builds no archives for arm64.
+    expect(screen.getByText("8.4 (default), amd64 servers only")).toBeInTheDocument();
+    expect(screen.getByText("8.0, amd64 servers only")).toBeInTheDocument();
     expect(screen.getByText("11.4 and 10.11 come from the vendor's archives.")).toBeInTheDocument();
   });
 });

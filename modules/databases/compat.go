@@ -43,8 +43,9 @@ func (c Compatibility) Summary(blockingOnly bool) string {
 }
 
 // compatibility checks whether a server with what facts says can move from
-// one engine and version to another.
-func compatibility(fromEngine, fromVersion, toEngine, toVersion string, facts ServerFacts) Compatibility {
+// one engine and version to another on a machine of the architecture arch,
+// which may be unknown.
+func compatibility(fromEngine, fromVersion, toEngine, toVersion string, facts ServerFacts, arch string) Compatibility {
 	c := Compatibility{From: engineTitle(fromEngine, fromVersion), To: engineTitle(toEngine, toVersion), Problems: []Problem{}}
 	add := func(blocking bool, code, msg string, count int) {
 		c.Problems = append(c.Problems, Problem{Blocking: blocking, Code: code, Message: msg, Count: count})
@@ -56,6 +57,11 @@ func compatibility(fromEngine, fromVersion, toEngine, toVersion string, facts Se
 	if fromEngine == toEngine && fromVersion == toVersion {
 		add(true, "same", "the server runs "+c.To+" already", 0)
 		return c
+	}
+	// The preview of the switch refuses such a target too; saying so here
+	// keeps the check from clearing it.
+	if buildFor(ServerRef{Engine: toEngine, Version: toVersion}, arch) != nil {
+		add(true, "no_build", fmt.Sprintf("%s has no build for %s servers", c.To, arch), 0)
 	}
 	if fromEngine == enginePostgreSQL {
 		for _, ext := range facts.Extensions {

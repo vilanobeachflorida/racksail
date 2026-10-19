@@ -77,8 +77,9 @@ upstream:
       url: https://downloads.percona.com/downloads/
       verification: "The SHA-256 Percona publishes beside each archive, fetched over HTTPS from Percona's own site."
     install: >-
-      When the first Percona Server of a version is created, into a directory of its release under
-      /opt/racksail/runtimes; versions run side by side.
+      When the first Percona Server of a version is created on an amd64 server, into a directory of its
+      release under /opt/racksail/runtimes; versions run side by side. Percona builds its archives for
+      amd64 alone.
     downloadMB: 500
     diskMB: 2000
   - id: engine-libraries

@@ -106,7 +106,8 @@ func (m *Module) HealthChecks() []modules.HealthCheck {
 func (m *Module) Hints() []modules.Hint {
 	return []modules.Hint{
 		{Kind: Server.Name(), Description: "A database server runs one engine at one version. Shared servers serve every account; a dedicated one, owned by an account, runs as that account. Databases and users live on a server. " +
-			"MariaDB 11.8 comes from Debian, its 11.4 and 10.11 from MariaDB's archives on amd64 machines; getDatabasesEngines lists every engine and version. " +
+			"MariaDB 11.8 comes from Debian, its 11.4 and 10.11 from MariaDB's archives on amd64 machines, and Percona Server runs on amd64 machines alone; " +
+			"getDatabasesEngines lists every engine and version with the architectures it runs on. " +
 			"A shared Valkey server, or one on a port, makes its clients sign in with its password; Memcached can't, so an account's own stays on its socket.",
 			Examples: []string{"Create a PostgreSQL 17 server called reports", "Create a MariaDB 10.11 server called legacy for an old app", "Give the main MariaDB server 2 GB of memory", "Let the main server take remote clients"}},
 		{Kind: Server.Name(), Action: "switch_engine", Description: "Moves a server to another MySQL-family engine or a newer PostgreSQL. Check what blocks it first with checkDatabasesServerCompatibility.",

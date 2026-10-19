@@ -188,9 +188,29 @@ func TestCompatibility(t *testing.T) {
 		{"PostgreSQL to MySQL", [2]string{enginePostgreSQL, "17"}, [2]string{engineMySQL, "8.4"}, ServerFacts{}, "!family"},
 		{"Valkey to Memcached", [2]string{engineValkey, "8.1"}, [2]string{engineMemcached, "1.6"}, ServerFacts{}, "!family"},
 	} {
-		got := compatibility(c.from[0], c.from[1], c.to[0], c.to[1], c.facts)
+		got := compatibility(c.from[0], c.from[1], c.to[0], c.to[1], c.facts, "amd64")
 		if codes(got) != c.want || got.Blocked() != strings.HasPrefix(c.want, "!") {
 			t.Errorf("%s: %q, want %q", c.name, codes(got), c.want)
+		}
+	}
+	// A version its vendor builds nothing of for the machine stops the
+	// switch, whatever the databases hold; on a machine not known yet, the
+	// install says so.
+	for _, c := range []struct {
+		from, to   [2]string
+		arch, want string
+	}{
+		{[2]string{engineMySQL, "8.0"}, [2]string{enginePercona, "8.4"}, "arm64", "!no_build"},
+		{[2]string{engineMySQL, "8.4"}, [2]string{engineMariaDB, "11.4"}, "arm64", "!no_build mysql_to_mariadb"},
+		{[2]string{engineMySQL, "8.0"}, [2]string{engineMySQL, "8.4"}, "arm64", ""},
+		{[2]string{engineMySQL, "8.0"}, [2]string{enginePercona, "8.4"}, "", ""},
+	} {
+		got := compatibility(c.from[0], c.from[1], c.to[0], c.to[1], ServerFacts{}, c.arch)
+		if codes(got) != c.want {
+			t.Errorf("%s %s to %s %s on %q: %q, want %q", c.from[0], c.from[1], c.to[0], c.to[1], c.arch, codes(got), c.want)
+		}
+		if c.want != "" && got.Summary(true) != got.To+" has no build for arm64 servers" {
+			t.Errorf("the problem says %q", got.Summary(true))
 		}
 	}
 }
