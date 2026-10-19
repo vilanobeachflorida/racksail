@@ -1,0 +1,324 @@
+package hosting
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"net/http"
+	"regexp"
+	"slices"
+	"sort"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// PlanSpec is a hosting plan: what an account on it may use, and what it
+// turns on.
+type PlanSpec struct {
+	Name string `json:"name" minLength:"1" maxLength:"64" doc:"What the plan is called, as customers see it" example:"Starter"`
+	// Code is how billing systems and the provisioning API refer to the
+	// plan.
+	Code        string `json:"code" pattern:"^[a-z0-9][a-z0-9-]{0,47}$" doc:"A short name billing systems refer to the plan by, unique among the plans of whoever sells it: lowercase letters, digits and hyphens" example:"starter"`
+	Description string `json:"description,omitempty" maxLength:"500" doc:"What the plan is for, as customers see it"`
+	// Resources become the limits of each account's slice.
+	Resources PlanResources `json:"resources,omitzero" doc:"What all of an account's processes may use together, which the kernel enforces in the account's slice"`
+	// Limits are by the name of the hosting.usage meter each caps. A meter
+	// that isn't listed has no limit; zero allows none.
+	Limits    map[string]int64 `json:"limits,omitempty" doc:"Limits by the name of the meter each caps, such as hosting.disk in bytes, web.sites or mail.sent per hour; a meter left out has no limit, and 0 allows none"`
+	Backups   PlanBackups      `json:"backups,omitzero" doc:"How the accounts on the plan are backed up"`
+	Shell     bool             `json:"shell,omitempty" doc:"Whether accounts on the plan get a shell in their sandbox, over SSH and in the web terminal"`
+	Isolation Isolation        `json:"isolation,omitempty" enum:"sandbox,container,vm" doc:"How strongly the accounts' sites are kept apart: sandboxed services, a container per account, or a system container or VM; sandbox when left out"`
+	// DedicatedIP gives every account on the plan an IPv4 address of its
+	// own, through the network module.
+	DedicatedIP bool `json:"dedicatedIp,omitempty" doc:"Whether every account on the plan gets an IPv4 address of its own"`
+	// Features are what the plan turns on, by name.
+	Features  []string        `json:"features,omitempty" maxItems:"64" doc:"What the plan turns on, such as always-on sites, Git deploys or staging copies"`
+	OverLimit OverLimitPolicy `json:"overLimit,omitzero" doc:"What happens when an account goes over one of the plan's limits"`
+	// Retired plans keep their accounts but take no new ones.
+	Retired bool `json:"retired,omitempty" doc:"Whether the plan is no longer offered: its accounts keep it, and no other account can be moved onto it"`
+}
+
+// PlanResources are what an account's processes may use together.
+type PlanResources struct {
+	CPU       int   `json:"cpu,omitempty" minimum:"0" maximum:"100000" doc:"CPU time, as a percentage of one CPU: 200 is two whole CPUs; no limit when left out"`
+	CPUWeight int   `json:"cpuWeight,omitempty" minimum:"0" maximum:"10000" doc:"The account's share of CPU time when the CPUs are busy, from 1 to 10000, where 100 is the default"`
+	Memory    int64 `json:"memory,omitempty" minimum:"0" doc:"Memory in bytes the account's processes can never use more of; they are slowed down and their memory reclaimed from 90% of it"`
+	Processes int   `json:"processes,omitempty" minimum:"0" maximum:"4194304" doc:"How many processes and threads the account may run at once"`
+	// DiskSpeed is the account's I/O weight.
+	DiskSpeed int `json:"diskSpeed,omitempty" minimum:"0" maximum:"10000" doc:"The account's share of disk time when disks are busy, from 1 to 10000, where 100 is the default"`
+}
+
+// Isolation is how strongly accounts are kept apart.
+type Isolation string
+
+// Isolation levels, from the lightest.
+const (
+	IsolationSandbox   Isolation = "sandbox"
+	IsolationContainer Isolation = "container"
+	IsolationVM        Isolation = "vm"
+)
+
+// PlanBackups is a plan's backup policy, which the backups module follows
+// for the accounts on the plan.
+type PlanBackups struct {
+	Frequency   string `json:"frequency,omitempty" enum:"none,daily,weekly" doc:"How often the accounts are backed up: never, every day or every week; daily when left out"`
+	KeepDaily   int    `json:"keepDaily,omitempty" minimum:"0" maximum:"366" doc:"How many daily backups are kept"`
+	KeepWeekly  int    `json:"keepWeekly,omitempty" minimum:"0" maximum:"260" doc:"How many weekly backups are kept"`
+	KeepMonthly int    `json:"keepMonthly,omitempty" minimum:"0" maximum:"120" doc:"How many monthly backups are kept"`
+}
+
+// OverLimitAction is what happens to an account over a limit.
+type OverLimitAction string
+
+// Over-limit actions, from the mildest.
+const (
+	// ActionNotify tells the customer.
+	ActionNotify OverLimitAction = "notify"
+	// ActionThrottle slows the account down until it is back under.
+	ActionThrottle OverLimitAction = "throttle"
+	// ActionSuspend suspends the account until it is back under.
+	ActionSuspend OverLimitAction = "suspend"
+)
+
+var overLimitActions = []OverLimitAction{ActionNotify, ActionThrottle, ActionSuspend}
+
+// OverLimitPolicy is what happens when an account goes over a limit.
+type OverLimitPolicy struct {
+	// WarnPercent is when the customer is warned that a limit is near.
+	WarnPercent int `json:"warnPercent,omitempty" minimum:"0" maximum:"100" doc:"Usage, as a percentage of a limit, from which the customer is warned that it is near; 80 when left out, and 100 warns only once the limit is reached"`
+	// Action is taken once an account stays over a limit for GraceHours.
+	Action     OverLimitAction `json:"action,omitempty" enum:"notify,throttle,suspend" doc:"What happens once an account stays over a limit for the grace period: the customer is told, the account is slowed down, or it is suspended; notify when left out. The customer is told in every case"`
+	GraceHours int             `json:"graceHours,omitempty" minimum:"0" maximum:"720" doc:"How many hours an account may stay over a limit before the action is taken; at once when left out"`
+	// Meters are actions for single meters that differ from Action.
+	Meters   map[string]OverLimitAction `json:"meters,omitempty" doc:"Actions for single meters that differ from the plan's, such as suspend for web.bandwidth"`
+	Throttle ThrottleSettings           `json:"throttle,omitzero" doc:"How far a throttled account is slowed down"`
+}
+
+// ThrottleSettings are what a throttled account gets.
+type ThrottleSettings struct {
+	CPU       int `json:"cpu,omitempty" minimum:"0" maximum:"100000" doc:"CPU time a throttled account gets, as a percentage of one CPU; 25 when left out"`
+	DiskSpeed int `json:"diskSpeed,omitempty" minimum:"0" maximum:"10000" doc:"The share of disk time a throttled account gets, from 1 to 10000; 10 when left out"`
+}
+
+// PlanStatus is what the panel last saw of a plan.
+type PlanStatus struct {
+	store.Status
+	// Accounts is how many accounts are on the plan.
+	Accounts int `json:"accounts" doc:"How many accounts are on the plan"`
+}
+
+// Defaults of plans.
+const (
+	defaultWarnPercent     = 80
+	defaultThrottleCPU     = 25
+	defaultThrottleIO      = 10
+	minAccountMemory       = 32 << 20
+	minAccountProcesses    = 16
+	defaultBackupFrequency = "daily"
+)
+
+// warnPercent is the plan's warning threshold.
+func (p OverLimitPolicy) warnPercent() int {
+	if p.WarnPercent <= 0 {
+		return defaultWarnPercent
+	}
+	return p.WarnPercent
+}
+
+// actionFor is what happens when an account stays over a meter's limit.
+func (p OverLimitPolicy) actionFor(meter string) OverLimitAction {
+	if a, ok := p.Meters[meter]; ok && a != "" {
+		return a
+	}
+	if p.Action == "" {
+		return ActionNotify
+	}
+	return p.Action
+}
+
+// throttle is how far a throttled account is slowed down.
+func (p OverLimitPolicy) throttle() ThrottleSettings {
+	t := p.Throttle
+	if t.CPU <= 0 {
+		t.CPU = defaultThrottleCPU
+	}
+	if t.DiskSpeed <= 0 {
+		t.DiskSpeed = defaultThrottleIO
+	}
+	return t
+}
+
+// AccountLimits are the limits of the slice of an account on the plan.
+func (r PlanResources) AccountLimits() account.AccountLimits {
+	l := account.AccountLimits{CPU: r.CPU, CPUWeight: r.CPUWeight, IOWeight: r.DiskSpeed, Tasks: r.Processes}
+	if r.Memory > 0 {
+		l.MemoryMax = r.Memory
+		l.MemoryHigh = r.Memory / 10 * 9
+	}
+	return l
+}
+
+// Errors of plans.
+var (
+	ErrPlanInUse         = i18n.Define("hosting.plan_in_use", http.StatusConflict, "{plan} is the plan of {count, plural, one {# account} other {# accounts}}. Move them to another plan first.")
+	ErrPlanCodeTaken     = i18n.Define("hosting.plan_code_taken", http.StatusConflict, "{value} is already the code of another plan.")
+	ErrOutsideAllocation = i18n.Define("hosting.outside_allocation", http.StatusUnprocessableEntity, "{reseller} may sell up to {limit} of {what}, and this asks for {asked}.")
+)
+
+// Plan is hosting.plan.
+var Plan = store.Define[PlanSpec, PlanStatus](store.KindInfo{
+	Name: "hosting.plan", Prefix: "plan", Scope: store.ScopeServer, Levels: []store.ScopeLevel{store.ScopeReseller},
+	Title: "Plan", Plural: "plans",
+	Description: "A hosting plan: the CPU, memory, processes and disk speed an account's processes get, which become the kernel limits of its slice, " +
+		"its disk space, bandwidth, sites, domains, databases, mailboxes, mail storage, sending rate and assistant budget, " +
+		"its backup policy, shell access, isolation, a dedicated IP and the features it turns on, and what happens when an account goes over a limit. " +
+		"The server's admins sell plans, and resellers sell plans of their own within their allocation.",
+	Indexes: []store.Index{{Name: "code", Path: "code", Unique: true, PerScope: true, Conflict: ErrPlanCodeTaken}},
+	// Changing a plan changes the limits of every account on it.
+	Risks: store.Risks{Create: store.RiskLow, Update: store.RiskMedium, Delete: store.RiskMedium},
+	UI: store.UIHints{
+		Icon: "package", TitleField: "name", SubtitleField: "code",
+		Columns: []store.Column{{Field: "spec.code"}, {Field: "status.accounts"}, {Field: "spec.retired", Format: "badge"}, {Field: "status.phase", Format: "status"}},
+		Groups: []store.FieldGroup{
+			{Name: "Plan", Fields: []string{"name", "code", "description", "retired"}},
+			{Name: "Resources", Fields: []string{"resources"}},
+			{Name: "Limits", Fields: []string{"limits"}},
+			{Name: "Features", Fields: []string{"features", "shell", "isolation", "dedicatedIp", "backups"}},
+			{Name: "Over the limit", Fields: []string{"overLimit"}, Advanced: true},
+		},
+		Fields: map[string]store.FieldHint{
+			"name": {Order: 0}, "code": {Order: 1}, "description": {Order: 2, Widget: "textarea"}, "retired": {Order: 3, Widget: "toggle"},
+			"shell": {Widget: "toggle"}, "dedicatedIp": {Widget: "toggle"},
+		},
+	},
+}).WithValidator(validatePlan)
+
+var (
+	meterNamePattern = regexp.MustCompile(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$`)
+	featurePattern   = regexp.MustCompile(`^[a-z][a-z0-9-]{0,47}(\.[a-z][a-z0-9-]{0,47})?$`)
+	codePattern      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`)
+)
+
+// planFields checks what a plan says on its own, with paths under prefix.
+func planFields(spec PlanSpec, prefix string) []i18n.FieldError {
+	var fields []i18n.FieldError
+	bad := func(path, reason string) {
+		fields = append(fields, i18n.Field(prefix+path, i18n.ErrBadValue, "reason", reason))
+	}
+	if !codePattern.MatchString(spec.Code) {
+		bad("code", "use up to 48 lowercase letters, digits and hyphens, starting with a letter or digit")
+	}
+	r := spec.Resources
+	if r.Memory > 0 && r.Memory < minAccountMemory {
+		bad("resources.memory", "an account needs at least 32 MiB")
+	}
+	if r.Processes > 0 && r.Processes < minAccountProcesses {
+		bad("resources.processes", "an account needs room for at least 16 processes")
+	}
+	for _, meter := range slices.Sorted(maps.Keys(spec.Limits)) {
+		switch {
+		case !meterNamePattern.MatchString(meter):
+			bad("limits."+meter, "name a meter as <module>.<meter>, such as web.sites")
+		case spec.Limits[meter] < 0:
+			bad("limits."+meter, "a limit can't be negative; leave the meter out for no limit")
+		}
+	}
+	seen := map[string]bool{}
+	for i, f := range spec.Features {
+		switch {
+		case !featurePattern.MatchString(f):
+			bad(fmt.Sprintf("features[%d]", i), "name a feature in lowercase letters, digits and hyphens")
+		case seen[f]:
+			bad(fmt.Sprintf("features[%d]", i), "the plan has this feature already")
+		}
+		seen[f] = true
+	}
+	switch spec.Isolation {
+	case "", IsolationSandbox, IsolationContainer, IsolationVM:
+	default:
+		bad("isolation", "use sandbox, container or vm")
+	}
+	switch spec.Backups.Frequency {
+	case "", "none", "daily", "weekly":
+	default:
+		bad("backups.frequency", "use none, daily or weekly")
+	}
+	o := spec.OverLimit
+	if o.Action != "" && !slices.Contains(overLimitActions, o.Action) {
+		bad("overLimit.action", "use notify, throttle or suspend")
+	}
+	for _, meter := range slices.Sorted(maps.Keys(o.Meters)) {
+		switch {
+		case !meterNamePattern.MatchString(meter):
+			bad("overLimit.meters."+meter, "name a meter as <module>.<meter>, such as web.bandwidth")
+		case !slices.Contains(overLimitActions, o.Meters[meter]):
+			bad("overLimit.meters."+meter, "use notify, throttle or suspend")
+		}
+	}
+	return fields
+}
+
+func validatePlan(ctx context.Context, obj, old *store.Object[PlanSpec, PlanStatus]) error {
+	fields := planFields(obj.Spec, "spec.")
+	if len(fields) > 0 {
+		return i18n.Invalid(fields...)
+	}
+	if obj.Scope.Level == store.ScopeReseller {
+		if rd, ok := store.ReaderFrom(ctx); ok {
+			return checkPlanAllocation(ctx, rd, obj.Scope.ID, obj.Spec)
+		}
+	}
+	return nil
+}
+
+// checkPlanAllocation keeps a reseller's plan within what the reseller may
+// sell: no account on it gets more than the reseller's allocation, and
+// every meter the allocation caps has a limit.
+func checkPlanAllocation(ctx context.Context, rd store.Reader, reseller store.ID, spec PlanSpec) error {
+	r, err := Reseller.Get(ctx, rd, reseller)
+	if err != nil {
+		if store.ErrNotFound.Is(err) {
+			return nil
+		}
+		return err
+	}
+	a := r.Spec.Allocation
+	var fields []i18n.FieldError
+	over := func(path, what string, limit, asked int64) {
+		fields = append(fields, i18n.Field(path, ErrOutsideAllocation, "reseller", r.Spec.Name, "what", what, "limit", limit, "asked", asked))
+	}
+	res := spec.Resources
+	if max := a.Resources; max.CPU > 0 && (res.CPU == 0 || res.CPU > max.CPU) {
+		over("spec.resources.cpu", "CPU", int64(max.CPU), int64(res.CPU))
+	}
+	if max := a.Resources; max.Memory > 0 && (res.Memory == 0 || res.Memory > max.Memory) {
+		over("spec.resources.memory", "memory", max.Memory, res.Memory)
+	}
+	if max := a.Resources; max.Processes > 0 && (res.Processes == 0 || res.Processes > max.Processes) {
+		over("spec.resources.processes", "processes", int64(max.Processes), int64(res.Processes))
+	}
+	meters := slices.Sorted(maps.Keys(a.Limits))
+	for _, meter := range meters {
+		limit, ok := spec.Limits[meter]
+		if !ok || limit > a.Limits[meter] {
+			over("spec.limits."+meter, meter, a.Limits[meter], limit)
+		}
+	}
+	if len(fields) > 0 {
+		return i18n.Invalid(fields...)
+	}
+	return nil
+}
+
+// sortedLimits returns a plan's limits in a stable order, for messages and
+// tests.
+func sortedLimits(limits map[string]int64) []string {
+	out := make([]string, 0, len(limits))
+	for k := range limits {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}

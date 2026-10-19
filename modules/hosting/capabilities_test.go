@@ -1,0 +1,236 @@
+package hosting
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/inbox"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// An account's archive holds the plan it is on; importing it brings the
+// plan back where it is sold, and the account back on it.
+func TestArchive(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	plan := e.plan(t, store.ServerScope(), starter)
+	acct := e.account(t, "acme", "")
+	cust := e.customer(t, acct, plan, "jo@example.com")
+	a := archive{m: e.m}
+
+	r, err := e.Store.Get(ctx, cust)
+	if err != nil {
+		t.Fatal(err)
+	}
+	export, err := a.Export(ctx, e.Store, r, "/srv/racksail/staging/acme")
+	if err != nil || len(export.Items) != 1 || export.Items[0].Key != "plan:starter" || export.Items[0].Resource != cust {
+		t.Fatalf("export = %+v, %v", export, err)
+	}
+	item := export.Items[0]
+
+	// The plan exists where it is imported, so it is used as it is.
+	same, err := a.Import(ctx, e.Store, capabilities.ArchiveImport{Scope: store.ServerScope(), Items: []capabilities.ArchiveItem{item}})
+	if err != nil || same.IDs["plan:starter"] != plan || len(same.Changes) != 0 {
+		t.Errorf("importing an existing plan = %+v, %v", same, err)
+	}
+	// Under a reseller it is made.
+	reseller := store.NewID(Reseller.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "Add a reseller", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Reseller.Name(), ID: reseller, Scope: store.ResellerScope(reseller), Spec: json.RawMessage(`{"name":"Brightweb"}`),
+	}}})
+	made, err := a.Import(ctx, e.Store, capabilities.ArchiveImport{Scope: store.ResellerScope(reseller), Items: []capabilities.ArchiveItem{item}})
+	if err != nil || len(made.Changes) != 1 || made.IDs["plan:starter"] != made.Changes[0].ID {
+		t.Fatalf("importing a new plan = %+v, %v", made, err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Import the plan", Changes: made.Changes})
+	if p, err := Plan.Get(ctx, e.Store, made.IDs["plan:starter"]); err != nil || p.Spec.Resources != starter.Resources || p.Spec.Limits[MeterDisk] != 5*gib {
+		t.Errorf("imported plan = %+v, %v", p, err)
+	}
+
+	// The account comes back on it, with what its archive said.
+	moved := e.account(t, "moved", reseller)
+	old, _ := json.Marshal(CustomerSpec{Plan: plan, Contact: Contact{Email: "jo@example.com"}, Billing: BillingRef{Service: "7781"}})
+	back, err := a.Import(ctx, e.Store, capabilities.ArchiveImport{
+		Scope: store.AccountScope(moved), Source: capabilities.ArchiveSource{Product: "racksail"},
+		IDs:       map[string]store.ID{"plan:starter": made.IDs["plan:starter"]},
+		Resources: map[store.ID]capabilities.ArchivedResource{cust: {Kind: Customer.Name(), ID: cust, Spec: old}},
+	})
+	if err != nil || len(back.Changes) != 1 {
+		t.Fatalf("importing the account = %+v, %v", back, err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Import the account", Changes: back.Changes})
+	got, err := customerOf(ctx, e.Store, moved)
+	if err != nil || got == nil || got.Spec.Plan != made.IDs["plan:starter"] || got.Spec.Billing.Service != "7781" || got.Labels[LabelImported] != "racksail" {
+		t.Errorf("imported customer = %+v, %v", got, err)
+	}
+	// Items of an account go to accounts only.
+	if _, err := a.Import(ctx, e.Store, capabilities.ArchiveImport{Scope: store.AccountScope(moved), Items: []capabilities.ArchiveItem{item}}); err == nil {
+		t.Error("a plan imported into an account")
+	}
+}
+
+// billing is a billing system an add-on would provide, which keeps what it
+// is told.
+type billing struct {
+	mu      sync.Mutex
+	notices []hooks.BillingNotice
+	fail    error
+}
+
+func (b *billing) Notify(ctx context.Context, n hooks.BillingNotice) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.fail != nil {
+		return b.fail
+	}
+	b.notices = append(b.notices, n)
+	return nil
+}
+
+func (b *billing) events() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []string
+	for _, n := range b.notices {
+		out = append(out, n.Event)
+	}
+	return out
+}
+
+// A connected billing system hears what happens to the accounts it bills;
+// one whose add-on is gone is degraded, and one that fails shows why.
+func TestBillingConnection(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	provider := &billing{}
+	if err := e.Hooks.Registry.Register(hooks.Registration{
+		Point: hooks.ProvideBilling, Kind: hooks.Provide, Owner: "addon:ledger",
+		Provider: &hooks.Provider{Name: "ledger", Title: "Ledger", Open: func(ctx context.Context, settings json.RawMessage) (any, error) {
+			return provider, nil
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	conn := store.NewID(Billing.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "Connect the billing system", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Billing.Name(), ID: conn, Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, BillingSpec{Provider: "ledger", Events: []string{"hosting.customer.*"}}),
+	}}})
+	if b, _ := Billing.Get(ctx, e.Store, conn); b.Status.Phase != store.PhaseReady {
+		t.Errorf("connection = %+v", b.Status)
+	}
+	plan := e.plan(t, store.ServerScope(), starter)
+	cust := e.customer(t, e.account(t, "acme", ""), plan, "jo@example.com")
+	e.action(t, cust, ActionSuspendAccount, SuspendInput{Reason: ReasonAbuse})
+	waitFor(t, func() bool { return len(provider.events()) == 2 })
+	if got := provider.events(); got[0] != "hosting.customer.created" || got[1] != "hosting.customer.suspended" {
+		t.Errorf("billing notices = %v", got)
+	}
+	provider.mu.Lock()
+	last := provider.notices[1]
+	provider.mu.Unlock()
+	if last.Account.Slug != "acme" || last.Plan != "starter" || last.Reason != "abuse" {
+		t.Errorf("notice = %+v", last)
+	}
+
+	provider.mu.Lock()
+	provider.fail = errors.New("the ledger is down")
+	provider.mu.Unlock()
+	e.action(t, cust, ActionUnsuspendAccount, nil)
+	waitFor(t, func() bool {
+		b, _ := Billing.Get(ctx, e.Store, conn)
+		return b.Status.Failed == 1
+	})
+	items, err := e.m.billingItems(ctx, inbox.Query{All: true, Now: time.Now()})
+	if err != nil || len(items) != 1 || items[0].Code != "billing_failing" || !strings.Contains(items[0].Message, "the ledger is down") {
+		t.Errorf("inbox = %+v, %v", items, err)
+	}
+
+	// Without its add-on the connection is degraded.
+	e.Hooks.Registry.Unregister("addon:ledger")
+	b, _ := Billing.Get(ctx, e.Store, conn)
+	e.MustApply(t, changeset.Request{Title: "Report usage too", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Billing.Name(), ID: conn, Revision: b.Revision,
+		Spec: modulestest.JSON(t, BillingSpec{Provider: "ledger", UsageReports: true}),
+	}}})
+	if b, _ := Billing.Get(ctx, e.Store, conn); b.Status.Phase != store.PhaseDegraded || b.Status.Code != ErrNoBillingProvider.Code {
+		t.Errorf("connection without its add-on = %+v", b.Status)
+	}
+}
+
+// The inbox lists accounts over a limit, and terminated ones about to go.
+func TestInbox(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	limited := starter
+	limited.OverLimit = OverLimitPolicy{}
+	plan := e.plan(t, store.ServerScope(), limited)
+	acct := e.account(t, "acme", "")
+	cust := e.customer(t, acct, plan, "jo@example.com")
+	e.usage.Set(acct, MeterBandwidth, 60*gib)
+	if err := e.m.Round(ctx, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	e.action(t, cust, ActionTerminateAccount, TerminateInput{RetentionDays: 1})
+	items, err := e.m.accountItems(ctx, inbox.Query{All: true, Now: time.Now().UTC()})
+	if err != nil || len(items) != 2 {
+		t.Fatalf("inbox = %+v, %v", items, err)
+	}
+	if items[0].Code != "over_limit" || items[0].Params["what"] != "Bandwidth" || items[1].Code != "removing" {
+		t.Errorf("inbox = %+v", items)
+	}
+	// Someone without a grant on the account sees none of it.
+	if items, _ := e.m.accountItems(ctx, inbox.Query{Scopes: []store.Scope{store.AccountScope(store.NewID("acct"))}, Now: time.Now()}); len(items) != 0 {
+		t.Errorf("another account's inbox = %+v", items)
+	}
+}
+
+// A hook can hold back removing a terminated account.
+func TestRemovalHeldBack(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	if err := e.Hooks.Registry.Register(hooks.Registration{
+		Point: PointAccountRemove, Kind: hooks.Validate, Owner: "rule:legal-hold",
+		OnValidate: func(ctx context.Context, c *hooks.Context) error {
+			if r, ok := c.Data.(Removal); ok && r.Slug == "acme" {
+				return ErrAdminOnly.New()
+			}
+			return nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	plan := e.plan(t, store.ServerScope(), starter)
+	acct := e.account(t, "acme", "")
+	cust := e.customer(t, acct, plan, "jo@example.com")
+	e.action(t, cust, ActionTerminateAccount, TerminateInput{RetentionDays: 1})
+	if err := e.m.Round(ctx, time.Now().UTC().Add(48*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	if _, err := account.Kind.Get(ctx, e.Store, acct); err != nil {
+		t.Errorf("an account on legal hold was removed: %v", err)
+	}
+}
+
+func waitFor(t *testing.T, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

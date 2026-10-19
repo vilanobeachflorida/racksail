@@ -291,6 +291,14 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"getNotificationPreferences": {open: true},
 		"setNotificationPreferences": {open: true, body: map[string]any{"email": false}},
 		"sendTestNotification":       {open: true},
+
+		// The hosting module's.
+		"listHostingMeters":               {},
+		"getHostingAccountUsage":          {path: map[string]string{"account": string(account.ID)}},
+		"getHostingOverview":              {},
+		"provisionHostingAccount":         {body: map[string]any{"slug": "acme", "name": "Acme", "plan": "starter"}},
+		"getHostingProvisionedAccount":    {path: map[string]string{"ref": "acme"}},
+		"changeHostingProvisionedAccount": {path: map[string]string{"ref": "acme"}, body: map[string]any{"action": "suspend"}},
 	}
 
 	do := func(who, method, path string, body any) *http.Response {

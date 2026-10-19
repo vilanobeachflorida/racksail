@@ -1,0 +1,395 @@
+package hosting
+
+import (
+	"context"
+	"database/sql"
+	"embed"
+	"io/fs"
+	"maps"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+//go:embed migrations/*.sql
+var migrations embed.FS
+
+// Migrations implements modules.MigrationProvider: the tables of usage,
+// where accounts stand against their limits and the usage reports sent.
+func (m *Module) Migrations() fs.FS {
+	sub, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		panic(err)
+	}
+	return sub
+}
+
+// Sample is a meter's latest measurement.
+type Sample struct {
+	Value int64     `json:"value" doc:"The usage, in the meter's unit"`
+	At    time.Time `json:"at" doc:"When it was measured"`
+}
+
+// DayValue is the highest usage of one day.
+type DayValue struct {
+	Day   string `json:"day" doc:"The day, as YYYY-MM-DD in UTC" example:"2026-10-19"`
+	Value int64  `json:"value" doc:"The highest usage measured that day"`
+}
+
+// meterState is where an account stands against one of its limits.
+type meterState struct {
+	Level Level
+	Since time.Time
+	// Notified is the level the customer was last told about.
+	Notified Level
+	// Acted is what was done about it, throttle or suspend.
+	Acted OverLimitAction
+}
+
+// usageStore keeps what accounts used and where they stand against their
+// limits. The SQL one keeps them in the panel database; the memory one is
+// its twin for tests.
+type usageStore interface {
+	// Record keeps measurements: each meter's latest value, and the
+	// highest of the day.
+	Record(ctx context.Context, account store.ID, values map[string]int64, at time.Time) error
+	// Latest returns each meter's latest measurement.
+	Latest(ctx context.Context, account store.ID) (map[string]Sample, error)
+	// History returns the highest value of each day from since on.
+	History(ctx context.Context, account store.ID, meter string, since time.Time) ([]DayValue, error)
+	// Peaks returns the highest value of each meter in [from, to).
+	Peaks(ctx context.Context, account store.ID, from, to time.Time) (map[string]int64, error)
+	States(ctx context.Context, account store.ID) (map[string]meterState, error)
+	SetState(ctx context.Context, account store.ID, meter string, st meterState) error
+	DeleteState(ctx context.Context, account store.ID, meter string) error
+	// Reported says whether a period's report went out; MarkReported
+	// records that it did.
+	Reported(ctx context.Context, account store.ID, period string) (bool, error)
+	MarkReported(ctx context.Context, account store.ID, period string, at time.Time) error
+	// Forget drops everything kept of an account.
+	Forget(ctx context.Context, account store.ID) error
+	// Prune drops the days and reports before a time.
+	Prune(ctx context.Context, before time.Time) error
+}
+
+// dayOf is a time's day in UTC.
+func dayOf(t time.Time) string { return t.UTC().Format(time.DateOnly) }
+
+// sqlUsage keeps usage in the panel database.
+type sqlUsage struct{ db *store.DB }
+
+func newSQLUsage(db *store.DB) *sqlUsage { return &sqlUsage{db: db} }
+
+func (s *sqlUsage) Record(ctx context.Context, account store.ID, values map[string]int64, at time.Time) error {
+	day, when := dayOf(at), store.FormatTime(at)
+	return s.db.Write(ctx, func(tx *sql.Tx) error {
+		for _, meter := range slices.Sorted(maps.Keys(values)) {
+			v := values[meter]
+			if _, err := tx.ExecContext(ctx, `INSERT INTO hosting_usage (account, meter, day, value, at, latest) VALUES (?, ?, ?, ?, ?, ?)
+				ON CONFLICT (account, meter, day) DO UPDATE SET value = max(value, excluded.value), at = excluded.at, latest = excluded.latest`,
+				string(account), meter, day, v, when, v); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (s *sqlUsage) Latest(ctx context.Context, account store.ID) (map[string]Sample, error) {
+	rows, err := s.db.Reader().QueryContext(ctx, `SELECT u.meter, u.latest, u.at FROM hosting_usage u
+		WHERE u.account = ? AND u.day = (SELECT max(day) FROM hosting_usage WHERE account = u.account AND meter = u.meter)`, string(account))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]Sample{}
+	for rows.Next() {
+		var meter, at string
+		var v int64
+		if err := rows.Scan(&meter, &v, &at); err != nil {
+			return nil, err
+		}
+		t, err := store.ParseTime(at)
+		if err != nil {
+			return nil, err
+		}
+		out[meter] = Sample{Value: v, At: t}
+	}
+	return out, rows.Err()
+}
+
+func (s *sqlUsage) History(ctx context.Context, account store.ID, meter string, since time.Time) ([]DayValue, error) {
+	rows, err := s.db.Reader().QueryContext(ctx, `SELECT day, value FROM hosting_usage WHERE account = ? AND meter = ? AND day >= ? ORDER BY day`,
+		string(account), meter, dayOf(since))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []DayValue{}
+	for rows.Next() {
+		var d DayValue
+		if err := rows.Scan(&d.Day, &d.Value); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (s *sqlUsage) Peaks(ctx context.Context, account store.ID, from, to time.Time) (map[string]int64, error) {
+	rows, err := s.db.Reader().QueryContext(ctx, `SELECT meter, max(value) FROM hosting_usage WHERE account = ? AND day >= ? AND day < ? GROUP BY meter`,
+		string(account), dayOf(from), dayOf(to))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var meter string
+		var v int64
+		if err := rows.Scan(&meter, &v); err != nil {
+			return nil, err
+		}
+		out[meter] = v
+	}
+	return out, rows.Err()
+}
+
+func (s *sqlUsage) States(ctx context.Context, account store.ID) (map[string]meterState, error) {
+	rows, err := s.db.Reader().QueryContext(ctx, `SELECT meter, level, since, notified, acted FROM hosting_limits WHERE account = ?`, string(account))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]meterState{}
+	for rows.Next() {
+		var meter, level, since, notified, acted string
+		if err := rows.Scan(&meter, &level, &since, &notified, &acted); err != nil {
+			return nil, err
+		}
+		t, err := store.ParseTime(since)
+		if err != nil {
+			return nil, err
+		}
+		out[meter] = meterState{Level: Level(level), Since: t, Notified: Level(notified), Acted: OverLimitAction(acted)}
+	}
+	return out, rows.Err()
+}
+
+func (s *sqlUsage) SetState(ctx context.Context, account store.ID, meter string, st meterState) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO hosting_limits (account, meter, level, since, notified, acted) VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT (account, meter) DO UPDATE SET level = excluded.level, since = excluded.since, notified = excluded.notified, acted = excluded.acted`,
+		string(account), meter, string(st.Level), store.FormatTime(st.Since), string(st.Notified), string(st.Acted))
+	return err
+}
+
+func (s *sqlUsage) DeleteState(ctx context.Context, account store.ID, meter string) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM hosting_limits WHERE account = ? AND meter = ?`, string(account), meter)
+	return err
+}
+
+func (s *sqlUsage) Reported(ctx context.Context, account store.ID, period string) (bool, error) {
+	var n int
+	err := s.db.Reader().QueryRowContext(ctx, `SELECT count(*) FROM hosting_reports WHERE account = ? AND period = ?`, string(account), period).Scan(&n)
+	return n > 0, err
+}
+
+func (s *sqlUsage) MarkReported(ctx context.Context, account store.ID, period string, at time.Time) error {
+	_, err := s.db.Exec(ctx, `INSERT INTO hosting_reports (account, period, at) VALUES (?, ?, ?) ON CONFLICT (account, period) DO NOTHING`,
+		string(account), period, store.FormatTime(at))
+	return err
+}
+
+func (s *sqlUsage) Forget(ctx context.Context, account store.ID) error {
+	return s.db.Write(ctx, func(tx *sql.Tx) error {
+		for _, table := range []string{"hosting_usage", "hosting_limits", "hosting_reports"} {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE account = ?`, string(account)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (s *sqlUsage) Prune(ctx context.Context, before time.Time) error {
+	return s.db.Write(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM hosting_usage WHERE day < ?`, dayOf(before)); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM hosting_reports WHERE at < ?`, store.FormatTime(before))
+		return err
+	})
+}
+
+// memoryUsage is the twin of sqlUsage kept in memory.
+type memoryUsage struct {
+	mu      sync.Mutex
+	days    map[store.ID]map[string]map[string]memDay
+	states  map[store.ID]map[string]meterState
+	reports map[store.ID]map[string]time.Time
+}
+
+type memDay struct {
+	value, latest int64
+	at            time.Time
+}
+
+func newMemoryUsage() *memoryUsage {
+	return &memoryUsage{
+		days: map[store.ID]map[string]map[string]memDay{}, states: map[store.ID]map[string]meterState{},
+		reports: map[store.ID]map[string]time.Time{},
+	}
+}
+
+func (s *memoryUsage) Record(ctx context.Context, account store.ID, values map[string]int64, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	meters := s.days[account]
+	if meters == nil {
+		meters = map[string]map[string]memDay{}
+		s.days[account] = meters
+	}
+	day := dayOf(at)
+	for meter, v := range values {
+		days := meters[meter]
+		if days == nil {
+			days = map[string]memDay{}
+			meters[meter] = days
+		}
+		d := days[day]
+		d.value, d.latest, d.at = max(d.value, v), v, at.UTC()
+		if _, ok := days[day]; !ok {
+			d.value = v
+		}
+		days[day] = d
+	}
+	return nil
+}
+
+func (s *memoryUsage) Latest(ctx context.Context, account store.ID) (map[string]Sample, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]Sample{}
+	for meter, days := range s.days[account] {
+		last := ""
+		for day := range days {
+			if day > last {
+				last = day
+			}
+		}
+		if last != "" {
+			out[meter] = Sample{Value: days[last].latest, At: days[last].at}
+		}
+	}
+	return out, nil
+}
+
+func (s *memoryUsage) History(ctx context.Context, account store.ID, meter string, since time.Time) ([]DayValue, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []DayValue{}
+	from := dayOf(since)
+	for day, d := range s.days[account][meter] {
+		if day >= from {
+			out = append(out, DayValue{Day: day, Value: d.value})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Day < out[j].Day })
+	return out, nil
+}
+
+func (s *memoryUsage) Peaks(ctx context.Context, account store.ID, from, to time.Time) (map[string]int64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]int64{}
+	lo, hi := dayOf(from), dayOf(to)
+	for meter, days := range s.days[account] {
+		for day, d := range days {
+			if day >= lo && day < hi {
+				if v, ok := out[meter]; !ok || d.value > v {
+					out[meter] = d.value
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+func (s *memoryUsage) States(ctx context.Context, account store.ID) (map[string]meterState, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return maps.Clone(s.states[account]), nil
+}
+
+func (s *memoryUsage) SetState(ctx context.Context, account store.ID, meter string, st meterState) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.states[account] == nil {
+		s.states[account] = map[string]meterState{}
+	}
+	st.Since = st.Since.UTC()
+	s.states[account][meter] = st
+	return nil
+}
+
+func (s *memoryUsage) DeleteState(ctx context.Context, account store.ID, meter string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.states[account], meter)
+	return nil
+}
+
+func (s *memoryUsage) Reported(ctx context.Context, account store.ID, period string) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.reports[account][period]
+	return ok, nil
+}
+
+func (s *memoryUsage) MarkReported(ctx context.Context, account store.ID, period string, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reports[account] == nil {
+		s.reports[account] = map[string]time.Time{}
+	}
+	if _, ok := s.reports[account][period]; !ok {
+		s.reports[account][period] = at
+	}
+	return nil
+}
+
+func (s *memoryUsage) Forget(ctx context.Context, account store.ID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.days, account)
+	delete(s.states, account)
+	delete(s.reports, account)
+	return nil
+}
+
+func (s *memoryUsage) Prune(ctx context.Context, before time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cut := dayOf(before)
+	for _, meters := range s.days {
+		for _, days := range meters {
+			for day := range days {
+				if strings.Compare(day, cut) < 0 {
+					delete(days, day)
+				}
+			}
+		}
+	}
+	for _, periods := range s.reports {
+		for p, at := range periods {
+			if at.Before(before) {
+				delete(periods, p)
+			}
+		}
+	}
+	return nil
+}

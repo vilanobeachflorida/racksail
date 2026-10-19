@@ -1,0 +1,560 @@
+package hosting
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+const gib = int64(1) << 30
+
+// starter is a plan every test can use.
+var starter = PlanSpec{
+	Name: "Starter", Code: "starter",
+	Resources: PlanResources{CPU: 100, Memory: 1 * gib, Processes: 64, DiskSpeed: 100},
+	Limits:    map[string]int64{MeterDisk: 5 * gib, MeterSites: 2, MeterBandwidth: 50 * gib},
+	OverLimit: OverLimitPolicy{Action: ActionThrottle},
+}
+
+// The module turns on without installing anything, is used, and is removed
+// leaving nothing behind on the server.
+func TestLifecycle(t *testing.T) {
+	m := New()
+	modulestest.Lifecycle(t, m, modulestest.Use{
+		Changes: func(e *modulestest.Env) []changeset.Change {
+			scope := e.Account(t)
+			plan := store.NewID(Plan.Info().Prefix)
+			return []changeset.Change{
+				{Op: changeset.OpCreate, Kind: Plan.Name(), ID: plan, Scope: store.ServerScope(), Spec: modulestest.JSON(t, starter)},
+				{Op: changeset.OpCreate, Kind: Customer.Name(), Scope: scope, Spec: modulestest.JSON(t, CustomerSpec{Plan: plan})},
+			}
+		},
+		Check: func(t *testing.T, e *modulestest.Env) {
+			list, _, err := Customer.List(context.Background(), e.Store, store.Query{})
+			if err != nil || len(list) != 1 || list[0].Status.Phase != store.PhaseReady || list[0].Status.Plan.Name != "Starter" {
+				t.Errorf("customers = %+v, %v", list, err)
+			}
+		},
+	},
+		modulestest.StandIn("web", capabilities.Usage.Provide(capabilitiestest.NewUsage())),
+		modulestest.StandIn("network"), modulestest.StandIn("dns"), modulestest.StandIn("databases"),
+		modulestest.StandIn("mail"), modulestest.StandIn("ai"),
+	)
+}
+
+// A plan's resources become the account's slice limits, its disk limit the
+// quota of the account's files, and changing the plan changes them both.
+func TestPlanReachesTheAccount(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	plan := e.plan(t, store.ServerScope(), starter)
+	acct := e.account(t, "acme", "")
+	cust := e.customer(t, acct, plan, "jo@example.com")
+
+	a, _ := account.Kind.Get(ctx, e.Store, acct)
+	if want := starter.Resources.AccountLimits(); a.Spec.Limits != want {
+		t.Errorf("account limits = %+v, want %+v", a.Spec.Limits, want)
+	}
+	slice, err := e.Machine.Backend().Units.ResourceControl(ctx, system.AccountSlice("acme"), false)
+	if err != nil || slice["MemoryMax"] != "1073741824" || slice["CPUQuota"] == "" {
+		t.Errorf("slice limits = %v, %v", slice, err)
+	}
+	q, err := e.Machine.Backend().Btrfs.Quota(ctx, system.AccountDir("acme"))
+	if err != nil || q.LimitBytes != 5*gib {
+		t.Errorf("quota = %+v, %v", q, err)
+	}
+	st := e.get(t, cust).Status
+	if !st.Quota.Enforced || st.Quota.LimitBytes != 5*gib || st.Plan.Code != "starter" || st.Limits[MeterSites] != 2 {
+		t.Errorf("status = %+v", st)
+	}
+
+	bigger := starter
+	bigger.Resources.Memory = 2 * gib
+	bigger.Limits = map[string]int64{MeterDisk: 20 * gib, MeterSites: 2}
+	p, _ := Plan.Get(ctx, e.Store, plan)
+	e.MustApply(t, changeset.Request{Title: "Grow the plan", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Plan.Name(), ID: plan, Spec: modulestest.JSON(t, bigger), Revision: p.Revision,
+	}}})
+	a, _ = account.Kind.Get(ctx, e.Store, acct)
+	if a.Spec.Limits.MemoryMax != 2*gib {
+		t.Errorf("account limits after the plan grew = %+v", a.Spec.Limits)
+	}
+	if q, _ := e.Machine.Backend().Btrfs.Quota(ctx, system.AccountDir("acme")); q.LimitBytes != 20*gib {
+		t.Errorf("quota after the plan grew = %+v", q)
+	}
+	if p, _ := Plan.Get(ctx, e.Store, plan); p.Status.Accounts != 1 {
+		t.Errorf("plan status = %+v", p.Status)
+	}
+
+	// A plan accounts are on can't go.
+	_, err = e.Submit(t, changeset.Request{Title: "Delete the plan", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Plan.Name(), ID: plan}}})
+	if !ErrPlanInUse.Is(err) {
+		t.Errorf("deleting a plan in use: %v", err)
+	}
+	// The welcome email went to the contact.
+	if mails := e.waitEmails(t, 1); len(mails) != 1 || mails[0].Address != "jo@example.com" || !strings.Contains(mails[0].Title, "ready") {
+		t.Errorf("emails = %+v", mails)
+	}
+}
+
+// Plans and resellers count their accounts as customers come, move between
+// plans and go, not only when the plan or reseller itself changes.
+func TestPlansCountTheirAccounts(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	reseller := store.NewID(Reseller.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "Add a reseller", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Reseller.Name(), ID: reseller, Scope: store.ResellerScope(reseller),
+		Spec: modulestest.JSON(t, ResellerSpec{Name: "Brightweb"}),
+	}}})
+	small := e.plan(t, store.ResellerScope(reseller), starter)
+	bigger := starter
+	bigger.Name, bigger.Code = "Bigger", "bigger"
+	big := e.plan(t, store.ResellerScope(reseller), bigger)
+	accounts := func(plan store.ID) int {
+		p, err := Plan.Get(ctx, e.Store, plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p.Status.Accounts
+	}
+	acct := e.account(t, "acme", reseller)
+	cust := e.customer(t, acct, small, "jo@example.com")
+	if accounts(small) != 1 || accounts(big) != 0 {
+		t.Errorf("after opening: %d on the small plan, %d on the big one", accounts(small), accounts(big))
+	}
+	if r, _ := Reseller.Get(ctx, e.Store, reseller); r.Status.Accounts != 1 {
+		t.Errorf("the reseller counts %d accounts", r.Status.Accounts)
+	}
+
+	c := e.get(t, cust)
+	spec := c.Spec
+	spec.Plan = big
+	e.MustApply(t, changeset.Request{Title: "Move to the big plan", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Customer.Name(), ID: cust, Spec: modulestest.JSON(t, spec), Revision: c.Revision,
+	}}})
+	if accounts(small) != 0 || accounts(big) != 1 {
+		t.Errorf("after moving: %d on the small plan, %d on the big one", accounts(small), accounts(big))
+	}
+
+	e.MustApply(t, changeset.Request{Title: "Take the account off its plan", Changes: []changeset.Change{{
+		Op: changeset.OpDelete, Kind: Customer.Name(), ID: cust,
+	}}})
+	if accounts(big) != 0 {
+		t.Errorf("after leaving: %d on the big plan", accounts(big))
+	}
+	if r, _ := Reseller.Get(ctx, e.Store, reseller); r.Status.Accounts != 0 {
+		t.Errorf("the reseller still counts %d accounts", r.Status.Accounts)
+	}
+}
+
+// Suspending an account freezes what it runs, shows its sites' visitors the
+// suspension page, keeps its own people from changing anything and tells
+// the customer; unsuspending undoes all of it.
+func TestSuspension(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	plan := e.plan(t, store.ServerScope(), starter)
+	acct := e.account(t, "acme", "")
+	cust := e.customer(t, acct, plan, "jo@example.com")
+	e.startSlice(t, "acme")
+	site := store.NewID(siteKind.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "Add a site", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: siteKind.Name(), ID: site, Scope: store.AccountScope(acct), Spec: modulestest.JSON(t, siteSpec{Domain: "acme.example"}),
+	}}})
+	siteRoute := edge.Route{ID: "main", Owner: site, Hosts: []string{"acme.example", "www.acme.example"}, Handler: edge.Handler{Type: edge.HandleRespond, Body: "hello"}}
+	if err := e.table.SetRoutes(ctx, site, []edge.Route{siteRoute}); err != nil {
+		t.Fatal(err)
+	}
+
+	e.action(t, cust, ActionSuspendAccount, SuspendInput{Reason: ReasonBilling, Message: "Your invoice is overdue."})
+	if st := e.unit(t, system.AccountSlice("acme")); !st.Frozen() {
+		t.Errorf("slice = %+v", st)
+	}
+	route, ok := e.table.Match("www.acme.example", "/")
+	if !ok || route.Owner != cust || route.Handler.Code != 503 || !strings.Contains(route.Handler.Body, "Your invoice is overdue.") {
+		t.Errorf("www.acme.example is answered by %+v", route)
+	}
+	obj := e.get(t, cust)
+	if obj.Status.State != StateSuspended || obj.Status.SuspendedAt == nil || !slices.Contains(obj.Status.Hosts, "acme.example") {
+		t.Errorf("status = %+v", obj.Status)
+	}
+	// The account's owner can't change anything while it is suspended.
+	owner := person("jo", auth.RoleOwner, store.AccountScope(acct))
+	_, err := e.Submit(t, changeset.Request{Actor: owner, Title: "Add a site", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: siteKind.Name(), Scope: store.AccountScope(acct), Spec: modulestest.JSON(t, siteSpec{Domain: "other.example"}),
+	}}})
+	if !ErrAccountReadOnly.Is(err) {
+		t.Errorf("a change by the owner of a suspended account: %v", err)
+	}
+	// Nor change its own hosting.
+	spec := obj.Spec
+	spec.State, spec.Suspension = StateActive, nil
+	_, err = e.Submit(t, changeset.Request{Actor: owner, Title: "Unsuspend myself", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Customer.Name(), ID: cust, Spec: modulestest.JSON(t, spec),
+	}}})
+	if err == nil {
+		t.Error("the owner lifted their own suspension")
+	}
+	mails := e.waitEmails(t, 2)
+	if len(mails) < 2 || !strings.Contains(mails[0].Title, "suspended") {
+		t.Errorf("emails = %+v", mails)
+	}
+
+	e.action(t, cust, ActionUnsuspendAccount, nil)
+	if st := e.unit(t, system.AccountSlice("acme")); st.Frozen() {
+		t.Errorf("slice after unsuspending = %+v", st)
+	}
+	if route, _ := e.table.Match("acme.example", "/"); route.Owner != site {
+		t.Errorf("acme.example after unsuspending is answered by %s", route.Owner)
+	}
+	if mails := e.waitEmails(t, 3); !strings.Contains(mails[0].Title, "active again") {
+		t.Errorf("emails = %+v", mails)
+	}
+	// Unsuspending an active account is refused.
+	_, err = e.Submit(t, changeset.Request{Title: "Unsuspend", Changes: []changeset.Change{{Op: changeset.OpAction, Kind: Customer.Name(), ID: cust, Action: ActionUnsuspendAccount}}})
+	if !ErrWrongState.Is(err) {
+		t.Errorf("unsuspending an active account: %v", err)
+	}
+}
+
+// Plans refuse creating more of what a count meter counts than they allow.
+func TestCountLimits(t *testing.T) {
+	e := newEnv(t)
+	plan := e.plan(t, store.ServerScope(), starter)
+	acct := e.account(t, "acme", "")
+	e.customer(t, acct, plan, "jo@example.com")
+	add := func(domain string) error {
+		_, err := e.Submit(t, changeset.Request{Title: "Add " + domain, Changes: []changeset.Change{{
+			Op: changeset.OpCreate, Kind: siteKind.Name(), Scope: store.AccountScope(acct), Spec: modulestest.JSON(t, siteSpec{Domain: domain}),
+		}}})
+		return err
+	}
+	for _, d := range []string{"one.example", "two.example"} {
+		if err := add(d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := add("three.example")
+	if !ErrLimitReached.Is(err) {
+		t.Fatalf("a third site on a plan of two: %v", err)
+	}
+	if reason := i18n.From(err).Params["reason"]; !strings.Contains(fmt.Sprint(reason), "allows 2 of Sites, and it has 2") {
+		t.Errorf("refused with %v", reason)
+	}
+}
+
+// An account that stays over a limit is slowed down, as its plan says, and
+// let go once it is back under.
+func TestOverLimit(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	plan := e.plan(t, store.ServerScope(), starter)
+	acct := e.account(t, "acme", "")
+	cust := e.customer(t, acct, plan, "jo@example.com")
+	follow := e.Events.Subscribe(events.Filter{}, 100)
+	defer follow.Close()
+	now := time.Now().UTC()
+
+	e.usage.Set(acct, MeterBandwidth, 45*gib)
+	if err := e.m.Round(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	obj := e.get(t, cust)
+	if line := usageLine(obj.Status.Usage, MeterBandwidth); line == nil || line.Level != LevelWarning || line.Percent != 90 {
+		t.Errorf("bandwidth at 90%% = %+v", line)
+	}
+	e.usage.Set(acct, MeterBandwidth, 60*gib)
+	if err := e.m.Round(ctx, now.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	obj = e.get(t, cust)
+	if obj.Spec.Throttle == nil || !obj.Spec.Throttle.Automatic || obj.Spec.Throttle.Meter != MeterBandwidth || !obj.Status.Throttled {
+		t.Fatalf("an account over its bandwidth = %+v, %+v", obj.Spec.Throttle, obj.Status)
+	}
+	dropIn := system.UnitDir + "/" + system.AccountSlice("acme") + ".d/" + throttleDropIn + ".conf"
+	if data, err := e.Machine.Backend().Files.ReadFile(ctx, dropIn, 0); err != nil || !strings.Contains(string(data), "CPUQuota=25%") {
+		t.Errorf("throttle drop-in = %q, %v", data, err)
+	}
+
+	e.usage.Set(acct, MeterBandwidth, gib)
+	if err := e.m.Round(ctx, now.Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	if obj = e.get(t, cust); obj.Spec.Throttle != nil || obj.Status.Throttled {
+		t.Errorf("an account back under its bandwidth = %+v", obj.Spec.Throttle)
+	}
+	if _, err := e.Machine.Backend().Files.Stat(ctx, dropIn); err == nil {
+		t.Error("the throttle drop-in stayed")
+	}
+	var seen []string
+	timeout := time.After(2 * time.Second)
+	for len(seen) < 3 {
+		select {
+		case ev := <-follow.C:
+			if strings.HasPrefix(ev.Type, "hosting.usage.") {
+				seen = append(seen, ev.Type)
+			}
+		case <-timeout:
+			t.Fatalf("usage events = %v", seen)
+		}
+	}
+	if !slices.Equal(seen, []string{EventUsageWarning, EventUsageExceeded, EventUsageRecovered}) {
+		t.Errorf("usage events = %v", seen)
+	}
+}
+
+func usageLine(lines []UsageLine, meter string) *UsageLine {
+	for i := range lines {
+		if lines[i].Meter == meter {
+			return &lines[i]
+		}
+	}
+	return nil
+}
+
+// A terminated account keeps its data for its retention, can be reinstated
+// until then, and is removed for good once it ends.
+func TestTermination(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	plan := e.plan(t, store.ServerScope(), starter)
+	acct := e.account(t, "acme", "")
+	cust := e.customer(t, acct, plan, "jo@example.com")
+
+	e.action(t, cust, ActionTerminateAccount, TerminateInput{RetentionDays: 2, Reason: "Cancelled"})
+	obj := e.get(t, cust)
+	if obj.Status.State != StateTerminated || obj.Status.RemoveAt == nil || obj.Spec.Termination.RetentionDays != 2 {
+		t.Fatalf("terminated = %+v", obj.Status)
+	}
+	removeAt := *obj.Status.RemoveAt
+	// Not yet.
+	if err := e.m.Round(ctx, removeAt.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	if _, err := account.Kind.Get(ctx, e.Store, acct); err != nil {
+		t.Fatalf("the account went before its retention ended: %v", err)
+	}
+	if err := e.m.Round(ctx, removeAt.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	if _, err := account.Kind.Get(ctx, e.Store, acct); !store.ErrNotFound.Is(err) {
+		t.Errorf("the account after its retention ended: %v", err)
+	}
+	if _, err := e.Machine.Backend().Files.Stat(ctx, system.AccountDir("acme")); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the account's files after its retention ended: %v", err)
+	}
+}
+
+// Reinstating takes a termination back.
+func TestReinstate(t *testing.T) {
+	e := newEnv(t)
+	plan := e.plan(t, store.ServerScope(), starter)
+	acct := e.account(t, "acme", "")
+	cust := e.customer(t, acct, plan, "jo@example.com")
+	e.startSlice(t, "acme")
+	e.action(t, cust, ActionTerminateAccount, TerminateInput{})
+	if obj := e.get(t, cust); obj.Spec.Termination.RetentionDays != defaultRetentionDays || !e.unit(t, system.AccountSlice("acme")).Frozen() {
+		t.Errorf("terminated = %+v", obj.Spec.Termination)
+	}
+	e.action(t, cust, ActionReinstateAccount, nil)
+	obj := e.get(t, cust)
+	if obj.Status.State != StateActive || obj.Status.RemoveAt != nil || e.unit(t, system.AccountSlice("acme")).Frozen() {
+		t.Errorf("reinstated = %+v", obj.Status)
+	}
+}
+
+// Resellers sell plans of their own within their allocation, to as many
+// customers as it allows.
+func TestResellerAllocation(t *testing.T) {
+	e := newEnv(t)
+	reseller := store.NewID(Reseller.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "Add a reseller", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Reseller.Name(), ID: reseller, Scope: store.ResellerScope(reseller),
+		Spec: modulestest.JSON(t, ResellerSpec{Name: "Brightweb", Allocation: Allocation{
+			Accounts: 2, Limits: map[string]int64{MeterDisk: 8 * gib}, Resources: PlanResources{Memory: 2 * gib},
+		}}),
+	}}})
+	them := person("bright", auth.RoleReseller, store.ResellerScope(reseller))
+	newPlan := func(spec PlanSpec) error {
+		_, err := e.Submit(t, changeset.Request{Actor: them, Title: "Add a plan", Changes: []changeset.Change{{
+			Op: changeset.OpCreate, Kind: Plan.Name(), Scope: store.ResellerScope(reseller), Spec: modulestest.JSON(t, spec),
+		}}})
+		return err
+	}
+	tooBig := starter
+	tooBig.Resources.Memory = 4 * gib
+	if err := newPlan(tooBig); !hasField(err, "spec.resources.memory", ErrOutsideAllocation) {
+		t.Errorf("a plan with more memory than the allocation: %v", err)
+	}
+	unlimited := starter
+	unlimited.Limits = map[string]int64{MeterSites: 2}
+	if err := newPlan(unlimited); err == nil {
+		t.Error("a plan without a disk limit, which the allocation caps")
+	}
+	small := starter
+	small.Limits = map[string]int64{MeterDisk: 5 * gib}
+	if err := newPlan(small); err != nil {
+		t.Fatal(err)
+	}
+	plans, _, _ := Plan.List(context.Background(), e.Store, store.Query{Scopes: []store.Scope{store.ResellerScope(reseller)}})
+	plan := plans[0].ID
+
+	// The reseller's customers.
+	first := e.account(t, "first", reseller)
+	if _, err := e.Submit(t, changeset.Request{Actor: them, Title: "Put first on a plan", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Customer.Name(), Scope: store.AccountScope(first), Spec: modulestest.JSON(t, CustomerSpec{Plan: plan}),
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	second := e.account(t, "second", reseller)
+	_, err := e.Submit(t, changeset.Request{Actor: them, Title: "Put second on a plan", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Customer.Name(), Scope: store.AccountScope(second), Spec: modulestest.JSON(t, CustomerSpec{Plan: plan}),
+	}}})
+	if !ErrAllocation.Is(err) {
+		t.Errorf("two plans of 5 GiB within 8 GiB: %v", err)
+	}
+	_, err = e.Submit(t, changeset.Request{Title: "Open a third account", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: account.Kind.Name(), ID: "acct_01k6zzzzzzzzzzzzzzzzzzzzzz", Scope: store.AccountScope("acct_01k6zzzzzzzzzzzzzzzzzzzzzz"),
+		Spec: modulestest.JSON(t, account.AccountSpec{Slug: "third", Name: "Third", Reseller: reseller}),
+	}}})
+	if !ErrAllocation.Is(err) {
+		t.Errorf("a third account of a reseller allowed two: %v", err)
+	}
+	// The reseller can't give itself more.
+	r, _ := Reseller.Get(context.Background(), e.Store, reseller)
+	spec := r.Spec
+	spec.Allocation.Accounts = 100
+	_, err = e.Submit(t, changeset.Request{Actor: them, Title: "More accounts", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Reseller.Name(), ID: reseller, Spec: modulestest.JSON(t, spec),
+	}}})
+	if !ErrAdminOnly.Is(err) {
+		t.Errorf("a reseller raising its own allocation: %v", err)
+	}
+	// Nor a plan of the server.
+	server := e.plan(t, store.ServerScope(), starter)
+	_, err = e.Submit(t, changeset.Request{Actor: them, Title: "Use the server's plan", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Customer.Name(), Scope: store.AccountScope(second), Spec: modulestest.JSON(t, CustomerSpec{Plan: server}),
+	}}})
+	if err == nil {
+		t.Error("a reseller's customer on the server's plan")
+	}
+	// The account's own people can't put it on a plan.
+	_, err = e.Submit(t, changeset.Request{Actor: person("second", auth.RoleOwner, store.AccountScope(second)), Title: "Choose my plan", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Customer.Name(), Scope: store.AccountScope(second), Spec: modulestest.JSON(t, CustomerSpec{Plan: plan}),
+	}}})
+	if err == nil {
+		t.Error("an owner put their own account on a plan")
+	}
+}
+
+// A reseller's brand: name servers with their records in the zones the
+// server serves, addresses dedicated through the network module, and the
+// panel under their own host name.
+func TestResellerBrand(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	reseller := store.NewID(Reseller.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "Add a reseller", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Reseller.Name(), ID: reseller, Scope: store.ResellerScope(reseller),
+		Spec: modulestest.JSON(t, ResellerSpec{
+			Name: "Brightweb", Nameservers: []string{"ns1.brightweb.example", "ns2.brightweb.example"},
+			Addresses: []string{"203.0.113.20"},
+			Branding:  Branding{PanelHostname: "panel.brightweb.example", SupportEmail: "help@brightweb.example"},
+		}),
+	}}})
+	records := e.dns.Owned(reseller)
+	if len(records) != 2 || records[0].Value != "203.0.113.53" || records[0].Type != capabilities.DNSA {
+		t.Errorf("name server records = %+v", records)
+	}
+	if reqs := e.addrs.Requests(); len(reqs) != 1 || reqs[0].Address.String() != "203.0.113.20" || reqs[0].Owner.ID != reseller {
+		t.Errorf("address requests = %+v", reqs)
+	}
+	if route, ok := e.table.Match("panel.brightweb.example", "/"); !ok || route.Owner != reseller || route.Handler.Type != edge.HandleProxy {
+		t.Errorf("the reseller's panel host name is answered by %+v", route)
+	}
+	r, _ := Reseller.Get(ctx, e.Store, reseller)
+	if !r.Status.Panel.Routed || len(r.Status.Nameservers) != 2 || r.Status.Nameservers[0].Zone != "brightweb.example" ||
+		!slices.Equal(r.Status.Addresses, []string{"203.0.113.20"}) {
+		t.Errorf("status = %+v", r.Status)
+	}
+
+	// Taking the name servers away takes their records away.
+	spec := r.Spec
+	spec.Nameservers, spec.Branding.PanelHostname = nil, ""
+	e.MustApply(t, changeset.Request{Title: "No vanity name servers", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Reseller.Name(), ID: reseller, Spec: modulestest.JSON(t, spec), Revision: r.Revision,
+	}}})
+	if records := e.dns.Owned(reseller); len(records) != 0 {
+		t.Errorf("records after the name servers went = %+v", records)
+	}
+	if _, ok := e.table.Match("panel.brightweb.example", "/"); ok {
+		t.Error("the panel is still served under the reseller's host name")
+	}
+}
+
+// Notices go to every customer they are for.
+func TestNotice(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	plan := e.plan(t, store.ServerScope(), starter)
+	for _, slug := range []string{"one", "two"} {
+		e.customer(t, e.account(t, slug, ""), plan, slug+"@example.com")
+	}
+	e.waitEmails(t, 2)
+	notice := store.NewID(Notice.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "Write a notice", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Notice.Name(), ID: notice, Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, NoticeSpec{Subject: "Maintenance on Sunday", Body: "The server restarts at 03:00 UTC.", Severity: events.SeverityWarning}),
+	}}})
+	cs := e.MustApply(t, changeset.Request{Title: "Send it", Changes: []changeset.Change{{Op: changeset.OpAction, Kind: Notice.Name(), ID: notice, Action: ActionSendNotice}}})
+	var out SendNoticeOutput
+	if err := json.Unmarshal(cs.Changes[0].Output, &out); err != nil || out.Accounts != 2 || out.Recipients != 2 {
+		t.Errorf("sent = %+v, %v", out, err)
+	}
+	mails := e.waitEmails(t, 4)
+	if len(mails) != 4 || mails[0].Title != "Maintenance on Sunday" {
+		t.Errorf("emails = %+v", mails)
+	}
+	if n, _ := Notice.Get(ctx, e.Store, notice); n.Status.SentAt == nil || n.Status.Recipients != 2 {
+		t.Errorf("notice status = %+v", n.Status)
+	}
+}
+
+// The module provides its part of the account archive, and says which
+// reseller each account belongs to and where its add-ons run.
+func TestProvidesWhatTheCoreAsks(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	plan := e.plan(t, store.ServerScope(), starter)
+	acct := e.account(t, "acme", "")
+	e.customer(t, acct, plan, "")
+	place, err := e.m.Accounts(e.Services).AddonPlacement(ctx, e.Store, acct)
+	if err != nil || place.Slug != "acme" || place.Limits.MemoryMaxBytes != gib {
+		t.Errorf("placement = %+v, %v", place, err)
+	}
+	var _ modules.OwnershipProvider = e.m
+}

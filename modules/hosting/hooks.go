@@ -1,0 +1,673 @@
+package hosting
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/netip"
+	"slices"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// hookOwner is who the module's hooks are, in previews and the audit log.
+const hookOwner = "module:hosting"
+
+// LabelImported marks a customer that came from an archive or a
+// migration, whose customer gets no welcome email.
+const LabelImported = "hosting.racksail.com/imported"
+
+// LabelNoWelcome marks a customer whose customer gets no welcome
+// email, as when the billing system that opened it sends its own.
+const LabelNoWelcome = "hosting.racksail.com/no-welcome"
+
+// Hooks implements modules.HookProvider.
+func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
+	m.use(svc)
+	validate := func(point string, fn func(ctx context.Context, c *hooks.Context) error) hooks.Registration {
+		return hooks.Registration{Point: hooks.Point(point), Kind: hooks.Validate, Owner: hookOwner, Failure: hooks.Block, Deadline: 5 * time.Second, OnValidate: fn}
+	}
+	modify := func(point string, fn func(ctx context.Context, c *hooks.Context) error) hooks.Registration {
+		return hooks.Registration{Point: hooks.Point(point), Kind: hooks.Modify, Owner: hookOwner, Failure: hooks.Block, Deadline: 5 * time.Second, OnModify: fn}
+	}
+	return []hooks.Registration{
+		validate("*.*.create.validate", m.checkCountLimits),
+		validate("*.*.*.validate", m.checkSuspended),
+		validate("hosting.plan.delete.validate", m.checkPlanUnused),
+		validate("hosting.reseller.delete.validate", m.checkResellerRemovable),
+		validate("core.account.create.validate", m.checkAccountAllocation),
+		modify("hosting.customer.create.plan", m.customerPlanned),
+		modify("hosting.customer.update.plan", m.customerPlanned),
+		modify("hosting.customer.delete.plan", m.customerReleased),
+		modify("hosting.plan.update.plan", m.planChanged),
+		modify("hosting.reseller.create.plan", m.resellerPlanned),
+		modify("hosting.reseller.update.plan", m.resellerPlanned),
+		modify("hosting.reseller.delete.plan", m.resellerReleased),
+		{Point: "hosting.customer.*.applied", Kind: hooks.Observe, Owner: hookOwner, OnObserve: m.customerApplied},
+	}
+}
+
+// checkCountLimits refuses creating a resource an account's plan has no
+// room for, by the count meters that count resources of its kind.
+func (m *Module) checkCountLimits(ctx context.Context, c *hooks.Context) error {
+	ch := c.Change
+	if ch == nil || ch.Op != changeset.OpCreate || ch.Scope.Level != store.ScopeAccount {
+		return nil
+	}
+	meters := m.meters()
+	counted := meters.kindMeters(ch.Kind)
+	if len(counted) == 0 {
+		return nil
+	}
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok {
+		return nil
+	}
+	sub, err := customerOf(ctx, rd, ch.Scope.ID)
+	if err != nil || sub == nil {
+		return err
+	}
+	plan, err := Plan.Get(ctx, rd, sub.Spec.Plan)
+	if err != nil {
+		if store.ErrNotFound.Is(err) {
+			return nil
+		}
+		return err
+	}
+	limits := sub.Spec.Limits(plan.Spec)
+	for _, meter := range counted {
+		limit, ok := limits[meter]
+		if !ok {
+			continue
+		}
+		scope := ch.Scope
+		existing, err := listAll(ctx, rd, store.Query{Kind: ch.Kind, Scope: &scope})
+		if err != nil {
+			return err
+		}
+		if count := int64(len(existing)); count >= limit {
+			return ErrLimitReached.New("limit", limit, "what", meters.title(meter), "count", count)
+		}
+	}
+	return nil
+}
+
+// checkSuspended keeps a suspended or terminated account's own people from
+// changing anything in it; its reseller and the server's admins still can.
+func (m *Module) checkSuspended(ctx context.Context, c *hooks.Context) error {
+	ch := c.Change
+	if ch == nil || ch.Scope.Level != store.ScopeAccount || ch.Kind == Customer.Name() {
+		return nil
+	}
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok {
+		return nil
+	}
+	sub, err := customerOf(ctx, rd, ch.Scope.ID)
+	if err != nil || sub == nil {
+		return err
+	}
+	state := sub.Spec.effectiveState()
+	if state == StateActive || m.mayChangeAccount(ctx, c.Actor, ch.Scope.ID) {
+		return nil
+	}
+	name := string(ch.Scope.ID)
+	if acct, err := account.Kind.Get(ctx, rd, ch.Scope.ID); err == nil {
+		name = acct.Spec.Name
+	}
+	return ErrAccountReadOnly.New("account", name, "state", string(state))
+}
+
+// mayChangeAccount reports whether an actor may change an account itself,
+// as its reseller and the server's admins may and its own people can't.
+func (m *Module) mayChangeAccount(ctx context.Context, actor *auth.Actor, acct store.ID) bool {
+	svc := m.services()
+	if actor == nil || svc == nil || svc.Authorizer == nil {
+		return false
+	}
+	return svc.Authorizer.Authorize(ctx, actor, "core.account.update", auth.Target{Scope: store.AccountScope(acct)}) == nil
+}
+
+// isAdmin reports whether an actor holds a grant on the whole server.
+func (m *Module) isAdmin(ctx context.Context, actor *auth.Actor) bool {
+	svc := m.services()
+	if actor == nil || svc == nil || svc.Authorizer == nil {
+		return false
+	}
+	return svc.Authorizer.Authorize(ctx, actor, "hosting.reseller.create", auth.Target{Scope: store.ServerScope()}) == nil
+}
+
+// checkPlanUnused refuses deleting a plan accounts are on. Customers
+// deleted earlier in the same change set don't count, so removing the
+// module, which deletes the customers before the plans, may delete it.
+func (m *Module) checkPlanUnused(ctx context.Context, c *hooks.Context) error {
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok || c.Change == nil {
+		return nil
+	}
+	id := c.Change.ID
+	subs, err := planCustomers(ctx, rd, id)
+	if err != nil || len(subs) == 0 {
+		return err
+	}
+	name := string(id)
+	if plan, err := Plan.Get(ctx, rd, id); err == nil {
+		name = plan.Spec.Name
+	}
+	return ErrPlanInUse.New("plan", name, "count", len(subs))
+}
+
+// checkResellerRemovable lets only the server's admins remove a reseller,
+// and only once it has no accounts.
+func (m *Module) checkResellerRemovable(ctx context.Context, c *hooks.Context) error {
+	if !m.isAdmin(ctx, c.Actor) {
+		return ErrAdminOnly.New()
+	}
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok || c.Change == nil {
+		return nil
+	}
+	id := c.Change.ID
+	accounts, err := listAll(ctx, rd, store.Query{Kind: account.Kind.Name(), Index: map[string]string{"reseller": string(id)}})
+	if err != nil || len(accounts) == 0 {
+		return err
+	}
+	name := string(id)
+	if r, err := Reseller.Get(ctx, rd, id); err == nil {
+		name = r.Spec.Name
+	}
+	return ErrResellerHasUsers.New("reseller", name, "count", len(accounts))
+}
+
+// checkAccountAllocation keeps a reseller to the number of accounts its
+// allocation gives it.
+func (m *Module) checkAccountAllocation(ctx context.Context, c *hooks.Context) error {
+	ch := c.Change
+	rd, ok := store.ReaderFrom(ctx)
+	if ch == nil || !ok {
+		return nil
+	}
+	var spec account.AccountSpec
+	if err := json.Unmarshal(ch.After, &spec); err != nil || spec.Reseller == "" {
+		return nil
+	}
+	r, err := Reseller.Get(ctx, rd, spec.Reseller)
+	if err != nil {
+		if store.ErrNotFound.Is(err) {
+			return nil
+		}
+		return err
+	}
+	limit := r.Spec.Allocation.Accounts
+	if limit <= 0 {
+		return nil
+	}
+	accounts, err := listAll(ctx, rd, store.Query{Kind: account.Kind.Name(), Index: map[string]string{"reseller": string(spec.Reseller)}})
+	if err != nil {
+		return err
+	}
+	total := 0
+	for _, a := range accounts {
+		if a.ID != ch.ID {
+			total++
+		}
+	}
+	if total+1 > limit {
+		return ErrAllocation.New("reseller", r.Spec.Name, "what", "accounts", "limit", limit, "total", total+1)
+	}
+	return nil
+}
+
+// customerPlanned keeps what other parts of the panel hold for an
+// account in line with its plan: the limits of the account's slice, and an
+// address of its own when the plan gives one.
+func (m *Module) customerPlanned(ctx context.Context, c *hooks.Context) error {
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok {
+		return nil
+	}
+	var added []changeset.Change
+	for _, i := range c.Changes {
+		ch := c.ChangeSet.Changes[i]
+		var spec CustomerSpec
+		if err := json.Unmarshal(ch.After, &spec); err != nil {
+			return err
+		}
+		plan, err := Plan.Get(ctx, rd, spec.Plan)
+		if err != nil {
+			return err
+		}
+		limits, err := accountLimitsChange(ctx, rd, ch.Scope.ID, plan.Spec.Resources)
+		if err != nil {
+			return err
+		}
+		added = append(added, limits...)
+		hadIP := false
+		if len(ch.Before) > 0 {
+			var before CustomerSpec
+			if err := json.Unmarshal(ch.Before, &before); err == nil {
+				if old, err := Plan.Get(ctx, rd, before.Plan); err == nil {
+					hadIP = old.Spec.DedicatedIP
+				}
+			}
+		}
+		addrs, err := m.accountAddressChanges(ctx, rd, ch.Scope.ID, hadIP, plan.Spec.DedicatedIP)
+		if err != nil {
+			return err
+		}
+		added = append(added, addrs...)
+	}
+	return capabilities.Contribute(c.ChangeSet, added)
+}
+
+// customerReleased hands back the address a plan gave an account that
+// stays without its customer.
+func (m *Module) customerReleased(ctx context.Context, c *hooks.Context) error {
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok {
+		return nil
+	}
+	var added []changeset.Change
+	for _, i := range c.Changes {
+		ch := c.ChangeSet.Changes[i]
+		var spec CustomerSpec
+		if err := json.Unmarshal(ch.Before, &spec); err != nil {
+			return err
+		}
+		plan, err := Plan.Get(ctx, rd, spec.Plan)
+		if err != nil || !plan.Spec.DedicatedIP {
+			continue
+		}
+		changes, err := m.accountAddressChanges(ctx, rd, ch.Scope.ID, true, false)
+		if err != nil {
+			return err
+		}
+		added = append(added, changes...)
+	}
+	return capabilities.Contribute(c.ChangeSet, added)
+}
+
+// planChanged updates the accounts on a plan whose resources or dedicated
+// address changed.
+func (m *Module) planChanged(ctx context.Context, c *hooks.Context) error {
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok {
+		return nil
+	}
+	var added []changeset.Change
+	for _, i := range c.Changes {
+		ch := c.ChangeSet.Changes[i]
+		var before, after PlanSpec
+		if err := json.Unmarshal(ch.Before, &before); err != nil {
+			return err
+		}
+		if err := json.Unmarshal(ch.After, &after); err != nil {
+			return err
+		}
+		if before.Resources == after.Resources && before.DedicatedIP == after.DedicatedIP {
+			continue
+		}
+		subs, err := planCustomers(ctx, rd, ch.ID)
+		if err != nil {
+			return err
+		}
+		for _, sub := range subs {
+			if before.Resources != after.Resources {
+				changes, err := accountLimitsChange(ctx, rd, sub.Scope.ID, after.Resources)
+				if err != nil {
+					return err
+				}
+				added = append(added, changes...)
+			}
+			if before.DedicatedIP != after.DedicatedIP {
+				changes, err := m.accountAddressChanges(ctx, rd, sub.Scope.ID, before.DedicatedIP, after.DedicatedIP)
+				if err != nil {
+					return err
+				}
+				added = append(added, changes...)
+			}
+		}
+	}
+	return capabilities.Contribute(c.ChangeSet, added)
+}
+
+// accountLimitsChange is the update that gives an account the limits of
+// its plan's resources, or nothing when it has them already or is being
+// removed.
+func accountLimitsChange(ctx context.Context, rd store.Reader, acct store.ID, res PlanResources) ([]changeset.Change, error) {
+	obj, err := account.Kind.Get(ctx, rd, acct)
+	if err != nil {
+		if store.ErrNotFound.Is(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	limits := res.AccountLimits()
+	if obj.Deleted() || obj.Spec.Limits == limits {
+		return nil, nil
+	}
+	spec := obj.Spec
+	spec.Limits = limits
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		return nil, err
+	}
+	return []changeset.Change{{Op: changeset.OpUpdate, Kind: account.Kind.Name(), ID: obj.ID, Scope: obj.Scope, Spec: raw}}, nil
+}
+
+// accountAddressChanges dedicates an IPv4 address to an account when its
+// plan starts giving one, and hands it back when the plan stops, through
+// the network module.
+func (m *Module) accountAddressChanges(ctx context.Context, rd store.Reader, acct store.ID, had, has bool) ([]changeset.Change, error) {
+	if had == has {
+		if !has {
+			return nil, nil
+		}
+	}
+	svc := m.services()
+	addrs, err := capabilities.Addresses.Get(svc.Capabilities)
+	if err != nil {
+		// Without the network module the plan's address waits; the
+		// account's status says it has none.
+		return nil, nil
+	}
+	owner := capabilities.Owner{ID: acct, Kind: account.Kind.Name(), Scope: store.AccountScope(acct)}
+	if !has {
+		return addrs.Release(ctx, rd, acct)
+	}
+	current, err := addrs.Addresses(ctx, rd, capabilities.AddressFilter{Role: capabilities.AddressDedicated, Family: 4})
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range current {
+		if a.Owner == acct {
+			return nil, nil
+		}
+	}
+	plan, err := addrs.Assign(ctx, rd, capabilities.AddressRequest{Owner: owner, Family: 4, Role: capabilities.AddressDedicated})
+	if err != nil {
+		return nil, err
+	}
+	return plan.Changes, nil
+}
+
+// resellerPlanned keeps a reseller's vanity name servers' address records
+// and its dedicated addresses in line with its settings, through the DNS
+// and network modules.
+func (m *Module) resellerPlanned(ctx context.Context, c *hooks.Context) error {
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok {
+		return nil
+	}
+	var added []changeset.Change
+	for _, i := range c.Changes {
+		ch := c.ChangeSet.Changes[i]
+		var spec ResellerSpec
+		if err := json.Unmarshal(ch.After, &spec); err != nil {
+			return err
+		}
+		obj := &store.Object[ResellerSpec, ResellerStatus]{Meta: store.Meta{ID: ch.ID, Kind: ch.Kind, Scope: ch.Scope}, Spec: spec}
+		addrs, err := m.resellerAddressChanges(ctx, rd, obj)
+		if err != nil {
+			return err
+		}
+		added = append(added, addrs...)
+		records, err := m.nameserverRecords(ctx, rd, obj)
+		if err != nil {
+			return err
+		}
+		added = append(added, records...)
+	}
+	return capabilities.Contribute(c.ChangeSet, added)
+}
+
+// resellerReleased removes what a reseller had of the DNS and network
+// modules.
+func (m *Module) resellerReleased(ctx context.Context, c *hooks.Context) error {
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok {
+		return nil
+	}
+	svc := m.services()
+	var added []changeset.Change
+	for _, i := range c.Changes {
+		ch := c.ChangeSet.Changes[i]
+		if dns, err := capabilities.DNS.Get(svc.Capabilities); err == nil {
+			changes, err := dns.Release(ctx, rd, ch.ID)
+			if err != nil {
+				return err
+			}
+			added = append(added, changes...)
+		}
+		if addrs, err := capabilities.Addresses.Get(svc.Capabilities); err == nil {
+			changes, err := addrs.Release(ctx, rd, ch.ID)
+			if err != nil {
+				return err
+			}
+			added = append(added, changes...)
+		}
+	}
+	return capabilities.Contribute(c.ChangeSet, added)
+}
+
+// nameserverRecords are the changes that give a reseller's name servers
+// the addresses of the server's own, in the zones this server serves; the
+// rest are made where those names' DNS is hosted, as glue at the
+// registrar, which the reseller's status lists.
+func (m *Module) nameserverRecords(ctx context.Context, rd store.Reader, r *store.Object[ResellerSpec, ResellerStatus]) ([]changeset.Change, error) {
+	svc := m.services()
+	dns, err := capabilities.DNS.Get(svc.Capabilities)
+	if err != nil {
+		return nil, nil
+	}
+	var records []capabilities.DNSRecord
+	if len(r.Spec.Nameservers) > 0 {
+		ips, err := nameserverAddresses(ctx, svc.Capabilities, rd, r)
+		if err != nil && !capabilities.ErrUnavailable.Is(err) && !capabilities.ErrNotProvided.Is(err) {
+			return nil, err
+		}
+		for _, ns := range r.Spec.Nameservers {
+			for _, ip := range ips {
+				typ := capabilities.DNSA
+				if ip.Is6() {
+					typ = capabilities.DNSAAAA
+				}
+				records = append(records, capabilities.DNSRecord{Name: ns, Type: typ, Value: ip.String()})
+			}
+		}
+	}
+	plan, err := dns.Ensure(ctx, rd, capabilities.DNSRecordsRequest{Owner: capabilities.Owner{ID: r.ID, Kind: Reseller.Name(), Scope: r.Scope}, Records: records})
+	if err != nil {
+		return nil, err
+	}
+	return plan.Changes, nil
+}
+
+// resellerAddressChanges dedicates the addresses a reseller's settings list
+// to it, handing back those it no longer lists.
+func (m *Module) resellerAddressChanges(ctx context.Context, rd store.Reader, r *store.Object[ResellerSpec, ResellerStatus]) ([]changeset.Change, error) {
+	svc := m.services()
+	addrs, err := capabilities.Addresses.Get(svc.Capabilities)
+	if err != nil {
+		return nil, nil
+	}
+	dedicated, err := addrs.Addresses(ctx, rd, capabilities.AddressFilter{Role: capabilities.AddressDedicated})
+	if err != nil {
+		return nil, err
+	}
+	var current []string
+	for _, a := range dedicated {
+		if a.Owner == r.ID {
+			current = append(current, a.IP.String())
+		}
+	}
+	slices.Sort(current)
+	wanted := slices.Sorted(slices.Values(r.Spec.Addresses))
+	if slices.Equal(current, wanted) {
+		return nil, nil
+	}
+	var out []changeset.Change
+	assign := wanted
+	if slices.ContainsFunc(current, func(a string) bool { return !slices.Contains(wanted, a) }) {
+		// Addresses are handed back all at once, so those it keeps are
+		// dedicated again with the rest.
+		changes, err := addrs.Release(ctx, rd, r.ID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, changes...)
+	} else {
+		assign = nil
+		for _, a := range wanted {
+			if !slices.Contains(current, a) {
+				assign = append(assign, a)
+			}
+		}
+	}
+	owner := capabilities.Owner{ID: r.ID, Kind: Reseller.Name(), Scope: r.Scope}
+	for _, a := range assign {
+		ip, err := netip.ParseAddr(a)
+		if err != nil {
+			return nil, err
+		}
+		plan, err := addrs.Assign(ctx, rd, capabilities.AddressRequest{Owner: owner, Address: ip, Role: capabilities.AddressDedicated})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, plan.Changes...)
+	}
+	return out, nil
+}
+
+// customerApplied tells customers and billing systems what changed:
+// welcome emails for new accounts, and emails and notices when an account
+// is suspended, terminated, slowed down or let go.
+func (m *Module) customerApplied(ctx context.Context, c *hooks.Context) {
+	svc := m.services()
+	if svc == nil {
+		return
+	}
+	for _, i := range c.Changes {
+		ch := c.ChangeSet.Changes[i]
+		for _, t := range transitions(ch) {
+			sub, err := Customer.Get(ctx, svc.Store, ch.ID)
+			if err != nil {
+				if !store.ErrNotFound.Is(err) {
+					m.log().Warn("reading a customer", "customer", ch.ID, "error", err)
+				}
+				continue
+			}
+			id := fmt.Sprintf("%s/%s/%s", c.ChangeSet.ID, ch.ID, t.event)
+			if t.email != "" && !(t.email == TemplateWelcome && (m.settings(ctx).NoWelcome || ch.Labels[LabelImported] != "" || ch.Labels[LabelNoWelcome] != "")) {
+				vars, err := m.transitionVars(ctx, sub, t.email)
+				if err == nil {
+					_, err = m.sendEmail(ctx, svc.Store, sub, t.email, vars, t.severity, id)
+				}
+				if err != nil {
+					m.log().Warn("emailing a customer", "customer", ch.ID, "email", t.email, "error", err)
+				}
+			}
+			n := hooks.BillingNotice{ID: id, Event: t.event, Time: time.Now().UTC()}
+			if at := c.ChangeSet.AppliedAt; at != nil {
+				n.Time = *at
+			}
+			if sus := sub.Spec.Suspension; sus != nil {
+				n.Reason = string(sus.Reason)
+			}
+			m.tellBilling(ctx, sub, n)
+		}
+	}
+}
+
+// transition is a change in an account's life as a customer.
+type transition struct {
+	event    string
+	email    string
+	severity events.Severity
+}
+
+// transitions finds what a change of a customer did to the account.
+func transitions(ch changeset.ResourceChange) []transition {
+	var before, after CustomerSpec
+	if ch.Op == changeset.OpCreate {
+		if err := json.Unmarshal(ch.After, &after); err != nil {
+			return nil
+		}
+		return []transition{{event: "hosting.customer.created", email: TemplateWelcome, severity: events.SeverityInfo}}
+	}
+	if ch.Op == changeset.OpDelete {
+		return []transition{{event: "hosting.customer.deleted"}}
+	}
+	if json.Unmarshal(ch.Before, &before) != nil || json.Unmarshal(ch.After, &after) != nil {
+		return nil
+	}
+	var out []transition
+	from, to := before.effectiveState(), after.effectiveState()
+	switch {
+	case from == to:
+	case to == StateSuspended:
+		out = append(out, transition{event: "hosting.customer.suspended", email: TemplateSuspended, severity: events.SeverityWarning})
+	case to == StateTerminated:
+		out = append(out, transition{event: "hosting.customer.terminated", email: TemplateTerminated, severity: events.SeverityWarning})
+	case from == StateTerminated:
+		out = append(out, transition{event: "hosting.customer.reinstated", email: TemplateReinstated, severity: events.SeverityInfo})
+	default:
+		out = append(out, transition{event: "hosting.customer.unsuspended", email: TemplateUnsuspended, severity: events.SeverityInfo})
+	}
+	switch {
+	case before.Throttle == nil && after.Throttle != nil:
+		out = append(out, transition{event: "hosting.customer.throttled", email: TemplateThrottled, severity: events.SeverityWarning})
+	case before.Throttle != nil && after.Throttle == nil:
+		out = append(out, transition{event: "hosting.customer.unthrottled", email: TemplateUnthrottled, severity: events.SeverityInfo})
+	}
+	if before.Plan != after.Plan {
+		out = append(out, transition{event: "hosting.customer.plan_changed"})
+	}
+	return out
+}
+
+// transitionVars are the variables of the email a transition sends.
+func (m *Module) transitionVars(ctx context.Context, sub *store.Object[CustomerSpec, CustomerStatus], template string) (map[string]any, error) {
+	svc := m.services()
+	locale := sub.Spec.Contact.Locale
+	switch template {
+	case TemplateWelcome:
+		return m.welcomeVars(ctx, svc.Store, sub)
+	case TemplateSuspended:
+		vars := map[string]any{"reason": words(locale, "hosting.reason.other", nil), "message": ""}
+		if s := sub.Spec.Suspension; s != nil {
+			vars["reason"] = words(locale, "hosting.reason."+string(s.Reason), nil)
+			if s.Message != "" {
+				vars["message"] = "\n\n" + s.Message
+			}
+		}
+		return vars, nil
+	case TemplateTerminated:
+		days := m.settings(ctx).retentionDays()
+		if t := sub.Spec.Termination; t != nil {
+			days = t.RetentionDays
+		}
+		removeAt := retentionEnd(time.Now().UTC(), days)
+		if sub.Status.RemoveAt != nil {
+			removeAt = *sub.Status.RemoveAt
+		}
+		return map[string]any{"removeAt": removeAt}, nil
+	case TemplateThrottled:
+		reason := words(locale, "hosting.throttle.manual", nil)
+		if t := sub.Spec.Throttle; t != nil && t.Automatic {
+			reason = words(locale, "hosting.throttle.over_limit", map[string]any{"what": m.meters().title(t.Meter)})
+		} else if t != nil && t.Reason != "" {
+			reason = t.Reason
+		}
+		return map[string]any{"reason": reason}, nil
+	}
+	return map[string]any{}, nil
+}
