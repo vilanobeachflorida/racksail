@@ -637,3 +637,51 @@ func selfSigned(t *testing.T, name string) ([]byte, []byte) {
 	}
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
 }
+
+// A package's maintainer scripts add its users and directories, removing it
+// keeps them, and purging it takes them away, files and all.
+func TestPackagesAddTheirUsersAndDirectories(t *testing.T) {
+	ctx := context.Background()
+	RegisterPackage("racksail-test-daemon", PackageInfo{
+		Version: "1.0-1", Units: []string{"racksail-test-daemon.service"}, Users: []string{"testd"},
+		Dirs: []PackageDir{
+			{Path: "/etc/testd", Perm: 0o750, User: "root", Group: "testd"},
+			{Path: "/var/lib/testd", Perm: 0o770, User: "testd", Group: "testd"},
+		},
+	})
+	_, b := newMachine(t)
+	if err := b.Packages.Install(ctx, system.PackageRequest{Name: "racksail-test-daemon"}); err != nil {
+		t.Fatal(err)
+	}
+	u, err := b.Users.LookupUser(ctx, "testd")
+	if err != nil || !u.System {
+		t.Fatalf("the package's user: %+v %v", u, err)
+	}
+	info, err := b.Files.Stat(ctx, "/var/lib/testd")
+	if err != nil || !info.IsDir() || info.Owner != "testd" || info.Perm() != 0o770 {
+		t.Fatalf("the package's directory: %+v %v", info, err)
+	}
+	if err := b.Files.WriteFile(ctx, "/var/lib/testd/state", []byte("kept"), 0o600, system.Owner{User: "testd", Group: "testd"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Packages.Remove(ctx, false, "racksail-test-daemon"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Files.Stat(ctx, "/var/lib/testd/state"); err != nil {
+		t.Errorf("removing the package took its data: %v", err)
+	}
+	if err := b.Packages.Install(ctx, system.PackageRequest{Name: "racksail-test-daemon"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Packages.Remove(ctx, true, "racksail-test-daemon"); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{"/etc/testd", "/var/lib/testd"} {
+		if _, err := b.Files.Stat(ctx, p); !errors.Is(err, system.ErrNotFound) {
+			t.Errorf("%s stays after the purge: %v", p, err)
+		}
+	}
+	if _, err := b.Users.LookupUser(ctx, "testd"); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the package's user stays after the purge: %v", err)
+	}
+}
