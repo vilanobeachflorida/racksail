@@ -15,11 +15,13 @@ import (
 	// The handlers routes are compiled to, and the apps the configuration
 	// uses.
 	_ "github.com/caddyserver/caddy/v2/modules/caddyevents"
+	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp/caddyauth"
 	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp/encode"
 	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp/encode/gzip"
 	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp/encode/zstd"
 	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp/fileserver"
 	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp/headers"
+	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp/intercept"
 	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp/reverseproxy"
 	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp/reverseproxy/fastcgi"
 	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp/rewrite"
@@ -36,6 +38,9 @@ func init() {
 	caddy.RegisterModule(caddyLocalIssuer{})
 	caddy.RegisterModule(caddyDNS{})
 	caddy.RegisterModule(caddyEvents{})
+	caddy.RegisterModule(new(botsHandler))
+	caddy.RegisterModule(new(cacheHandler))
+	caddy.RegisterModule(new(wafHandler))
 }
 
 // obj is a JSON object of Caddy's configuration.

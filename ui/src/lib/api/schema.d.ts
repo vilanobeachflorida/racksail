@@ -4088,10 +4088,976 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/certificates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List certificates
+         * @description A certificate the edge obtains and renews for a service that isn't a website, such as mail or DNS over TLS, installed where the service reads it, which is reloaded whenever it changes. Lists the certificates you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listWebCertificates"];
+        put?: never;
+        /**
+         * Create a service certificate
+         * @description A certificate the edge obtains and renews for a service that isn't a website, such as mail or DNS over TLS, installed where the service reads it, which is reloaded whenever it changes. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createWebCertificate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/certificates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a service certificate
+         * @description Returns one service certificate: its settings (spec), and what Racksail last saw of it (status). A certificate the edge obtains and renews for a service that isn't a website, such as mail or DNS over TLS, installed where the service reads it, which is reloaded whenever it changes.
+         */
+        get: operations["getWebCertificate"];
+        /**
+         * Change a service certificate
+         * @description Replaces the service certificate's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateWebCertificate"];
+        post?: never;
+        /**
+         * Delete a service certificate
+         * @description Deletes the service certificate and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteWebCertificate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/certificates/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a service certificate's history
+         * @description Returns every recorded version of the service certificate's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getWebCertificateHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List framework presets
+         * @description Lists the framework presets sites can start from, with the settings each gives: its stack, build, hooks, processes, scheduled jobs and PHP settings.
+         */
+        get: operations["listWebPresets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List previews
+         * @description A preview deployment of one branch of a site deployed from Git, at an address of its own. Pushes to the branch redeploy it; it is removed when the branch is deleted or hasn't had a push for a while. Lists the previews you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listWebPreviews"];
+        put?: never;
+        /**
+         * Create a preview
+         * @description A preview deployment of one branch of a site deployed from Git, at an address of its own. Pushes to the branch redeploy it; it is removed when the branch is deleted or hasn't had a push for a while. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createWebPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/previews/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a preview
+         * @description Returns one preview: its settings (spec), and what Racksail last saw of it (status). A preview deployment of one branch of a site deployed from Git, at an address of its own. Pushes to the branch redeploy it; it is removed when the branch is deleted or hasn't had a push for a while.
+         */
+        get: operations["getWebPreview"];
+        /**
+         * Change a preview
+         * @description Replaces the preview's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateWebPreview"];
+        post?: never;
+        /**
+         * Delete a preview
+         * @description Deletes the preview and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteWebPreview"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/previews/{id}/actions/deploy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deploy the branch's latest commit
+         * @description Fetches the branch again, builds it and switches the preview to it. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["deployWebPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/previews/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a preview's history
+         * @description Returns every recorded version of the preview's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getWebPreviewHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/publications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List publications
+         * @description Web interfaces of an app, a VM or another resource, served through the edge with HTTPS at host names of their own. The modules whose resources they are make them; they go when those resources do. Lists the publications you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listWebPublications"];
+        put?: never;
+        /**
+         * Create a publication
+         * @description Web interfaces of an app, a VM or another resource, served through the edge with HTTPS at host names of their own. The modules whose resources they are make them; they go when those resources do. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createWebPublication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/publications/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a publication
+         * @description Returns one publication: its settings (spec), and what Racksail last saw of it (status). Web interfaces of an app, a VM or another resource, served through the edge with HTTPS at host names of their own. The modules whose resources they are make them; they go when those resources do.
+         */
+        get: operations["getWebPublication"];
+        /**
+         * Change a publication
+         * @description Replaces the publication's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateWebPublication"];
+        post?: never;
+        /**
+         * Delete a publication
+         * @description Deletes the publication and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteWebPublication"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/publications/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a publication's history
+         * @description Returns every recorded version of the publication's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getWebPublicationHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/runtime-lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List runtimes and their lines
+         * @description Lists every runtime and tool sites use with their release lines, when each stops getting security fixes, and the stacks with the runtime each runs on.
+         */
+        get: operations["listWebRuntimeLines"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/runtimes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List runtimes
+         * @description A runtime or tool installed for sites: PHP from packages.sury.org, Node.js, Python through uv, Ruby, Bun, Deno, Apache for .htaccess sites, and the tools deploys use. Each is installed the first time a site needs it, into an immutable versioned directory or from a pinned repository, verified against its vendor's signature or a pinned checksum, and removed when no site uses it any more. Patch releases roll forward automatically; the line stays as chosen. Lists the runtimes you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listWebRuntimes"];
+        put?: never;
+        /**
+         * Create a runtime
+         * @description A runtime or tool installed for sites: PHP from packages.sury.org, Node.js, Python through uv, Ruby, Bun, Deno, Apache for .htaccess sites, and the tools deploys use. Each is installed the first time a site needs it, into an immutable versioned directory or from a pinned repository, verified against its vendor's signature or a pinned checksum, and removed when no site uses it any more. Patch releases roll forward automatically; the line stays as chosen. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createWebRuntime"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/runtimes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a runtime
+         * @description Returns one runtime: its settings (spec), and what Racksail last saw of it (status). A runtime or tool installed for sites: PHP from packages.sury.org, Node.js, Python through uv, Ruby, Bun, Deno, Apache for .htaccess sites, and the tools deploys use. Each is installed the first time a site needs it, into an immutable versioned directory or from a pinned repository, verified against its vendor's signature or a pinned checksum, and removed when no site uses it any more. Patch releases roll forward automatically; the line stays as chosen.
+         */
+        get: operations["getWebRuntime"];
+        /**
+         * Change a runtime
+         * @description Replaces the runtime's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateWebRuntime"];
+        post?: never;
+        /**
+         * Delete a runtime
+         * @description Deletes the runtime and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteWebRuntime"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/runtimes/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a runtime's history
+         * @description Returns every recorded version of the runtime's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getWebRuntimeHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List sites
+         * @description A website or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. Lists the sites you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listWebSites"];
+        put?: never;
+        /**
+         * Create a site
+         * @description A website or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createWebSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a site
+         * @description Returns one site: its settings (spec), and what Racksail last saw of it (status). A website or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address.
+         */
+        get: operations["getWebSite"];
+        /**
+         * Change a site
+         * @description Replaces the site's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateWebSite"];
+        post?: never;
+        /**
+         * Delete a site
+         * @description Deletes the site and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteWebSite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/actions/deploy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deploy a new release
+         * @description Fetches the site's files from its repository, an upload or another site, builds them in a capped sandbox, runs the hooks and switches to the new release at once, restarting the site without dropping requests. Undoing it goes back to the release before. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["deployWebSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/actions/purge_cache": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Drop pages from the page cache
+         * @description Drops the site's cached pages, all of them or those under some paths, so the next visitors get fresh ones. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["purgeCacheWebSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/actions/push": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy a staging site's files or database to production
+         * @description Takes a snapshot of production, then makes the staging site's files production's live release and copies its database over production's, rewriting the staging address to production's; WordPress databases are rewritten with WP-CLI. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["pushWebSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/actions/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy production's files and database to a staging site again
+         * @description Replaces a staging site's files and database with production's as they are now, rewriting production's address to the staging site's. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["refreshWebSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/actions/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restart the site's processes
+         * @description Restarts the site's web process and workers one copy at a time, so requests keep being answered. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["restartWebSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/actions/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make an earlier release live again
+         * @description Switches the site back to a release kept on the server and restarts it. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["rollbackWebSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/actions/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run WP-CLI, Composer, npm or another tool in the site's sandbox
+         * @description Runs a tool of the site's stack in its live release, as the account's user in the site's sandbox, and returns what it printed. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["runWebSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/actions/run_schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run one of the site's scheduled jobs now
+         * @description Starts one of the site's scheduled jobs at once, as its timer would. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["runScheduleWebSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/actions/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take the site offline
+         * @description Stops the site's processes and scheduled jobs and shows visitors a page saying it is suspended. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["suspendWebSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/actions/unsuspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bring a suspended site back
+         * @description Starts the site again and serves it as before. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["unsuspendWebSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/actions/verify_domains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the site's domains now
+         * @description Checks whether each domain points here and whether its verification record or file is in place. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["verifyDomainsWebSite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/deploy-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a site's deploy key
+         * @description Makes a new SSH key the server reads the site's repository with, keeps its private half encrypted and puts its public half in the site's settings, to add to the repository as a read-only deploy key.
+         */
+        post: operations["makeWebSiteDeployKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/detect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Work out a site's framework
+         * @description Looks at a site's live files for the files frameworks are known by, and says which framework and stack they need, with their entry points.
+         */
+        get: operations["detectWebSite"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/dns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check a site's DNS
+         * @description Lists the records a site's domains need, those this server's DNS keeps and those to make where a domain's DNS is hosted, with what the world's name servers answer for each now. It asks outside name servers, so it is for when someone looks.
+         */
+        get: operations["getWebSiteDns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a site's history
+         * @description Returns every recorded version of the site's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getWebSiteHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a site's logs
+         * @description Returns the newest lines of one of a site's logs: its application's output, PHP's errors, the edge's access log, or a deploy's build log.
+         */
+        get: operations["getWebSiteLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/logs/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow a site's log
+         * @description Sends new lines of one of a site's logs as they are written, as Server-Sent Events. The stream ends after a few minutes; reconnect with Last-Event-ID to carry on.
+         */
+        get: operations["streamWebSiteLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/passwords": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set a protected path's password
+         * @description Sets the password of someone who may open one of a site's protected paths, adding them to it, or takes them away when no password is given. Passwords are kept hashed with bcrypt.
+         */
+        put: operations["setWebSitePassword"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/secrets/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set an encrypted variable
+         * @description Sets one of a site's encrypted environment variables, keeping the others. The value is kept encrypted, reaches only the site's processes and is never shown again.
+         */
+        put: operations["setWebSiteSecret"];
+        post?: never;
+        /**
+         * Remove an encrypted variable
+         * @description Takes one of a site's encrypted environment variables away, keeping the others.
+         */
+        delete: operations["deleteWebSiteSecret"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/staging": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a staging copy of a site
+         * @description Makes a staging site with the production site's settings and a temporary address, fills it with production's live files and, when asked, a copy of its database in a database of its own, rewriting production's address for WordPress.
+         */
+        post: operations["createWebSiteStaging"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload a site's files
+         * @description Keeps a zip archive of a site's files on the server for a deploy, which names the upload the answer gives. With dryRun=true it only checks the archive.
+         */
+        post: operations["uploadWebSiteArchive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Measure a site
+         * @description Returns what a site's processes use now, its files' space and its requests, next to its own limits and its account's.
+         */
+        get: operations["getWebSiteUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/usage/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow what a site uses
+         * @description Sends what a site's processes use, its files' space and its requests every few seconds, as Server-Sent Events. The stream ends after a few minutes; reconnect to carry on.
+         */
+        get: operations["streamWebSiteUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/sites/{id}/webhook-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a site's webhook secret
+         * @description Makes a new secret Git hosts sign pushes to the site's webhook with, and answers with the webhook's address and the secret, which is shown this once.
+         */
+        post: operations["makeWebSiteWebhookSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Measure an account's sites
+         * @description Returns what each of an account's sites uses now, next to what the account's processes use together and the account's limits.
+         */
+        get: operations["getWebAccountUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/webhooks/{site}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Receive a push from a Git host
+         * @description Takes a push event from GitHub, GitLab, Gitea, Forgejo or another host that signs its webhooks the same way. A push to the production branch deploys the site when it deploys automatically; a push to another branch deploys its preview, and deleting a branch removes it. It needs no sign-in: the signature made with the site's webhook secret is the credential.
+         */
+        post: operations["receiveWebSiteWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AccessEntry: {
+            /** @description The class of client: human, search, ai or other */
+            bot?: string;
+            /**
+             * Format: int64
+             * @description The bytes of the answer's body
+             */
+            bytes: number;
+            /** @description What the page cache did: hit, miss or bypass */
+            cache?: string;
+            /**
+             * Format: double
+             * @description How long the answer took, in milliseconds
+             */
+            durationMs: number;
+            /** @description The host asked for */
+            host: string;
+            /** @description The client's address */
+            ip: string;
+            /** @description The request's method */
+            method: string;
+            /** @description The path asked for, without the query */
+            path: string;
+            /** @description The page that linked to it */
+            referer?: string;
+            /** @description The route that answered */
+            route: string;
+            /**
+             * Format: int64
+             * @description The status of the answer
+             */
+            status: number;
+            /**
+             * Format: date-time
+             * @description When the request arrived
+             */
+            time: string;
+            /** @description The client's user agent */
+            userAgent?: string;
+            /** @description What the firewall did: detected or blocked */
+            waf?: string;
+        };
         AccountLimits: {
             /**
              * Format: int64
@@ -6601,6 +7567,47 @@ export interface components {
              */
             until?: string;
         };
+        EdgePublication: {
+            /**
+             * @description Who may reach it: everyone, or people signed in to the panel who may use what it belongs to
+             * @enum {string}
+             */
+            access: "public" | "panel";
+            /** @description A path the edge checks the upstream on */
+            healthPath?: string;
+            /**
+             * @description The host name it is served at; a temporary name under the server's when left out
+             * @example media.example.com
+             */
+            host?: string;
+            /**
+             * @description What the owner calls the publication
+             * @example web
+             */
+            name: string;
+            /** @description The path prefix it is served under; the whole host when left out */
+            path?: string;
+            /** @description The permission on what it belongs to that people need when the panel signs them in */
+            permission?: string;
+            /** @description Whether the path prefix is removed before requests go upstream */
+            stripPath?: boolean;
+            /** @description Where the edge sends its requests */
+            upstream: components["schemas"]["EdgeUpstream"];
+        };
+        EdgeUpstream: {
+            /**
+             * @description host:port for tcp, the socket's path for unix
+             * @example 127.0.0.1:8096
+             */
+            address: string;
+            /**
+             * @description tcp or unix
+             * @enum {string}
+             */
+            network: "tcp" | "unix";
+            /** @description Whether the upstream only speaks HTTPS */
+            tls?: boolean;
+        };
         Effect: {
             /** @description What happens, for example install, open, start or write */
             action: string;
@@ -8148,6 +9155,14 @@ export interface components {
             /** @description The new password */
             new: string;
         };
+        PasswordInputBody: {
+            /** @description Their password, which is kept hashed; leave it out to take the user away */
+            password?: string;
+            /** @description The protected path */
+            path: string;
+            /** @description Who the password is for */
+            username: string;
+        };
         PasswordSetting: {
             /** @description Ask the user to choose a new password when they next sign in */
             mustChange?: boolean;
@@ -8867,6 +9882,10 @@ export interface components {
             /** @description Trust this browser, so it skips the second step for the days the sign-in policy says */
             trust?: boolean;
         };
+        SecretInputBody: {
+            /** @description The variable's value, which is kept encrypted and never shown again */
+            value: string;
+        };
         Security: {
             /** @description Where sign-in alerts go */
             alertChannel?: string;
@@ -9305,6 +10324,12 @@ export interface components {
         SshKeysOutputBody: {
             /** @description The SSH public keys */
             keys: components["schemas"]["SSHKey"][] | null;
+        };
+        StagingInputBody: {
+            /** @description Copy the production site's database into one of the staging site's own */
+            database?: boolean;
+            /** @description The staging site's short name; the production site's with -staging when left out */
+            name?: string;
         };
         Status: {
             /** @description The error code that translates the message, when it has one */
@@ -9878,6 +10903,1870 @@ export interface components {
              * @description When the version was written
              */
             time: string;
+        };
+        WebAccessRule: {
+            /**
+             * @description Only these addresses or networks get in
+             * @example [
+             *       "203.0.113.0/24"
+             *     ]
+             */
+            allow?: string[] | null;
+            /** @description These addresses or networks are kept out */
+            deny?: string[] | null;
+            /** @description The path it applies to; the whole site when left out */
+            path?: string;
+        };
+        WebAccountUsage: {
+            /**
+             * Format: date-time
+             * @description When it was measured
+             */
+            at: string;
+            /**
+             * Format: int64
+             * @description The CPU time the account may use, as a percentage of one CPU; no limit when left out
+             */
+            cpuPercent?: number;
+            /**
+             * Format: int64
+             * @description The CPU time all of them used since they started, in nanoseconds
+             */
+            cpuTime: number;
+            /**
+             * Format: int64
+             * @description The memory all of the account's processes use now
+             */
+            memoryBytes: number;
+            /**
+             * Format: int64
+             * @description The memory the account may use; no limit when left out
+             */
+            memoryMax?: number;
+            /** @description The account's sites, by name */
+            sites: components["schemas"]["WebSiteUsageOf"][] | null;
+            /**
+             * Format: int64
+             * @description How many processes and threads the account runs
+             */
+            tasks: number;
+        };
+        WebArchiveSource: {
+            /**
+             * @description The archive's format; worked out from the address when left out
+             * @enum {string}
+             */
+            format?: "" | "zip" | "tar.gz" | "tar.zst" | "tar";
+            /** @description Its SHA-256 checksum, which the download must match */
+            sha256: string;
+            /**
+             * Format: int64
+             * @description Its size in bytes, which the download must match
+             */
+            size: number;
+            /**
+             * Format: int64
+             * @description How many leading folders of the archive's paths to drop, as for an archive with everything in one folder
+             */
+            strip?: number;
+            /**
+             * @description Where the release is, over HTTPS
+             * @example https://wordpress.org/wordpress-6.8.3.zip
+             */
+            url: string;
+        };
+        WebBotRules: {
+            /**
+             * @description AI crawlers, which collect pages for training and answering questions
+             * @enum {string}
+             */
+            ai?: "allow" | "limit" | "block";
+            /**
+             * @description Other automated clients, such as scrapers and scripts
+             * @enum {string}
+             */
+            other?: "allow" | "limit" | "block";
+            /**
+             * Format: int64
+             * @description How many requests a minute one address of a limited class may make; 60 when left out
+             */
+            perMinute?: number;
+            /**
+             * @description Search engines such as Google and Bing
+             * @enum {string}
+             */
+            search?: "allow" | "limit" | "block";
+        };
+        WebBuildSettings: {
+            /**
+             * @description Commands run in order in the new release, such as npm ci. Each is one program with its arguments, quoted as in a shell but without a shell's other features
+             * @example [
+             *       "npm ci"
+             *     ]
+             */
+            commands?: string[] | null;
+            /**
+             * Format: int64
+             * @description The CPU time a build may use, as a percentage of one CPU; 100 when left out
+             */
+            cpuPercent?: number;
+            /**
+             * Format: int64
+             * @description The memory a build may use, in MiB; 2048 when left out
+             */
+            memoryMB?: number;
+            /**
+             * Format: int64
+             * @description How long a build may take, in minutes; 20 when left out
+             */
+            timeoutMinutes?: number;
+        };
+        WebCORSRule: {
+            /** @description Let browsers send cookies along */
+            credentials?: boolean;
+            /** @description The request headers allowed */
+            headers?: string[] | null;
+            /**
+             * Format: int64
+             * @description How long browsers remember the answer, in seconds
+             */
+            maxAgeSeconds?: number;
+            /** @description The methods allowed; the usual ones when left out */
+            methods?: string[] | null;
+            /**
+             * @description The origins allowed, such as https://app.example.com, or * for any
+             * @example [
+             *       "https://app.example.com"
+             *     ]
+             */
+            origins: string[] | null;
+        };
+        WebCacheRule: {
+            /**
+             * @description Prefixes of cookie names that mark signed-in visitors, who always reach the site
+             * @example [
+             *       "wordpress_logged_in_"
+             *     ]
+             */
+            bypassCookies?: string[] | null;
+            /** @description Answer anonymous visitors from the cache */
+            enabled?: boolean;
+            /**
+             * @description Paths never cached
+             * @example [
+             *       "/cart"
+             *     ]
+             */
+            exclude?: string[] | null;
+            /**
+             * Format: int64
+             * @description How long a page is kept, in seconds, unless the site says shorter; 10 minutes when left out
+             */
+            ttlSeconds?: number;
+        };
+        /** @description Service certificate: A certificate the edge obtains and renews for a service that isn't a website, such as mail or DNS over TLS, installed where the service reads it, which is reloaded whenever it changes. */
+        WebCertificate: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the service certificate should be: its settings */
+            spec: components["schemas"]["WebCertificateSpec"];
+            /** @description What Racksail last saw of the service certificate, as its reconciler reports */
+            status?: components["schemas"]["WebCertificateStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new service certificate. */
+        WebCertificateCreateRequest: {
+            /** @description An ID chosen up front, starting with svccert_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server, the account or the reseller; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new service certificate's settings */
+            spec: components["schemas"]["WebCertificateSpec"];
+        };
+        /** @description One page of certificates. */
+        WebCertificateList: {
+            /** @description The certificates on this page */
+            items: components["schemas"]["WebCertificate"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        WebCertificateSpec: {
+            /**
+             * @description The system group that may read the key
+             * @example mail
+             */
+            group?: string;
+            /**
+             * @description The names the certificate is for
+             * @example [
+             *       "mail.example.com"
+             *     ]
+             */
+            hosts: string[] | null;
+            /**
+             * @description Names the installed files, /etc/racksail/certs/<name>
+             * @example mail
+             */
+            name: string;
+            /** @description The resource the certificate is for */
+            owner: string;
+            /** @description Its kind */
+            ownerKind: string;
+            /** @description The units reloaded when the certificate changes */
+            reload?: string[] | null;
+        };
+        WebCertificateStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Why the last attempt to obtain it failed */
+            error?: string;
+            /** @description The SHA-256 fingerprint of the installed certificate */
+            fingerprint?: string;
+            /** @description Who issued it */
+            issuer?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: date-time
+             * @description When the installed certificate expires
+             */
+            notAfter?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a service certificate. */
+        WebCertificateUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The service certificate's new settings, which replace the old ones whole */
+            spec: components["schemas"]["WebCertificateSpec"];
+        };
+        WebContainerSettings: {
+            /** @description A command run instead of the image's own, quoted as in a shell */
+            command?: string;
+            /**
+             * @description The image, such as ghcr.io/example/app:1.2
+             * @example ghcr.io/example/app:1.2
+             */
+            image?: string;
+            /**
+             * Format: int64
+             * @description The port the image's server listens on inside the container; 8080 when left out
+             */
+            port?: number;
+        };
+        WebCopyRule: {
+            /** @description What is copied */
+            from: string;
+            /** @description Where it goes */
+            to: string;
+        };
+        WebDNSRecordView: {
+            /** @description What they answer for the name and type */
+            answers?: string[] | null;
+            /** @description Why the name couldn't be checked */
+            error?: string;
+            /** @description Whether the name servers the world uses answer with the record */
+            found: boolean;
+            /** @description Whether this server's DNS keeps the record */
+            hosted: boolean;
+            /**
+             * @description The record's fully qualified name, without the final dot
+             * @example www.example.com
+             */
+            name: string;
+            /** @description The resource the record is kept for; left out for records people added */
+            owner?: string;
+            /**
+             * @description What the record is for: pointing the name here, or verifying the domain
+             * @enum {string}
+             */
+            purpose: "address" | "verification";
+            /**
+             * Format: int32
+             * @description How long resolvers may keep the record, in seconds; the zone's default when left out
+             */
+            ttl?: number;
+            /**
+             * @description The record type
+             * @enum {string}
+             */
+            type: "A" | "AAAA" | "CNAME" | "ALIAS" | "MX" | "TXT" | "SRV" | "CAA" | "NS" | "PTR" | "TLSA" | "HTTPS" | "SVCB" | "DS";
+            /**
+             * @description The record's data as a zone file writes it, names without the final dot and TXT text without quotes
+             * @example 203.0.113.10
+             */
+            value: string;
+        };
+        WebDatabaseSummary: {
+            /** @description The database's name on the server */
+            database?: string;
+            /** @description The database engine */
+            engine?: string;
+            /** @description The user the site connects as */
+            username?: string;
+            /** @description The engine's version */
+            version?: string;
+        };
+        WebDeployHooks: {
+            /** @description Commands run once the new release is live, such as warming a cache */
+            after?: string[] | null;
+            /** @description Commands run in the new release just before it goes live, such as database migrations */
+            before?: string[] | null;
+        };
+        WebDeployInput: {
+            /** @description Another site of the account whose live files to deploy, as pushing staging does */
+            from?: string;
+            /** @description A note about the deploy */
+            message?: string;
+            /** @description Build the live release's files again instead of fetching new ones */
+            rebuild?: boolean;
+            /**
+             * @description The branch, tag or commit to deploy; the production branch when left out
+             * @example main
+             */
+            ref?: string;
+            /** @description An archive uploaded for the site to deploy, for sites deployed from uploads */
+            upload?: string;
+        };
+        WebDeployOutput: {
+            /**
+             * @description The release the deploy made
+             * @example r12
+             */
+            release: string;
+        };
+        WebDetection: {
+            /** @description The framework preset the files match */
+            framework?: string;
+            /** @description Entry points found in the files */
+            hints?: {
+                [key: string]: string;
+            };
+            /** @description The stack the files need */
+            stack?: string;
+        };
+        WebDomainStatus: {
+            /** @description The addresses the domain resolves to */
+            addresses?: string[] | null;
+            /**
+             * Format: date-time
+             * @description When it was last checked
+             */
+            checkedAt?: string;
+            /**
+             * @description How it was verified: its zone is served here, a TXT record, a file, or the domain pointing here
+             * @enum {string}
+             */
+            method?: "" | "zone" | "dns" | "http" | "pointing";
+            /** @description The domain */
+            name: string;
+            /** @description Whether the domain's addresses are this server's */
+            pointing?: boolean;
+            /** @description What the verification TXT record or file holds */
+            token?: string;
+            /** @description Whether the account has shown it controls the domain */
+            verified?: boolean;
+            /**
+             * Format: date-time
+             * @description When it was verified
+             */
+            verifiedAt?: string;
+        };
+        WebErrorPage: {
+            /** @description The page, as HTML */
+            body: string;
+            /**
+             * Format: int64
+             * @description The status the page is for
+             * @example 404
+             */
+            status: number;
+        };
+        WebGitSource: {
+            /** @description Deploy production when a push to its branch arrives through the webhook */
+            autoDeploy?: boolean;
+            /**
+             * @description The branch production deploys; main when left out
+             * @example main
+             */
+            branch?: string;
+            /** @description A reference to the private key that reads the repository */
+            deployKey?: string;
+            /** @description The directory of the repository that holds the site; the top when empty */
+            path?: string;
+            /** @description The deploy key's public half, to add to the repository as a read-only deploy key */
+            publicKey?: string;
+            /**
+             * @description The repository's address, over HTTPS or SSH
+             * @example git@github.com:example/site.git
+             */
+            url?: string;
+            /** @description A reference to the secret webhooks are signed with */
+            webhookSecret?: string;
+        };
+        WebHSTSRule: {
+            /** @description Cover the domains' subdomains too */
+            includeSubdomains?: boolean;
+            /**
+             * Format: int64
+             * @description How long browsers remember, in seconds; a year when left out
+             */
+            maxAgeSeconds?: number;
+            /** @description Ask to be on the browsers' built-in list */
+            preload?: boolean;
+        };
+        WebHeaderRule: {
+            /**
+             * @description The header's name
+             * @example X-Robots-Tag
+             */
+            name: string;
+            /** @description Its value */
+            value: string;
+        };
+        WebHotlinkRule: {
+            /** @description Other sites allowed to show them, such as *.example.com */
+            allow?: string[] | null;
+            /**
+             * @description The file types protected; images, video and audio when left out
+             * @example [
+             *       "jpg"
+             *     ]
+             */
+            extensions?: string[] | null;
+        };
+        WebIncusSettings: {
+            /**
+             * @description The Incus system container or VM that serves the site
+             * @example shop
+             */
+            instance?: string;
+            /**
+             * Format: int64
+             * @description The port its web server listens on; 80 when left out
+             */
+            port?: number;
+        };
+        WebInspection: {
+            /** @description The framework and stack the files look like */
+            detection: components["schemas"]["WebDetection"];
+            /** @description Whether the site has files yet */
+            found: boolean;
+        };
+        WebLine: {
+            /** @description Whether new sites get this line */
+            default?: boolean;
+            /** @description When the line stops getting security fixes */
+            eol?: string;
+            /** @description The newest patch release Racksail installs */
+            patch?: string;
+            /**
+             * @description The release line
+             * @example 8.4
+             */
+            version: string;
+        };
+        WebLogLine: {
+            /** @description The request, for the access log */
+            access?: components["schemas"]["AccessEntry"];
+            /** @description Where to continue after this line */
+            cursor?: string;
+            /**
+             * @description How serious it is
+             * @enum {string}
+             */
+            level?: "" | "error" | "warning" | "info" | "debug";
+            /** @description The line */
+            message: string;
+            /**
+             * @description Which log it is from
+             * @enum {string}
+             */
+            source: "app" | "php" | "access" | "deploy";
+            /**
+             * Format: date-time
+             * @description When it was written, when the log says
+             */
+            time?: string;
+        };
+        WebMaintenanceRule: {
+            /**
+             * @description Addresses that still see the site, such as yours
+             * @example [
+             *       "203.0.113.7"
+             *     ]
+             */
+            allowFrom?: string[] | null;
+            /** @description Show the maintenance page now */
+            enabled?: boolean;
+            /** @description What the page says; a short note that the site will be back soon when left out */
+            message?: string;
+            /**
+             * Format: date-time
+             * @description When the site should be back, which the page shows
+             */
+            until?: string;
+        };
+        WebOPcacheSettings: {
+            /** @description Check scripts for changes as requests arrive, for sites edited in place; deploys clear the cache either way */
+            checkFiles?: boolean;
+            /** @description Turn the OPcache off */
+            disabled?: boolean;
+            /** @description Turn on PHP's JIT compiler, which needs memory that is both writable and executable */
+            jit?: boolean;
+            /**
+             * Format: int64
+             * @description How many scripts the OPcache holds; 20000 when left out
+             */
+            maxFiles?: number;
+            /**
+             * Format: int64
+             * @description The memory the OPcache takes, in MiB; 128 when left out
+             */
+            memoryMB?: number;
+            /**
+             * Format: int64
+             * @description How often changed scripts are noticed when checking files, in seconds; 2 when left out
+             */
+            revalidateSeconds?: number;
+        };
+        WebPHPSettings: {
+            /** @description Show errors in pages, for development; they always go to the site's PHP error log */
+            displayErrors?: boolean;
+            /**
+             * @description Extensions beyond the ones every PHP site gets, such as redis or imagick
+             * @example [
+             *       "imagick"
+             *     ]
+             */
+            extensions?: string[] | null;
+            /** @description More php.ini settings, one directive a line, applied after the ones above */
+            ini?: string;
+            /**
+             * Format: int64
+             * @description How long a script may run, in seconds; 60 when left out
+             */
+            maxExecutionSeconds?: number;
+            /**
+             * Format: int64
+             * @description How many form fields a request may send; 3000 when left out
+             */
+            maxInputVars?: number;
+            /**
+             * Format: int64
+             * @description The memory one PHP request may use, in MiB; 256 when left out
+             */
+            memoryLimitMB?: number;
+            /** @description The OPcache, which keeps compiled scripts in memory */
+            opcache?: components["schemas"]["WebOPcacheSettings"];
+            /**
+             * Format: int64
+             * @description The largest form a request may send, in MiB; the upload size when left out
+             */
+            postMaxMB?: number;
+            /**
+             * @description PHP's time zone; UTC when left out
+             * @example Europe/Berlin
+             */
+            timezone?: string;
+            /**
+             * Format: int64
+             * @description The largest file a form may upload, in MiB; 64 when left out
+             */
+            uploadMaxMB?: number;
+            /**
+             * Format: int64
+             * @description How many requests PHP handles at once; 5 when left out
+             */
+            workers?: number;
+        };
+        WebPreset: {
+            /** @description The commands run once a release is live */
+            after?: string[] | null;
+            /** @description The commands run before a release goes live */
+            before?: string[] | null;
+            /** @description The commands a release is built with */
+            build?: string[] | null;
+            /** @description Cookies that mark signed-in visitors */
+            cacheCookies?: string[] | null;
+            /** @description Paths the page cache never keeps */
+            cacheExclude?: string[] | null;
+            /** @description Files copied into place after the build */
+            copies?: components["schemas"]["WebCopyRule"][] | null;
+            /** @description Environment variables */
+            env?: {
+                [key: string]: string;
+            };
+            /**
+             * @description The preset's ID
+             * @example laravel
+             */
+            id: string;
+            /** @description PHP's settings */
+            php?: components["schemas"]["WebPHPSettings"];
+            /** @description The directory served */
+            root?: string;
+            /** @description The runtime that builds and runs it */
+            runtime?: string;
+            /** @description Scheduled jobs */
+            schedules?: components["schemas"]["WebSchedule"][] | null;
+            /** @description The paths kept from one release to the next */
+            shared?: string[] | null;
+            /** @description The stack the framework runs on */
+            stack: string;
+            /** @description Directories the edge serves itself */
+            static?: components["schemas"]["WebStaticDir"][] | null;
+            /**
+             * @description The framework's name
+             * @example Laravel
+             */
+            title: string;
+            /** @description The tools its commands need */
+            tools?: string[] | null;
+            /** @description The command of the web process */
+            web?: string;
+            /** @description Background processes */
+            workers?: components["schemas"]["WebProcess"][] | null;
+        };
+        WebPresetList: {
+            /** @description Every framework preset */
+            presets: components["schemas"]["WebPreset"][] | null;
+        };
+        /** @description Preview: A preview deployment of one branch of a site deployed from Git, at an address of its own. Pushes to the branch redeploy it; it is removed when the branch is deleted or hasn't had a push for a while. */
+        WebPreview: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the preview should be: its settings */
+            spec: components["schemas"]["WebPreviewSpec"];
+            /** @description What Racksail last saw of the preview, as its reconciler reports */
+            status?: components["schemas"]["WebPreviewStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new preview. */
+        WebPreviewCreateRequest: {
+            /** @description An ID chosen up front, starting with prev_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new preview's settings */
+            spec: components["schemas"]["WebPreviewSpec"];
+        };
+        /** @description One page of previews. */
+        WebPreviewList: {
+            /** @description The previews on this page */
+            items: components["schemas"]["WebPreview"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        WebPreviewSettings: {
+            /** @description Branch patterns that get previews, such as feature/*; every branch but production's when left out */
+            branches?: string[] | null;
+            /** @description Deploy a preview of every branch pushed, at an address of its own */
+            enabled?: boolean;
+            /**
+             * Format: int64
+             * @description Remove previews that haven't had a push for this many days; 14 when left out
+             */
+            expireDays?: number;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        WebPreviewSpec: {
+            /**
+             * @description The branch it deploys
+             * @example feature/checkout
+             */
+            branch: string;
+            /** @description The commit the preview runs */
+            commit?: string;
+            /**
+             * Format: int64
+             * @description The port its app listens on, chosen when it is created
+             */
+            port?: number;
+            /** @description The site the preview belongs to */
+            site: string;
+        };
+        WebPreviewStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description The commit deployed */
+            commit?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: date-time
+             * @description When it was last deployed
+             */
+            deployed?: string;
+            /** @description Where its files are */
+            dir?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The release it runs */
+            release?: string;
+            /** @description Its releases, newest first */
+            releases?: components["schemas"]["WebRelease"][] | null;
+            /** @description The systemd units that run it */
+            units?: string[] | null;
+            /** @description Where the preview is */
+            url?: string;
+        };
+        /** @description New settings for a preview. */
+        WebPreviewUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The preview's new settings, which replace the old ones whole */
+            spec: components["schemas"]["WebPreviewSpec"];
+        };
+        WebProcess: {
+            /**
+             * @description The program and its arguments, quoted as in a shell; the framework's or stack's own when left out
+             * @example php artisan queue:work --sleep=3
+             */
+            command?: string;
+            /**
+             * Format: int64
+             * @description How many copies run; 1 when left out
+             */
+            instances?: number;
+            /**
+             * @description The process's name, such as web or queue
+             * @example queue
+             */
+            name: string;
+            /**
+             * @description web answers the site's requests; worker runs in the background. web when the name is web, worker otherwise
+             * @enum {string}
+             */
+            type?: "web" | "worker";
+        };
+        WebProtectedPath: {
+            /**
+             * @description The path, which covers what is below it
+             * @example /staff
+             */
+            path: string;
+            /** @description The name browsers show when they ask */
+            realm?: string;
+            /**
+             * @description Who may open it; their passwords are set separately
+             * @example [
+             *       "jo"
+             *     ]
+             */
+            users: string[] | null;
+        };
+        /** @description Publication: Web interfaces of an app, a VM or another resource, served through the edge with HTTPS at host names of their own. The modules whose resources they are make them; they go when those resources do. */
+        WebPublication: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the publication should be: its settings */
+            spec: components["schemas"]["WebPublicationSpec"];
+            /** @description What Racksail last saw of the publication, as its reconciler reports */
+            status?: components["schemas"]["WebPublicationStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new publication. */
+        WebPublicationCreateRequest: {
+            /** @description An ID chosen up front, starting with pub_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account, the server or the reseller */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new publication's settings */
+            spec: components["schemas"]["WebPublicationSpec"];
+        };
+        /** @description One page of publications. */
+        WebPublicationList: {
+            /** @description The publications on this page */
+            items: components["schemas"]["WebPublication"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        WebPublicationSpec: {
+            /** @description The resource whose web interfaces these are */
+            owner: string;
+            /** @description Its kind */
+            ownerKind: string;
+            /** @description The web interfaces served */
+            publications: components["schemas"]["EdgePublication"][] | null;
+        };
+        WebPublicationStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Where each web interface is, by name */
+            urls?: {
+                [key: string]: string;
+            };
+        };
+        /** @description New settings for a publication. */
+        WebPublicationUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The publication's new settings, which replace the old ones whole */
+            spec: components["schemas"]["WebPublicationSpec"];
+        };
+        WebPurgeInput: {
+            /**
+             * @description Path prefixes to drop; every page when left out
+             * @example [
+             *       "/blog"
+             *     ]
+             */
+            paths?: string[] | null;
+        };
+        WebPurgeOutput: {
+            /**
+             * Format: int64
+             * @description How many cached pages were dropped
+             */
+            purged: number;
+        };
+        WebPushInput: {
+            /** @description Copy the staging database over production's, rewriting the staging address */
+            database?: boolean;
+            /** @description Make the staging site's files production's */
+            files?: boolean;
+        };
+        WebRedirectRule: {
+            /**
+             * Format: int64
+             * @description The redirect's status; 301 when left out
+             * @enum {integer}
+             */
+            code?: 0 | 301 | 302 | 303 | 307 | 308;
+            /**
+             * @description The path, or a prefix ending in /*
+             * @example /old/*
+             */
+            from: string;
+            /**
+             * @description Where to send it; {uri}, {path} and {query} stand for parts of the request
+             * @example https://example.com{uri}
+             */
+            to: string;
+        };
+        WebRelease: {
+            /** @description Who made the commit */
+            author?: string;
+            /** @description The commit it was built from */
+            commit?: string;
+            /**
+             * Format: date-time
+             * @description When the release was made
+             */
+            createdAt?: string;
+            /**
+             * @description The release's ID
+             * @example r12
+             */
+            id: string;
+            /** @description Whether it is the live release */
+            live?: boolean;
+            /** @description The commit's message, or what was said when deploying */
+            message?: string;
+            /** @description Whether it was built completely */
+            ready?: boolean;
+            /** @description The branch or tag it was built from */
+            ref?: string;
+            /** @description Where it came from: git, upload, site or rebuild */
+            source?: string;
+        };
+        WebRewriteRule: {
+            /**
+             * @description The path, or a pattern with *
+             * @example /blog/*
+             */
+            from: string;
+            /**
+             * @description The path served instead; {path} and {query} stand for the request's
+             * @example /index.php?{query}
+             */
+            to: string;
+        };
+        WebRobotsRule: {
+            /** @description The robots.txt served in custom mode */
+            content?: string;
+            /**
+             * @description site serves the site's own file, block-ai keeps AI crawlers out, block-all keeps every crawler out, custom serves the content below
+             * @enum {string}
+             */
+            mode?: "site" | "block-ai" | "block-all" | "custom";
+        };
+        WebRollbackInput: {
+            /**
+             * @description The release to make live again; the one before the live release when left out
+             * @example r11
+             */
+            release?: string;
+        };
+        WebRunInput: {
+            /**
+             * @description Its arguments
+             * @example [
+             *       "plugin list"
+             *     ]
+             */
+            args?: string[] | null;
+            /**
+             * @description The tool to run, as the site's stack offers it
+             * @enum {string}
+             */
+            tool: "wp" | "composer" | "npm" | "npx" | "php" | "node" | "python" | "uv" | "bundle" | "rails" | "artisan" | "console" | "drush";
+        };
+        WebRunOutput: {
+            /**
+             * Format: int64
+             * @description How the tool exited; 0 when it succeeded
+             */
+            exitCode: number;
+            /** @description What it printed, the last 64 KiB at most */
+            output: string;
+        };
+        WebRunScheduleInput: {
+            /**
+             * @description The scheduled job to run now
+             * @example cleanup
+             */
+            name: string;
+        };
+        /** @description Runtime: A runtime or tool installed for sites: PHP from packages.sury.org, Node.js, Python through uv, Ruby, Bun, Deno, Apache for .htaccess sites, and the tools deploys use. Each is installed the first time a site needs it, into an immutable versioned directory or from a pinned repository, verified against its vendor's signature or a pinned checksum, and removed when no site uses it any more. Patch releases roll forward automatically; the line stays as chosen. */
+        WebRuntime: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the runtime should be: its settings */
+            spec: components["schemas"]["WebRuntimeSpec"];
+            /** @description What Racksail last saw of the runtime, as its reconciler reports */
+            status?: components["schemas"]["WebRuntimeStatusFull"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new runtime. */
+        WebRuntimeCreateRequest: {
+            /** @description An ID chosen up front, starting with rt_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new runtime's settings */
+            spec: components["schemas"]["WebRuntimeSpec"];
+        };
+        WebRuntimeInfo: {
+            /** @description Whether custom builds from the builder can stand in for it */
+            build?: boolean;
+            /** @description Whether it compiles code as it runs */
+            jit?: boolean;
+            /** @description The release lines sites can use */
+            lines: components["schemas"]["WebLine"][] | null;
+            /**
+             * @description The runtime
+             * @example php
+             */
+            name: string;
+            /** @description How it is installed: from an apt repository, a vendor archive, through uv, or as a single file */
+            source: string;
+            /**
+             * @description Its name for people
+             * @example PHP
+             */
+            title: string;
+            /** @description Whether it is a tool deploys use rather than something sites run on */
+            tool?: boolean;
+        };
+        WebRuntimeLines: {
+            /** @description Every runtime and tool, with its lines */
+            runtimes: components["schemas"]["WebRuntimeInfo"][] | null;
+            /** @description Every stack, with the runtime it runs on */
+            stacks: components["schemas"]["WebStackInfo"][] | null;
+        };
+        /** @description One page of runtimes. */
+        WebRuntimeList: {
+            /** @description The runtimes on this page */
+            items: components["schemas"]["WebRuntime"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        WebRuntimeRef: {
+            /** @description The recipe hash of a custom build from the builder, used instead of the stock runtime */
+            build?: string;
+            /**
+             * @description The runtime's release line, such as 8.4 for PHP or 24 for Node; patch releases follow automatically
+             * @example 8.4
+             */
+            version?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        WebRuntimeSpec: {
+            /** @description The recipe hash of a builder bundle that stands in for the stock runtime */
+            build?: string;
+            /**
+             * @description PHP extensions installed beyond the usual ones
+             * @example [
+             *       "redis"
+             *     ]
+             */
+            extensions?: string[] | null;
+            /**
+             * @description The runtime or tool
+             * @example php
+             * @enum {string}
+             */
+            name: "php" | "node" | "python" | "ruby" | "bun" | "deno" | "apache" | "uv" | "composer" | "wp-cli" | "git" | "hugo" | "podman";
+            /**
+             * @description The patch release; the newest Racksail knows when left out, so patch releases roll forward
+             * @example 24.22.0
+             */
+            patch?: string;
+            /** @description What identifies the runtime: its name and line, or its build */
+            ref?: string;
+            /**
+             * @description The release line, such as 8.4; debian for the tools Debian ships
+             * @example 8.4
+             */
+            version: string;
+        };
+        WebRuntimeStatus: {
+            /** @description When its release line stops getting security fixes, as a date */
+            eol?: string;
+            /** @description The runtime, such as php or node */
+            name: string;
+            /** @description The patch release installed */
+            patch?: string;
+            /** @description Where it is installed */
+            path?: string;
+            /** @description The release line */
+            version: string;
+        };
+        WebRuntimeStatusFull: {
+            /** @description Why the vendor's releases couldn't be checked last time */
+            checkError?: string;
+            /**
+             * Format: date-time
+             * @description When the vendor's releases were last checked
+             */
+            checkedAt?: string;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description When its line stops getting security fixes */
+            eol?: string;
+            /** @description Whether it is installed */
+            installed?: boolean;
+            /**
+             * Format: date-time
+             * @description When it was installed
+             */
+            installedAt?: string;
+            /** @description The newest patch release its vendor offers that sites move to, for runtimes that follow their vendor's releases */
+            latest?: string;
+            /** @description Whether its line is past its end of life */
+            legacy?: boolean;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description The Debian packages it is made of */
+            packages?: string[] | null;
+            /** @description The patch release installed */
+            patch?: string;
+            /** @description Where it is installed */
+            path?: string;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a runtime. */
+        WebRuntimeUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The runtime's new settings, which replace the old ones whole */
+            spec: components["schemas"]["WebRuntimeSpec"];
+        };
+        WebSchedule: {
+            /**
+             * @description The program and its arguments, quoted as in a shell
+             * @example php artisan schedule:run
+             */
+            command: string;
+            /** @description Keep the job from running */
+            disabled?: boolean;
+            /**
+             * @description The job's name
+             * @example cleanup
+             */
+            name: string;
+            /**
+             * Format: int64
+             * @description How long a run may take, in minutes; 60 when left out
+             */
+            timeoutMinutes?: number;
+            /**
+             * @description When the job runs: five crontab fields such as *\/15 * * * *, a shortcut such as @daily, or a systemd calendar event
+             * @example *\/15 * * * *
+             */
+            when: string;
+        };
+        /** @description Site: A website or web application: its domains, the stack and runtime that serve it, where its files come from, its processes, scheduled jobs and the edge's rules for it. Each site runs as its account's Linux user in a sandboxed systemd service that sleeps when idle, and the edge serves it with HTTPS at its domains and a temporary address. */
+        WebSite: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the site should be: its settings */
+            spec: components["schemas"]["WebSiteSpec"];
+            /** @description What Racksail last saw of the site, as its reconciler reports */
+            status?: components["schemas"]["WebSiteStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new site. */
+        WebSiteCreateRequest: {
+            /** @description An ID chosen up front, starting with site_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: rules.credentials, secrets, source.git.deployKey, source.git.webhookSecret */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new site's settings */
+            spec: components["schemas"]["WebSiteSpec"];
+        };
+        WebSiteDNS: {
+            /** @description This server's addresses, which the records point at */
+            addresses: string[] | null;
+            /** @description The records the site's domains need */
+            records: components["schemas"]["WebDNSRecordView"][] | null;
+            /** @description The domains whose DNS zone this server serves, where records are made for you */
+            zones?: string[] | null;
+        };
+        WebSiteDomain: {
+            /**
+             * @description The domain, in lowercase
+             * @example example.com
+             */
+            name: string;
+            /** @description Send visitors of this domain to the main domain instead of serving it */
+            redirect?: boolean;
+        };
+        WebSiteLimits: {
+            /**
+             * Format: int64
+             * @description The CPU time they may use, as a percentage of one CPU
+             */
+            cpuPercent?: number;
+            /**
+             * Format: int64
+             * @description The memory the site's processes may use together, in MiB
+             */
+            memoryMB?: number;
+            /**
+             * Format: int64
+             * @description How many processes and threads they may run at once
+             */
+            tasks?: number;
+        };
+        /** @description One page of sites. */
+        WebSiteList: {
+            /** @description The sites on this page */
+            items: components["schemas"]["WebSite"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        WebSiteLogs: {
+            /** @description The lines, oldest first */
+            lines: components["schemas"]["WebLogLine"][] | null;
+        };
+        WebSiteRules: {
+            /** @description Addresses let in or kept out, on the whole site or under a path */
+            access?: components["schemas"]["WebAccessRule"][] | null;
+            /** @description What happens to search engines, AI crawlers and other bots */
+            bots?: components["schemas"]["WebBotRules"];
+            /** @description The page cache, which answers anonymous visitors without asking the site */
+            cache?: components["schemas"]["WebCacheRule"];
+            /** @description Pages of other origins allowed to call the site from browsers */
+            cors?: components["schemas"]["WebCORSRule"];
+            /** @description A reference to the passwords of the protected paths, hashed */
+            credentials?: string;
+            /** @description Pages shown instead of the site's own for errors */
+            errorPages?: components["schemas"]["WebErrorPage"][] | null;
+            /** @description Headers added to every answer */
+            headers?: components["schemas"]["WebHeaderRule"][] | null;
+            /** @description Keep other sites from showing the site's images and media */
+            hotlink?: components["schemas"]["WebHotlinkRule"];
+            /** @description Tell browsers to only ever use HTTPS for the site */
+            hsts?: components["schemas"]["WebHSTSRule"];
+            /** @description Show a maintenance page instead of the site */
+            maintenance?: components["schemas"]["WebMaintenanceRule"];
+            /** @description Paths that ask for a username and password */
+            protected?: components["schemas"]["WebProtectedPath"][] | null;
+            /** @description Paths sent elsewhere */
+            redirects?: components["schemas"]["WebRedirectRule"][] | null;
+            /** @description Paths served from other paths without the browser seeing it */
+            rewrites?: components["schemas"]["WebRewriteRule"][] | null;
+            /** @description The site's robots.txt */
+            robots?: components["schemas"]["WebRobotsRule"];
+            /**
+             * @description Security headers added to every answer: basic stops sniffing and framing by other sites, strict also sends a content security policy; basic when left out
+             * @enum {string}
+             */
+            securityHeaders?: "basic" | "strict" | "off";
+            /**
+             * @description The web application firewall: detect logs attacks, block also refuses them; off when left out, and always block for end-of-life runtimes
+             * @enum {string}
+             */
+            waf?: "off" | "detect" | "block";
+        };
+        WebSiteSource: {
+            /** @description An app's release, checked against its pinned checksum: what an archive site deploys, or what a site edited in place starts from */
+            archive?: components["schemas"]["WebArchiveSource"];
+            /** @description The repository of a site deployed from Git */
+            git?: components["schemas"]["WebGitSource"];
+            /**
+             * Format: int64
+             * @description How many releases are kept to roll back to; 5 when left out
+             */
+            keep?: number;
+            /**
+             * @description git deploys from a repository, upload from zip files, archive from an app's release, direct keeps one copy edited in place; direct when left out
+             * @enum {string}
+             */
+            type?: "git" | "upload" | "archive" | "direct";
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        WebSiteSpec: {
+            /** @description Keep the site running even when nobody visits; otherwise it sleeps when idle and wakes on the next request */
+            alwaysOn?: boolean;
+            /** @description How a release is built after its files arrive */
+            build?: components["schemas"]["WebBuildSettings"];
+            /** @description The image a container site runs */
+            container?: components["schemas"]["WebContainerSettings"];
+            /** @description The database the site uses, whose connection its processes get as environment variables */
+            database?: string;
+            /** @description The domains the site answers on; the first is the main one. Without any, the site has its temporary address only */
+            domains?: components["schemas"]["WebSiteDomain"][] | null;
+            /** @description Environment variables of the site's processes, builds and scheduled jobs */
+            env?: {
+                [key: string]: string;
+            };
+            /**
+             * @description The framework preset whose settings the site starts from: one of the presets, auto to detect it from the site's files, or empty for none
+             * @example wordpress
+             */
+            framework?: string;
+            /** @description Commands run around switching to a new release */
+            hooks?: components["schemas"]["WebDeployHooks"];
+            /**
+             * Format: int64
+             * @description How long a sleeping site waits after its last request before it stops; 15 minutes when left out
+             */
+            idleMinutes?: number;
+            /** @description The Incus instance an Incus site sends requests to */
+            incus?: components["schemas"]["WebIncusSettings"];
+            /** @description What the site's processes may use, within what the account may */
+            limits?: components["schemas"]["WebSiteLimits"];
+            /**
+             * @description The site's short name within its account, which names its directory and services; it can't be changed
+             * @example blog
+             */
+            name: string;
+            /** @description PHP's settings, for PHP and Apache sites */
+            php?: components["schemas"]["WebPHPSettings"];
+            /**
+             * Format: int64
+             * @description The loopback port the site's application listens on, for applications that need one; chosen when the site is created
+             */
+            port?: number;
+            /** @description Preview deployments of other branches, each at an address of its own */
+            previews?: components["schemas"]["WebPreviewSettings"];
+            /** @description What runs for the site: the web process and any workers */
+            processes?: components["schemas"]["WebProcess"][] | null;
+            /** @description The release that should be live; deploys and rollbacks set it */
+            release?: string;
+            /**
+             * @description The directory, within the site's files, that is served; the files' top when empty
+             * @example public
+             */
+            root?: string;
+            /** @description What the edge does with requests before the site answers: redirects, rewrites, headers, protected paths, address rules, CORS, hotlinking, error pages, maintenance, the firewall, bots and the page cache */
+            rules?: components["schemas"]["WebSiteRules"];
+            /** @description The runtime and version that run the site, for the stacks that have one */
+            runtime?: components["schemas"]["WebRuntimeRef"];
+            /** @description Commands run on a schedule, as systemd timers */
+            schedules?: components["schemas"]["WebSchedule"][] | null;
+            /** @description The names of the site's encrypted environment variables, whose values are never shown */
+            secretNames?: string[] | null;
+            /** @description A reference to the site's encrypted environment variables */
+            secrets?: string;
+            /**
+             * @description Paths kept from one release to the next, such as uploads, relative to the site's files
+             * @example [
+             *       "wp-content/uploads"
+             *     ]
+             */
+            shared?: string[] | null;
+            /** @description Where the site's files come from */
+            source?: components["schemas"]["WebSiteSource"];
+            /**
+             * @description What serves the site; the framework preset's, or static, when left out
+             * @enum {string}
+             */
+            stack?: "static" | "php" | "apache" | "node" | "python" | "ruby" | "binary" | "bun" | "deno" | "container" | "incus";
+            /** @description The site this one is a staging copy of; it can't be changed */
+            staging?: components["schemas"]["WebStagingLink"];
+            /** @description Whether the site is suspended, which stops it and shows visitors a page instead */
+            suspended?: components["schemas"]["WebSuspension"];
+            /**
+             * @description What the www name of each domain does: apex sends it to the bare domain, www sends the bare domain to it, both serves both, off leaves it alone
+             * @enum {string}
+             */
+            www?: "apex" | "www" | "both" | "off";
+        };
+        WebSiteStatus: {
+            /** @description The checksum of the app's release the site last deployed by itself, or tried to */
+            attempted?: string;
+            /** @description Whether a staging site has been filled from its production site */
+            cloned?: boolean;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The database the site uses */
+            database?: components["schemas"]["WebDatabaseSummary"];
+            /** @description The framework its files look like */
+            detected?: string;
+            /** @description Where the site's files are on the server */
+            dir?: string;
+            /**
+             * Format: int64
+             * @description The space the site's files take, in bytes
+             */
+            diskBytes?: number;
+            /** @description Whether each domain is verified and points here */
+            domains?: components["schemas"]["WebDomainStatus"][] | null;
+            /** @description What the live release's files offer to start, such as a WSGI module */
+            entryPoints?: {
+                [key: string]: string;
+            };
+            /** @description Whether a site edited in place was filled from its app's release */
+            filled?: boolean;
+            /** @description The framework preset the site's settings come from */
+            framework?: string;
+            /** @description The names the edge serves the site at */
+            hosts?: string[] | null;
+            /** @description The address an Incus site's instance answers on */
+            incusAddress?: string;
+            /** @description Whether the site's runtime is past its end of life, so it runs in the strictest sandbox with the firewall blocking */
+            legacy?: boolean;
+            /**
+             * Format: date-time
+             * @description When the site's disk use was last measured
+             */
+            measuredAt?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The release that is live */
+            release?: string;
+            /** @description The releases kept on the server, newest first */
+            releases?: components["schemas"]["WebRelease"][] | null;
+            /** @description The runtime the site runs on */
+            runtime?: components["schemas"]["WebRuntimeStatus"];
+            /** @description Whether the site is offline because it is suspended */
+            suspended?: boolean;
+            /** @description The systemd units that run the site */
+            units?: string[] | null;
+            /** @description Whether what answers the site's visitors wasn't running at the last check */
+            unreachable?: boolean;
+            /** @description Whether the site ran, by hour, for the last days */
+            uptime?: components["schemas"]["WebUptimeSample"][] | null;
+            /** @description The site's temporary address, which works before any domain points here */
+            url?: string;
+        };
+        /** @description New settings for a site. */
+        WebSiteUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: rules.credentials, secrets, source.git.deployKey, source.git.webhookSecret */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The site's new settings, which replace the old ones whole */
+            spec: components["schemas"]["WebSiteSpec"];
+        };
+        WebSiteUsage: {
+            /**
+             * Format: int64
+             * @description The CPU time the whole account may use
+             */
+            accountCpuPercent?: number;
+            /**
+             * Format: int64
+             * @description The memory the whole account may use
+             */
+            accountMemoryMax?: number;
+            /**
+             * Format: date-time
+             * @description When it was measured
+             */
+            at: string;
+            /**
+             * Format: int64
+             * @description The CPU time the site may use, as a percentage of one CPU
+             */
+            cpuLimitPercent?: number;
+            /**
+             * Format: int64
+             * @description The CPU time its processes used since they started, in nanoseconds
+             */
+            cpuTime: number;
+            /**
+             * Format: int64
+             * @description The space its files take
+             */
+            diskBytes: number;
+            /**
+             * Format: date-time
+             * @description When the last request came
+             */
+            lastRequest?: string;
+            /**
+             * Format: int64
+             * @description The memory its processes use now
+             */
+            memoryBytes: number;
+            /**
+             * Format: int64
+             * @description The memory the site may use, its own limit or its account's
+             */
+            memoryLimitBytes?: number;
+            /**
+             * Format: int64
+             * @description Requests the edge answered for it since the edge started
+             */
+            requests: number;
+            /**
+             * Format: int64
+             * @description How many of its units run
+             */
+            running: number;
+            /**
+             * Format: int64
+             * @description How many processes and threads it runs
+             */
+            tasks: number;
+            /**
+             * Format: int64
+             * @description How many units it has
+             */
+            units: number;
+        };
+        WebSiteUsageOf: {
+            /** @description Its main domain */
+            domain?: string;
+            /** @description The site's short name */
+            name: string;
+            /** @description The site's ID */
+            site: string;
+            /** @description What it uses */
+            usage: components["schemas"]["WebSiteUsage"];
+        };
+        WebStackInfo: {
+            /** @description The runtime it runs on */
+            runtime?: string;
+            /** @description The stack */
+            stack: string;
+        };
+        WebStagingLink: {
+            /** @description The site this one is a staging copy of */
+            of: string;
+        };
+        WebStaticDir: {
+            /**
+             * @description The directory within the release
+             * @example .next/static
+             */
+            dir: string;
+            /**
+             * @description The path it is served at
+             * @example /_next/static
+             */
+            path: string;
+        };
+        WebSuspendInput: {
+            /** @description What visitors are told */
+            message?: string;
+            /** @description Why, for the people who run the server */
+            reason?: string;
+        };
+        WebSuspension: {
+            /** @description What visitors are told */
+            message?: string;
+            /** @description Why the site is suspended, for the people who run the server */
+            reason?: string;
+        };
+        WebUpload: {
+            /**
+             * Format: int64
+             * @description Its size, in bytes
+             */
+            size: number;
+            /**
+             * @description The upload's name, which a deploy names
+             * @example u0123456789abcdef.zip
+             */
+            upload: string;
+        };
+        WebUptimeSample: {
+            /**
+             * Format: date-time
+             * @description The start of the hour
+             */
+            hour: string;
+            /**
+             * Format: int64
+             * @description How many checks there were
+             */
+            total: number;
+            /**
+             * Format: int64
+             * @description How many checks found the site running
+             */
+            up: number;
+        };
+        WebVerifyOutput: {
+            /** @description Each domain's verification */
+            domains: components["schemas"]["WebDomainStatus"][] | null;
+        };
+        WebhookInfo: {
+            /** @description The change that keeps the secret */
+            changeSet: components["schemas"]["ChangeSet"];
+            /** @description The secret the Git host signs pushes with, shown this once */
+            secret?: string;
+            /** @description The address the Git host sends pushes to */
+            url: string;
+        };
+        WebhookResult: {
+            /** @description The change it made */
+            changeSet?: string;
+            /** @description Why it did nothing */
+            reason?: string;
+            /**
+             * @description What the push did: deployed production, deployed a preview, removed a preview, or nothing
+             * @enum {string}
+             */
+            result: "deployed" | "previewed" | "removed" | "ignored";
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         WebhookSpec: {
@@ -20839,6 +23728,2669 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BuildInfo"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listWebCertificates: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, owner, certName, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose owner is this value */
+                owner?: string;
+                /** @description Only those whose name is this value */
+                certName?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of certificates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCertificateList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createWebCertificate: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebCertificateCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getWebCertificate: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The service certificate's ID, which starts with svccert_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The service certificate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebCertificate"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateWebCertificate: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The service certificate's ID, which starts with svccert_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebCertificateUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteWebCertificate: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the service certificate since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The service certificate's ID, which starts with svccert_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the service certificate from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getWebCertificateHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The service certificate's ID, which starts with svccert_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listWebPresets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebPresetList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listWebPreviews: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, site, branch, port, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose site is this value */
+                site?: string;
+                /** @description Only those whose branch is this value */
+                branch?: string;
+                /** @description Only those whose port is this value */
+                port?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of previews */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebPreviewList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createWebPreview: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebPreviewCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getWebPreview: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The preview's ID, which starts with prev_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebPreview"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateWebPreview: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The preview's ID, which starts with prev_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebPreviewUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteWebPreview: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the preview since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The preview's ID, which starts with prev_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the preview from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deployWebPreview: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The preview's ID, which starts with prev_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getWebPreviewHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The preview's ID, which starts with prev_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listWebPublications: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, owner, host, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose owner is this value */
+                owner?: string;
+                /** @description Only those whose publications.host is this value, in any case */
+                host?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of publications */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebPublicationList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createWebPublication: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebPublicationCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getWebPublication: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The publication's ID, which starts with pub_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The publication */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebPublication"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateWebPublication: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The publication's ID, which starts with pub_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebPublicationUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteWebPublication: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the publication since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The publication's ID, which starts with pub_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the publication from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getWebPublicationHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The publication's ID, which starts with pub_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listWebRuntimeLines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebRuntimeLines"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listWebRuntimes: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, ref, runtime, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose ref is this value */
+                ref?: string;
+                /** @description Only those whose name is this value */
+                runtime?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of runtimes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebRuntimeList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createWebRuntime: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebRuntimeCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getWebRuntime: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The runtime's ID, which starts with rt_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The runtime */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebRuntime"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateWebRuntime: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The runtime's ID, which starts with rt_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebRuntimeUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteWebRuntime: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the runtime since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The runtime's ID, which starts with rt_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the runtime from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getWebRuntimeHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The runtime's ID, which starts with rt_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listWebSites: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, domain, port, stack, stagingOf, database, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value, in any case */
+                name?: string;
+                /** @description Only those whose domains.name is this value, in any case */
+                domain?: string;
+                /** @description Only those whose port is this value */
+                port?: string;
+                /** @description Only those whose stack is this value */
+                stack?: string;
+                /** @description Only those whose staging.of is this value */
+                stagingOf?: string;
+                /** @description Only those whose database is this value */
+                database?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of sites */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSiteList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createWebSite: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebSiteCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getWebSite: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The site's ID, which starts with site_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The site */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSite"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateWebSite: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID, which starts with site_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebSiteUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteWebSite: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the site since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID, which starts with site_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the site from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deployWebSite: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID, which starts with site_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebDeployInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    purgeCacheWebSite: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID, which starts with site_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebPurgeInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    pushWebSite: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID, which starts with site_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebPushInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    refreshWebSite: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID, which starts with site_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebPushInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restartWebSite: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID, which starts with site_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rollbackWebSite: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID, which starts with site_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebRollbackInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    runWebSite: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID, which starts with site_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebRunInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    runScheduleWebSite: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID, which starts with site_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebRunScheduleInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    suspendWebSite: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID, which starts with site_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WebSuspendInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unsuspendWebSite: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID, which starts with site_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    verifyDomainsWebSite: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID, which starts with site_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    makeWebSiteDeployKey: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change that keeps the new key */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    detectWebSite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The site's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebInspection"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getWebSiteDns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The site's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSiteDNS"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getWebSiteHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The site's ID, which starts with site_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getWebSiteLogs: {
+        parameters: {
+            query?: {
+                /** @description Which log: the application's output, PHP's errors, the edge's access log or a deploy's log */
+                source?: "app" | "php" | "access" | "deploy";
+                /** @description The release whose deploy log to read */
+                release?: string;
+                /** @description How many of the newest lines; 200 when left out */
+                lines?: number;
+                /** @description Keep lines that contain this text, ignoring case */
+                grep?: string;
+                /** @description Keep lines from this time on */
+                since?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The site's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSiteLogs"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    streamWebSiteLogs: {
+        parameters: {
+            query?: {
+                /** @description Which log to follow */
+                source?: "app" | "php" | "access" | "deploy";
+                /** @description The release whose deploy log to follow */
+                release?: string;
+                /** @description Keep lines that contain this text, ignoring case */
+                grep?: string;
+            };
+            header?: {
+                /** @description The last event the client got, to resume after it */
+                "Last-Event-ID"?: string;
+            };
+            path: {
+                /** @description The site's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A stream of Server-Sent Events, one line of the log per event */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": {
+                        /** @description The line */
+                        data: components["schemas"]["WebLogLine"];
+                        /**
+                         * @description The event's name
+                         * @constant
+                         */
+                        event: "line";
+                        /** @description Send it back as Last-Event-ID to resume after this event */
+                        id?: string;
+                    }[];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setWebSitePassword: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordInputBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change that keeps the password */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setWebSiteSecret: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID */
+                id: string;
+                /** @description The variable's name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecretInputBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change that keeps the variable */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteWebSiteSecret: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID */
+                id: string;
+                /** @description The variable's name */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change that removes the variable */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createWebSiteStaging: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The production site's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StagingInputBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change that makes the staging site */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    uploadWebSiteArchive: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/zip": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebUpload"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getWebSiteUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The site's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebSiteUsage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    streamWebSiteUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The site's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A stream of Server-Sent Events, one measurement per event */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": {
+                        /** @description What the site uses */
+                        data: components["schemas"]["WebSiteUsage"];
+                        /**
+                         * @description The event's name
+                         * @constant
+                         */
+                        event: "usage";
+                        /** @description Send it back as Last-Event-ID to resume after this event */
+                        id?: string;
+                    }[];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    makeWebSiteWebhookSecret: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The site's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The webhook's address and the change that would keep a new secret, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookInfo"];
+                };
+            };
+            /** @description The webhook's address, the new secret and the change that keeps it */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookInfo"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getWebAccountUsage: {
+        parameters: {
+            query: {
+                /** @description The account whose sites to measure */
+                account: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebAccountUsage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    receiveWebSiteWebhook: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description GitHub's signature of the body */
+                "X-Hub-Signature-256"?: string;
+                /** @description Gitea's and Forgejo's signature of the body */
+                "X-Gitea-Signature"?: string;
+                /** @description GitLab's secret token */
+                "X-Gitlab-Token"?: string;
+                /** @description GitHub's event name */
+                "X-GitHub-Event"?: string;
+                /** @description Gitea's event name */
+                "X-Gitea-Event"?: string;
+                /** @description GitLab's event name */
+                "X-Gitlab-Event"?: string;
+            };
+            path: {
+                /** @description The site the webhook is for */
+                site: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebhookResult"];
                 };
             };
             /** @description Error */
