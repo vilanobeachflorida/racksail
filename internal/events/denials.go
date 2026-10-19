@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -38,8 +37,19 @@ func (d Denials) withDefaults() Denials {
 }
 
 // RefusalsAction is the action of the audit record that counts an actor's
-// refusals beyond those Denials records one by one.
-const RefusalsAction = "core.refusals"
+// refusals beyond those Denials records one by one, and FailuresAction that
+// of the record that counts their failed attempts beyond those, which are
+// bounded the same way, apart from the refusals: an actor who keeps sending
+// changes the panel allows but can't make, such as ones whose settings
+// aren't valid, would flood the log as much.
+const (
+	RefusalsAction = "core.refusals"
+	FailuresAction = "core.failures"
+)
+
+// bounded reports whether the audit log bounds records of an outcome as
+// Denials says: refusals and failed attempts.
+func bounded(o Outcome) bool { return o == OutcomeDenied || o == OutcomeFailed }
 
 // denials remembers, per actor and window, which refusals have a record
 // already, so repeats only count on it.
@@ -89,16 +99,18 @@ type denialRecord struct {
 	last    time.Time
 }
 
-// denialKey names whose refusals count together: the actor when it is
-// known, else the address the attempts come from.
-func denialKey(a auth.Actor) string {
+// denialKey names whose refusals, or failed attempts, count together: the
+// actor when it is known, else the address the attempts come from, with
+// the outcome, so each outcome has a window and a cap of its own.
+func denialKey(r *AuditRecord) string {
+	a, outcome := r.Actor, string(r.Outcome)
 	switch {
 	case a.ID != "":
-		return string(a.Type) + ":" + string(a.ID)
+		return outcome + "|" + string(a.Type) + ":" + string(a.ID)
 	case a.IP != "":
-		return string(a.Type) + "@" + a.IP
+		return outcome + "|" + string(a.Type) + "@" + a.IP
 	}
-	return string(a.Type) + ":" + a.Name
+	return outcome + "|" + string(a.Type) + ":" + a.Name
 }
 
 // denialSig tells refusals apart: the same actor, as far as the record says,
@@ -130,7 +142,7 @@ func denialSignature(r *AuditRecord) denialSig {
 func (d *denials) plan(r *AuditRecord) (on *denialRecord, write *AuditRecord) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	key, sig := denialKey(r.Actor), denialSignature(r)
+	key, sig := denialKey(r), denialSignature(r)
 	a := d.window(key, r.Time)
 	on = a.records[sig]
 	if on == nil && (len(a.records) < d.limits.PerActor || a.overflow == nil) {
@@ -179,6 +191,15 @@ func (d *denials) window(key string, at time.Time) *actorDenials {
 // count on, starting with r.
 func (d *denials) overflowRecord(id store.ID, r *AuditRecord) *AuditRecord {
 	details, _ := json.Marshal(map[string]any{"recordedOneByOne": d.limits.PerActor, "windowSeconds": int64(d.limits.Window / time.Second)})
+	if r.Outcome == OutcomeFailed {
+		return &AuditRecord{
+			ID: id, Time: r.Time, Actor: r.Actor, Action: FailuresAction, Scope: store.ServerScope(), Outcome: OutcomeFailed,
+			Summary:   "Further failed attempts, counted together",
+			Reason:    "The audit log records only so many different failed attempts of one actor at a time one by one; the rest count on this record.",
+			Details:   details,
+			RequestID: r.RequestID,
+		}
+	}
 	return &AuditRecord{
 		ID: id, Time: r.Time, Actor: r.Actor, Action: RefusalsAction, Scope: store.ServerScope(), Outcome: OutcomeDenied,
 		Summary:   "Further refusals, counted together",
@@ -220,7 +241,7 @@ func (d *denials) gone(r *AuditRecord, on *denialRecord) {
 }
 
 func (d *denials) dropLocked(r *AuditRecord, on *denialRecord) {
-	a := d.actors[denialKey(r.Actor)]
+	a := d.actors[denialKey(r)]
 	if a == nil {
 		return
 	}

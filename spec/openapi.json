@@ -557,7 +557,7 @@
             "type": "string"
           },
           "repeats": {
-            "description": "How many more times the same refusal happened within the hour, counted here instead of on records of their own; on a core.refusals record, how many more of the actor's refusals there were beyond the ones recorded one by one",
+            "description": "How many more times the same refusal or failed attempt happened within the hour, counted here instead of on records of their own; on a core.refusals or core.failures record, how many more of the actor's refusals or failed attempts there were beyond the ones recorded one by one",
             "format": "int64",
             "type": "integer"
           },
