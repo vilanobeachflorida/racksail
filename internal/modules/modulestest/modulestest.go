@@ -22,12 +22,14 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -54,8 +56,15 @@ type Env struct {
 	Registry *modules.Registry
 	Manager  *modules.Manager
 	Services *modules.Services
+	// Capabilities has what the modules provide each other, and the fakes
+	// Options.Capabilities named.
+	Capabilities *capabilities.Registry
 	// Admin is a server admin, who makes the changes.
 	Admin *auth.Actor
+
+	mu sync.Mutex
+	// off are the providers of fakes that SetAvailable turned off.
+	off map[string]bool
 }
 
 // Options adjust the panel and the server.
@@ -68,6 +77,11 @@ type Options struct {
 	// Reconcilers builds the reconcilers of those kinds from the services,
 	// once the store and the agent are there; it may fill in services too.
 	Reconcilers func(svc *modules.Services) []reconcile.Reconciler
+	// Capabilities are fakes of what other modules provide, by the id of
+	// the module that would provide them, such as a capabilitiestest.DNS
+	// as dns's. They're available until SetAvailable turns their module
+	// off.
+	Capabilities map[string][]capabilities.Provision
 }
 
 // New builds a panel with the given modules registered, and boots the
@@ -129,6 +143,25 @@ func New(t testing.TB, opts Options, mods ...modules.Module) *Env {
 	}
 	manager := modules.NewManager(reg, modules.ManagerOptions{Facts: facts, Services: svc, Enqueue: runner.Enqueue, Log: log})
 	svc.Modules = manager
+	e := &Env{off: map[string]bool{}}
+	// A module of the test provides while the manager has it on, and a
+	// fake's module until the test turns it off.
+	svc.Capabilities = capabilities.NewRegistry(capabilities.Options{Active: func(id string) bool {
+		if _, ok := reg.Get(id); ok {
+			return manager.State(id).IsOn()
+		}
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		return !e.off[id]
+	}})
+	for id, fakes := range opts.Capabilities {
+		if _, ok := reg.Get(id); ok {
+			t.Fatalf("modulestest: %s is a module of the test, so it provides its own capabilities rather than fakes", id)
+		}
+		if err := svc.Capabilities.Add(id, fakes...); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := runner.Registry.Register(manager.Reconciler()); err != nil {
 		t.Fatal(err)
 	}
@@ -170,11 +203,12 @@ func New(t testing.TB, opts Options, mods ...modules.Module) *Env {
 			}
 		}
 	}
-	e := &Env{
-		Machine: machine, Agent: client, Store: st, Kinds: kinds, Events: bus, Queue: queue, Runner: runner, Pipeline: pipeline,
-		Hooks: hookRunner, Registry: reg, Manager: manager, Services: svc,
-		Admin: &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "admin", Source: auth.SourceUI, Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}},
+	if err := modules.ProvideCapabilities(svc.Capabilities, reg, svc); err != nil {
+		t.Fatal(err)
 	}
+	e.Machine, e.Agent, e.Store, e.Kinds, e.Events, e.Queue, e.Runner, e.Pipeline = machine, client, st, kinds, bus, queue, runner, pipeline
+	e.Hooks, e.Registry, e.Manager, e.Services, e.Capabilities = hookRunner, reg, manager, svc, svc.Capabilities
+	e.Admin = &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "admin", Source: auth.SourceUI, Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}
 	if err := manager.Boot(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -248,6 +282,19 @@ func (e *Env) MustApply(t testing.TB, req changeset.Request) *changeset.ChangeSe
 	}
 	e.Settle(t)
 	return cs
+}
+
+// SetAvailable turns the module behind fakes Options.Capabilities named on
+// or off, so a test sees how its module does while what they provide is
+// unavailable.
+func (e *Env) SetAvailable(t testing.TB, module string, on bool) {
+	t.Helper()
+	if _, ok := e.Registry.Get(module); ok {
+		t.Fatalf("modulestest: %s is a module of the test; turn it on or off instead", module)
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.off[module] = !on
 }
 
 // TurnOn turns a module on, with the modules it needs.

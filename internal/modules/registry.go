@@ -95,8 +95,8 @@ func (r *Registry) IDs() []string {
 }
 
 // Err reports registration problems, dependencies on modules that don't
-// exist, and capabilities modules need that nothing they can count on
-// provides.
+// exist, capabilities modules need that nothing they can count on provides,
+// and contributions of data about other modules' kinds.
 func (r *Registry) Err() error {
 	r.mu.RLock()
 	errs := slices.Clone(r.errs)
@@ -110,6 +110,7 @@ func (r *Registry) Err() error {
 		}
 	}
 	errs = append(errs, capabilityProblems(mods)...)
+	errs = append(errs, backupProblems(mods)...)
 	r.mu.RUnlock()
 	sort.Slice(errs, func(i, j int) bool { return errs[i].Error() < errs[j].Error() })
 	return errors.Join(errs...)

@@ -1,0 +1,226 @@
+package capabilities
+
+import (
+	"context"
+	"net/netip"
+
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// The network module, which is always on, provides three capabilities:
+// the server's addresses, bridges for VMs and containers, and openings in
+// its firewall.
+var (
+	// Addresses is network.addresses: the server's IP addresses with their
+	// roles, and addresses dedicated to an account, a reseller or a site.
+	Addresses = Define[AddressAllocation](Info{
+		Name: "network.addresses", Title: "IP addresses",
+		Description: "Says which of the server's addresses a site or an account is reached at, and dedicates free addresses to accounts, resellers and sites.",
+	})
+	// Bridges is network.bridges: bridges VMs and containers attach to.
+	Bridges = Define[BridgeAllocation](Info{
+		Name: "network.bridges", Title: "Network bridges",
+		Description: "Makes the bridges VMs and containers attach to: on the local network, behind NAT, or isolated.",
+	})
+	// Firewall is network.firewall: openings in the default-deny firewall
+	// for what a resource serves.
+	Firewall = Define[FirewallOpenings](Info{
+		Name: "network.firewall", Title: "Firewall openings",
+		Description: "Opens the firewall for what a resource serves, from everyone or from some networks, and closes it again when the resource goes.",
+	})
+)
+
+// AddressAllocation answers which addresses resources are reached at.
+type AddressAllocation interface {
+	// Addresses lists the server's addresses that match a filter.
+	Addresses(ctx context.Context, rd store.Reader, filter AddressFilter) ([]NetworkAddress, error)
+	// For returns the addresses an owner is reached at: those dedicated to
+	// it, or to the account or reseller it belongs to, and otherwise the
+	// shared ones, IPv4 first.
+	For(ctx context.Context, rd store.Reader, owner Owner) ([]NetworkAddress, error)
+	// Assign returns the changes that dedicate a free address, or the one
+	// asked for, to an owner. Assigning updates the DNS records that name
+	// the address.
+	Assign(ctx context.Context, rd store.Reader, req AddressRequest) (AddressPlan, error)
+	// Release returns the changes that hand back the addresses dedicated
+	// to an owner.
+	Release(ctx context.Context, rd store.Reader, owner store.ID) ([]changeset.Change, error)
+}
+
+// AddressRole is what an address is for.
+type AddressRole string
+
+// Address roles.
+const (
+	// AddressShared addresses serve every site and account without one of
+	// its own.
+	AddressShared AddressRole = "shared"
+	// AddressDedicated addresses belong to one account, reseller or site.
+	AddressDedicated AddressRole = "dedicated"
+	// AddressNameserver addresses answer for the server's nameservers.
+	AddressNameserver AddressRole = "nameserver"
+	// AddressMail addresses send outgoing mail.
+	AddressMail AddressRole = "mail"
+	// AddressReserved addresses aren't given to anything.
+	AddressReserved AddressRole = "reserved"
+)
+
+// NetworkAddress is one of the server's addresses.
+type NetworkAddress struct {
+	ID store.ID `json:"id" doc:"The address's resource"`
+	// IP is the address on the server's interface.
+	IP        netip.Addr `json:"ip" doc:"The address on the server's interface" example:"203.0.113.10"`
+	Prefix    int        `json:"prefix" doc:"The length of its network's prefix"`
+	Interface string     `json:"interface" doc:"The interface it is on"`
+	// Public is the address the world reaches it at when NAT maps a
+	// private one, as on many cloud servers and home networks; DNS
+	// records name it rather than IP.
+	Public netip.Addr  `json:"public,omitzero" doc:"The public address NAT maps it to, when it is private"`
+	Role   AddressRole `json:"role" enum:"shared,dedicated,nameserver,mail,reserved" doc:"What the address is for"`
+	// Owner is the account, reseller or site it is dedicated to.
+	Owner store.ID `json:"owner,omitempty" doc:"What the address is dedicated to"`
+	// ReverseName is the name its PTR record gives.
+	ReverseName string `json:"reverseName,omitempty" doc:"The name its reverse DNS gives"`
+}
+
+// Reached is the address DNS records name: the public one when NAT maps
+// the address, otherwise the address itself.
+func (a NetworkAddress) Reached() netip.Addr {
+	if a.Public.IsValid() {
+		return a.Public
+	}
+	return a.IP
+}
+
+// AddressFilter narrows a list of addresses.
+type AddressFilter struct {
+	// Role keeps addresses with this role; every role when empty.
+	Role AddressRole
+	// Family is 4 or 6; both when zero.
+	Family int
+	// Free keeps addresses nothing is dedicated to.
+	Free bool
+}
+
+// AddressRequest asks for an address.
+type AddressRequest struct {
+	Owner Owner
+	// Family is 4 or 6; Address, when set, is the address to dedicate.
+	Family  int
+	Address netip.Addr
+	// Role is dedicated, or mail for an account's own outgoing address.
+	Role AddressRole
+}
+
+// AddressPlan is what Assign answers.
+type AddressPlan struct {
+	Changes   []changeset.Change
+	Addresses []NetworkAddress
+}
+
+// BridgeAllocation makes the bridges VMs and containers attach to.
+type BridgeAllocation interface {
+	// Bridges lists the server's bridges.
+	Bridges(ctx context.Context, rd store.Reader) ([]NetworkBridge, error)
+	// Ensure returns the bridge an owner attaches to, with the changes
+	// that make it, or that add the owner to an existing bridge of the mode
+	// asked for: bridges are shared, and one stays while anything uses it.
+	Ensure(ctx context.Context, rd store.Reader, req BridgeRequest) (BridgePlan, error)
+	// Release returns the changes that take an owner off its bridges, and
+	// remove the bridges nothing else uses.
+	Release(ctx context.Context, rd store.Reader, owner store.ID) ([]changeset.Change, error)
+}
+
+// BridgeMode is how a bridge reaches the network.
+type BridgeMode string
+
+// Bridge modes.
+const (
+	// BridgeLAN bridges an uplink, so what attaches gets an address on the
+	// local network.
+	BridgeLAN BridgeMode = "lan"
+	// BridgeNAT gives what attaches private addresses behind the server's.
+	BridgeNAT BridgeMode = "nat"
+	// BridgeIsolated reaches nothing beyond what attaches to it.
+	BridgeIsolated BridgeMode = "isolated"
+)
+
+// NetworkBridge is a bridge on the server.
+type NetworkBridge struct {
+	ID store.ID `json:"id" doc:"The bridge's resource"`
+	// Name is the interface's name on the server, which VMs and containers
+	// attach to.
+	Name string     `json:"name" doc:"The bridge's interface" example:"rsbr0"`
+	Mode BridgeMode `json:"mode" enum:"lan,nat,isolated" doc:"How the bridge reaches the network"`
+	// Uplink is the interface a lan bridge bridges.
+	Uplink string `json:"uplink,omitempty" doc:"The interface a LAN bridge bridges"`
+	// Subnets are a nat or isolated bridge's, which it hands out by DHCP.
+	Subnets []netip.Prefix `json:"subnets,omitempty" doc:"The networks a NAT or isolated bridge hands out addresses in"`
+	// Users are the resources attached to it.
+	Users []store.ID `json:"users,omitempty" doc:"The resources attached to it"`
+}
+
+// BridgeRequest asks for a bridge.
+type BridgeRequest struct {
+	Owner Owner
+	Mode  BridgeMode
+	// Uplink picks the interface of a lan bridge; the default route's when
+	// empty.
+	Uplink string
+	// IPv6 asks for a nat or isolated bridge that also hands out IPv6
+	// addresses.
+	IPv6 bool
+}
+
+// BridgePlan is what Ensure answers.
+type BridgePlan struct {
+	Changes []changeset.Change
+	Bridge  NetworkBridge
+}
+
+// FirewallOpenings opens the firewall for what resources serve. The ports
+// a module's manifest lists are opened while it is active without asking.
+type FirewallOpenings interface {
+	// Open returns the changes that make an owner's openings the ones
+	// asked for, replacing those it asked for before. Asking for none
+	// closes them all.
+	Open(ctx context.Context, rd store.Reader, req OpeningsRequest) ([]changeset.Change, error)
+	// Close returns the changes that close every opening of an owner.
+	Close(ctx context.Context, rd store.Reader, owner store.ID) ([]changeset.Change, error)
+	// Openings lists an owner's openings.
+	Openings(ctx context.Context, rd store.Reader, owner store.ID) ([]FirewallOpening, error)
+}
+
+// FirewallOpening lets traffic to a port in.
+type FirewallOpening struct {
+	// Name tells the owner's openings apart, such as "smtp".
+	Name string `json:"name" doc:"What the owner calls the opening" example:"smtp"`
+	// Protocol is tcp or udp; Port, with ToPort for a range, is where
+	// traffic goes.
+	Protocol string `json:"protocol" enum:"tcp,udp" doc:"tcp or udp"`
+	Port     uint16 `json:"port" doc:"The port traffic is let in to" example:"25"`
+	ToPort   uint16 `json:"toPort,omitempty" doc:"The last port of a range that starts at port"`
+	// From lets in only these networks; everyone when empty.
+	From []netip.Prefix `json:"from,omitempty" doc:"The networks let in; everyone when left out"`
+	// To narrows it to some of the server's addresses, such as a site's
+	// dedicated one; all of them when empty.
+	To []netip.Addr `json:"to,omitempty" doc:"The server's addresses it applies to; all of them when left out"`
+	// Forward sends what arrives on to an address behind the server, such
+	// as a VM on a nat bridge, instead of to the server itself.
+	Forward *PortForward `json:"forward,omitempty" doc:"Where what arrives is sent on to, when it isn't for the server itself"`
+	// Description says what the opening is for, in the firewall's screens.
+	Description string `json:"description" doc:"What the opening is for" example:"Mail from other servers"`
+}
+
+// PortForward sends traffic on to an address behind the server.
+type PortForward struct {
+	Address netip.Addr `json:"address" doc:"The address traffic is sent on to" example:"10.64.0.12"`
+	Port    uint16     `json:"port,omitempty" doc:"The port it is sent to; the same port when left out"`
+}
+
+// OpeningsRequest asks for an owner's openings.
+type OpeningsRequest struct {
+	Owner    Owner
+	Openings []FirewallOpening
+}

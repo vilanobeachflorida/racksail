@@ -13,6 +13,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -95,7 +96,7 @@ func buildRootCommand(withAPICommands bool) *cobra.Command {
 // modules. A binary with such problems refuses to run.
 func checkRegistries() error {
 	return errors.Join(i18n.Err(), agent.Err(), store.Err(), events.Err(), jobs.Err(), notify.Err(), auth.Err(), api.ExtensionErr(),
-		modules.Default().Err())
+		capabilities.Err(), modules.Default().Err())
 }
 
 // newLogger builds the logger for a role from its configuration.

@@ -79,7 +79,7 @@ func skeleton(m modules.Module) bool {
 	case modules.KindProvider, modules.ReconcilerProvider, modules.APIProvider, modules.HookProvider,
 		modules.EventProvider, modules.MigrationProvider, modules.RecipeProvider, modules.BackupProvider,
 		modules.HealthProvider, modules.OwnershipProvider, modules.AccountProvider, modules.HintProvider,
-		modules.InboxProvider, modules.TransitionPlanner, modules.Starter, modules.Stopper:
+		modules.InboxProvider, modules.CapabilityProvider, modules.TransitionPlanner, modules.Starter, modules.Stopper:
 		return false
 	}
 	return true

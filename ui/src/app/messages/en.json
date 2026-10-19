@@ -430,6 +430,8 @@
   "error.auth.username_taken": "{value} is taken. Choose another username.",
   "error.auth.weak_password": "Choose a stronger password: {reason}.",
   "error.auth.wrong_password": "Your current password isn't right.",
+  "error.capabilities.not_provided": "Nothing on this server provides {capability}.",
+  "error.capabilities.unavailable": "{capability} comes from {module}, which is off. Turn on {module} to use it.",
   "error.changeset.action_not_repeated": "{title} stopped while running {action}, which a retry doesn't run a second time. Run {action} again instead.",
   "error.changeset.applying": "{title} is already being applied.",
   "error.changeset.bad_contribution": "{source} added a change hooks can't add: {reason}.",
