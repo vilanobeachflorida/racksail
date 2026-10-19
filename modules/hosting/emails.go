@@ -347,7 +347,13 @@ func (m *Module) addresseeOf(ctx context.Context, rd store.Reader, sub *store.Ob
 // own words for it when it has some, the server's when the seller is a
 // reseller without any, and Racksail's otherwise.
 func (m *Module) render(ctx context.Context, rd store.Reader, c *addressee, template string, vars map[string]any) (emailText, error) {
-	params := map[string]any{"name": c.name, "account": c.account.Spec.Name, "brand": c.brand, "support": c.support, "panelUrl": c.panelURL}
+	panel := c.panelURL
+	if panel == "" {
+		// A panel without a name people can reach is still where they sign
+		// in; the email says so in words rather than leave a gap.
+		panel = words(c.locale, "hosting.email.panel.unknown", map[string]any{"brand": c.brand})
+	}
+	params := map[string]any{"name": c.name, "account": c.account.Spec.Name, "brand": c.brand, "support": c.support, "panelUrl": panel}
 	for k, v := range vars {
 		params[k] = v
 	}

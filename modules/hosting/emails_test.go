@@ -33,6 +33,14 @@ func TestEmailWords(t *testing.T) {
 		!strings.HasSuffix(text.Body, "Racksail") {
 		t.Errorf("Racksail's words = %+v, %v", text, err)
 	}
+	// A panel without a name people reach is named in words.
+	if !strings.Contains(text.Body, "Sign in at the Racksail control panel to set up") {
+		t.Errorf("the welcome email without the panel's address says:\n%s", text.Body)
+	}
+	c.panelURL = "https://panel.example.com/"
+	if text, _ := e.m.render(ctx, e.Store, c, TemplateWelcome, vars); !strings.Contains(text.Body, "Sign in at https://panel.example.com/ to set up") {
+		t.Errorf("the welcome email with the panel's address says:\n%s", text.Body)
+	}
 
 	write := func(spec EmailTemplateSpec) error {
 		_, err := e.Submit(t, changeset.Request{Title: "Reword an email", Changes: []changeset.Change{{

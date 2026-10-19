@@ -5,6 +5,7 @@
   "hosting.email.message.subject": "{subject}",
   "hosting.email.notice.body": "{body}",
   "hosting.email.notice.subject": "{subject}",
+  "hosting.email.panel.unknown": "the {brand} control panel",
   "hosting.email.reinstated.body": "Your account {account} is active again, with its sites, mail and files as they were. You can sign in at {panelUrl}.",
   "hosting.email.reinstated.subject": "Your account {account} is back",
   "hosting.email.signature": "{brand}",
