@@ -1,0 +1,77 @@
+{
+  "spec": {
+    "name": "plex-media-server",
+    "description": "Plex organizes video, music and photos from personal media libraries. Stream them anywhere.",
+    "image": "plexinc/pms-docker",
+    "env": {
+      "TZ": "Europe/Lisbon",
+      "VERSION": "docker"
+    },
+    "secretEnvNames": [
+      "PLEX_CLAIM"
+    ],
+    "ports": [
+      {
+        "name": "web",
+        "container": 32400,
+        "host": 32400,
+        "protocol": "tcp"
+      },
+      {
+        "name": "dlna",
+        "container": 1900,
+        "host": 1900,
+        "protocol": "udp"
+      }
+    ],
+    "volumes": [
+      {
+        "type": "data",
+        "name": "config",
+        "path": "/config"
+      },
+      {
+        "type": "host",
+        "path": "/data",
+        "source": "/mnt/user/media",
+        "readOnly": true
+      },
+      {
+        "type": "host",
+        "path": "/transcode",
+        "source": "/tmp"
+      }
+    ],
+    "network": {
+      "mode": "bridge"
+    },
+    "resources": {
+      "cpus": 2,
+      "memoryMB": 4096
+    },
+    "restart": "unless-stopped",
+    "web": {
+      "port": 32400,
+      "path": "/web",
+      "scheme": "http"
+    },
+    "gpu": true,
+    "capAdd": [
+      "NET_ADMIN"
+    ],
+    "containerLabels": {
+      "com.example.app": "plex"
+    },
+    "updates": {
+      "policy": "notify"
+    },
+    "source": "Unraid template Plex-Media-Server"
+  },
+  "secrets": {
+    "PLEX_CLAIM": "claim-123"
+  },
+  "warnings": [
+    "/data mounts /mnt/user/media, a place on the Unraid server; map it to a share or a directory of this server",
+    "/transcode mounts /tmp, a place on the Unraid server; map it to a share or a directory of this server"
+  ]
+}

@@ -300,7 +300,11 @@ func appContainer(id store.ID, s AppSpec, e system.EngineRef, network string, se
 		c.Network = network
 		c.Networks = []system.NetworkAttachment{{Network: network, Aliases: s.Network.Aliases, IPv4: s.Network.IPv4, IPv6: s.Network.IPv6}}
 		for _, p := range s.Ports {
-			c.Ports = append(c.Ports, system.PortBinding{HostIP: p.Address, HostPort: p.Host, ContainerPort: p.Container, Protocol: p.Protocol})
+			protocol := p.Protocol
+			if protocol == "" {
+				protocol = "tcp"
+			}
+			c.Ports = append(c.Ports, system.PortBinding{HostIP: p.Address, HostPort: p.Host, ContainerPort: p.Container, Protocol: protocol})
 		}
 		if w := s.Web; w != nil && w.LocalPort != 0 {
 			c.Ports = append(c.Ports, system.PortBinding{HostIP: "127.0.0.1", HostPort: w.LocalPort, ContainerPort: w.Port, Protocol: "tcp"})

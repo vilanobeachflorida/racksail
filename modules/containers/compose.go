@@ -588,8 +588,19 @@ func parseService(name string, raw map[string]any, volumes map[string]composeVol
 			}
 		case "tmpfs":
 			for _, t := range stringList(v) {
-				target, _, _ := strings.Cut(t, ":")
-				s.Mounts = append(s.Mounts, ComposeMount{Type: MountTmpfs, Target: path.Clean(target)})
+				target, opts, _ := strings.Cut(t, ":")
+				m := ComposeMount{Type: MountTmpfs, Target: path.Clean(target)}
+				// Of the mount options, only the size matters to a tmpfs here.
+				for _, o := range strings.Split(opts, ",") {
+					if size, ok := strings.CutPrefix(strings.TrimSpace(o), "size="); ok {
+						n, err := byteSize(size)
+						if err != nil {
+							return s, false, composeErr("the tmpfs %s of %s has the size %q", target, name, size)
+						}
+						m.Size = n
+					}
+				}
+				s.Mounts = append(s.Mounts, m)
 			}
 		case "network_mode":
 			mode, _ := v.(string)
