@@ -198,6 +198,52 @@ func TestPreferencesRetriesAndJudgement(t *testing.T) {
 	}
 }
 
+// undescribed lists the properties of a JSON Schema, nested ones included,
+// that have no description.
+func undescribed(path string, schema map[string]any) []string {
+	var out []string
+	props, _ := schema["properties"].(map[string]any)
+	for name, p := range props {
+		prop, _ := p.(map[string]any)
+		if d, _ := prop["description"].(string); strings.TrimSpace(d) == "" {
+			out = append(out, path+"."+name)
+		}
+		out = append(out, undescribed(path+"."+name, prop)...)
+	}
+	if items, ok := schema["items"].(map[string]any); ok {
+		out = append(out, undescribed(path+"[]", items)...)
+	}
+	return out
+}
+
+// Every field of every channel type's settings is described, as the
+// channel form, the CLI's help and the assistant's tools are made of the
+// descriptions the types are served with.
+func TestChannelTypesDescribeEveryField(t *testing.T) {
+	admin := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Source: auth.SourceUI, Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}
+	h, _ := server(t, admin)
+	code, body := do(t, h, http.MethodGet, "/api/v1/notifications/types", nil)
+	var out struct {
+		Types []struct {
+			Name   string         `json:"name"`
+			Schema map[string]any `json:"schema"`
+		} `json:"types"`
+	}
+	if err := json.Unmarshal(body, &out); code != http.StatusOK || err != nil || len(out.Types) < 7 {
+		t.Fatalf("types = %d %s", code, body)
+	}
+	var missing []string
+	for _, ct := range out.Types {
+		missing = append(missing, undescribed(ct.Name, ct.Schema)...)
+	}
+	if len(missing) > 0 {
+		t.Errorf("settings without a description; give each a doc tag: %s", strings.Join(missing, ", "))
+	}
+	if got := undescribed("probe", map[string]any{"properties": map[string]any{"a": map[string]any{"type": "string"}}}); len(got) != 1 {
+		t.Errorf("the check finds %v in a schema with one undescribed field", got)
+	}
+}
+
 func TestChannelTypes(t *testing.T) {
 	admin := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Source: auth.SourceUI, Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}
 	h, _ := server(t, admin)
