@@ -41,10 +41,10 @@ func TestParseImageRef(t *testing.T) {
 func jellyfinSpec() ContainerSpec {
 	return ContainerSpec{
 		Name: "jellyfin", Image: "docker.io/jellyfin/jellyfin:10.10",
-		Env:    []string{"TZ=UTC"},
-		Labels: map[string]string{LabelOwner: "app_01jq0000000000000000000001"},
-		Ports:  []PortBinding{{HostPort: 8096, ContainerPort: 8096, Protocol: "tcp"}},
-		Mounts: []ContainerMount{{Type: "bind", Source: "/srv/racksail/apps/jellyfin/config", Target: "/config"}},
+		Env:     []string{"TZ=UTC"},
+		Labels:  map[string]string{LabelOwner: "app_01jq0000000000000000000001"},
+		Ports:   []PortBinding{{HostPort: 8096, ContainerPort: 8096, Protocol: "tcp"}},
+		Mounts:  []ContainerMount{{Type: "bind", Source: "/srv/racksail/apps/jellyfin/config", Target: "/config"}},
 		Network: "racksail", Networks: []NetworkAttachment{{Network: "racksail", Aliases: []string{"films"}}},
 		Devices: []string{"/dev/dri"}, Restart: "unless-stopped",
 		Health: &HealthCheck{Test: []string{"CMD-SHELL", "curl -f localhost:8096"}, Interval: 30 * time.Second},

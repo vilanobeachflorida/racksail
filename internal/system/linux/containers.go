@@ -202,7 +202,7 @@ func (c *containers) EnableRootless(ctx context.Context, s system.RootlessSetup)
 	if err := ref.Validate(); err != nil {
 		return false, err
 	}
-	if s.UID == 0 || !strings.HasPrefix(s.Slice, system.AccountSlice("")) || !strings.HasSuffix(s.Slice, ".slice") {
+	if s.UID == 0 || s.Slice != system.AccountSlice(s.User) {
 		return false, fmt.Errorf("rootless Podman of %s needs its user ID and its account's slice: %w", s.User, system.ErrInvalid)
 	}
 	f := &files{c.h}
