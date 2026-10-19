@@ -172,6 +172,14 @@ func (m *Module) siteNeeds(ctx context.Context, c *hooks.Context) error {
 		if err := json.Unmarshal(rc.After, &spec); err != nil {
 			return err
 		}
+		if follow, ok := followNewRelease(ctx, rd, rc, spec); ok {
+			after, err := json.Marshal(follow)
+			if err != nil {
+				return err
+			}
+			c.ChangeSet.Changes[i].After = after
+			spec = follow
+		}
 		records, err := m.siteRecords(ctx, rd, rc, spec)
 		if err != nil {
 			return err
@@ -179,6 +187,29 @@ func (m *Module) siteNeeds(ctx context.Context, c *hooks.Context) error {
 		changes = append(changes, records...)
 	}
 	return capabilities.Contribute(c.ChangeSet, changes)
+}
+
+// followNewRelease lets go of the release a site is held at when its
+// settings name a release of its app it never had, such as an upgrade from
+// the catalog: the site deploys the new release rather than stay on an old
+// one a rollback or a deploy left it at. A release it had before, as
+// undoing an upgrade names, leaves it where the change puts it.
+func followNewRelease(ctx context.Context, rd store.Reader, rc changeset.ResourceChange, after SiteSpec) (SiteSpec, bool) {
+	if rc.Op != changeset.OpUpdate || after.Source.Type != SourceArchive || after.Source.Archive == nil || after.Release == "" {
+		return after, false
+	}
+	var before SiteSpec
+	if err := json.Unmarshal(rc.Before, &before); err != nil {
+		return after, false
+	}
+	if before.Source.Archive != nil && before.Source.Archive.SHA256 == after.Source.Archive.SHA256 {
+		return after, false
+	}
+	if cur, err := Site.Get(ctx, rd, rc.ID); err == nil && releaseOf(cur.Status.Releases, after.Source.Archive.SHA256) != "" {
+		return after, false
+	}
+	after.Release = ""
+	return after, true
 }
 
 // siteGone takes away what deleted sites had: their previews, their

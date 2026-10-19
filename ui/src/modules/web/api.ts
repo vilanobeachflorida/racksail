@@ -207,7 +207,8 @@ export function mainDomain(spec: SiteSpec): string | undefined {
 
 /** Whether a site is deployed rather than edited in place. */
 export function deploys(spec: SiteSpec): boolean {
-  return spec.source?.type === "git" || spec.source?.type === "upload";
+  const type = spec.source?.type;
+  return type === "git" || type === "upload" || type === "archive";
 }
 
 /** The newest release first, as the status lists them. */

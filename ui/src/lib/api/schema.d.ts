@@ -10951,6 +10951,30 @@ export interface components {
              */
             tasks: number;
         };
+        WebArchiveSource: {
+            /**
+             * @description The archive's format; worked out from the address when left out
+             * @enum {string}
+             */
+            format?: "" | "zip" | "tar.gz" | "tar.zst" | "tar";
+            /** @description Its SHA-256 checksum, which the download must match */
+            sha256: string;
+            /**
+             * Format: int64
+             * @description Its size in bytes, which the download must match
+             */
+            size: number;
+            /**
+             * Format: int64
+             * @description How many leading folders of the archive's paths to drop, as for an archive with everything in one folder
+             */
+            strip?: number;
+            /**
+             * @description Where the release is, over HTTPS
+             * @example https://wordpress.org/wordpress-6.8.3.zip
+             */
+            url: string;
+        };
         WebBotRules: {
             /**
              * @description AI crawlers, which collect pages for training and answering questions
@@ -12389,6 +12413,8 @@ export interface components {
             waf?: "off" | "detect" | "block";
         };
         WebSiteSource: {
+            /** @description An app's release, checked against its pinned checksum: what an archive site deploys, or what a site edited in place starts from */
+            archive?: components["schemas"]["WebArchiveSource"];
             /** @description The repository of a site deployed from Git */
             git?: components["schemas"]["WebGitSource"];
             /**
@@ -12397,10 +12423,10 @@ export interface components {
              */
             keep?: number;
             /**
-             * @description git deploys from a repository, upload from zip files, direct keeps one copy edited in place; direct when left out
+             * @description git deploys from a repository, upload from zip files, archive from an app's release, direct keeps one copy edited in place; direct when left out
              * @enum {string}
              */
-            type?: "git" | "upload" | "direct";
+            type?: "git" | "upload" | "archive" | "direct";
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         WebSiteSpec: {
@@ -12492,6 +12518,8 @@ export interface components {
             www?: "apex" | "www" | "both" | "off";
         };
         WebSiteStatus: {
+            /** @description The checksum of the app's release the site last deployed by itself, or tried to */
+            attempted?: string;
             /** @description Whether a staging site has been filled from its production site */
             cloned?: boolean;
             /** @description The error code that translates the message, when it has one */
@@ -12515,6 +12543,8 @@ export interface components {
             entryPoints?: {
                 [key: string]: string;
             };
+            /** @description Whether a site edited in place was filled from its app's release */
+            filled?: boolean;
             /** @description The framework preset the site's settings come from */
             framework?: string;
             /** @description The names the edge serves the site at */

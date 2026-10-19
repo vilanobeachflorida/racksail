@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -224,12 +226,26 @@ func validateSite(ctx context.Context, obj, old *store.Object[SiteSpec, SiteStat
 		if _, err := cleanRelative(s.Source.Git.Path); err != nil {
 			bad("source.git.path", "%v", err)
 		}
-	case SourceUpload, SourceDirect:
+		if s.Source.Archive != nil {
+			bad("source.archive", "a site deployed from Git takes its files from the repository")
+		}
+	case SourceUpload, SourceArchive, SourceDirect:
 		if s.Source.Git.URL != "" {
 			bad("source.git", "only sites deployed from Git have a repository")
 		}
+		switch {
+		case s.Source.Type == SourceUpload && s.Source.Archive != nil:
+			bad("source.archive", "a site deployed from uploads takes its files from them")
+		case s.Source.Type == SourceArchive && s.Source.Archive == nil:
+			bad("source.archive", "name the app's release to deploy")
+		}
 	default:
-		bad("source.type", "use git, upload or direct")
+		bad("source.type", "use git, upload, archive or direct")
+	}
+	if a := s.Source.Archive; a != nil {
+		if err := a.check(); err != nil {
+			bad("source.archive", "%v", err)
+		}
 	}
 	if s.Source.Type == SourceDirect && s.Release != "" {
 		bad("release", "a site edited in place has no releases")
@@ -348,6 +364,67 @@ func validateSite(ctx context.Context, obj, old *store.Object[SiteSpec, SiteStat
 		return i18n.Invalid(fields...)
 	}
 	return checkWWWNames(ctx, obj)
+}
+
+// maxArchive bounds an app's release.
+const maxArchive = 2 << 30
+
+var sha256Hex = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// archiveFormat is a release's format, as given or from its address.
+func (a ArchiveSource) archiveFormat() string {
+	if a.Format != "" {
+		return a.Format
+	}
+	u, err := url.Parse(a.URL)
+	if err != nil {
+		return ""
+	}
+	p := strings.ToLower(u.Path)
+	switch {
+	case strings.HasSuffix(p, ".zip"):
+		return "zip"
+	case strings.HasSuffix(p, ".tar.gz"), strings.HasSuffix(p, ".tgz"):
+		return "tar.gz"
+	case strings.HasSuffix(p, ".tar.zst"), strings.HasSuffix(p, ".tzst"):
+		return "tar.zst"
+	case strings.HasSuffix(p, ".tar"):
+		return "tar"
+	}
+	return ""
+}
+
+// check checks a release before anything is downloaded. The server fetches
+// it, so its address must name a public host by name: never an address or
+// a name that only means something on this machine or its network.
+func (a ArchiveSource) check() error {
+	u, err := url.Parse(a.URL)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || strings.ContainsAny(a.URL, " \t\r\n") {
+		return fmt.Errorf("use an https:// address without a username or spaces")
+	}
+	host := strings.ToLower(u.Hostname())
+	switch {
+	case net.ParseIP(host) != nil:
+		return fmt.Errorf("name the release's host rather than its address")
+	case !strings.Contains(host, "."), host == "localhost", strings.HasSuffix(host, ".localhost"),
+		strings.HasSuffix(host, ".local"), strings.HasSuffix(host, ".internal"), strings.HasSuffix(host, ".lan"):
+		return fmt.Errorf("%s isn't a public host", host)
+	}
+	if !sha256Hex.MatchString(a.SHA256) {
+		return fmt.Errorf("give the release's SHA-256 checksum, 64 hexadecimal digits")
+	}
+	if a.Size < 1 || a.Size > maxArchive {
+		return fmt.Errorf("give the release's size in bytes, at most 2 GiB")
+	}
+	switch a.archiveFormat() {
+	case "zip", "tar.gz", "tar.zst", "tar":
+	default:
+		return fmt.Errorf("say the release's format: zip, tar.gz, tar.zst or tar")
+	}
+	if a.Strip < 0 || a.Strip > 5 {
+		return fmt.Errorf("drop at most 5 leading folders")
+	}
+	return nil
 }
 
 // checkWWWNames makes sure the www names a site serves or redirects aren't

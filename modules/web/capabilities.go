@@ -203,7 +203,7 @@ func (usageReporter) Usage(ctx context.Context, rd store.Reader, acct store.ID) 
 
 // siteExclude is what of a site's directory isn't worth keeping: what is
 // rebuilt or fetched again.
-var siteExclude = []string{"tmp", ".home", ".racksail/repo", ".racksail/uploads", "previews", "releases/*.checkout"}
+var siteExclude = []string{"tmp", ".home", ".racksail/repo", ".racksail/uploads", ".racksail/downloads", "previews", "releases/*.checkout"}
 
 // backups say what data belongs to sites: their directory, but what is
 // fetched or built again.

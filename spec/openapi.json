@@ -13395,6 +13395,56 @@
         ],
         "type": "object"
       },
+      "WebArchiveSource": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "description": "The archive's format; worked out from the address when left out",
+            "enum": [
+              "",
+              "zip",
+              "tar.gz",
+              "tar.zst",
+              "tar"
+            ],
+            "type": "string"
+          },
+          "sha256": {
+            "description": "Its SHA-256 checksum, which the download must match",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "size": {
+            "description": "Its size in bytes, which the download must match",
+            "format": "int64",
+            "maximum": 2147483648,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "strip": {
+            "description": "How many leading folders of the archive's paths to drop, as for an archive with everything in one folder",
+            "format": "int64",
+            "maximum": 5,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "url": {
+            "description": "Where the release is, over HTTPS",
+            "examples": [
+              "https://wordpress.org/wordpress-6.8.3.zip"
+            ],
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "sha256",
+          "size"
+        ],
+        "type": "object"
+      },
       "WebBotRules": {
         "additionalProperties": false,
         "properties": {
@@ -16603,6 +16653,10 @@
       "WebSiteSource": {
         "additionalProperties": false,
         "properties": {
+          "archive": {
+            "$ref": "#/components/schemas/WebArchiveSource",
+            "description": "An app's release, checked against its pinned checksum: what an archive site deploys, or what a site edited in place starts from"
+          },
           "git": {
             "$ref": "#/components/schemas/WebGitSource",
             "description": "The repository of a site deployed from Git"
@@ -16615,10 +16669,11 @@
             "type": "integer"
           },
           "type": {
-            "description": "git deploys from a repository, upload from zip files, direct keeps one copy edited in place; direct when left out",
+            "description": "git deploys from a repository, upload from zip files, archive from an app's release, direct keeps one copy edited in place; direct when left out",
             "enum": [
               "git",
               "upload",
+              "archive",
               "direct"
             ],
             "type": "string"
@@ -16837,6 +16892,10 @@
       "WebSiteStatus": {
         "additionalProperties": false,
         "properties": {
+          "attempted": {
+            "description": "The checksum of the app's release the site last deployed by itself, or tried to",
+            "type": "string"
+          },
           "cloned": {
             "description": "Whether a staging site has been filled from its production site",
             "type": "boolean"
@@ -16888,6 +16947,10 @@
             },
             "description": "What the live release's files offer to start, such as a WSGI module",
             "type": "object"
+          },
+          "filled": {
+            "description": "Whether a site edited in place was filled from its app's release",
+            "type": "boolean"
           },
           "framework": {
             "description": "The framework preset the site's settings come from",

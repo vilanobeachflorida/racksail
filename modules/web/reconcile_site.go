@@ -282,6 +282,26 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 	if c.Source != SourceDirect && c.Release != "" {
 		steps = append(steps, SwitchRelease.Titled("Make release "+c.Release+" live", SwitchInput{Site: site, Release: c.Release, IfReady: true}))
 	}
+	if a := obj.Spec.Source.Archive; a != nil {
+		switch {
+		case c.Source == SourceDirect && !obj.Status.Filled:
+			steps = append(steps, FetchRelease.Titled("Fill the site's files from "+path.Base(a.URL), FetchReleaseInput{
+				Site: site, Archive: *a, Dest: "files", OnlyIfEmpty: true,
+			}))
+		case c.Source == SourceArchive && obj.Spec.Release == "":
+			// The site runs its app's release: the newest release built
+			// from it, or a new one when there is none.
+			if built := releaseOf(obj.Status.Releases, a.SHA256); built != "" {
+				steps = append(steps, SwitchRelease.Titled("Make release "+built+" live", SwitchInput{Site: site, Release: built, IfReady: true}))
+			} else if obj.Status.Attempted != a.SHA256 {
+				deploy, _, err := r.deploySteps(ctx, obj, req, c, DeployInput{}, false)
+				if err != nil {
+					return reconcile.Plan{}, err
+				}
+				steps = append(steps, deploy...)
+			}
+		}
+	}
 	var container *ContainerUnitInput
 	if c.Stack == StackContainer && !c.Suspended {
 		// The container's own unit takes the place of the sandboxed one
@@ -326,6 +346,37 @@ func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (recon
 	steps = append(steps, r.observeSteps(obj, c, site)...)
 	effects := append(routeEffects(out.Routes), hookEffects...)
 	return reconcile.Plan{Steps: steps, Effects: effects}, nil
+}
+
+// releaseOf is the newest complete release built from an app's release,
+// by its checksum, or "".
+func releaseOf(releases []Release, sha string) string {
+	best := ""
+	for _, r := range releases {
+		if r.Ready && r.Source == "archive" && r.Ref == sha && releaseNumber(r.ID) > releaseNumber(best) {
+			best = r.ID
+		}
+	}
+	return best
+}
+
+// fetched records what the plan's releases of an app did: a site edited in
+// place is filled once, and a release tried isn't tried again by itself.
+func fetched(st *SiteStatus, steps []agent.Step, runErr error) {
+	for _, step := range steps {
+		if step.Op != FetchRelease.Name() {
+			continue
+		}
+		var in FetchReleaseInput
+		if b, err := json.Marshal(step.Input); err != nil || json.Unmarshal(b, &in) != nil {
+			continue
+		}
+		if in.Dest == "files" {
+			st.Filled = st.Filled || runErr == nil
+		} else {
+			st.Attempted = in.Archive.SHA256
+		}
+	}
 }
 
 // observeSteps read what Apply records in the status.
@@ -521,6 +572,7 @@ func (r *siteReconciler) Apply(ctx context.Context, req reconcile.Request, plan 
 		return st, err
 	}
 	wasDown := obj.Status.Unreachable
+	fetched(&st, plan.Steps, runErr)
 	var down *SiteDown
 	if runErr == nil {
 		down = r.observe(&st, results, now)

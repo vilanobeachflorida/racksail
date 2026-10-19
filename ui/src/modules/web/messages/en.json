@@ -182,6 +182,12 @@
   "web.deploys.secretShown": "Copy the secret now: it isn't shown again.",
   "web.deploys.done": "Done",
   "web.deploys.cancel": "Cancel",
+  "web.deploys.app": "App release",
+  "web.deploys.appHelp": "The site deploys this release of its app, checked against its checksum, and deploys again whenever its settings name a release it hasn't had.",
+  "web.deploys.appFile": "Release",
+  "web.deploys.appSize": "Size",
+  "web.deploys.appChecksum": "SHA-256",
+  "web.deploys.held": "The site is held at {release}. Deploy to build the app's release again and make it live.",
 
   "web.previews.title": "Previews",
   "web.previews.help": "Every branch pushed gets an address of its own. A preview goes when its branch is deleted, or after {days, plural, one {# day} other {# days}} without a push.",

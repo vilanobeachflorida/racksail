@@ -125,6 +125,10 @@ type SourceType string
 const (
 	SourceGit    SourceType = "git"
 	SourceUpload SourceType = "upload"
+	// SourceArchive deploys an app's release, such as WordPress's zip, as
+	// apps from the catalog install: it deploys again whenever the release
+	// it names changes.
+	SourceArchive SourceType = "archive"
 	// SourceDirect keeps one copy of the files that people edit in place,
 	// over SFTP or the file manager, with no releases.
 	SourceDirect SourceType = "direct"
@@ -132,10 +136,26 @@ const (
 
 // SiteSource is where a site's files come from.
 type SiteSource struct {
-	Type SourceType `json:"type,omitempty" enum:"git,upload,direct" doc:"git deploys from a repository, upload from zip files, direct keeps one copy edited in place; direct when left out"`
+	Type SourceType `json:"type,omitempty" enum:"git,upload,archive,direct" doc:"git deploys from a repository, upload from zip files, archive from an app's release, direct keeps one copy edited in place; direct when left out"`
 	Git  GitSource  `json:"git,omitzero" doc:"The repository of a site deployed from Git"`
+	// Archive is the app's release an archive site deploys, and the one a
+	// site edited in place starts from.
+	Archive *ArchiveSource `json:"archive,omitempty" doc:"An app's release, checked against its pinned checksum: what an archive site deploys, or what a site edited in place starts from"`
 	// Keep is how many releases are kept for rolling back.
 	Keep int `json:"keep,omitempty" minimum:"0" maximum:"50" doc:"How many releases are kept to roll back to; 5 when left out"`
+}
+
+// ArchiveSource is an app's release, pinned by its checksum.
+type ArchiveSource struct {
+	URL    string `json:"url" minLength:"1" maxLength:"2048" doc:"Where the release is, over HTTPS" example:"https://wordpress.org/wordpress-6.8.3.zip"`
+	SHA256 string `json:"sha256" pattern:"^[0-9a-f]{64}$" doc:"Its SHA-256 checksum, which the download must match"`
+	Size   int64  `json:"size" minimum:"1" maximum:"2147483648" doc:"Its size in bytes, which the download must match"`
+	// Format is zip, tar.gz, tar.zst or tar; the address's ending says
+	// when it is left out.
+	Format string `json:"format,omitempty" enum:",zip,tar.gz,tar.zst,tar" doc:"The archive's format; worked out from the address when left out"`
+	// Strip drops leading directories, as WordPress's zip keeps its files
+	// in wordpress/.
+	Strip int `json:"strip,omitempty" minimum:"0" maximum:"5" doc:"How many leading folders of the archive's paths to drop, as for an archive with everything in one folder"`
 }
 
 // GitSource is a repository a site deploys from.
@@ -413,6 +433,12 @@ type SiteStatus struct {
 	Database  *DatabaseSummary `json:"database,omitempty" doc:"The database the site uses"`
 	// Suspended mirrors the spec once the site is offline.
 	Suspended bool `json:"suspended,omitempty" doc:"Whether the site is offline because it is suspended"`
+	// Filled says a site edited in place got its app's release, which
+	// happens once.
+	Filled bool `json:"filled,omitempty" doc:"Whether a site edited in place was filled from its app's release"`
+	// Attempted is the checksum of the app's release a site last deployed
+	// by itself, so a release that doesn't build isn't tried over and over.
+	Attempted string `json:"attempted,omitempty" doc:"The checksum of the app's release the site last deployed by itself, or tried to"`
 	// Unreachable says the unit that answers the site's visitors wasn't
 	// running at the last check.
 	Unreachable bool `json:"unreachable,omitempty" doc:"Whether what answers the site's visitors wasn't running at the last check"`

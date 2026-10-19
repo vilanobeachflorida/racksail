@@ -4588,6 +4588,56 @@
         ],
         "type": "object"
       },
+      "WebArchiveSource": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "description": "The archive's format; worked out from the address when left out",
+            "enum": [
+              "",
+              "zip",
+              "tar.gz",
+              "tar.zst",
+              "tar"
+            ],
+            "type": "string"
+          },
+          "sha256": {
+            "description": "Its SHA-256 checksum, which the download must match",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "size": {
+            "description": "Its size in bytes, which the download must match",
+            "format": "int64",
+            "maximum": 2147483648,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "strip": {
+            "description": "How many leading folders of the archive's paths to drop, as for an archive with everything in one folder",
+            "format": "int64",
+            "maximum": 5,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "url": {
+            "description": "Where the release is, over HTTPS",
+            "examples": [
+              "https://wordpress.org/wordpress-6.8.3.zip"
+            ],
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "sha256",
+          "size"
+        ],
+        "type": "object"
+      },
       "WebBuildInput": {
         "additionalProperties": false,
         "properties": {
@@ -4961,6 +5011,60 @@
         },
         "required": [
           "paths"
+        ],
+        "type": "object"
+      },
+      "WebFetchReleaseInput": {
+        "additionalProperties": false,
+        "properties": {
+          "archive": {
+            "$ref": "#/components/schemas/WebArchiveSource",
+            "description": "The release, with the checksum and size it must have"
+          },
+          "dest": {
+            "description": "Where to unpack it within the site's directory: releases/\u003crelease\u003e, or files",
+            "type": "string"
+          },
+          "onlyIfEmpty": {
+            "description": "Unpack only when the destination is empty or missing, leaving files already there alone",
+            "type": "boolean"
+          },
+          "site": {
+            "$ref": "#/components/schemas/WebSiteDir",
+            "description": "The site"
+          }
+        },
+        "required": [
+          "site",
+          "archive",
+          "dest"
+        ],
+        "type": "object"
+      },
+      "WebFetchedRelease": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "kept": {
+            "description": "Whether files were already there and were left alone",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "changed"
         ],
         "type": "object"
       },
@@ -17728,6 +17832,119 @@
           }
         },
         "summary": "Let the edge read a site's files",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.FetchRelease": {
+      "post": {
+        "description": "Downloads an app's release over HTTPS, checks it against the SHA-256 checksum and size the site's settings pin, and unpacks it into a release of the site or its files, as the site's account. A release that doesn't match is refused before anything is unpacked.",
+        "operationId": "web.FetchRelease",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebFetchReleaseInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebFetchedRelease"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Unpack an app's release into a site",
         "tags": [
           "web"
         ]

@@ -245,16 +245,34 @@ func decodeInput(raw json.RawMessage, v any) error {
 // planDeploy plans a deploy: the new release's files, its build, the hooks,
 // the switch and the restart, then pruning old releases.
 func (r *siteReconciler) planDeploy(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], req reconcile.Request, c *siteConfig, in DeployInput) (reconcile.ActionPlan, error) {
+	steps, id, err := r.deploySteps(ctx, obj, req, c, in, true)
+	if err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	spec := obj.Spec
+	spec.Release = id
+	plan, err := specPlan(spec)
+	plan.Plan.Steps = steps
+	return plan, err
+}
+
+// deploySteps are the steps of a deploy and the release they make. A
+// deploy a site's own reconcile plans leaves restarting to the reconcile.
+func (r *siteReconciler) deploySteps(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], req reconcile.Request, c *siteConfig, in DeployInput, restartUnits bool) ([]agent.Step, string, error) {
 	spec := obj.Spec
 	if spec.Source.Type == SourceDirect || spec.Source.Type == "" {
-		return reconcile.ActionPlan{}, ErrNotDeployable.New("site", spec.Name)
+		return nil, "", ErrNotDeployable.New("site", spec.Name)
 	}
 	site := c.siteDir()
 	id := nextRelease(obj.Status, spec)
 	rel := releaseDir(c.Dir, id)
 	steps, source, ref, err := r.releaseSource(ctx, req, obj, c, site, id, rel, in)
 	if err != nil {
-		return reconcile.ActionPlan{}, err
+		return nil, "", err
+	}
+	message := in.Message
+	if source == "archive" && message == "" && spec.Source.Archive != nil {
+		message = path.Base(spec.Source.Archive.URL)
 	}
 	shared := slices.Clone(spec.Shared)
 	if c.Preset != nil {
@@ -265,7 +283,7 @@ func (r *siteReconciler) planDeploy(ctx context.Context, obj *store.Object[SiteS
 	}
 	build, err := parseCommands(spec.Build.Commands)
 	if err != nil {
-		return reconcile.ActionPlan{}, err
+		return nil, "", err
 	}
 	run := sandboxRun(c, spec)
 	root, _ := cleanRelative(strings.TrimPrefix(strings.TrimPrefix(c.Root, c.Live), "/"))
@@ -282,24 +300,23 @@ func (r *siteReconciler) planDeploy(ctx context.Context, obj *store.Object[SiteS
 	if len(before) > 0 {
 		cmds, err := parseCommands(before)
 		if err != nil {
-			return reconcile.ActionPlan{}, err
+			return nil, "", err
 		}
 		steps = append(steps, Build.Titled("Run the hooks before release "+id+" goes live", BuildInput{
 			Run: run, Release: id, Commands: cmds, Programs: programs, Root: root, Log: log, What: "before",
 		}))
 	}
 	steps = append(steps,
-		FinishRelease.Step(FinishReleaseInput{Site: site, Release: id, Source: source, Ref: ref, Message: in.Message, Framework: c.Framework}),
+		FinishRelease.Step(FinishReleaseInput{Site: site, Release: id, Source: source, Ref: ref, Message: message, Framework: c.Framework}),
 		SwitchRelease.Titled("Make release "+id+" live", SwitchInput{Site: site, Release: id}),
 	)
-	restart, reload := serviceUnits(c, obj.Status.Units)
-	if len(restart)+len(reload) > 0 {
+	if restart, reload := serviceUnits(c, obj.Status.Units); restartUnits && len(restart)+len(reload) > 0 {
 		steps = append(steps, RestartRolling.Step(RestartInput{Units: restart, Reload: reload}))
 	}
 	if len(after) > 0 {
 		cmds, err := parseCommands(after)
 		if err != nil {
-			return reconcile.ActionPlan{}, err
+			return nil, "", err
 		}
 		steps = append(steps, Build.Titled("Run the hooks after release "+id+" went live", BuildInput{
 			Run: run, Release: id, Commands: cmds, Programs: programs, Root: root, Log: log, What: "after",
@@ -310,10 +327,7 @@ func (r *siteReconciler) planDeploy(ctx context.Context, obj *store.Object[SiteS
 		protect = append(protect, obj.Status.Release)
 	}
 	steps = append(steps, PruneReleases.Step(PruneInput{Site: site, Keep: c.Keep, Protect: protect}))
-	spec.Release = id
-	plan, err := specPlan(spec)
-	plan.Plan.Steps = steps
-	return plan, err
+	return steps, id, nil
 }
 
 // releaseSource plans where a new release's files come from.
@@ -355,6 +369,11 @@ func (r *siteReconciler) releaseSource(ctx context.Context, req reconcile.Reques
 		return []agent.Step{Checkout.Titled("Fetch "+ref, CheckoutInput{
 			Site: site, Release: id, URL: spec.Source.Git.URL, Ref: ref, Path: spec.Source.Git.Path, Key: spec.Source.Git.DeployKey != "",
 		})}, "git", ref, nil
+	case spec.Source.Type == SourceArchive && spec.Source.Archive != nil:
+		a := *spec.Source.Archive
+		return []agent.Step{FetchRelease.Titled("Fetch "+path.Base(a.URL), FetchReleaseInput{
+			Site: site, Archive: a, Dest: path.Join("releases", id),
+		})}, "archive", a.SHA256, nil
 	}
 	return nil, "", "", fmt.Errorf("name the upload to deploy")
 }

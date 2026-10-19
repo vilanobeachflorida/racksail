@@ -34,7 +34,7 @@ import { errorMessage } from "@/lib/errors";
 import { useFormat } from "@/lib/format";
 import { type Preview, releasesOf, type Site, usePreviews, useSiteLogs } from "../api";
 import { m } from "../messages";
-import { phaseStatus, Section } from "../parts";
+import { Fact, phaseStatus, Section } from "../parts";
 
 /** The site's releases, going back to one, and how deploys reach it. */
 export function Deploys({ site, kind }: { site: Site; kind: Kind }) {
@@ -65,6 +65,7 @@ export function Deploys({ site, kind }: { site: Site; kind: Kind }) {
       {type === "upload" && mayDeploy ? <Upload site={site} kind={kind} /> : null}
       {type === "git" ? <GitSetup site={site} /> : null}
       {type === "git" ? <Previews site={site} /> : null}
+      {type === "archive" ? <AppRelease site={site} /> : null}
 
       <Section
         title={intl.formatMessage(m("web.deploys.releases"))}
@@ -489,5 +490,36 @@ function PreviewRow({
         </Button>
       ) : null}
     </li>
+  );
+}
+
+/** The release of its app a site deploys, as its settings name it. */
+function AppRelease({ site }: { site: Site }) {
+  const intl = useIntl();
+  const format = useFormat();
+  const a = site.spec.source?.archive;
+  if (!a) {
+    return null;
+  }
+  return (
+    <Section
+      title={intl.formatMessage(m("web.deploys.app"))}
+      description={intl.formatMessage(m("web.deploys.appHelp"))}
+    >
+      <dl className="grid gap-4 sm:grid-cols-3">
+        <Fact label={intl.formatMessage(m("web.deploys.appFile"))}>
+          <span className="break-all">{a.url.split("/").pop() || a.url}</span>
+        </Fact>
+        <Fact label={intl.formatMessage(m("web.deploys.appSize"))}>{format.bytes(a.size)}</Fact>
+        <Fact label={intl.formatMessage(m("web.deploys.appChecksum"))}>
+          <span className="break-all font-mono text-xs">{a.sha256}</span>
+        </Fact>
+      </dl>
+      {site.spec.release ? (
+        <p className="text-muted-foreground text-sm">
+          {intl.formatMessage(m("web.deploys.held"), { release: site.spec.release })}
+        </p>
+      ) : null}
+    </Section>
   );
 }
