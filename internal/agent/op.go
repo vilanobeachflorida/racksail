@@ -134,7 +134,7 @@ func Changed(effects ...system.Effect) Result { return Result{Changed: true, Eff
 // Def defines an operation.
 type Def[In Input, Out any] struct {
 	// Name is CamelCase. Core operations have bare names ("WriteFile");
-	// module operations are prefixed with the module ("dns.ReloadZones").
+	// module operations are prefixed with the module ("dns.ReloadZone").
 	Name string
 	// Summary and Description document the operation in the agent protocol.
 	Summary     string

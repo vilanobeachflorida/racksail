@@ -260,21 +260,27 @@ func (zoneReconciler) Plan(ctx context.Context, z *store.Object[ZoneSpec, ZoneSt
 	if z.Deleted() {
 		return reconcile.Plan{Steps: []agent.Step{agent.RemovePath.Step(agent.RemovePathInput{Path: file})}}, nil
 	}
+	// Each generation of the settings gets a serial of its own, so Knot can
+	// tell whether it serves the file as written.
+	serial := uint32(z.Generation)
 	return reconcile.Plan{Steps: []agent.Step{
 		agent.EnsureDir.Step(agent.EnsureDirInput{Path: "/etc/knot/zones", Mode: 0o750, Parents: true}),
-		agent.WriteFile.Step(agent.WriteFileInput{Path: file, Content: renderZone(z.Spec), Mode: 0o640}),
-		ReloadZones.Step(ReloadZonesInput{}),
+		agent.WriteFile.Step(agent.WriteFileInput{Path: file, Content: renderZone(z.Spec, serial), Mode: 0o640}),
+		ReloadZone.Step(ReloadZoneInput{Zone: z.Spec.Name, Serial: serial}),
 	}}, nil
 }
 
 func (zoneReconciler) Apply(ctx context.Context, z *store.Object[ZoneSpec, ZoneStatus], plan reconcile.Plan, ex reconcile.Executor) (ZoneStatus, error) {
 	st := z.Status
 	err := reconcile.ApplySteps(ctx, z.Generation, plan, ex, &st.Status, time.Now())
+	if err == nil && !z.Deleted() {
+		st.Serial = uint32(z.Generation)
+	}
 	return st, err
 }
 ```
 
-The module returns `reconcile.Typed(Zone, zoneReconciler{})` from `Reconcilers()`. Each step does one thing: `WriteFile` writes into a directory that exists, so the plan makes sure of the directory first, and `Parents` creates what's missing above it. `docs/architecture/internals_test.go` runs this example, kind and agent operation included, on the simulated server. Plans must be idempotent: every operation reports `Changed: false` when its effect is already in place, so running a plan twice changes nothing. The panel relies on that: `reconcile.Runner.Run` reconciles every resource when the panel starts, unfinished ones first, and again every 15 minutes (`reconcile.ResyncInterval`), which puts back what drifted on the machine and carries out changes whose apply job never ran. When the plan of a resource that was ready still changed something, the machine had drifted: the `Drifted` condition says what was put back and `<kind>.drifted` is published. `Runner.ReportDrift` takes a report of drift noticed outside the resync: it marks the resource and publishes `<kind>.drifted` at once, and the queue puts it back as soon as there is room. `Runner.Enqueue` asks for a reconcile when something a resource depends on changed. A reconcile whose context ends part way, as when its job is canceled, still records that in the status, with the reason `Stopped`, so the resource never looks busy with work that stopped. When a reconcile the queue started fails, `<kind>.failed` is published for the first failure in a row, and it's retried after five seconds, then twice as long each time up to ten minutes, eight times at most; after that the resource waits for its next change or the resync. A reconcile a change set's job ran isn't retried by the queue, failed or canceled: the change set reports it, and the resource waits the same way. At most eight reconciles run at once, and two of each kind unless its reconciler implements `reconcile.Limiter`. The runner runs one reconcile per resource at a time, while different resources reconcile side by side, so the queue and an apply job never work on the same resource at once; a reconcile waiting for another of the same resource stops waiting when its context ends, as when its job is canceled. When a resource is deleted, the plan removes what earlier plans created; the runner purges the resource once that has worked. A delete's apply job that finds its resource purged already, as when the resync got to it first, counts the delete as done. Reconcilers of kinds with actions also implement `reconcile.ActionPlanner`.
+The module returns `reconcile.Typed(Zone, zoneReconciler{})` from `Reconcilers()`. Each step does one thing: `WriteFile` writes into a directory that exists, so the plan makes sure of the directory first, and `Parents` creates what's missing above it. `docs/architecture/internals_test.go` runs this example, kind and agent operation included, on the simulated server. Plans must be idempotent: every operation reports `Changed: false` when its effect is already in place, so running a plan twice changes nothing, the reload included, which asks Knot which serial it serves before it reloads. The panel relies on that: `reconcile.Runner.Run` reconciles every resource when the panel starts, unfinished ones first, and again every 15 minutes (`reconcile.ResyncInterval`), which puts back what drifted on the machine and carries out changes whose apply job never ran. When the plan of a resource that was ready still changed something, the machine had drifted: the `Drifted` condition says what was put back and `<kind>.drifted` is published. `Runner.ReportDrift` takes a report of drift noticed outside the resync: it marks the resource and publishes `<kind>.drifted` at once, and the queue puts it back as soon as there is room. `Runner.Enqueue` asks for a reconcile when something a resource depends on changed. A reconcile whose context ends part way, as when its job is canceled, still records that in the status, with the reason `Stopped`, so the resource never looks busy with work that stopped. When a reconcile the queue started fails, `<kind>.failed` is published for the first failure in a row, and it's retried after five seconds, then twice as long each time up to ten minutes, eight times at most; after that the resource waits for its next change or the resync. A reconcile a change set's job ran isn't retried by the queue, failed or canceled: the change set reports it, and the resource waits the same way. At most eight reconciles run at once, and two of each kind unless its reconciler implements `reconcile.Limiter`. The runner runs one reconcile per resource at a time, while different resources reconcile side by side, so the queue and an apply job never work on the same resource at once; a reconcile waiting for another of the same resource stops waiting when its context ends, as when its job is canceled. When a resource is deleted, the plan removes what earlier plans created; the runner purges the resource once that has worked. A delete's apply job that finds its resource purged already, as when the resync got to it first, counts the delete as done. Reconcilers of kinds with actions also implement `reconcile.ActionPlanner`.
 
 A plan's `Checks` verify the result once its steps have run:
 
@@ -348,21 +354,37 @@ Items have a `Code` the UI translates as `inbox.<code>` with the item's `Params`
 The agent runs as root and only runs operations from its allowlist. Each is registered in a package variable:
 
 ```go
-// ReloadZonesInput takes no arguments, but every input validates itself.
-type ReloadZonesInput struct{}
+// ReloadZoneInput names a zone and the serial its file has.
+type ReloadZoneInput struct {
+	Zone   string `json:"zone" doc:"The zone's domain name"`
+	Serial uint32 `json:"serial" doc:"The serial of the SOA record in the zone's file"`
+}
 
-func (ReloadZonesInput) Validate() error { return nil }
+var zoneName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$`)
 
-var ReloadZones = agent.Register(agent.Def[ReloadZonesInput, agent.Result]{
-	Name:        "dns.ReloadZones",
-	Summary:     "Reload DNS zones",
-	Description: "Asks Knot DNS to load zone files that changed.",
-	Run: func(ctx context.Context, env *agent.Env, in ReloadZonesInput) (agent.Result, error) {
-		effect := system.Effect{Type: system.EffectService, Action: "reload", Target: "knot.service"}
+// Validate checks every field before anything runs.
+func (in ReloadZoneInput) Validate() error {
+	if !zoneName.MatchString(in.Zone) {
+		return fmt.Errorf("%q isn't a domain name", in.Zone)
+	}
+	return nil
+}
+
+var ReloadZone = agent.Register(agent.Def[ReloadZoneInput, agent.Result]{
+	Name:        "dns.ReloadZone",
+	Summary:     "Load a zone's file",
+	Description: "Has Knot DNS load a zone's file when the serial it serves isn't the file's, and changes nothing when it is.",
+	Run: func(ctx context.Context, env *agent.Env, in ReloadZoneInput) (agent.Result, error) {
+		// What Knot serves now; a zone it hasn't loaded yet has no serial.
+		status, err := env.System.Exec.Run(ctx, system.Command{Path: "/usr/sbin/knotc", Args: []string{"zone-status", in.Zone, "+serial"}})
+		if err == nil && strings.HasSuffix(strings.TrimSpace(string(status.Stdout)), "serial: "+strconv.FormatUint(uint64(in.Serial), 10)) {
+			return agent.Unchanged(), nil
+		}
+		effect := system.Effect{Type: system.EffectService, Action: "reload", Target: "knot.service", Detail: in.Zone}
 		if env.Check {
 			return agent.Changed(effect), nil
 		}
-		if _, err := env.System.Exec.Run(ctx, system.Command{Path: "/usr/sbin/knotc", Args: []string{"zone-reload"}}); err != nil {
+		if _, err := env.System.Exec.Run(ctx, system.Command{Path: "/usr/sbin/knotc", Args: []string{"zone-reload", in.Zone}}); err != nil {
 			return agent.Result{}, err
 		}
 		return agent.Changed(effect), nil
@@ -370,7 +392,7 @@ var ReloadZones = agent.Register(agent.Def[ReloadZonesInput, agent.Result]{
 })
 ```
 
-- Names are CamelCase. Core operations have bare names (`WriteFile`); a module's operations start with its id (`dns.ReloadZones`).
+- Names are CamelCase. Core operations have bare names (`WriteFile`); a module's operations start with its id (`dns.ReloadZone`).
 - `Validate` checks every field before anything runs: paths absolute, clean and inside allowed roots, names matching strict patterns, sizes bounded.
 - `Run` works through `env.System`, never through `os` or `exec` directly, so it runs the same against the simulated machine. External programs get a fixed path and an argument vector; there is no shell and no operation that runs an arbitrary command.
 - A path the caller chose is reached through `beneath(env, path, read)`, a `system.Files` view of its managed root that follows no symbolic link below it (`Files.Beneath`). Operations that hand a path to a program instead, such as btrfs, check it with `checkNoSymlinks` first.
