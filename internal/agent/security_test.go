@@ -354,6 +354,37 @@ func TestDiskOperationsInstallTheirTools(t *testing.T) {
 	}
 }
 
+// The SMART operations need smartctl, which smartmontools brings and Debian
+// 13 doesn't install: a self-test installs it first, and reading a disk's
+// health, which changes nothing, says that it's missing until then.
+func TestDiskHealthNeedsSmartmontools(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	if _, err := DiskHealth.Call(ctx, c, DiskInput{Name: "sda"}, CallOptions{}); !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "smartmontools") {
+		t.Errorf("health without smartmontools: %v", err)
+	}
+	res, err := StartDiskSelfTest.Call(ctx, c, SelfTestInput{Name: "sda"}, CallOptions{Check: true})
+	if err != nil || !installs(res.Effects, "smartmontools") {
+		t.Errorf("self-test preview = %+v, %v", res, err)
+	}
+	if ins, _ := m.Backend().Packages.Installed(ctx, "smartmontools"); len(ins) != 0 {
+		t.Error("the preview installed smartmontools")
+	}
+	if res, err := StartDiskSelfTest.Call(ctx, c, SelfTestInput{Name: "sda"}, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("self-test = %+v, %v", res, err)
+	}
+	if ins, _ := m.Backend().Packages.Installed(ctx, "smartmontools"); len(ins) == 0 {
+		t.Error("smartmontools wasn't installed")
+	}
+	if report, err := DiskHealth.Call(ctx, c, DiskInput{Name: "sda"}, CallOptions{}); err != nil || !report.Supported {
+		t.Errorf("health = %+v, %v", report, err)
+	}
+	res, err = StartDiskSelfTest.Call(ctx, c, SelfTestInput{Name: "sdb"}, CallOptions{Check: true})
+	if err != nil || len(res.Effects) != 1 || res.Effects[0].Type != system.EffectStorage {
+		t.Errorf("a second self-test installs again: %+v, %v", res, err)
+	}
+}
+
 func installs(effects []system.Effect, pkg string) bool {
 	for _, e := range effects {
 		if e.Type == system.EffectPackage && e.Action == "install" && e.Target == pkg {
