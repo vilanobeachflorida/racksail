@@ -1028,6 +1028,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/containers/publishing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Say what publishing web interfaces can do
+         * @description Says whether apps' and stacks' web interfaces can be published through the edge now, which module to turn on when they can't, and whether the panel's sign-in can be put in front of them.
+         */
+        get: operations["getContainersPublishing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/containers/runtimes": {
         parameters: {
             query?: never;
@@ -6490,6 +6510,16 @@ export interface components {
             };
             /** @description The container network's new settings, which replace the old ones whole */
             spec: components["schemas"]["ContainersNetworkSpec"];
+        };
+        ContainersPublishingView: {
+            /** @description Whether web interfaces can be published through the edge now */
+            available: boolean;
+            /** @description The ID of the module that publishes web interfaces, while it is off */
+            module?: string;
+            /** @description Its name, while it is off */
+            moduleName?: string;
+            /** @description Whether the panel's sign-in can be put in front of a published interface */
+            panelAccess: boolean;
         };
         ContainersRegistryLogin: {
             /** @description A reference to the password or token, set through the change's secrets and never shown */
@@ -14539,6 +14569,38 @@ export interface operations {
                 };
             };
             /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getContainersPublishing: {
+        parameters: {
+            query?: {
+                /** @description The account whose apps would be published; the server's when left out */
+                account?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContainersPublishingView"];
+                };
+            };
+            /** @description Error */
             default: {
                 headers: {
                     [name: string]: unknown;

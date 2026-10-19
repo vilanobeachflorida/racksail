@@ -17,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
@@ -474,6 +475,46 @@ type enginesOutput struct {
 	}
 }
 
+// PublishingView says what publishing web interfaces through the edge can
+// do on this server, so the screens offer only what a change can have.
+type PublishingView struct {
+	// Available says the module that runs the edge is on.
+	Available bool `json:"available" doc:"Whether web interfaces can be published through the edge now"`
+	// Module and ModuleName name the module that publishes them while it is
+	// off, for the screens to offer turning it on.
+	Module     string `json:"module,omitempty" doc:"The ID of the module that publishes web interfaces, while it is off"`
+	ModuleName string `json:"moduleName,omitempty" doc:"Its name, while it is off"`
+	// PanelAccess says the edge can ask the panel about each request, which
+	// putting the panel's sign-in in front of an interface needs.
+	PanelAccess bool `json:"panelAccess" doc:"Whether the panel's sign-in can be put in front of a published interface"`
+}
+
+type publishingInput struct {
+	Account store.ID `query:"account" doc:"The account whose apps would be published; the server's when left out"`
+}
+
+type publishingOutput struct {
+	Body PublishingView
+}
+
+// publishing says what the edge offers apps and stacks now.
+func publishing(svc *modules.Services) PublishingView {
+	var view PublishingView
+	if svc == nil {
+		return view
+	}
+	edge, err := capabilities.Edge.Get(svc.Capabilities)
+	if err != nil {
+		params := i18n.From(err).Params
+		view.Module, _ = params["moduleId"].(string)
+		view.ModuleName, _ = params["module"].(string)
+		return view
+	}
+	view.Available = true
+	view.PanelAccess = edge.Supports(capabilities.EdgePanel)
+	return view
+}
+
 // RegisterAPI implements modules.APIProvider.
 func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 	for _, kind := range []struct {
@@ -711,6 +752,25 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 	api.Describe(&op, api.Info{Kind: EngineKind.Name(), Operation: "engines", Permission: string(auth.KindPermission(AppKind.Name(), "read")), Risk: store.RiskRead})
 	huma.Register(a, op, func(ctx context.Context, _ *struct{}) (*enginesOutput, error) {
 		return m.listEngines(ctx, svc)
+	})
+
+	op = huma.Operation{
+		OperationID: "getContainersPublishing", Method: http.MethodGet, Path: api.Prefix + "/containers/publishing",
+		Summary: "Say what publishing web interfaces can do",
+		Description: "Says whether apps' and stacks' web interfaces can be published through the edge now, which module to turn on when they can't, " +
+			"and whether the panel's sign-in can be put in front of them.",
+		Tags: apiTags, Security: api.Protected,
+	}
+	api.Describe(&op, api.Info{Kind: AppKind.Name(), Operation: "publishing", Permission: string(auth.KindPermission(AppKind.Name(), "read")), Risk: store.RiskRead})
+	huma.Register(a, op, func(ctx context.Context, in *publishingInput) (*publishingOutput, error) {
+		scope := store.ServerScope()
+		if in.Account != "" {
+			scope = store.AccountScope(in.Account)
+		}
+		if err := api.Authorize(ctx, svc.Authorizer, auth.KindPermission(AppKind.Name(), "read"), auth.Target{Scope: scope}); err != nil {
+			return nil, err
+		}
+		return &publishingOutput{Body: publishing(svc)}, nil
 	})
 }
 

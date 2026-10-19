@@ -3497,6 +3497,32 @@
         ],
         "type": "object"
       },
+      "ContainersPublishingView": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "description": "Whether web interfaces can be published through the edge now",
+            "type": "boolean"
+          },
+          "module": {
+            "description": "The ID of the module that publishes web interfaces, while it is off",
+            "type": "string"
+          },
+          "moduleName": {
+            "description": "Its name, while it is off",
+            "type": "string"
+          },
+          "panelAccess": {
+            "description": "Whether the panel's sign-in can be put in front of a published interface",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available",
+          "panelAccess"
+        ],
+        "type": "object"
+      },
       "ContainersRegistryLogin": {
         "additionalProperties": false,
         "properties": {
@@ -20928,6 +20954,62 @@
         "x-racksail-kind": "containers.network",
         "x-racksail-operation": "history",
         "x-racksail-permission": "containers.network.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/containers/publishing": {
+      "get": {
+        "description": "Says whether apps' and stacks' web interfaces can be published through the edge now, which module to turn on when they can't, and whether the panel's sign-in can be put in front of them.",
+        "operationId": "getContainersPublishing",
+        "parameters": [
+          {
+            "description": "The account whose apps would be published; the server's when left out",
+            "explode": false,
+            "in": "query",
+            "name": "account",
+            "schema": {
+              "description": "The account whose apps would be published; the server's when left out",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContainersPublishingView"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Say what publishing web interfaces can do",
+        "tags": [
+          "Containers"
+        ],
+        "x-racksail-kind": "containers.app",
+        "x-racksail-operation": "publishing",
+        "x-racksail-permission": "containers.app.read",
         "x-racksail-risk": "read"
       }
     },

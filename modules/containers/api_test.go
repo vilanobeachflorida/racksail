@@ -121,6 +121,34 @@ func TestAPIReadsWhatAppsDo(t *testing.T) {
 	}
 }
 
+func TestAPISaysWhatPublishingCanDo(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	base := apiServer(t, e, e.Admin) + "/api/v1/containers/publishing"
+	var view PublishingView
+	if code := call(t, http.MethodGet, base, nil, &view); code != http.StatusOK || !view.Available || view.PanelAccess || view.Module != "" {
+		t.Errorf("before the edge can ask the panel: %d %+v", code, view)
+	}
+	f.edge.PanelAccess = true
+	view = PublishingView{}
+	if code := call(t, http.MethodGet, base, nil, &view); code != http.StatusOK || !view.Available || !view.PanelAccess {
+		t.Errorf("once it can: %d %+v", code, view)
+	}
+	// With the web module off, the screens learn which module to turn on.
+	e.SetAvailable(t, "web", false)
+	view = PublishingView{}
+	if code := call(t, http.MethodGet, base, nil, &view); code != http.StatusOK || view.Available || view.PanelAccess || view.Module != "web" || view.ModuleName == "" {
+		t.Errorf("with the web module off: %d %+v", code, view)
+	}
+	// It is for who may read the apps of the owner asked about.
+	scope := e.Account(t)
+	nobody := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "nobody", Source: auth.SourceUI}
+	other := apiServer(t, e, nobody) + "/api/v1/containers/publishing"
+	if code := call(t, http.MethodGet, other+"?account="+string(scope.ID), nil, nil); code != http.StatusNotFound && code != http.StatusForbidden {
+		t.Errorf("for nobody: %d", code)
+	}
+}
+
 func TestAPIReadsComposeFilesAndTemplates(t *testing.T) {
 	f := newFakes()
 	e := newEnv(t, f)

@@ -285,8 +285,9 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 
 		// Containers: what an app's or a stack's containers say is for who
 		// may read it, a shell in them for who may open one, reading a
-		// compose file or a template for who may create from it, and the
-		// engines' images and states for who may read the engine.
+		// compose file or a template for who may create from it, the
+		// engines' images and states for who may read the engine, and what
+		// publishing can do for who may read the apps.
 		"getContainersAppLogs":           {path: ids},
 		"streamContainersAppLogs":        {path: ids},
 		"getContainersAppStats":          {path: ids},
@@ -301,6 +302,7 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"importContainersUnraidTemplate": {body: map[string]any{"template": "<Container><Repository>nginx</Repository></Container>", "scope": server}},
 		"listContainersImages":           {},
 		"listContainersRuntimes":         {},
+		"getContainersPublishing":        {},
 
 		// Notifications: the log and the channels are the server's; each
 		// person's preferences are their own.
