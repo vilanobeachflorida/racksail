@@ -197,6 +197,21 @@ func (m *Module) Hints() []modules.Hint {
 			Examples:    []string{"Close the account of acme and keep its data for 14 days"},
 		},
 		{
+			Kind: Customer.Name(), Action: ActionThrottleAccount,
+			Description: "Slowing down gives the account's slice the CPU time and disk share its plan sets for throttled accounts, until stop slowing down; Racksail also does it when an account stays over a limit whose plan says throttle.",
+			Examples:    []string{"Slow acme down while we look into its CPU use"},
+		},
+		{
+			Kind: Customer.Name(), Action: ActionReinstateAccount,
+			Description: "Reinstating takes a termination back while the account's data is still kept, and the account is active again.",
+			Examples:    []string{"Bring back the account acme we closed last week"},
+		},
+		{
+			Kind:        Billing.Name(),
+			Description: "A billing connection tells a billing system, through the add-on that connects it, what happens to the accounts it bills, and each month's usage when asked; billing systems open and close accounts through the provisioning API instead.",
+			Examples:    []string{"Send our billing system each account's monthly usage"},
+		},
+		{
 			Kind:        Reseller.Name(),
 			Description: "Resellers sell plans of their own within an allocation, with their own customers, theme, panel host name, name servers and addresses. Only the server's admins change allocations and addresses.",
 			Examples:    []string{"Add a reseller who may have 50 accounts and 500 GB of disk", "Give the reseller Brightweb the name servers ns1 and ns2.brightweb.example"},
