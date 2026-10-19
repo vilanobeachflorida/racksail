@@ -296,3 +296,18 @@ func TestDeclareHookPoints(t *testing.T) {
 		}
 	}
 }
+
+// Modules ask through the manager for resources to be reconciled again,
+// which reaches the reconcile queue when the panel has one.
+func TestManagerEnqueuesReconciles(t *testing.T) {
+	NewManager(newRegistry(t), ManagerOptions{}).Enqueue(store.NewID("rec"), "nothing listens")
+	var got []string
+	m := NewManager(newRegistry(t), ManagerOptions{Enqueue: func(id store.ID, reason string) {
+		got = append(got, string(id)+": "+reason)
+	}})
+	id := store.NewID("rec")
+	m.Enqueue(id, "its target has other addresses")
+	if len(got) != 1 || got[0] != string(id)+": its target has other addresses" {
+		t.Errorf("enqueued %v", got)
+	}
+}
