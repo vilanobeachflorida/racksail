@@ -119,6 +119,9 @@ const mariadb = resource(
   },
 );
 
+/** The machines Racksail runs on, which most versions run on. */
+const everywhere = ["amd64", "arm64"];
+
 const engines: EngineInfo[] = [
   {
     id: "mariadb",
@@ -127,7 +130,17 @@ const engines: EngineInfo[] = [
     port: 3306,
     source: "debian",
     default: true,
-    versions: [{ version: "11.8", default: true, installed: true }],
+    versions: [
+      {
+        version: "11.8",
+        default: true,
+        installed: true,
+        source: "debian",
+        architectures: everywhere,
+      },
+      { version: "11.4", source: "archive", architectures: ["amd64"] },
+      { version: "10.11", source: "archive", architectures: ["amd64"] },
+    ],
   },
   {
     id: "mysql",
@@ -135,7 +148,10 @@ const engines: EngineInfo[] = [
     family: "mysql",
     port: 3306,
     source: "archive",
-    versions: [{ version: "8.4", default: true }, { version: "8.0" }],
+    versions: [
+      { version: "8.4", default: true, source: "archive", architectures: everywhere },
+      { version: "8.0", source: "archive", architectures: everywhere },
+    ],
   },
   {
     id: "postgresql",
@@ -143,7 +159,11 @@ const engines: EngineInfo[] = [
     family: "postgresql",
     port: 5432,
     source: "pgdg",
-    versions: [{ version: "18" }, { version: "17", default: true }, { version: "16" }],
+    versions: [
+      { version: "18", source: "pgdg", architectures: everywhere },
+      { version: "17", default: true, source: "pgdg", architectures: everywhere },
+      { version: "16", source: "pgdg", architectures: everywhere },
+    ],
   },
   {
     id: "valkey",
@@ -151,7 +171,7 @@ const engines: EngineInfo[] = [
     family: "keyvalue",
     port: 6379,
     source: "debian",
-    versions: [{ version: "8.1", default: true }],
+    versions: [{ version: "8.1", default: true, source: "debian", architectures: everywhere }],
   },
 ];
 
@@ -231,8 +251,19 @@ describe("the databases module", () => {
     const names = (engine: string, version: string) =>
       switchTargets(engines, engine, version).map((t) => `${t.engine} ${t.version}`);
     expect(names("mariadb", "11.8")).toEqual(["mysql 8.4", "mysql 8.0"]);
-    expect(names("mysql", "8.4")).toEqual(["mariadb 11.8"]);
-    expect(names("mysql", "8.0")).toEqual(["mariadb 11.8", "mysql 8.4"]);
+    expect(names("mariadb", "10.11")).toEqual([
+      "mariadb 11.8",
+      "mariadb 11.4",
+      "mysql 8.4",
+      "mysql 8.0",
+    ]);
+    expect(names("mysql", "8.4")).toEqual(["mariadb 11.8", "mariadb 11.4", "mariadb 10.11"]);
+    expect(names("mysql", "8.0")).toEqual([
+      "mariadb 11.8",
+      "mariadb 11.4",
+      "mariadb 10.11",
+      "mysql 8.4",
+    ]);
     expect(names("postgresql", "16")).toEqual(["postgresql 18", "postgresql 17"]);
     expect(names("postgresql", "18")).toEqual([]);
     expect(names("valkey", "8.1")).toEqual([]);
@@ -529,5 +560,7 @@ describe("the module's first screen", () => {
     expect(await screen.findByText("Adminer isn't set up")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Set up Adminer" })).toBeInTheDocument();
     expect(screen.getByText("11.8 (default), installed")).toBeInTheDocument();
+    expect(screen.getByText("11.4, amd64 servers only")).toBeInTheDocument();
+    expect(screen.getByText("11.4 and 10.11 come from the vendor's archives.")).toBeInTheDocument();
   });
 });

@@ -73,6 +73,11 @@ var InitServer = agent.Register(agent.Def[ServerInput, agent.Result]{
 				"--defaults-file=" + s.ConfigDir() + "/my.cnf", "--user=" + s.OSUser(), "--datadir=" + s.DataDir(),
 				"--auth-root-authentication-method=socket", "--skip-test-db",
 			}}
+			if bin.Basedir != "/usr" {
+				// A version from MariaDB's archives finds its server and
+				// files where it was unpacked.
+				cmd.Args = append(cmd.Args, "--basedir="+bin.Basedir)
+			}
 		case e.mysqlFamily():
 			// root signs in by who runs the client from the start: the
 			// data directory never has an administrator without one.
@@ -92,7 +97,7 @@ var InitServer = agent.Register(agent.Def[ServerInput, agent.Result]{
 			}}
 		}
 		if cmd != nil {
-			cmd.Timeout = 10 * time.Minute
+			cmd.Timeout, cmd.Env = 10*time.Minute, bin.env()
 			if _, err := env.System.Exec.Run(ctx, *cmd); err != nil {
 				return agent.Result{}, fmt.Errorf("initializing %s: %w", s.Name, err)
 			}

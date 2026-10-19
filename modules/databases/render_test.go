@@ -42,6 +42,7 @@ func TestRenderConfig(t *testing.T) {
 		cfg  ServerConfig
 	}{
 		{"mariadb-shared", ServerConfig{Server: ServerRef{Name: "main", Engine: engineMariaDB, Version: "11.8", Port: 3306}, MemoryMB: 1024, SlowQueryMS: 1000}},
+		{"mariadb-archive", ServerConfig{Server: ServerRef{Name: "legacy", Engine: engineMariaDB, Version: "10.11", Port: 3307}, SlowQueryMS: 2000}},
 		{"mysql-remote", ServerConfig{
 			Server: ServerRef{Name: "legacy", Engine: engineMySQL, Version: "8.0", Port: 3307}, Remote: true, MemoryMB: 512, MaxConnections: 300,
 			SlowQueryMS: 250, Settings: map[string]string{"max_allowed_packet": "64M", "sql_mode": "STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION"},
@@ -81,6 +82,8 @@ func TestRenderUnits(t *testing.T) {
 	}{
 		{"mariadb-shared", ServerConfig{Server: ServerRef{Name: "main", Engine: engineMariaDB, Version: "11.8", Port: 3306}}, system.ResourceLimits{MemoryMaxBytes: 2 << 30, CPUQuotaPercent: 200}},
 		{"mysql-dedicated", ServerConfig{Server: ServerRef{Name: "acme-mysql84", Engine: engineMySQL, Version: "8.4", Account: "acme", Port: 3310}}, system.ResourceLimits{}},
+		{"mariadb-archive", ServerConfig{Server: ServerRef{Name: "legacy", Engine: engineMariaDB, Version: "10.11", Port: 3307}}, system.ResourceLimits{}},
+		{"percona-shared", ServerConfig{Server: ServerRef{Name: "percona", Engine: enginePercona, Version: "8.0", Port: 3309}}, system.ResourceLimits{MemoryMaxBytes: 1 << 30}},
 		{"postgresql-shared", ServerConfig{Server: ServerRef{Name: "reports", Engine: enginePostgreSQL, Version: "17", Port: 5432}}, system.ResourceLimits{}},
 		{"valkey-site", ServerConfig{Server: ServerRef{Name: "cache-0a1b2c3d4e", Engine: engineValkey, Version: "8.1", Account: "acme"}}, system.ResourceLimits{}},
 		{"memcached-shared", ServerConfig{Server: ServerRef{Name: "memo", Engine: engineMemcached, Version: "1.6", Port: 11211}, MemoryMB: 128, Settings: map[string]string{"threads": "4"}}, system.ResourceLimits{}},

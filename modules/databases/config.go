@@ -548,6 +548,9 @@ func serverUnit(c ServerConfig, limits system.ResourceLimits) ([]byte, error) {
 		unit.Add("PartOf", serversSlice)
 	}
 	svc := u.Section("Service").Add("Type", typ).Add("ExecStart", start)
+	for _, e := range bin.env() {
+		svc.Add("Environment", `"`+e+`"`)
+	}
 	if s.Engine == enginePostgreSQL {
 		svc.Add("ExecReload", "/usr/bin/kill -s HUP $MAINPID")
 		svc.Add("KillMode", "mixed").Add("KillSignal", "INT")

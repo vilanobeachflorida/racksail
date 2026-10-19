@@ -54,19 +54,52 @@ type engineVersion struct {
 	// Packages install the version, from Debian or the vendor's
 	// repository.
 	Packages []string
-	// Release is the vendor archive of the version, for engines that come
-	// as one.
+	// Release is the vendor archive of the version, for versions that come
+	// as one: every version of MySQL and Percona Server, and the versions
+	// of MariaDB Debian doesn't ship.
 	Release *release
 }
 
+// sourceOf says where an engine version's software comes from.
+func (e engine) sourceOf(v engineVersion) string {
+	if v.Release != nil {
+		return sourceArchive
+	}
+	return e.Source
+}
+
+// architectures lists the machine architectures a version runs on: every
+// one Racksail runs on, or those its vendor builds archives for.
+func (v engineVersion) architectures() []string {
+	if v.Release == nil {
+		return slices.Clone(machineArchitectures)
+	}
+	var out []string
+	for _, arch := range machineArchitectures {
+		if _, ok := v.Release.Files[arch]; ok {
+			out = append(out, arch)
+		}
+	}
+	return out
+}
+
+// machineArchitectures are the architectures Racksail runs on, by Go's
+// names, as the manifest's hardware lists them.
+var machineArchitectures = []string{"amd64", "arm64"}
+
 // engines is every engine and version Racksail offers. MariaDB is the
-// default engine of the MySQL family because Debian ships it; MySQL and
+// default engine of the MySQL family because Debian ships it, and its
+// other long-term versions come from MariaDB's own archives; MySQL and
 // Percona Server come as the vendors' own builds, and PostgreSQL from the
 // PostgreSQL project's repository, each version beside the others.
 var engines = []engine{
 	{
 		ID: engineMariaDB, Title: "MariaDB", Family: capabilities.DatabaseMySQL, Upstream: "mariadb", Port: 3306, Source: sourceDebian,
-		Versions: []engineVersion{{Version: "11.8", Default: true, Packages: []string{"mariadb-server", "mariadb-client"}}},
+		Versions: []engineVersion{
+			{Version: "11.8", Default: true, Packages: []string{"mariadb-server", "mariadb-client"}},
+			{Version: "11.4", Release: releaseOf(engineMariaDB, "11.4")},
+			{Version: "10.11", Release: releaseOf(engineMariaDB, "10.11")},
+		},
 	},
 	{
 		ID: engineMySQL, Title: "MySQL", Family: capabilities.DatabaseMySQL, Upstream: "mysql", Port: 3306, Source: sourceArchive,
@@ -202,22 +235,47 @@ type binaries struct {
 	Client  string
 	Dump    string
 	Basedir string
+	// Libraries is where a vendor's build finds the libraries Debian
+	// names differently from the distributions it was made for; empty for
+	// Debian's own builds.
+	Libraries string
+}
+
+// env is what the version's programs run with.
+func (b binaries) env() []string {
+	if b.Libraries == "" {
+		return nil
+	}
+	return []string{"LD_LIBRARY_PATH=" + b.Libraries}
 }
 
 // binariesOf returns where an engine version's programs are.
 func binariesOf(engineID, version string) binaries {
 	switch engineID {
 	case engineMariaDB:
-		return binaries{
+		debian := binaries{
 			Server: "/usr/sbin/mariadbd", Init: "/usr/bin/mariadb-install-db", Client: "/usr/bin/mariadb",
 			Dump: "/usr/bin/mariadb-dump", Basedir: "/usr",
+		}
+		r := releaseOf(engineMariaDB, version)
+		if r == nil {
+			return debian
+		}
+		// A version from MariaDB's archives runs its own server, and is
+		// administered with Debian's client and dump tool, which speak to
+		// every version and don't depend on the libraries the archive's
+		// own were built against.
+		base := modules.RuntimeDir(r.Upstream, version)
+		return binaries{
+			Server: base + "/bin/mariadbd", Init: base + "/scripts/mariadb-install-db", Client: debian.Client,
+			Dump: debian.Dump, Basedir: base, Libraries: libraryDir(r.Upstream),
 		}
 	case engineMySQL, enginePercona:
 		e, _ := engineByID(engineID)
 		base := modules.RuntimeDir(e.Upstream, version)
 		return binaries{
 			Server: base + "/bin/mysqld", Init: base + "/bin/mysqld", Client: base + "/bin/mysql",
-			Dump: base + "/bin/mysqldump", Basedir: base,
+			Dump: base + "/bin/mysqldump", Basedir: base, Libraries: libraryDir(e.Upstream),
 		}
 	case enginePostgreSQL:
 		dir := "/usr/lib/postgresql/" + version + "/bin"

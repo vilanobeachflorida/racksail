@@ -364,11 +364,24 @@ var suites = []suite{
 			}
 		}
 		imported := otherSlug + "_" + f.dbName()
-		tables := f.state(t, f.name).Databases[imported].Tables
-		if tables["posts"] == nil || tables["posts"].Rows != 2 {
+		srv := f.serverObj(t, f.dbObj(t, plan.IDs[databaseKey(f.dbName())]).Spec.Server)
+		if v, _ := mustEngine(f.engine).version(f.version); v.Release != nil && f.engine == engineMariaDB {
+			// A MariaDB version from MariaDB's archives loads into Debian's.
+			if want := mustEngine(f.engine).defaultVersion().Version; srv.Spec.Version != want {
+				t.Errorf("a database of MariaDB %s went to %s, not %s", f.version, srv.Spec.Version, want)
+			}
+		} else if srv.ID != f.srv {
+			t.Errorf("the database went to %s, not the server of its engine and version", srv.Spec.Name)
+		}
+		st := f.state(t, srv.Spec.Name)
+		if tables := st.Databases[imported].Tables; tables["posts"] == nil || tables["posts"].Rows != 2 {
 			t.Errorf("the imported database %s has %v", imported, tables)
 		}
-		if f.password(t, otherSlug+"_"+f.userName()) != "first-password-1" {
+		user := otherSlug + "_" + f.userName()
+		if mysqlLike(f.engine) {
+			user += "@localhost"
+		}
+		if u := st.Users[user]; u == nil || u.Password != "first-password-1" {
 			t.Error("the imported user doesn't sign in with its password")
 		}
 	}},

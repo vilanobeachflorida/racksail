@@ -3,14 +3,16 @@ package databases
 import (
 	"fmt"
 	"regexp"
+
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 )
 
 // Vendor archives are checked before they're unpacked: MySQL's against
 // Oracle's detached signature, made with the MySQL release key, and Percona
-// Server's against the SHA-256 Percona publishes beside each archive. The
-// keys repositories and archives are signed with are pinned here by their
-// fingerprints and fetched from their vendors the first time they're
-// needed, so the panel can name a key but never supply one.
+// Server's and MariaDB's against the SHA-256 each publishes beside its
+// archives. The keys repositories and archives are signed with are pinned
+// here by their fingerprints and fetched from their vendors the first time
+// they're needed, so the panel can name a key but never supply one.
 
 // Ways an archive is checked.
 const (
@@ -59,6 +61,9 @@ var pgdg = struct {
 // release is a vendor archive of one version of an engine.
 type release struct {
 	Engine string
+	// Upstream is the software's id in the manifest, which names the
+	// directory its releases are unpacked under.
+	Upstream string
 	// Series is the version servers name, such as 8.4, and Version the
 	// release unpacked for it, such as 8.4.6.
 	Series  string
@@ -85,13 +90,16 @@ type releaseFile struct {
 	Checksum  string
 }
 
-// releases are the vendor archives servers of MySQL and Percona Server run
-// from. A new release replaces the entry of its series.
+// releases are the vendor archives servers of MySQL, Percona Server and
+// MariaDB's other versions run from. A new release replaces the entry of
+// its series.
 var releases = []release{
 	mysqlRelease("8.4", "8.4.6"),
 	mysqlRelease("8.0", "8.0.43"),
 	perconaRelease("8.4", "8.4.5-5"),
 	perconaRelease("8.0", "8.0.42-33"),
+	mariadbRelease("11.4", "11.4.8"),
+	mariadbRelease("10.11", "10.11.14"),
 }
 
 func mysqlRelease(series, version string) release {
@@ -100,7 +108,7 @@ func mysqlRelease(series, version string) release {
 		return releaseFile{URL: url, Signature: url + ".asc"}
 	}
 	return release{
-		Engine: engineMySQL, Series: series, Version: version, Verify: verifySignature, Key: "mysql",
+		Engine: engineMySQL, Upstream: "mysql", Series: series, Version: version, Verify: verifySignature, Key: "mysql",
 		Format: "tar.xz", Strip: 1, MaxBytes: 1 << 30,
 		Files: map[string]releaseFile{"amd64": file("x86_64"), "arm64": file("aarch64")},
 	}
@@ -113,11 +121,40 @@ func perconaRelease(series, version string) release {
 		return releaseFile{URL: url, Checksum: url + ".sha256sum"}
 	}
 	return release{
-		Engine: enginePercona, Series: series, Version: version, Verify: verifyChecksum,
+		Engine: enginePercona, Upstream: "percona-server", Series: series, Version: version, Verify: verifyChecksum,
 		Format: "tar.gz", Strip: 1, MaxBytes: 1 << 30,
 		Files: map[string]releaseFile{"amd64": file("x86_64"), "arm64": file("aarch64")},
 	}
 }
+
+// mariadbRelease is a version of MariaDB from MariaDB's own archives, for
+// versions Debian doesn't ship. MariaDB builds its systemd-aware archives
+// for amd64 alone; servers of these versions run on amd64 machines.
+func mariadbRelease(series, version string) release {
+	dir := "https://archive.mariadb.org/mariadb-" + version + "/bintar-linux-systemd-x86_64/"
+	return release{
+		Engine: engineMariaDB, Upstream: "mariadb-archive", Series: series, Version: version, Verify: verifyChecksum,
+		Format: "tar.gz", Strip: 1, MaxBytes: 1 << 30,
+		Files: map[string]releaseFile{"amd64": {URL: dir + "mariadb-" + version + "-linux-systemd-x86_64.tar.gz", Checksum: dir + "sha256sums.txt"}},
+	}
+}
+
+// libraryDir is where vendors' builds of an upstream find the libraries
+// Debian names differently from the distributions they were built on.
+func libraryDir(upstream string) string { return modules.RuntimeDir(upstream, "lib") }
+
+// compatLibraries are those libraries, by the name the builds ask for:
+// Debian 13 renamed libaio for its move to 64-bit time, which changes
+// nothing on amd64 and arm64, and the vendors' builds still ask for the
+// old name.
+var compatLibraries = map[string]string{"libaio.so.1": "libaio.so.1t64"}
+
+// systemLibraryDirs are where Debian keeps each architecture's libraries.
+var systemLibraryDirs = map[string]string{"amd64": "/usr/lib/x86_64-linux-gnu", "arm64": "/usr/lib/aarch64-linux-gnu"}
+
+// engineLibraries are the Debian packages of the libraries vendors' builds
+// link against, which a server of one installs first.
+var engineLibraries = []string{"libaio1t64", "libnuma1", "libncurses6"}
 
 // releaseOf returns the archive of an engine version.
 func releaseOf(engineID, series string) *release {
@@ -139,6 +176,10 @@ func (r release) check() error {
 	switch {
 	case !releaseVersionPattern.MatchString(r.Version):
 		return fmt.Errorf("release %s of %s has the version %q", r.Series, r.Engine, r.Version)
+	case r.Upstream == "":
+		return fmt.Errorf("release %s of %s names no software of the manifest", r.Version, r.Engine)
+	case len(r.Files) == 0:
+		return fmt.Errorf("release %s of %s has no archive", r.Version, r.Engine)
 	case r.Verify == verifySignature && vendorKeys[r.Key].Fingerprint == "":
 		return fmt.Errorf("release %s of %s names the key %q, which isn't pinned", r.Version, r.Engine, r.Key)
 	case r.Verify != verifySignature && r.Verify != verifyChecksum:

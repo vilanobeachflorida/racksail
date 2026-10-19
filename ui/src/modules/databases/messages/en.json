@@ -109,5 +109,6 @@
   "error.databases.unknown_server": "{server} isn't a database server.",
   "error.databases.vendor_key": "The key {key} isn't the one Racksail trusts for {vendor}: its fingerprint is {fingerprint}.",
   "error.databases.not_running": "The database server {server} isn't answering. Check that it runs, then try again.",
-  "error.databases.cache_no_sign_in": "Memcached has no sign-in, so a cache for {owner} would be open to every account on this server. Use Valkey for it."
+  "error.databases.cache_no_sign_in": "Memcached has no sign-in, so a cache for {owner} would be open to every account on this server. Use Valkey for it.",
+  "error.databases.no_build": "{engine} has no build for {arch} servers. Choose another version."
 }

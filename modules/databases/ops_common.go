@@ -48,7 +48,7 @@ func clientCommand(s ServerRef, database string, stdin []byte) system.Command {
 		if database != "" {
 			args = append(args, "--database="+database)
 		}
-		return system.Command{Path: bin.Client, Args: args, Stdin: stdin, Timeout: sqlTimeout}
+		return system.Command{Path: bin.Client, Args: args, Stdin: stdin, Timeout: sqlTimeout, Env: bin.env()}
 	}
 	if database == "" {
 		database = "postgres"

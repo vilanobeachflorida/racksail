@@ -7,6 +7,7 @@ After=network.target
 [Service]
 Type=exec
 ExecStart=/opt/racksail/runtimes/mysql/8.4/bin/mysqld --defaults-file=/etc/racksail/databases/acme-mysql84/my.cnf
+Environment="LD_LIBRARY_PATH=/opt/racksail/runtimes/mysql/lib"
 Restart=on-failure
 RestartSec=5s
 TimeoutStartSec=300s

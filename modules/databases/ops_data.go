@@ -528,7 +528,7 @@ func dumpCommand(s ServerRef, database, file string) system.Command {
 		if s.Engine != engineMariaDB {
 			args = append(args, "--set-gtid-purged=OFF")
 		}
-		return system.Command{Path: bin.Dump, Args: append(args, database), Timeout: bulkTimeout}
+		return system.Command{Path: bin.Dump, Args: append(args, database), Timeout: bulkTimeout, Env: bin.env()}
 	}
 	return system.Command{Path: bin.Dump, Timeout: bulkTimeout, Args: []string{
 		"--host=" + s.Socket(), "--port=" + strconv.Itoa(s.postgresPort()), "--username=" + s.Superuser(),

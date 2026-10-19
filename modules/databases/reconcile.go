@@ -45,7 +45,7 @@ func serverOf(ctx context.Context, rd store.Reader, id store.ID) (*store.Object[
 func (m *Module) installSteps(ctx context.Context, rd store.Reader, ref ServerRef) ([]agent.Step, error) {
 	e := ref.engine()
 	v, _ := e.version(ref.Version)
-	switch e.Source {
+	switch e.sourceOf(v) {
 	case sourceDebian:
 		steps, err := modules.InstallSteps(ctx, rd, m.Manifest(), e.Upstream, modules.Install{Packages: v.Packages})
 		if err != nil {
@@ -70,13 +70,37 @@ func (m *Module) installSteps(ctx context.Context, rd store.Reader, ref ServerRe
 		}, nil
 	case sourceArchive:
 		r := v.Release
-		var steps []agent.Step
+		// The vendors' builds link against a few of Debian's libraries,
+		// and MariaDB's are administered with Debian's client.
+		steps, err := modules.InstallSteps(ctx, rd, m.Manifest(), "engine-libraries", modules.Install{Packages: engineLibraries})
+		if err != nil {
+			return nil, err
+		}
+		if ref.Engine == engineMariaDB {
+			client, err := modules.InstallSteps(ctx, rd, m.Manifest(), e.Upstream, modules.Install{Packages: []string{"mariadb-client"}})
+			if err != nil {
+				return nil, err
+			}
+			steps = append(steps, client...)
+		}
 		if r.Verify == verifySignature {
 			steps = append(steps, InstallVendorKey.Titled("Fetch the "+vendorKeys[r.Key].Title+" key", VendorKeyInput{Key: r.Key}))
 		}
 		return append(steps, InstallRelease.Titled("Install "+engineTitle(ref.Engine, ref.Version), ReleaseInput{Engine: ref.Engine, Version: ref.Version})), nil
 	}
 	return nil, fmt.Errorf("%s comes from nowhere Racksail installs from", e.Title)
+}
+
+// buildFor refuses an engine version whose vendor builds none for the
+// machine's architecture, so the preview says so before anything is
+// downloaded. A machine whose architecture isn't known yet is let through;
+// the install says so then.
+func buildFor(ref ServerRef, arch string) error {
+	v, ok := ref.engine().version(ref.Version)
+	if !ok || arch == "" || slices.Contains(v.architectures(), arch) {
+		return nil
+	}
+	return ErrNoBuild.New("engine", engineTitle(ref.Engine, ref.Version), "arch", arch)
 }
 
 // Config points other modules patch servers' settings at.
@@ -220,6 +244,9 @@ func (r *serverReconciler) Plan(ctx context.Context, obj *store.Object[ServerSpe
 	}
 	if obj.Deleted() {
 		return removeServer(ref), nil
+	}
+	if err := buildFor(ref, req.Facts.Arch); err != nil {
+		return reconcile.Plan{}, err
 	}
 	var steps []agent.Step
 	switching := obj.Status.Engine != "" && (obj.Status.Engine != obj.Spec.Engine || obj.Status.Version != obj.Spec.Version)

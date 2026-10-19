@@ -105,8 +105,10 @@ func (m *Module) HealthChecks() []modules.HealthCheck {
 // Hints implements modules.HintProvider.
 func (m *Module) Hints() []modules.Hint {
 	return []modules.Hint{
-		{Kind: Server.Name(), Description: "A database server runs one engine at one version. Shared servers serve every account; a dedicated one, owned by an account, runs as that account. Databases and users live on a server.",
-			Examples: []string{"Create a PostgreSQL 17 server called reports", "Give the main MariaDB server 2 GB of memory", "Let the main server take remote clients"}},
+		{Kind: Server.Name(), Description: "A database server runs one engine at one version. Shared servers serve every account; a dedicated one, owned by an account, runs as that account. Databases and users live on a server. " +
+			"MariaDB 11.8 comes from Debian, its 11.4 and 10.11 from MariaDB's archives on amd64 machines; getDatabasesEngines lists every engine and version. " +
+			"A shared Valkey server, or one on a port, makes its clients sign in with its password; Memcached can't, so an account's own stays on its socket.",
+			Examples: []string{"Create a PostgreSQL 17 server called reports", "Create a MariaDB 10.11 server called legacy for an old app", "Give the main MariaDB server 2 GB of memory", "Let the main server take remote clients"}},
 		{Kind: Server.Name(), Action: "switch_engine", Description: "Moves a server to another MySQL-family engine or a newer PostgreSQL. Check what blocks it first with checkDatabasesServerCompatibility.",
 			Examples: []string{"Switch the main server from MariaDB to MySQL 8.4", "Upgrade the reports server to PostgreSQL 18"}},
 		{Kind: Database.Name(), Description: "A database on a server. On a shared server its name starts with the account's name and an underscore. A quota locks its writes when it grows past it, unless keepWritable is set.",

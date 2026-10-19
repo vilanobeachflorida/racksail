@@ -2813,7 +2813,7 @@ export interface paths {
         };
         /**
          * List the database engines
-         * @description Lists every engine and version database servers can run, where its software comes from, and which run on this machine already, so making another server of them downloads nothing.
+         * @description Lists every engine and version database servers can run, where its software comes from, the machines it runs on, and which run on this machine already, so making another server of them downloads nothing.
          */
         get: operations["getDatabasesEngines"];
         put?: never;
@@ -7390,7 +7390,7 @@ export interface components {
              */
             port: number;
             /**
-             * @description Where its software comes from: Debian, the PostgreSQL project's repository, or the vendor's archives
+             * @description Where its default version's software comes from: Debian, the PostgreSQL project's repository, or the vendor's archives
              * @enum {string}
              */
             source: "debian" | "pgdg" | "archive";
@@ -7403,10 +7403,23 @@ export interface components {
             versions: components["schemas"]["DatabasesEngineVersion"][] | null;
         };
         DatabasesEngineVersion: {
+            /**
+             * @description The machine architectures the version runs on, such as amd64 and arm64
+             * @example [
+             *       "amd64",
+             *       "arm64"
+             *     ]
+             */
+            architectures: string[] | null;
             /** @description Whether new servers of the engine get it when they name no version */
             default?: boolean;
             /** @description Whether a server of the version runs already, so making another downloads nothing */
             installed?: boolean;
+            /**
+             * @description Where the version's software comes from: Debian, the PostgreSQL project's repository, or the vendor's archives
+             * @enum {string}
+             */
+            source: "debian" | "pgdg" | "archive";
             /**
              * @description The version
              * @example 11.8

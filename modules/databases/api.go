@@ -32,18 +32,45 @@ type EngineVersion struct {
 	Default bool   `json:"default,omitempty" doc:"Whether new servers of the engine get it when they name no version"`
 	// Installed says a server of the version runs on this machine.
 	Installed bool `json:"installed,omitempty" doc:"Whether a server of the version runs already, so making another downloads nothing"`
+	// Source is where the version comes from, which for MariaDB differs
+	// between Debian's version and the others.
+	Source string `json:"source" enum:"debian,pgdg,archive" doc:"Where the version's software comes from: Debian, the PostgreSQL project's repository, or the vendor's archives"`
+	// Architectures are the machines it runs on.
+	Architectures []string `json:"architectures" doc:"The machine architectures the version runs on, such as amd64 and arm64" example:"[\"amd64\",\"arm64\"]"`
 }
 
 // EngineInfo is an engine servers can run.
 type EngineInfo struct {
-	ID       string                      `json:"id" doc:"The engine's id" example:"mariadb"`
-	Title    string                      `json:"title" doc:"The engine's name" example:"MariaDB"`
-	Family   capabilities.DatabaseFamily `json:"family" enum:"mysql,postgresql,keyvalue" doc:"What its clients speak"`
-	Source   string                      `json:"source" enum:"debian,pgdg,archive" doc:"Where its software comes from: Debian, the PostgreSQL project's repository, or the vendor's archives"`
-	Port     int                         `json:"port" doc:"The engine's usual port"`
-	Versions []EngineVersion             `json:"versions" doc:"The versions servers can run, newest first"`
+	ID     string                      `json:"id" doc:"The engine's id" example:"mariadb"`
+	Title  string                      `json:"title" doc:"The engine's name" example:"MariaDB"`
+	Family capabilities.DatabaseFamily `json:"family" enum:"mysql,postgresql,keyvalue" doc:"What its clients speak"`
+	// Source is where its default version comes from.
+	Source   string          `json:"source" enum:"debian,pgdg,archive" doc:"Where its default version's software comes from: Debian, the PostgreSQL project's repository, or the vendor's archives"`
+	Port     int             `json:"port" doc:"The engine's usual port"`
+	Versions []EngineVersion `json:"versions" doc:"The versions servers can run, newest first"`
 	// Default is the engine a family's databases get when they name none.
 	Default bool `json:"default,omitempty" doc:"Whether databases of its family get it when they name no engine"`
+}
+
+// engineCatalog describes every engine and version servers can run,
+// marking those a server runs already, which running holds by engine and
+// version.
+func engineCatalog(running map[string]bool) []EngineInfo {
+	out := make([]EngineInfo, 0, len(engines))
+	for _, e := range engines {
+		info := EngineInfo{
+			ID: e.ID, Title: e.Title, Family: e.Family, Source: e.sourceOf(e.defaultVersion()), Port: e.Port,
+			Default: familyDefaults[e.Family] == e.ID,
+		}
+		for _, v := range e.Versions {
+			info.Versions = append(info.Versions, EngineVersion{
+				Version: v.Version, Default: v.Default, Installed: running[e.ID+" "+v.Version],
+				Source: e.sourceOf(v), Architectures: v.architectures(),
+			})
+		}
+		out = append(out, info)
+	}
+	return out
 }
 
 type enginesOutput struct {
@@ -111,8 +138,8 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 	op := huma.Operation{
 		OperationID: "getDatabasesEngines", Method: http.MethodGet, Path: api.Prefix + "/databases/engines", Tags: tags, Security: api.Protected,
 		Summary: "List the database engines",
-		Description: "Lists every engine and version database servers can run, where its software comes from, and which run on this machine " +
-			"already, so making another server of them downloads nothing.",
+		Description: "Lists every engine and version database servers can run, where its software comes from, the machines it runs on, " +
+			"and which run on this machine already, so making another server of them downloads nothing.",
 	}
 	api.Describe(&op, api.Info{Kind: Server.Name(), Operation: "engines", Permission: string(auth.KindPermission(Server.Name(), "read")), Risk: store.RiskRead})
 	huma.Register(a, op, func(ctx context.Context, in *struct{}) (*enginesOutput, error) {
@@ -126,13 +153,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		}); err != nil {
 			return nil, err
 		}
-		for _, e := range engines {
-			info := EngineInfo{ID: e.ID, Title: e.Title, Family: e.Family, Source: e.Source, Port: e.Port, Default: familyDefaults[e.Family] == e.ID}
-			for _, v := range e.Versions {
-				info.Versions = append(info.Versions, EngineVersion{Version: v.Version, Default: v.Default, Installed: running[e.ID+" "+v.Version]})
-			}
-			out.Body.Engines = append(out.Body.Engines, info)
-		}
+		out.Body.Engines = engineCatalog(running)
 		return out, nil
 	})
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -41,10 +42,13 @@ func fingerprintOf(armored []byte) (string, error) {
 }
 
 // trusted reports whether a key is the vendor's pinned one. A simulated
-// server has no network: what its vendors serve is the simulation's own
-// key, which it vouches for itself.
+// server has no network: its vendors publish the simulation's own key,
+// which a simulated server takes in their place, and no other.
 func trusted(env *agent.Env, key vendorKey, fingerprint string) bool {
-	return fingerprint == key.Fingerprint || env.System.Name == "sim"
+	if fingerprint == key.Fingerprint {
+		return true
+	}
+	return env.System.Name == "sim" && simVendor.fingerprint != "" && fingerprint == simVendor.fingerprint
 }
 
 // VendorKeyInput names a vendor key.
@@ -202,8 +206,7 @@ func (in ReleaseInput) Validate() error {
 // releaseDirs are the directory a release unpacks into and the link its
 // servers run it from, which a newer release of the same version moves.
 func releaseDirs(r release) (dir, link string) {
-	e, _ := engineByID(r.Engine)
-	return modules.RuntimeDir(e.Upstream, r.Version), modules.RuntimeDir(e.Upstream, r.Series)
+	return modules.RuntimeDir(r.Upstream, r.Version), modules.RuntimeDir(r.Upstream, r.Series)
 }
 
 func releaseEffects(r release, f releaseFile) []system.Effect {
@@ -215,6 +218,59 @@ func releaseEffects(r release, f releaseFile) []system.Effect {
 	}
 }
 
+// compatLink is a link a vendor's build finds a library by, under the name
+// it asks for.
+type compatLink struct{ Path, Target string }
+
+// compatLinks returns the links an upstream's builds need on this machine
+// that aren't in place: one for each library its system has under a new
+// name only.
+func compatLinks(ctx context.Context, files system.Files, upstream, arch string) ([]compatLink, error) {
+	sys, ok := systemLibraryDirs[arch]
+	if !ok {
+		return nil, nil
+	}
+	var out []compatLink
+	for _, name := range slices.Sorted(maps.Keys(compatLibraries)) {
+		if _, err := files.Stat(ctx, sys+"/"+name); err == nil {
+			continue
+		} else if !errors.Is(err, system.ErrNotFound) {
+			return nil, err
+		}
+		link := compatLink{Path: libraryDir(upstream) + "/" + name, Target: sys + "/" + compatLibraries[name]}
+		info, err := files.Stat(ctx, link.Path)
+		if err == nil && info.IsSymlink() && info.Target == link.Target {
+			continue
+		}
+		if err != nil && !errors.Is(err, system.ErrNotFound) {
+			return nil, err
+		}
+		out = append(out, link)
+	}
+	return out, nil
+}
+
+// makeCompatLinks puts the links in place, replacing whatever has their
+// names.
+func makeCompatLinks(ctx context.Context, files system.Files, upstream string, links []compatLink) error {
+	if len(links) == 0 {
+		return nil
+	}
+	if err := ensureDirs(ctx, files, system.RuntimesDir, libraryDir(upstream), 0o755); err != nil {
+		return err
+	}
+	lib := files.Beneath(libraryDir(upstream))
+	for _, l := range links {
+		if err := lib.Remove(ctx, l.Path); err != nil && !errors.Is(err, system.ErrNotFound) {
+			return err
+		}
+		if err := lib.Symlink(ctx, l.Target, l.Path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // InstallRelease installs an engine version from its vendor's archive,
 // checked against the vendor's signature or published checksum, into a
 // directory of its release, and points the version's link at it.
@@ -222,10 +278,11 @@ var InstallRelease = agent.Register(agent.Def[ReleaseInput, agent.Result]{
 	Name:    "databases.InstallRelease",
 	Summary: "Install a database engine from its vendor's archive",
 	Description: "Downloads the vendor's archive of an engine version for this machine's architecture, checks it against the vendor's " +
-		"signature or published SHA-256, unpacks it into a directory of its own under /opt/racksail/runtimes and points the version's link at it.",
+		"signature or published SHA-256, unpacks it into a directory of its own under /opt/racksail/runtimes and points the version's link at it. " +
+		"Libraries Debian renamed, which the vendor's build asks for by their old names, get links of those names beside the release.",
 	Effects: func(in ReleaseInput) []system.Effect {
 		r := releaseOf(in.Engine, in.Version)
-		return releaseEffects(*r, r.Files["amd64"])
+		return releaseEffects(*r, r.Files[slices.Sorted(maps.Keys(r.Files))[0]])
 	},
 	Run: func(ctx context.Context, env *agent.Env, in ReleaseInput) (agent.Result, error) {
 		r := *releaseOf(in.Engine, in.Version)
@@ -235,7 +292,7 @@ var InstallRelease = agent.Register(agent.Def[ReleaseInput, agent.Result]{
 		}
 		f, ok := r.Files[facts.Arch]
 		if !ok {
-			return agent.Result{}, fmt.Errorf("%s has no build for %s: %w", engineTitle(r.Engine, r.Version), facts.Arch, system.ErrNotFound)
+			return agent.Result{}, ErrNoBuild.New("engine", engineTitle(r.Engine, r.Series), "arch", facts.Arch)
 		}
 		dir, link := releaseDirs(r)
 		files := env.System.Files
@@ -243,14 +300,30 @@ var InstallRelease = agent.Register(agent.Def[ReleaseInput, agent.Result]{
 		target, linkErr := files.Stat(ctx, link)
 		installed := statErr == nil
 		linked := linkErr == nil && target.IsSymlink() && target.Target == path.Base(dir)
-		if installed && linked {
+		compat, err := compatLinks(ctx, files, r.Upstream, facts.Arch)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		if installed && linked && len(compat) == 0 {
 			return agent.Unchanged(), nil
 		}
-		effects := releaseEffects(r, f)
-		if installed {
-			effects = effects[2:]
+		var effects []system.Effect
+		switch {
+		case !installed:
+			effects = releaseEffects(r, f)
+		case !linked:
+			effects = releaseEffects(r, f)[2:]
+		}
+		for _, l := range compat {
+			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "link", Target: l.Path, Detail: l.Target})
 		}
 		if env.Check {
+			return agent.Changed(effects...), nil
+		}
+		if err := makeCompatLinks(ctx, files, r.Upstream, compat); err != nil {
+			return agent.Result{}, err
+		}
+		if installed && linked {
 			return agent.Changed(effects...), nil
 		}
 		if !installed {

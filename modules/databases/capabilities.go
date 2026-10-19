@@ -329,11 +329,15 @@ func (a *archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 				plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: "key-value data isn't imported"})
 				continue
 			}
-			// The version it ran on, when Racksail offers it; the engine's
-			// default otherwise, as for an older release a source ran.
+			// The version it ran on, when Racksail offers it from where the
+			// engine's default comes, as PostgreSQL's versions all come from
+			// its repository; the engine's default otherwise, as for an
+			// older release a source ran, or a MariaDB version Debian
+			// doesn't ship, whose databases load into Debian's, which every
+			// machine runs.
 			version := ""
 			if e, ok := engineByID(engineID); ok {
-				if _, offered := e.version(d.Version); offered {
+				if v, offered := e.version(d.Version); offered && e.sourceOf(v) == e.sourceOf(e.defaultVersion()) {
 					version = d.Version
 				}
 			}

@@ -5573,7 +5573,7 @@
             "type": "integer"
           },
           "source": {
-            "description": "Where its software comes from: Debian, the PostgreSQL project's repository, or the vendor's archives",
+            "description": "Where its default version's software comes from: Debian, the PostgreSQL project's repository, or the vendor's archives",
             "enum": [
               "debian",
               "pgdg",
@@ -5612,6 +5612,22 @@
       "DatabasesEngineVersion": {
         "additionalProperties": false,
         "properties": {
+          "architectures": {
+            "description": "The machine architectures the version runs on, such as amd64 and arm64",
+            "examples": [
+              [
+                "amd64",
+                "arm64"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "default": {
             "description": "Whether new servers of the engine get it when they name no version",
             "type": "boolean"
@@ -5619,6 +5635,15 @@
           "installed": {
             "description": "Whether a server of the version runs already, so making another downloads nothing",
             "type": "boolean"
+          },
+          "source": {
+            "description": "Where the version's software comes from: Debian, the PostgreSQL project's repository, or the vendor's archives",
+            "enum": [
+              "debian",
+              "pgdg",
+              "archive"
+            ],
+            "type": "string"
           },
           "version": {
             "description": "The version",
@@ -5629,7 +5654,9 @@
           }
         },
         "required": [
-          "version"
+          "version",
+          "source",
+          "architectures"
         ],
         "type": "object"
       },
@@ -31382,7 +31409,7 @@
     },
     "/api/v1/databases/engines": {
       "get": {
-        "description": "Lists every engine and version database servers can run, where its software comes from, and which run on this machine already, so making another server of them downloads nothing.",
+        "description": "Lists every engine and version database servers can run, where its software comes from, the machines it runs on, and which run on this machine already, so making another server of them downloads nothing.",
         "operationId": "getDatabasesEngines",
         "responses": {
           "200": {

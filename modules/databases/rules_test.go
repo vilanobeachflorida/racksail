@@ -2,11 +2,14 @@ package databases
 
 import (
 	"context"
+	"path"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -213,9 +216,19 @@ func TestCatalog(t *testing.T) {
 						}
 					}
 				}
-				if len(v.Release.Files) != 2 {
-					t.Errorf("%s %s has archives for %d architectures", e.ID, v.Version, len(v.Release.Files))
+				if _, ok := v.Release.Files["amd64"]; !ok {
+					t.Errorf("%s %s has no archive for amd64", e.ID, v.Version)
 				}
+				for arch := range v.Release.Files {
+					if !slices.Contains(machineArchitectures, arch) {
+						t.Errorf("%s %s has an archive for %s, which Racksail doesn't run on", e.ID, v.Version, arch)
+					}
+				}
+				if got := v.architectures(); len(got) != len(v.Release.Files) {
+					t.Errorf("%s %s runs on %v", e.ID, v.Version, got)
+				}
+			} else if !slices.Equal(v.architectures(), machineArchitectures) {
+				t.Errorf("%s %s from packages runs on %v", e.ID, v.Version, v.architectures())
 			}
 			if b := binariesOf(e.ID, v.Version); b.Server == "" || (e.sql() && (b.Client == "" || b.Dump == "")) {
 				t.Errorf("%s %s's programs: %+v", e.ID, v.Version, b)
@@ -230,25 +243,78 @@ func TestCatalog(t *testing.T) {
 			t.Errorf("the vendor key %s: %+v", name, k)
 		}
 	}
-	if releaseOf(engineMySQL, "8.4") == nil || releaseOf(engineMariaDB, "11.8") != nil {
+	if releaseOf(engineMySQL, "8.4") == nil || releaseOf(engineMariaDB, "11.8") != nil || releaseOf(engineMariaDB, "11.4") == nil {
 		t.Error("finding releases")
 	}
 }
 
+// TestManifestNamesTheSoftware checks that every engine version installs
+// software its manifest describes, from where the manifest says.
+func TestManifestNamesTheSoftware(t *testing.T) {
+	man := New().Manifest()
+	upstream := func(id string) *modules.Upstream {
+		for i := range man.Upstream {
+			if man.Upstream[i].ID == id {
+				return &man.Upstream[i]
+			}
+		}
+		return nil
+	}
+	want := map[string]string{sourceDebian: "debian", sourcePGDG: "apt-repository", sourceArchive: "vendor-archive"}
+	for _, e := range engines {
+		for _, v := range e.Versions {
+			id := e.Upstream
+			if v.Release != nil {
+				id = v.Release.Upstream
+			}
+			u := upstream(id)
+			if u == nil {
+				t.Errorf("%s %s installs %s, which the manifest doesn't describe", e.ID, v.Version, id)
+				continue
+			}
+			if u.Source.Type != want[e.sourceOf(v)] {
+				t.Errorf("%s %s comes from %s, but the manifest says %s", e.ID, v.Version, e.sourceOf(v), u.Source.Type)
+			}
+		}
+	}
+	libs := upstream("engine-libraries")
+	if libs == nil {
+		t.Fatal("the manifest doesn't describe the vendors' libraries")
+	}
+	for _, p := range engineLibraries {
+		allowed := false
+		for _, pattern := range libs.Source.Packages {
+			if ok, _ := path.Match(pattern, p); ok && pattern != p {
+				allowed = true
+			}
+		}
+		if !allowed {
+			t.Errorf("%s isn't named by a pattern, so removing the module would uninstall it from under other software", p)
+		}
+	}
+}
+
 // TestVendorKeys checks that only the pinned key is trusted on a real
-// server, and that the simulation's stand-in key reads as a key.
+// server, and on a simulated one the simulation's own key besides.
 func TestVendorKeys(t *testing.T) {
 	linux := &agent.Env{System: &system.Backend{Name: "linux"}}
+	simulated := &agent.Env{System: &system.Backend{Name: "sim"}}
 	mysql := vendorKeys["mysql"]
 	if trusted(linux, mysql, strings.Repeat("0", 40)) || trusted(linux, mysql, vendorKeys["pgdg"].Fingerprint) {
 		t.Error("another key was trusted")
 	}
-	if !trusted(linux, mysql, mysql.Fingerprint) {
+	if !trusted(linux, mysql, mysql.Fingerprint) || !trusted(simulated, mysql, mysql.Fingerprint) {
 		t.Error("the pinned key wasn't trusted")
 	}
-	fp, err := fingerprintOf(simVendorKey())
-	if err != nil || !fingerprintPattern.MatchString(fp) {
+	fp, err := fingerprintOf(simVendor.armored)
+	if err != nil || fp != simVendor.fingerprint || !fingerprintPattern.MatchString(fp) {
 		t.Errorf("the simulation's key: %q %v", fp, err)
+	}
+	if trusted(linux, mysql, simVendor.fingerprint) || !trusted(simulated, mysql, simVendor.fingerprint) {
+		t.Error("the simulation's key is trusted where it shouldn't be, or not where it should")
+	}
+	if trusted(simulated, mysql, strings.Repeat("A", 40)) {
+		t.Error("a simulated server trusted a key that is neither the vendor's nor the simulation's")
 	}
 	if _, err := fingerprintOf([]byte("-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nnot a key\n-----END PGP PUBLIC KEY BLOCK-----\n")); err == nil {
 		t.Error("garbage read as a key")

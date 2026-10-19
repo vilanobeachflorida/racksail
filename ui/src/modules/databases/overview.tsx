@@ -305,27 +305,49 @@ function Engines({
           />
         ) : (
           <ul className="flex flex-col divide-y divide-border">
-            {(engines ?? []).map((e) => (
-              <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <span className="flex min-w-0 flex-col">
-                  <span className="font-medium">{e.title}</span>
-                  <span className="text-muted-foreground text-xs">
-                    {intl.formatMessage(m("databases.engine.source"), { source: e.source })}
+            {(engines ?? []).map((e) => {
+              const versions = e.versions ?? [];
+              // Versions that come from elsewhere than the engine's default,
+              // such as MariaDB's from its own archives, are named apart.
+              const elsewhere = versions.filter((v) => v.source !== e.source);
+              return (
+                <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <span className="flex min-w-0 flex-col">
+                    <span className="font-medium">{e.title}</span>
+                    <span className="text-muted-foreground text-xs">
+                      {intl.formatMessage(m("databases.engine.source"), { source: e.source })}
+                    </span>
+                    {elsewhere.length > 0 ? (
+                      <span className="text-muted-foreground text-xs">
+                        {intl.formatMessage(m("databases.engine.otherSource"), {
+                          versions: intl.formatList(
+                            elsewhere.map((v) => v.version),
+                            { type: "conjunction" },
+                          ),
+                          count: elsewhere.length,
+                          source: elsewhere[0]?.source ?? "",
+                        })}
+                      </span>
+                    ) : null}
                   </span>
-                </span>
-                <span className="flex flex-wrap gap-1">
-                  {(e.versions ?? []).map((v) => (
-                    <Badge key={v.version} variant={v.installed ? "accent" : "outline"}>
-                      {intl.formatMessage(m("databases.engine.version"), {
-                        version: v.version,
-                        installed: v.installed ? "yes" : "no",
-                        default: v.default ? "yes" : "no",
-                      })}
-                    </Badge>
-                  ))}
-                </span>
-              </li>
-            ))}
+                  <span className="flex flex-wrap gap-1">
+                    {versions.map((v) => {
+                      const arches = v.architectures ?? [];
+                      return (
+                        <Badge key={v.version} variant={v.installed ? "accent" : "outline"}>
+                          {intl.formatMessage(m("databases.engine.version"), {
+                            version: v.version,
+                            installed: v.installed ? "yes" : "no",
+                            default: v.default ? "yes" : "no",
+                            only: arches.length === 1 ? (arches[0] ?? "") : "",
+                          })}
+                        </Badge>
+                      );
+                    })}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         )}
       </CardContent>

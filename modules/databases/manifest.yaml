@@ -23,7 +23,7 @@ cost:
   notes: >-
     Measured for one MariaDB server tuned for a small server; each further server takes the memory
     it is given, 256 MB unless set, and an object cache 64 MB. MySQL and Percona Server versions
-    take about 2 GB each on disk once unpacked.
+    take about 2 GB each on disk once unpacked, and MariaDB's other versions about 1.2 GB.
 services:
   - {unit: racksail-db-*.service, description: "Runs the database servers, each engine and version as a unit of its own."}
   - {unit: racksail-adminer.service, description: Runs Adminer once someone sets it up.}
@@ -36,8 +36,23 @@ upstream:
       type: debian
       packages: [mariadb-server, mariadb-client]
     install: >-
-      When the first MariaDB server is created. It is the default engine of the MySQL family; the
-      server Debian's package starts is stopped, since every server is one of Racksail's units.
+      When the first MariaDB 11.8 server is created. It is the default engine of the MySQL family; the
+      server Debian's package starts is stopped, since every server is one of Racksail's units. The
+      client alone comes with the first server of another MariaDB version, which it administers.
+  - id: mariadb-archive
+    name: MariaDB (other long-term versions)
+    license: GPL-2.0-only
+    homepage: https://mariadb.org/
+    source:
+      type: vendor-archive
+      url: https://archive.mariadb.org/
+      verification: "The SHA-256 MariaDB publishes in sha256sums.txt beside each archive, fetched over HTTPS from MariaDB's own archive."
+    install: >-
+      When the first server of a MariaDB version Debian doesn't ship, 11.4 or 10.11, is created on an
+      amd64 server, into a directory of its release under /opt/racksail/runtimes; versions run side
+      by side.
+    downloadMB: 350
+    diskMB: 1200
   - id: mysql
     name: MySQL Community Server
     license: GPL-2.0-only
@@ -66,6 +81,16 @@ upstream:
       /opt/racksail/runtimes; versions run side by side.
     downloadMB: 500
     diskMB: 2000
+  - id: engine-libraries
+    name: Libraries for vendors' database builds
+    license: LGPL-2.1-or-later AND MIT
+    source:
+      type: debian
+      packages: ["libaio1t64*", "libnuma1*", "libncurses6*"]
+    install: >-
+      With the first server of MySQL, Percona Server or a MariaDB version from MariaDB's archives,
+      whose programs link against libaio, libnuma and ncurses. They are named by patterns, so
+      removing the module leaves them for the other software that links against them.
   - id: postgresql
     name: PostgreSQL
     license: PostgreSQL

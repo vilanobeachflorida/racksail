@@ -12,15 +12,20 @@ Nothing is installed until it's needed. The first server of an engine and versio
 | Engine | Versions | Where it comes from |
 |---|---|---|
 | MariaDB | 11.8 | Debian |
+| MariaDB | 11.4, 10.11 | MariaDB's archives, checked against the checksum MariaDB publishes; amd64 servers only |
 | MySQL | 8.4, 8.0 | Oracle's archives, checked against their signature |
 | Percona Server | 8.4, 8.0 | Percona's archives, checked against the checksum Percona publishes |
 | PostgreSQL | 18, 17, 16, 15, 14 | The PostgreSQL project's repository for Debian |
 | Valkey | 8.1 | Debian |
 | Memcached | 1.6 | Debian |
 
+The overview lists the engines with their versions, which of them run on this server already, and those that run on some machines only. A version its vendor builds nothing of for your server's architecture, such as MariaDB 10.11 on an arm64 server, is refused in the preview, before anything is downloaded.
+
 MariaDB, MySQL and Percona Server speak the same protocol and make one family: databases and users move between them, and a server can switch from one to another. PostgreSQL is a family of its own. Valkey and Memcached keep no databases or users; apps use them as caches.
 
 The keys vendors sign their software with are pinned in Racksail by their fingerprints and fetched from the vendors the first time they're needed; a key with another fingerprint is refused, and nothing it signed is installed. The PostgreSQL repository is limited to PostgreSQL and its client library, so it can't replace anything else on the server.
+
+Versions that come from a vendor's archive are unpacked under `/opt/racksail/runtimes`, each release in a directory of its own, and run side by side with the rest. They need a few of Debian's libraries, libaio, libnuma and ncurses, which the first such server installs; Debian 13 renamed libaio, so Racksail gives these builds a link under the name they ask for, in a directory of their own rather than among the system's libraries. MariaDB's versions from its archives are run with their own server and administered with Debian's MariaDB client, which speaks to every version.
 
 ## Servers
 
@@ -110,6 +115,8 @@ Other modules ask this one for what their apps need. When a site's app needs a d
 
 Databases are backed up as dumps, so a backup can be restored to a server of another version of the same engine. A server's configuration is backed up with it, and a Valkey server's data when it keeps any.
 
+An account's portable archive carries its databases, as dumps, and its users with their grants and passwords, so importing it, or migrating the account from another server, brings them back. A database goes to a server of the engine it ran on, at the version it ran on when that version comes from where the engine's default does, such as PostgreSQL 15; otherwise it goes to the engine's default version, so a database from MariaDB 10.6, or from a MariaDB version Racksail only has from MariaDB's archives, loads into Debian's MariaDB 11.8.
+
 ## Settings
 
 Under **Settings → Databases**:
@@ -122,4 +129,4 @@ Under **Settings → Databases**:
 
 ## Turning the module off
 
-Turning the module off stops its servers and Adminer and keeps everything; turning it on again starts them. Removing it uninstalls PostgreSQL and the servers' configuration, unless something else uses them, and deletes the databases' data unless you choose to keep it. A server made again later takes its kept data over.
+Turning the module off stops its servers and Adminer and keeps everything; turning it on again starts them. Removing it uninstalls the engines it installed, MariaDB, PostgreSQL, Valkey, Memcached and the vendors' builds, and the servers' configuration, unless something else uses them, and deletes the databases' data unless you choose to keep it. The libraries the vendors' builds needed stay, since other software links against them too. A server made again later takes its kept data over.
