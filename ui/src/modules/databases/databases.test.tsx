@@ -1,0 +1,533 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ComponentType } from "react";
+import type { MessageDescriptor } from "react-intl";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import screensCatalog from "@/app/screens/messages/en.json";
+import type { Kind, Resource } from "@/app/screens/resources/kinds";
+import type { ApiClient } from "@/lib/api/client";
+import { shellMessages } from "@/lib/i18n";
+import type { ResourceContext } from "@/modules/types";
+import { fakeApi, json, renderWithProviders } from "@/test/render";
+import { changeSet } from "@/test/resources";
+import { type EngineInfo, switchTargets } from "./api";
+import Connect from "./connect";
+import databases from "./index";
+import catalog from "./messages/en.json";
+import screensOwn from "./messages/screens/en.json";
+import DatabasesOverview from "./overview";
+import Password from "./password";
+import SlowQueries from "./slow-queries";
+import SwitchEngine from "./switch-engine";
+
+const messages = { ...shellMessages, ...screensCatalog, ...catalog, ...screensOwn };
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+/** A kind of the module, as the panel describes it, with what the screens read. */
+function kind(name: string, plural: string, prefix: string, path: string): Kind {
+  return {
+    name,
+    module: "databases",
+    title: name,
+    plural,
+    prefix,
+    path,
+    description: "For tests.",
+    scope: "account",
+    risks: { create: "low", update: "medium", delete: "medium" },
+    actions: [],
+    indexes: [],
+    events: [],
+    backup: { covered: true },
+    ui: { titleField: "name" },
+    spec: { type: "object", properties: {} },
+    status: { type: "object", properties: {} },
+    inputs: {},
+    outputs: {},
+  } as unknown as Kind;
+}
+
+const kinds = [
+  kind("databases.server", "servers", "dbserver", "/api/v1/databases/servers"),
+  kind("databases.database", "databases", "db", "/api/v1/databases/databases"),
+  kind("databases.user", "users", "dbuser", "/api/v1/databases/users"),
+  kind("databases.adminer", "adminer", "adminer", "/api/v1/databases/adminer"),
+];
+
+function resource(id: string, spec: unknown, status: unknown, extra: Partial<Resource> = {}) {
+  return {
+    id,
+    kind: "databases.server",
+    scope: { level: "server" },
+    generation: 1,
+    revision: 3,
+    createdAt: "2026-10-01T10:00:00Z",
+    updatedAt: "2026-10-18T09:30:00Z",
+    labels: {},
+    spec,
+    status,
+    ...extra,
+  } as unknown as Resource;
+}
+
+const mariadb = resource(
+  "dbserver_01",
+  {
+    name: "main",
+    engine: "mariadb",
+    version: "11.8",
+    port: 3306,
+    slowQueries: { thresholdMs: 1000 },
+  },
+  {
+    phase: "ready",
+    engine: "mariadb",
+    version: "11.8",
+    running: true,
+    databases: 2,
+    sizeBytes: 52_000_000,
+    socket: "/run/racksail-db/main/mysqld.sock",
+    slowCheckedAt: "2026-10-18T09:00:00Z",
+    slowQueries: [
+      {
+        id: "a1b2c3d4e5f60718",
+        fingerprint: "select * from orders where customer_id = ? order by created_at desc limit ?",
+        example: "SELECT * FROM orders WHERE customer_id = ? ORDER BY created_at DESC LIMIT ?",
+        database: "acme_shop",
+        user: "acme_shop",
+        count: 12,
+        totalMs: 30_000,
+        maxMs: 4_200,
+        rowsRead: 600_000,
+        rowsSent: 120,
+        firstSeen: "2026-10-15T09:00:00Z",
+        lastSeen: "2026-10-18T08:55:00Z",
+        suggestions: [
+          "CREATE INDEX `idx_orders_customer_id_created_at` ON `orders` (`customer_id`, `created_at`);",
+        ],
+      },
+    ],
+  },
+);
+
+const engines: EngineInfo[] = [
+  {
+    id: "mariadb",
+    title: "MariaDB",
+    family: "mysql",
+    port: 3306,
+    source: "debian",
+    default: true,
+    versions: [{ version: "11.8", default: true, installed: true }],
+  },
+  {
+    id: "mysql",
+    title: "MySQL",
+    family: "mysql",
+    port: 3306,
+    source: "archive",
+    versions: [{ version: "8.4", default: true }, { version: "8.0" }],
+  },
+  {
+    id: "postgresql",
+    title: "PostgreSQL",
+    family: "postgresql",
+    port: 5432,
+    source: "pgdg",
+    versions: [{ version: "18" }, { version: "17", default: true }, { version: "16" }],
+  },
+  {
+    id: "valkey",
+    title: "Valkey",
+    family: "keyvalue",
+    port: 6379,
+    source: "debian",
+    versions: [{ version: "8.1", default: true }],
+  },
+];
+
+/** Renders a part of the module where its links work, against a fake API. */
+function renderPart<P extends object>(
+  Part: ComponentType<P>,
+  props: P,
+  api: ApiClient = fakeApi(),
+  shown: Record<string, string> = messages,
+) {
+  const root = createRootRoute({ component: () => <Part {...props} /> });
+  const router = createRouter({
+    routeTree: root,
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  return renderWithProviders(<RouterProvider router={router} />, { api, messages: shown });
+}
+
+/** Every message the module's entry names, wherever it shows. */
+function descriptors(): MessageDescriptor[] {
+  const out: MessageDescriptor[] = [databases.name, databases.description];
+  for (const n of databases.nav ?? []) out.push(n.label);
+  for (const r of databases.routes ?? []) out.push(r.title);
+  for (const c of databases.homeCards ?? []) out.push(c.title);
+  for (const s of databases.settings ?? []) {
+    out.push(s.title);
+    if (s.description) out.push(s.description);
+  }
+  for (const c of databases.commands ?? []) out.push(c.label);
+  for (const t of databases.tabs ?? []) out.push(t.title);
+  for (const c of databases.resourceCommands ?? []) out.push(c.label);
+  for (const h of databases.assistantHints ?? []) out.push(h.description, ...(h.examples ?? []));
+  for (const p of databases.inbox ?? []) {
+    for (const a of p.actions({
+      id: "databases.quota_warning.db_01",
+      code: "quota_warning",
+      source: "databases",
+      subject: "db_01",
+      category: "resource",
+      severity: "warning",
+      scope: { level: "account", id: "acct_01" },
+      time: "2026-10-18T09:00:00Z",
+      title: "acme_shop is close to its quota",
+      version: "quota_warning8",
+      actions: [],
+    })) {
+      out.push(a.label);
+    }
+  }
+  return out;
+}
+
+describe("the databases module", () => {
+  it("has every message its entry names", () => {
+    const missing = descriptors()
+      .map((d) => String(d.id))
+      .filter((id) => !Object.hasOwn(catalog, id));
+    expect(missing).toEqual([]);
+  });
+
+  it("keeps its messages under its own id, each in one catalog", () => {
+    for (const id of [...Object.keys(catalog), ...Object.keys(screensOwn)]) {
+      expect(id.startsWith("databases.") || id.startsWith("error.databases."), id).toBe(true);
+    }
+    expect(Object.keys(screensOwn).filter((id) => Object.hasOwn(catalog, id))).toEqual([]);
+    expect(Object.keys(screensOwn).filter((id) => id.startsWith("error."))).toEqual([]);
+  });
+
+  it("has the inbox's words for every item it finds", () => {
+    for (const code of ["quota_warning", "write_locked", "index_suggestions"]) {
+      expect(Object.hasOwn(catalog, `databases.inbox.${code}`), code).toBe(true);
+      expect(Object.hasOwn(catalog, `databases.inbox.${code}.message`), code).toBe(true);
+    }
+  });
+
+  it("knows where a server can switch to", () => {
+    const names = (engine: string, version: string) =>
+      switchTargets(engines, engine, version).map((t) => `${t.engine} ${t.version}`);
+    expect(names("mariadb", "11.8")).toEqual(["mysql 8.4", "mysql 8.0"]);
+    expect(names("mysql", "8.4")).toEqual(["mariadb 11.8"]);
+    expect(names("mysql", "8.0")).toEqual(["mariadb 11.8", "mysql 8.4"]);
+    expect(names("postgresql", "16")).toEqual(["postgresql 18", "postgresql 17"]);
+    expect(names("postgresql", "18")).toEqual([]);
+    expect(names("valkey", "8.1")).toEqual([]);
+  });
+});
+
+describe("a server's slow queries", () => {
+  it("shows the slowest kinds of query with the indexes that would help", async () => {
+    renderPart(SlowQueries, { kind: "databases.server", resource: mariadb } as ResourceContext);
+    const list = await screen.findByRole("list", {
+      name: "The slowest kinds of query, slowest in all first",
+    });
+    const [item] = within(list).getAllByRole("listitem");
+    if (!item) {
+      throw new Error("no slow query is listed");
+    }
+    expect(item).toHaveTextContent("select * from orders where customer_id = ?");
+    expect(item).toHaveTextContent("acme_shop");
+    expect(item).toHaveTextContent("An index would help");
+    expect(item).toHaveTextContent("CREATE INDEX `idx_orders_customer_id_created_at`");
+    expect(within(item).getByRole("button", { name: "Copy the statement" })).toBeInTheDocument();
+    expect(screen.getByText(/Queries slower than 1 \S+ are recorded/)).toBeInTheDocument();
+  });
+
+  it("loads the words of its screens with them", async () => {
+    const cache = resource("dbserver_03", { name: "cache", engine: "valkey" }, { phase: "ready" });
+    renderPart(
+      SlowQueries,
+      { kind: "databases.server", resource: cache } as ResourceContext,
+      fakeApi(),
+      { ...shellMessages, ...screensCatalog, ...catalog },
+    );
+    expect(await screen.findByText("Caches have no slow queries")).toBeInTheDocument();
+  });
+
+  it("says so when there are none, and that caches have none", async () => {
+    const quiet = resource(
+      "dbserver_02",
+      { name: "quiet", engine: "postgresql", version: "17" },
+      { phase: "ready", slowQueries: [] },
+    );
+    const { unmount } = renderPart(SlowQueries, {
+      kind: "databases.server",
+      resource: quiet,
+    } as ResourceContext);
+    expect(await screen.findByText("No slow queries this week")).toBeInTheDocument();
+    unmount();
+    const cache = resource("dbserver_03", { name: "cache", engine: "valkey" }, { phase: "ready" });
+    renderPart(SlowQueries, { kind: "databases.server", resource: cache } as ResourceContext);
+    expect(await screen.findByText("Caches have no slow queries")).toBeInTheDocument();
+  });
+});
+
+describe("switching a server's engine", () => {
+  it("checks the switch first and previews it", async () => {
+    let sent: { query: string; body: unknown } | undefined;
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds }),
+      "GET /api/v1/databases/engines": () => json({ engines }),
+      "GET /api/v1/databases/servers/dbserver_01/compatibility": (request) => {
+        const url = new URL(request.url);
+        return json({
+          from: "MariaDB 11.8",
+          to: `${url.searchParams.get("engine")} ${url.searchParams.get("version")}`,
+          problems: [
+            {
+              blocking: false,
+              code: "myisam_tables",
+              message: "2 MyISAM tables move as they are, without transactions",
+              count: 2,
+            },
+          ],
+        });
+      },
+      "POST /api/v1/databases/servers/dbserver_01/actions/switch_engine": async (request) => {
+        sent = { query: new URL(request.url).search, body: await request.json() };
+        return json(changeSet({ title: "Switch main to MySQL 8.4" }));
+      },
+    });
+    renderPart(
+      SwitchEngine,
+      { kind: "databases.server", resource: mariadb } as ResourceContext,
+      api,
+    );
+    await userEvent.click(await screen.findByRole("combobox", { name: "Switch to" }));
+    await userEvent.click(await screen.findByRole("option", { name: "MySQL 8.4" }));
+    expect(
+      await screen.findByText("2 MyISAM tables move as they are, without transactions"),
+    ).toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "Switch to MySQL 8.4" });
+    // Warnings are accepted before the switch can go on.
+    expect(button).toBeDisabled();
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Switch in spite of the warnings" }),
+    );
+    await userEvent.click(button);
+    await waitFor(() => expect(sent).toBeDefined());
+    expect(sent?.query).toContain("dryRun=true");
+    expect(sent?.body).toEqual({ engine: "mysql", version: "8.4", acceptWarnings: true });
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("stops at what blocks it", async () => {
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds }),
+      "GET /api/v1/databases/engines": () => json({ engines }),
+      "GET /api/v1/databases/servers/dbserver_01/compatibility": () =>
+        json({
+          from: "MariaDB 11.8",
+          to: "MySQL 8.0",
+          problems: [
+            {
+              blocking: true,
+              code: "aria_tables",
+              message: "3 Aria tables need converting to InnoDB first; only MariaDB has Aria",
+              count: 3,
+            },
+          ],
+        }),
+    });
+    renderPart(
+      SwitchEngine,
+      { kind: "databases.server", resource: mariadb } as ResourceContext,
+      api,
+    );
+    await userEvent.click(await screen.findByRole("combobox", { name: "Switch to" }));
+    await userEvent.click(await screen.findByRole("option", { name: "MySQL 8.0" }));
+    expect(
+      await screen.findByText(
+        "3 Aria tables need converting to InnoDB first; only MariaDB has Aria",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Switch to MySQL 8.0" })).toBeDisabled();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+});
+
+describe("a database's Connect tab", () => {
+  const db = resource(
+    "db_01",
+    { name: "acme_shop", server: "dbserver_01", quotaBytes: 100_000_000 },
+    { phase: "ready", sizeBytes: 85_000_000, quotaPercent: 85, warning: true },
+    { kind: "databases.database", scope: { level: "account", id: "acct_01" } },
+  );
+  const user = resource(
+    "dbuser_01",
+    {
+      username: "acme_shop",
+      server: "dbserver_01",
+      password: "dbuser_01/password",
+      grants: [{ database: "db_01", access: "all" }],
+    },
+    { phase: "ready" },
+    { kind: "databases.user" },
+  );
+
+  it("says where to connect and opens the database in Adminer", async () => {
+    const tab = { opener: {} as unknown, location: { href: "" }, close: vi.fn() };
+    vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds }),
+      "GET /api/v1/databases/servers/dbserver_01": () => json(mariadb),
+      "GET /api/v1/databases/users": () => json({ items: [user] }),
+      "POST /api/v1/databases/databases/db_01/adminer": () =>
+        json({
+          url: "https://adminer.example.com/?racksail-ticket=abc",
+          username: "acme_shop",
+          expiresAt: "2026-10-18T09:32:00Z",
+        }),
+    });
+    renderPart(Connect, { kind: "databases.database", resource: db } as ResourceContext, api);
+    expect(
+      await screen.findByText("This database is close to its quota; past it, writes are locked."),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("/run/racksail-db/main/mysqld.sock")).toBeInTheDocument();
+    expect(screen.getByText("3306")).toBeInTheDocument();
+    const users = screen.getByRole("region", { name: "Users" });
+    expect(await within(users).findByRole("link", { name: "acme_shop" })).toHaveAttribute(
+      "href",
+      "/databases/users/dbuser_01",
+    );
+    expect(within(users).getByText("All access")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Open in Adminer" }));
+    await waitFor(() =>
+      expect(tab.location.href).toBe("https://adminer.example.com/?racksail-ticket=abc"),
+    );
+    expect(tab.opener).toBeNull();
+    expect(tab.close).not.toHaveBeenCalled();
+  });
+
+  it("closes the tab it opened when Adminer can't open the database", async () => {
+    const tab = { opener: {} as unknown, location: { href: "" }, close: vi.fn() };
+    vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds }),
+      "GET /api/v1/databases/servers/dbserver_01": () => json(mariadb),
+      "GET /api/v1/databases/users": () => json({ items: [] }),
+      "POST /api/v1/databases/databases/db_01/adminer": () =>
+        json(
+          {
+            type: "about:blank",
+            status: 409,
+            code: "databases.adminer_not_ready",
+            detail: "Adminer isn't ready yet. Set it up, or wait for it to finish starting.",
+          },
+          409,
+        ),
+    });
+    renderPart(Connect, { kind: "databases.database", resource: db } as ResourceContext, api);
+    await userEvent.click(await screen.findByRole("button", { name: "Open in Adminer" }));
+    await waitFor(() => expect(tab.close).toHaveBeenCalled());
+    expect(tab.location.href).toBe("");
+  });
+
+  it("previews a copy of the database", async () => {
+    let body: unknown;
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds }),
+      "GET /api/v1/databases/servers/dbserver_01": () => json(mariadb),
+      "GET /api/v1/databases/users": () => json({ items: [] }),
+      "POST /api/v1/databases/databases/db_01/clone": async (request) => {
+        body = await request.json();
+        return json(changeSet({ title: "Copy acme_shop" }));
+      },
+    });
+    renderPart(Connect, { kind: "databases.database", resource: db } as ResourceContext, api);
+    const name = await screen.findByRole("textbox", { name: "The copy's name" });
+    expect(name).toHaveValue("acme_shop_copy");
+    await userEvent.clear(name);
+    await userEvent.type(name, "acme_shop_staging");
+    await userEvent.click(screen.getByRole("button", { name: "Preview the copy" }));
+    await waitFor(() => expect(body).toEqual({ name: "acme_shop_staging", copyGrants: true }));
+  });
+});
+
+describe("a user's Password tab", () => {
+  it("takes a typed password of at least twelve characters and sends it to apply", async () => {
+    const sent: { query: string; body: unknown }[] = [];
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds }),
+      "POST /api/v1/databases/users/dbuser_01/rotate-password": async (request) => {
+        sent.push({ query: new URL(request.url).search, body: await request.json() });
+        return json(changeSet({ title: "Rotate the password of acme_shop" }));
+      },
+    });
+    const user = resource(
+      "dbuser_01",
+      { username: "acme_shop", server: "dbserver_01" },
+      { phase: "ready", rotatedAt: "2026-10-10T09:00:00Z", hosts: ["localhost", "127.0.0.1"] },
+      { kind: "databases.user" },
+    );
+    renderPart(Password, { kind: "databases.user", resource: user } as ResourceContext, api);
+    expect(await screen.findByText(/The password last changed/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "Type one" }));
+    const field = screen.getByLabelText("New password");
+    await userEvent.type(field, "too short");
+    expect(screen.getByText("Use at least 12 characters.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Preview the change" })).toBeDisabled();
+    await userEvent.type(field, " but now long enough");
+    await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.query).toContain("dryRun=true");
+    expect(sent[0]?.body).toEqual({ password: "too short but now long enough" });
+  });
+});
+
+describe("the module's first screen", () => {
+  it("shows its servers, what needs attention and Adminer", async () => {
+    const locked = resource(
+      "db_02",
+      { name: "acme_blog", server: "dbserver_01" },
+      { phase: "ready", quotaPercent: 104, writeLocked: true },
+      { kind: "databases.database" },
+    );
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds }),
+      "GET /api/v1/databases/engines": () => json({ engines }),
+      "GET /api/v1/databases/servers": () => json({ items: [mariadb] }),
+      "GET /api/v1/databases/databases": () => json({ items: [locked] }),
+      "GET /api/v1/databases/adminer": () => json({ items: [] }),
+    });
+    renderPart(DatabasesOverview, {}, api);
+    expect(await screen.findByRole("link", { name: "main" })).toHaveAttribute(
+      "href",
+      "/databases/servers/dbserver_01",
+    );
+    expect(screen.getByText("MariaDB 11.8")).toBeInTheDocument();
+    expect(screen.getByText("Running")).toBeInTheDocument();
+    expect(screen.getByText("An index is suggested.")).toBeInTheDocument();
+    expect(
+      await screen.findByText("acme_blog is over its quota, so writes to it are locked."),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("Adminer isn't set up")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Set up Adminer" })).toBeInTheDocument();
+    expect(screen.getByText("11.8 (default), installed")).toBeInTheDocument();
+  });
+});
