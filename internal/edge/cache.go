@@ -125,13 +125,6 @@ func (c *pageCache) purge(owner store.ID, prefixes []string) int {
 	return n
 }
 
-// stats reports how many answers are kept and the bytes they take.
-func (c *pageCache) stats() (entries int, bytes int64) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return len(c.items), c.used
-}
-
 // PurgeCache drops an owner's cached answers under the path prefixes, or
 // all of them when none are given, and says how many it dropped.
 func (e *Edge) PurgeCache(owner store.ID, prefixes []string) int {

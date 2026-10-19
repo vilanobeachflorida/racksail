@@ -603,7 +603,7 @@ func (r *siteReconciler) runTool(ctx context.Context, obj *store.Object[SiteSpec
 	if err != nil {
 		return RunOutput{}, err
 	}
-	return RunOutput{ExitCode: res.ExitCode, Output: res.Output}, nil
+	return RunOutput(res), nil
 }
 
 // previousRelease is the newest complete release older than the live one.

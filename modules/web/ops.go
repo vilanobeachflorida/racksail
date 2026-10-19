@@ -31,7 +31,6 @@ var (
 	accountPattern = regexp.MustCompile(`^[a-z][a-z0-9]{2,15}$`)
 	sitePattern    = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,30}[a-z0-9])?$`)
 	releasePattern = regexp.MustCompile(`^r[0-9]{1,9}$`)
-	unitStem       = regexp.MustCompile(`^racksail-[a-z0-9][a-z0-9-]{0,100}$`)
 	gitRefPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$`)
 	commitPattern  = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
 )
