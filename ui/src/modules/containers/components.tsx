@@ -1,0 +1,305 @@
+import { useId, useMemo } from "react";
+import { useIntl } from "react-intl";
+import { useSession } from "@/app/identity/session";
+import { resourceTitle, useKinds } from "@/app/screens/resources/kinds";
+import { useResourceList } from "@/app/screens/resources/queries";
+import { Checkbox, Switch } from "@/design/components/ui/choice";
+import { Alert, Badge } from "@/design/components/ui/display";
+import { Field, Label } from "@/design/components/ui/field";
+import { Textarea } from "@/design/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/design/components/ui/select";
+import { ApiError } from "@/lib/api/client";
+import { errorMessage, problemMessage } from "@/lib/errors";
+import { messages as m, selectKey } from "./messages";
+import { type ContainerState, type Owner, parseVars, type Risk, stateTone } from "./model";
+
+/** A container's state, and its health when its health check says something. */
+export function StateBadge({ container }: { container: ContainerState | undefined }) {
+  const intl = useIntl();
+  const tone = stateTone(container?.state, container?.health);
+  return (
+    <span className="inline-flex flex-wrap gap-1">
+      <Badge variant={tone}>{intl.formatMessage(m.state, { state: container?.state ?? "" })}</Badge>
+      {container?.health && container.state === "running" ? (
+        <Badge variant={container.health === "unhealthy" ? "danger" : "outline"}>
+          {intl.formatMessage(m.health, { health: container.health })}
+        </Badge>
+      ) : null}
+    </span>
+  );
+}
+
+/** A checkbox with its label beside it, and help under it. */
+export function CheckField({
+  checked,
+  onChange,
+  label,
+  description,
+  disabled,
+  toggle,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+  description?: string;
+  disabled?: boolean;
+  /** A switch rather than a checkbox, for something that shows more of the form. */
+  toggle?: boolean;
+}) {
+  const id = useId();
+  const describedBy = description ? `${id}-help` : undefined;
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center gap-2">
+        {toggle ? (
+          <Switch
+            id={id}
+            checked={checked}
+            onCheckedChange={(v) => onChange(v)}
+            {...(disabled ? { disabled } : {})}
+            {...(describedBy ? { "aria-describedby": describedBy } : {})}
+          />
+        ) : (
+          <Checkbox
+            id={id}
+            checked={checked}
+            onCheckedChange={(v) => onChange(v === true)}
+            {...(disabled ? { disabled } : {})}
+            {...(describedBy ? { "aria-describedby": describedBy } : {})}
+          />
+        )}
+        <Label htmlFor={id} className="font-normal">
+          {label}
+        </Label>
+      </div>
+      {description ? (
+        <p id={describedBy} className="ms-6 text-muted-foreground text-xs">
+          {description}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** A choice among values, each named by a message. */
+export function ChoiceField<T extends string>({
+  label,
+  description,
+  value,
+  values,
+  onChange,
+  name,
+  disabled,
+}: {
+  label: string;
+  description?: string;
+  value: T;
+  values: readonly T[];
+  onChange: (value: T) => void;
+  /** What a value is called. */
+  name: (value: T) => string;
+  disabled?: boolean;
+}) {
+  return (
+    <Field label={label} {...(description ? { description } : {})}>
+      {(control) => (
+        <Select value={value} onValueChange={(v) => onChange(v as T)} disabled={disabled ?? false}>
+          <SelectTrigger {...control} className="max-w-md">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {values.map((v) => (
+              <SelectItem key={v} value={v}>
+                {name(v)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+    </Field>
+  );
+}
+
+/** NAME=value lines, with the lines that aren't. */
+export function VarsField({
+  label,
+  description,
+  value,
+  onChange,
+  secret,
+}: {
+  label: string;
+  description: string;
+  value: string;
+  onChange: (value: string) => void;
+  secret?: boolean;
+}) {
+  const intl = useIntl();
+  const bad = parseVars(value).bad;
+  return (
+    <Field
+      label={label}
+      description={description}
+      error={
+        bad.length > 0
+          ? intl.formatMessage(m.varsBad, {
+              count: bad.length,
+              lines: intl.formatList(bad.map(String), { type: "conjunction" }),
+            })
+          : undefined
+      }
+    >
+      <Textarea
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        spellCheck={false}
+        autoComplete="off"
+        translate="no"
+        className={secret ? "font-mono [-webkit-text-security:disc]" : "font-mono"}
+        rows={3}
+      />
+    </Field>
+  );
+}
+
+/** Who a new app or stack can belong to: the server, and the accounts the person can see. */
+export function useOwners(): { value: string; label: string }[] {
+  const intl = useIntl();
+  const { session } = useSession();
+  const kinds = useKinds();
+  const accountKind = kinds.data?.find((k) => k.name === "core.account");
+  const listed = useResourceList(accountKind);
+  return useMemo(() => {
+    const out = [{ value: "server", label: intl.formatMessage(m.ownerServer) }];
+    const seen = new Set<string>();
+    for (const a of listed.data?.items ?? []) {
+      seen.add(a.id);
+      out.push({ value: a.id, label: resourceTitle(accountKind, a) });
+    }
+    for (const a of session?.accounts ?? []) {
+      if (!seen.has(a.id)) {
+        seen.add(a.id);
+        out.push({ value: a.id, label: a.name });
+      }
+    }
+    return out;
+  }, [intl, listed.data, session?.accounts, accountKind]);
+}
+
+/** An owner from the value of the owner field. */
+export function ownerOf(value: string): Owner {
+  return value === "server" ? { level: "server" } : { level: "account", id: value };
+}
+
+/** The value of the owner field for an owner. */
+export function ownerValue(owner: Owner): string {
+  return owner.level === "server" ? "server" : (owner.id ?? "");
+}
+
+/** Who a new app or stack belongs to. */
+export function OwnerField({
+  owner,
+  onChange,
+  choices,
+}: {
+  owner: Owner;
+  onChange: (owner: Owner) => void;
+  choices: { value: string; label: string }[];
+}) {
+  const intl = useIntl();
+  return (
+    <Field label={intl.formatMessage(m.owner)} description={intl.formatMessage(m.ownerHelp)}>
+      {(control) => (
+        <Select value={ownerValue(owner)} onValueChange={(v) => onChange(ownerOf(v))}>
+          <SelectTrigger {...control} className="max-w-md">
+            <SelectValue placeholder={intl.formatMessage(m.choose)} />
+          </SelectTrigger>
+          <SelectContent>
+            {choices.map((c) => (
+              <SelectItem key={c.value} value={c.value}>
+                {c.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+    </Field>
+  );
+}
+
+/**
+ * The warnings settings come with, before they go ahead: each says what
+ * the setting gives the containers and asks to be accepted.
+ */
+export function RiskWarnings({
+  needed,
+  accepted,
+  onChange,
+}: {
+  needed: readonly Risk[];
+  accepted: readonly Risk[];
+  onChange: (accepted: Risk[]) => void;
+}) {
+  const intl = useIntl();
+  if (needed.length === 0) {
+    return null;
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      {needed.map((risk) => (
+        <Alert
+          key={risk}
+          tone="warning"
+          title={intl.formatMessage(m.riskTitle, { risk: selectKey(risk) })}
+        >
+          <div className="flex flex-col gap-3">
+            <p>{intl.formatMessage(m.riskBody, { risk: selectKey(risk) })}</p>
+            <CheckField
+              checked={accepted.includes(risk)}
+              onChange={(on) =>
+                onChange(on ? [...accepted, risk] : accepted.filter((r) => r !== risk))
+              }
+              label={intl.formatMessage(m.riskAccept)}
+            />
+          </div>
+        </Alert>
+      ))}
+    </div>
+  );
+}
+
+/** What kept a change from planning: the panel's message and the fields it found wrong. */
+export function ProblemAlert({ error, id }: { error: unknown; id?: string }) {
+  const intl = useIntl();
+  const fields = error instanceof ApiError ? (error.problem.errors ?? []) : [];
+  return (
+    <Alert tone="danger" title={intl.formatMessage(m.problem)} {...(id ? { id } : {})}>
+      <p>{errorMessage(intl, error)}</p>
+      {fields.length > 0 ? (
+        <ul className="mt-2 list-disc ps-5">
+          {fields.map((f) => (
+            <li key={`${f.location ?? ""}:${f.code}:${f.message}`}>
+              {f.location ? (
+                <code className="font-mono text-xs" translate="no">
+                  {f.location.replace(/^body\./, "")}
+                </code>
+              ) : null}{" "}
+              {problemMessage(intl, {
+                type: "about:blank",
+                code: f.code,
+                detail: f.message,
+                ...(f.params ? { params: f.params } : {}),
+              })}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </Alert>
+  );
+}

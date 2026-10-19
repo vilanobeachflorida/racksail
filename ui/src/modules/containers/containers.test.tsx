@@ -1,0 +1,771 @@
+import { EditorView } from "@codemirror/view";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ScreenMessages } from "@/app/screens/catalog";
+import type { Kind, Resource } from "@/app/screens/resources/kinds";
+import { shellMessages } from "@/lib/i18n";
+import { axeTimeout, axeViolations } from "@/test/axe";
+import { fakeApi, fakeLive, json, renderShell, renderWithProviders } from "@/test/render";
+import { changeSet } from "@/test/resources";
+import ConsoleTab from "./console-tab";
+import containers from "./index";
+import LogsTab from "./logs-tab";
+import catalog from "./messages/en.json";
+import UpdatesTab from "./updates-tab";
+import UsageTab from "./usage-tab";
+
+// xterm.js needs a real canvas, so the console's terminal gets a stand-in.
+vi.mock("@xterm/xterm", () => ({
+  Terminal: class {
+    cols = 80;
+    rows = 24;
+    textarea: HTMLTextAreaElement | undefined;
+    options = {};
+    loadAddon() {}
+    attachCustomKeyEventHandler() {}
+    open(parent: HTMLElement) {
+      this.textarea = document.createElement("textarea");
+      parent.append(this.textarea);
+    }
+    write() {}
+    onData() {
+      return { dispose() {} };
+    }
+    dispose() {}
+  },
+}));
+vi.mock("@xterm/addon-fit", () => ({
+  FitAddon: class {
+    fit() {}
+  },
+}));
+vi.mock("@xterm/addon-web-links", () => ({ WebLinksAddon: class {} }));
+
+const messages = { ...shellMessages, ...catalog };
+
+const action = (name: string, title: string, extra: Record<string, unknown> = {}) => ({
+  name,
+  title,
+  summary: title,
+  description: `${title} it.`,
+  risk: "medium",
+  ...extra,
+});
+
+function containersKind(name: string, title: string, plural: string, prefix: string): Kind {
+  return {
+    name,
+    module: "containers",
+    title,
+    plural,
+    prefix,
+    description: `${title}s for tests.`,
+    scope: "account",
+    levels: ["server"],
+    path: `/api/v1/containers/${plural}`,
+    risks: { create: "low", update: "medium", delete: "high" },
+    actions: [
+      action("start", "Start", { risk: "low" }),
+      action("stop", "Stop"),
+      action("apply_update", "Update", { long: true }),
+      action("roll_back", "Roll back", { hasInput: true }),
+    ],
+    indexes: [],
+    events: [],
+    backup: { covered: true },
+    ui: { icon: "box", titleField: "name", subtitleField: "image", columns: [] },
+    spec: {
+      type: "object",
+      properties: { name: { type: "string" }, image: { type: "string" } },
+    },
+    status: { type: "object", properties: { phase: { type: "string" } } },
+    inputs: {
+      roll_back: { type: "object", properties: { restoreData: { type: "boolean" } } },
+    },
+    outputs: {},
+  } as unknown as Kind;
+}
+
+const appKind = containersKind("containers.app", "App", "apps", "app");
+const stackKind = containersKind("containers.stack", "Compose stack", "stacks", "stack");
+const networkKind = {
+  ...containersKind("containers.network", "Container network", "networks", "cnet"),
+  scope: "server",
+  actions: [],
+} as Kind;
+const engineKind = {
+  ...containersKind("containers.engine", "Container engine", "engines", "cengine"),
+  scope: "server",
+  actions: [action("prune", "Remove unused images", { risk: "low" })],
+} as Kind;
+
+const digest = (c: string) => `sha256:${c.repeat(64)}`;
+
+function app(overrides: Partial<Resource> = {}): Resource {
+  return {
+    id: "app_01jq0000000000000000000001",
+    kind: "containers.app",
+    scope: { level: "server" },
+    generation: 1,
+    revision: 3,
+    createdAt: "2026-10-01T10:00:00Z",
+    updatedAt: "2026-10-14T09:30:00Z",
+    labels: {},
+    spec: {
+      name: "jellyfin",
+      image: "jellyfin/jellyfin:10.10",
+      description: "Films for the family",
+      web: { port: 8096, publish: true, access: "panel" },
+    },
+    status: {
+      phase: "ready",
+      observedGeneration: 1,
+      engine: "docker",
+      container: { name: "jellyfin", state: "running", health: "healthy" },
+      image: { digest: digest("a"), previous: [digest("b")] },
+      update: { available: true, latest: digest("c") },
+      web: { url: "https://media.example.com" },
+    },
+    ...overrides,
+  } as Resource;
+}
+
+const stack = {
+  id: "stack_01jq0000000000000000000001",
+  kind: "containers.stack",
+  scope: { level: "account", id: "acct_01jq0000000000000000000001" },
+  generation: 1,
+  revision: 2,
+  createdAt: "2026-10-02T10:00:00Z",
+  updatedAt: "2026-10-02T10:00:00Z",
+  labels: {},
+  spec: { name: "nextcloud", compose: "services:\n  app:\n    image: nextcloud\n" },
+  status: {
+    phase: "ready",
+    services: [
+      { name: "app", container: { name: "nextcloud-app", state: "running" } },
+      { name: "db", container: { name: "nextcloud-db", state: "exited" } },
+    ],
+  },
+} as unknown as Resource;
+
+type Route = (request: Request) => Response | Promise<Response>;
+
+/** A panel with the module's kinds and the given resources, recording what it's sent. */
+function panel(routes: Record<string, Route> = {}) {
+  const sent: { method: string; path: string; search: string; body: unknown }[] = [];
+  const all: Record<string, Route> = {
+    "GET /api/v1/kinds": () => json({ kinds: [appKind, stackKind, networkKind, engineKind] }),
+    "GET /api/v1/containers/apps": () => json({ items: [app()] }),
+    "GET /api/v1/containers/stacks": () => json({ items: [stack] }),
+    "GET /api/v1/containers/networks": () => json({ items: [] }),
+    "GET /api/v1/containers/engines": () => json({ items: [] }),
+    "GET /api/v1/jobs": () => json({ jobs: [] }),
+    "GET /api/v1/changesets": () => json({ changeSets: [] }),
+    ...routes,
+  };
+  const api = fakeApi(
+    Object.fromEntries(
+      Object.entries(all).map(([key, route]) => [
+        key,
+        async (request: Request) => {
+          const url = new URL(request.url);
+          const text = request.method === "GET" ? "" : await request.clone().text();
+          sent.push({
+            method: request.method,
+            path: url.pathname,
+            search: url.search,
+            body: text ? JSON.parse(text) : undefined,
+          });
+          return route(request);
+        },
+      ]),
+    ),
+  );
+  return { api, sent };
+}
+
+function render(path: string, api = panel().api) {
+  return renderShell({ modules: [containers], messages, path, api });
+}
+
+/** What was sent to a path, by method. */
+const bodies = (sent: ReturnType<typeof panel>["sent"], method: string, path: string) =>
+  sent.filter((s) => s.method === method && s.path === path);
+
+const preview = (id: string, kind = "containers.app") =>
+  json(
+    changeSet({
+      id,
+      title: "Install",
+      changes: [
+        {
+          op: "create",
+          kind,
+          id: "app_01jq0000000000000000000009",
+          scope: { level: "server" },
+          source: { type: "request" },
+          after: { name: "jellyfin" },
+        },
+      ] as never,
+    }),
+  );
+
+describe("the apps screen", () => {
+  it("lists apps and stacks with their state, updates and web interfaces", {
+    timeout: axeTimeout(1),
+  }, async () => {
+    render("/containers");
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Containers" }),
+    ).toBeInTheDocument();
+    const apps = await screen.findByRole("table", { name: "Apps" });
+    expect(within(apps).getByRole("link", { name: "jellyfin" })).toHaveAttribute(
+      "href",
+      "/containers/apps/app_01jq0000000000000000000001",
+    );
+    expect(within(apps).getByText("Running")).toBeInTheDocument();
+    expect(within(apps).getByText("Healthy")).toBeInTheDocument();
+    expect(within(apps).getByText("Update available")).toBeInTheDocument();
+    expect(within(apps).getByRole("link", { name: /media\.example\.com/ })).toHaveAttribute(
+      "href",
+      "https://media.example.com",
+    );
+    expect(within(apps).getByText("This server")).toBeInTheDocument();
+    const stacks = await screen.findByRole("table", { name: "Compose stacks" });
+    expect(within(stacks).getByText("1 of 2 running")).toBeInTheDocument();
+    expect(within(stacks).getByText("Account acct_01jq0000000000000000000001")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Install an app" })[0]).toHaveAttribute(
+      "href",
+      "/containers/install",
+    );
+    expect(screen.getByRole("link", { name: "Engine and images" })).toHaveAttribute(
+      "href",
+      "/settings/containers/engine",
+    );
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  it("says how to start when there is nothing yet", async () => {
+    render(
+      "/containers",
+      panel({
+        "GET /api/v1/containers/apps": () => json({ items: [] }),
+        "GET /api/v1/containers/stacks": () => json({ items: [] }),
+      }).api,
+    );
+    expect(await screen.findByText("No apps yet")).toBeInTheDocument();
+    expect(screen.getByText("No compose stacks yet")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Add a compose stack" })).toHaveLength(2);
+  });
+});
+
+describe("installing an app from an image", () => {
+  it("names it after its image and previews the change", { timeout: axeTimeout(1) }, async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel({
+      "POST /api/v1/containers/apps": () => preview("chg_install"),
+    });
+    render("/containers/install", api);
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Install an app" }),
+    ).toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: /^Image/ }), "jellyfin/jellyfin:10.10");
+    expect(screen.getByRole("textbox", { name: /^Name/ })).toHaveValue("jellyfin");
+    await user.click(screen.getByRole("button", { name: "Add a port" }));
+    await user.type(screen.getByRole("textbox", { name: "On the server, row 1" }), "8096");
+    await user.type(screen.getByRole("textbox", { name: "In the container, row 1" }), "8096");
+    await user.click(screen.getByRole("checkbox", { name: "Open in the firewall" }));
+    await user.click(screen.getByRole("button", { name: "Add a volume" }));
+    await user.type(screen.getByRole("textbox", { name: "Name or directory, row 1" }), "config");
+    await user.type(
+      screen.getByRole("textbox", { name: "Path in the container, row 1" }),
+      "/config",
+    );
+    await user.type(screen.getByRole("textbox", { name: /^Environment variables/ }), "TZ=UTC");
+    await user.click(screen.getByRole("switch", { name: "It has a web interface" }));
+    await user.type(screen.getByRole("textbox", { name: "Its port in the container" }), "8096");
+    expect(await axeViolations(document.body)).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    expect(await screen.findByRole("dialog", { name: "Install jellyfin" })).toBeInTheDocument();
+    const [request] = bodies(sent, "POST", "/api/v1/containers/apps");
+    expect(request?.search).toBe("?dryRun=true");
+    expect(request?.body).toEqual({
+      spec: {
+        name: "jellyfin",
+        image: "jellyfin/jellyfin:10.10",
+        ports: [{ host: 8096, container: 8096, protocol: "tcp", open: true }],
+        volumes: [
+          {
+            type: "data",
+            name: "config",
+            path: "/config",
+            readOnly: false,
+            excludeFromBackups: false,
+          },
+        ],
+        env: { TZ: "UTC" },
+        network: { mode: "bridge" },
+        gpu: false,
+        devices: [],
+        privileged: false,
+        dockerSocket: false,
+        updates: { policy: "notify" },
+        web: { port: 8096, publish: true, access: "panel" },
+      },
+      scope: { level: "server" },
+    });
+  });
+
+  it("asks for a name and an image before anything is sent", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel();
+    render("/containers/install", api);
+    await user.click(await screen.findByRole("button", { name: "Review" }));
+    expect(screen.getByText("Name the image to run.")).toBeInTheDocument();
+    expect(screen.getByText("Give it a name.")).toBeInTheDocument();
+    expect(bodies(sent, "POST", "/api/v1/containers/apps")).toEqual([]);
+  });
+
+  it("warns before an app gets every privilege, and sends the warning accepted", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel({
+      "POST /api/v1/containers/apps": () => preview("chg_privileged"),
+    });
+    render("/containers/install", api);
+    await user.type(await screen.findByRole("textbox", { name: /^Image/ }), "ghcr.io/x/disks");
+    await user.click(screen.getByRole("button", { name: "More settings" }));
+    await user.click(
+      screen.getByRole("checkbox", { name: "Run with every privilege of the server" }),
+    );
+    expect(screen.getByText("A privileged app can take over the server")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    expect(screen.getByText("Accept the warnings above to go ahead.")).toBeInTheDocument();
+    expect(bodies(sent, "POST", "/api/v1/containers/apps")).toEqual([]);
+    await user.click(
+      screen.getByRole("checkbox", { name: "I understand the risk and want to go ahead" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    await screen.findByRole("dialog", { name: "Install disks" });
+    const [request] = bodies(sent, "POST", "/api/v1/containers/apps");
+    expect(request?.body).toMatchObject({
+      spec: { name: "disks", privileged: true, acceptRisks: ["privileged"] },
+    });
+  });
+
+  it("shows what the panel found wrong with the settings", async () => {
+    const user = userEvent.setup();
+    const { api } = panel({
+      "POST /api/v1/containers/apps": () =>
+        json(
+          {
+            type: "about:blank",
+            status: 409,
+            code: "containers.port_taken",
+            title: "Conflict",
+            detail: "Port 8096/tcp is already published by emby.",
+            params: { port: "8096", protocol: "tcp", owner: "emby" },
+          },
+          409,
+        ),
+    });
+    render("/containers/install", api);
+    await user.type(await screen.findByRole("textbox", { name: /^Image/ }), "jellyfin/jellyfin");
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    expect(
+      await screen.findByText("Port 8096/tcp is already published by emby."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("installing an app from an Unraid template", () => {
+  it("turns the template into the app's settings, secrets and all", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel({
+      "POST /api/v1/containers/templates/unraid": () =>
+        json({
+          spec: {
+            name: "plex",
+            image: "plexinc/pms-docker",
+            ports: [{ host: 32400, container: 32400, protocol: "tcp" }],
+            volumes: [{ type: "data", name: "config", path: "/config" }],
+            secretEnvNames: ["PLEX_CLAIM"],
+            source: "Unraid template Plex-Media-Server",
+          },
+          secrets: { PLEX_CLAIM: "claim-123" },
+          warnings: ["The template runs on the host network; the app publishes its ports instead."],
+        }),
+      "POST /api/v1/containers/apps": () => preview("chg_plex"),
+    });
+    render("/containers/install?source=template", api);
+    const template = await screen.findByRole("textbox", { name: /^Template/ });
+    fireEvent.change(template, {
+      target: { value: "<Container><Repository>plexinc/pms-docker</Repository></Container>" },
+    });
+    await user.click(screen.getByRole("button", { name: "Read the template" }));
+    expect(
+      await screen.findByText(
+        "The template runs on the host network; the app publishes its ports instead.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /^Image/ })).toHaveValue("plexinc/pms-docker");
+    expect(screen.getByRole("textbox", { name: /^Secret variables/ })).toHaveValue(
+      "PLEX_CLAIM=claim-123",
+    );
+    expect(bodies(sent, "POST", "/api/v1/containers/templates/unraid")[0]?.body).toEqual({
+      template: "<Container><Repository>plexinc/pms-docker</Repository></Container>",
+      scope: { level: "server" },
+    });
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    await screen.findByRole("dialog", { name: "Install plex" });
+    expect(bodies(sent, "POST", "/api/v1/containers/apps")[0]?.body).toMatchObject({
+      spec: {
+        name: "plex",
+        source: "Unraid template Plex-Media-Server",
+        secretEnvNames: ["PLEX_CLAIM"],
+      },
+      secrets: { secretEnv: "PLEX_CLAIM=claim-123" },
+    });
+  });
+});
+
+describe("adding a compose stack", () => {
+  it("checks the file, then sends the stack with its web interfaces and warnings", async () => {
+    const user = userEvent.setup();
+    const compose = "services:\n  web:\n    image: nginx:1.27\n    privileged: true\n";
+    const { api, sent } = panel({
+      "POST /api/v1/containers/compose/parse": () =>
+        json({
+          services: [
+            {
+              name: "web",
+              image: "nginx:1.27",
+              ports: ["8080:80/tcp"],
+              webPorts: [80],
+              privileged: true,
+            },
+          ],
+          warnings: ["build is left out: the stack runs images as they are"],
+        }),
+      "POST /api/v1/containers/stacks": () => preview("chg_stack", "containers.stack"),
+    });
+    render("/containers/install?source=compose", api);
+    await user.type(await screen.findByRole("textbox", { name: /^Name/ }), "site");
+    const editor = await screen.findByRole("textbox", { name: "Compose file" });
+    const view = EditorView.findFromDOM(editor);
+    act(() => view?.dispatch({ changes: { from: 0, insert: compose } }));
+    await user.click(screen.getByRole("button", { name: "Check the file" }));
+    const services = await screen.findByRole("table", { name: "Services" });
+    expect(within(services).getByText("nginx:1.27")).toBeInTheDocument();
+    expect(
+      screen.getByText("build is left out: the stack runs images as they are"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "Publish web on port 80" }));
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: "Let other devices reach port 8080/tcp through the firewall",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    expect(screen.getByText("Accept the warnings above to go ahead.")).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("checkbox", { name: "I understand the risk and want to go ahead" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    await screen.findByRole("dialog", { name: "Add the stack site" });
+    expect(bodies(sent, "POST", "/api/v1/containers/compose/parse")[0]?.body).toEqual({
+      compose,
+      env: {},
+      scope: { level: "server" },
+    });
+    expect(bodies(sent, "POST", "/api/v1/containers/stacks")[0]?.body).toEqual({
+      spec: {
+        name: "site",
+        compose,
+        env: {},
+        web: [{ service: "web", port: 80, publish: true, access: "panel" }],
+        openings: [{ port: 8080, protocol: "tcp" }],
+        updates: { policy: "notify" },
+        acceptRisks: ["privileged"],
+      },
+      scope: { level: "server" },
+    });
+  });
+});
+
+/** A tab as the detail screen shows it, with the screens' messages. */
+function renderTab(ui: ReactNode, api = panel().api, live = fakeLive()) {
+  renderWithProviders(<ScreenMessages>{ui}</ScreenMessages>, {
+    messages,
+    api,
+    live: live.live,
+  });
+  return live;
+}
+
+describe("the logs tab", () => {
+  it("shows the output as it streams, and filters it", async () => {
+    const user = userEvent.setup();
+    const live = renderTab(<LogsTab kind="containers.app" resource={app()} />);
+    expect(await screen.findByText("Nothing written yet")).toBeInTheDocument();
+    const source = live.sources.find((s) => s.url.includes("/logs/stream"));
+    expect(source?.url).toBe(
+      "/api/v1/containers/apps/app_01jq0000000000000000000001/logs/stream?tail=200",
+    );
+    act(() => {
+      source?.open();
+      source?.emit("lines", {
+        lines: [
+          { time: "2026-10-19T10:00:00Z", stream: "stdout", text: "Startup complete" },
+          { time: "2026-10-19T10:00:01Z", stream: "stderr", text: "Transcoder missing" },
+        ],
+      });
+    });
+    const log = screen.getByRole("log", { name: "Output of jellyfin" });
+    expect(within(log).getByText("Startup complete")).toBeInTheDocument();
+    expect(screen.getByText("Live")).toBeInTheDocument();
+    await user.type(screen.getByRole("searchbox", { name: "Filter" }), "transcoder");
+    expect(within(log).queryByText("Startup complete")).not.toBeInTheDocument();
+    expect(within(log).getByText("Transcoder missing")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Pause" }));
+    act(() =>
+      source?.emit("lines", {
+        lines: [{ time: "2026-10-19T10:00:02Z", stream: "stdout", text: "Transcoder found" }],
+      }),
+    );
+    expect(screen.getByText("1 new line while paused")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Resume" }));
+    expect(within(log).getByText("Transcoder found")).toBeInTheDocument();
+  });
+
+  it("follows one service of a stack", async () => {
+    const live = renderTab(<LogsTab kind="containers.stack" resource={stack} />);
+    expect(await screen.findByRole("combobox", { name: "Service" })).toHaveTextContent(
+      "Every service",
+    );
+    expect(live.sources.map((s) => s.url)).toContain(
+      "/api/v1/containers/stacks/stack_01jq0000000000000000000001/logs/stream?tail=200",
+    );
+  });
+});
+
+describe("the usage tab", () => {
+  it("shows what each container uses", async () => {
+    renderTab(
+      <UsageTab kind="containers.app" resource={app()} />,
+      panel({
+        "GET /api/v1/containers/apps/app_01jq0000000000000000000001/stats": () =>
+          json({
+            containers: [
+              {
+                container: "jellyfin",
+                stats: {
+                  cpuPercent: 25,
+                  memoryBytes: 512 * 1024 * 1024,
+                  memoryLimitBytes: 2 * 1024 * 1024 * 1024,
+                  netRxBytes: 1000,
+                  netTxBytes: 2000,
+                  blockReadBytes: 0,
+                  blockWriteBytes: 0,
+                  pids: 12,
+                  time: "2026-10-19T10:00:00Z",
+                },
+              },
+            ],
+          }),
+      }).api,
+    );
+    const table = await screen.findByRole("table", { name: "What it uses now" });
+    expect(within(table).getByText("25% of a CPU")).toBeInTheDocument();
+    expect(within(table).getByText("12")).toBeInTheDocument();
+  });
+});
+
+describe("the updates tab", () => {
+  it("says what the checks found, checks again, and updates through the preview", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel({
+      "GET /api/v1/containers/apps/app_01jq0000000000000000000001/updates": (request) =>
+        json({
+          updates: [
+            {
+              image: "jellyfin/jellyfin:10.10",
+              current: digest("a"),
+              latest: new URL(request.url).searchParams.get("check") ? digest("d") : digest("c"),
+              available: true,
+              checkedAt: "2026-10-19T09:00:00Z",
+            },
+          ],
+        }),
+      "POST /api/v1/containers/apps/app_01jq0000000000000000000001/actions/apply_update": () =>
+        json(changeSet({ id: "chg_update", title: "Update jellyfin" })),
+    });
+    renderTab(<UpdatesTab kind="containers.app" resource={app()} />, api);
+    const table = await screen.findByRole("table", { name: "Image and updates" });
+    expect(within(table).getByText("A newer image is out")).toBeInTheDocument();
+    expect(within(table).getByText("sha256:cccccccccccc")).toBeInTheDocument();
+    expect(screen.getByText("sha256:bbbbbbbbbbbb")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Check now" }));
+    expect(await within(table).findByText("sha256:dddddddddddd")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Roll back" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Update now" }));
+    await waitFor(() =>
+      expect(
+        bodies(
+          sent,
+          "POST",
+          "/api/v1/containers/apps/app_01jq0000000000000000000001/actions/apply_update",
+        )[0]?.search,
+      ).toBe("?dryRun=true"),
+    );
+  });
+});
+
+describe("the console tab", () => {
+  class FakeWebSocket {
+    static CONNECTING = 0;
+    static OPEN = 1;
+    static urls: string[] = [];
+    readyState = 0;
+    binaryType = "blob";
+    constructor(url: URL | string) {
+      FakeWebSocket.urls.push(String(url));
+    }
+    addEventListener() {}
+    send() {}
+    close() {}
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("opens a shell in the container over a WebSocket when asked", async () => {
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+    const user = userEvent.setup();
+    renderTab(<ConsoleTab kind="containers.app" resource={app()} />);
+    await user.type(await screen.findByRole("textbox", { name: /^User/ }), "root");
+    await user.click(screen.getByRole("button", { name: "Open a shell" }));
+    await waitFor(() => expect(FakeWebSocket.urls).toHaveLength(1));
+    const url = new URL(FakeWebSocket.urls[0] ?? "");
+    expect(url.protocol).toBe("ws:");
+    expect(url.pathname).toBe("/api/v1/containers/apps/app_01jq0000000000000000000001/exec");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      shell: "sh",
+      cols: "80",
+      rows: "24",
+      user: "root",
+    });
+    expect(screen.getByRole("button", { name: "Close the shell" })).toBeInTheDocument();
+  });
+
+  it("says why there is no shell for an app that is stopped", async () => {
+    renderTab(
+      <ConsoleTab
+        kind="containers.app"
+        resource={app({
+          status: { phase: "ready", container: { name: "jellyfin", state: "exited" } },
+        } as Partial<Resource>)}
+      />,
+    );
+    expect(
+      await screen.findByText("It isn't running. Start it to open a shell in it."),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("the engine settings", () => {
+  it("show the engines, the defaults and the images with what uses them", async () => {
+    render(
+      "/settings/containers/engine",
+      panel({
+        "GET /api/v1/containers/runtimes": () =>
+          json({
+            engines: [
+              {
+                engine: "docker",
+                name: "Docker Engine",
+                runtime: "docker",
+                running: true,
+                info: {
+                  runtime: "docker",
+                  version: "27.3.1",
+                  containers: 4,
+                  running: 3,
+                  images: 6,
+                },
+              },
+            ],
+          }),
+        "GET /api/v1/containers/images": () =>
+          json({
+            engine: "docker",
+            running: true,
+            images: [
+              {
+                id: digest("e"),
+                repoTags: ["jellyfin/jellyfin:10.10"],
+                sizeBytes: 1_500_000_000,
+                containers: 1,
+                usedBy: ["jellyfin"],
+              },
+              { id: digest("f"), repoTags: ["nginx:1.25"], sizeBytes: 70_000_000, containers: 0 },
+            ],
+          }),
+      }).api,
+    );
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Container engine" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("The engine runs with its defaults")).toBeInTheDocument();
+    const engines = await screen.findByRole("table", { name: "Engines" });
+    expect(within(engines).getByText("Docker Engine")).toBeInTheDocument();
+    expect(within(engines).getByText("27.3.1")).toBeInTheDocument();
+    const images = await screen.findByRole("table", { name: "Images the server's engine keeps" });
+    expect(within(images).getByText("jellyfin")).toBeInTheDocument();
+    expect(within(images).getByText("Nothing uses it")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Choose the settings" })).toHaveAttribute(
+      "href",
+      "/containers/engines/new",
+    );
+  });
+});
+
+describe("the module's entry", () => {
+  it("offers tabs on apps and stacks, and the compose file on stacks only", () => {
+    const tabs = containers.tabs ?? [];
+    expect(tabs.filter((t) => t.kinds.includes("containers.app")).map((t) => t.id)).toEqual([
+      "logs",
+      "console",
+      "usage",
+      "updates",
+    ]);
+    expect(tabs.find((t) => t.id === "compose")?.kinds).toEqual(["containers.stack"]);
+  });
+
+  it("lets an update waiting in the inbox be applied from there", () => {
+    const [provider] = containers.inbox ?? [];
+    const actions =
+      provider?.actions({
+        id: "containers:update:app_1",
+        source: "containers",
+        code: "update_available",
+        category: "update",
+        severity: "info",
+        title: "An update for jellyfin is out",
+        time: "2026-10-19T10:00:00Z",
+        kind: "containers.app",
+        subject: "app_1",
+        scope: { level: "server" },
+        version: "1",
+        actions: [],
+      } as never) ?? [];
+    const navigate = vi.fn();
+    void actions[0]?.run({ navigate, item: {} as never });
+    expect(navigate).toHaveBeenCalledWith("/containers/apps/app_1?action=apply_update");
+    expect(actions[0]?.permission).toBe("containers.app.apply_update");
+  });
+});

@@ -1,0 +1,523 @@
+import type { Schemas } from "@/lib/api/client";
+
+export type AppSpec = Schemas["ContainersAppSpec"];
+export type AppStatus = Schemas["ContainersAppStatus"];
+export type AppPort = Schemas["ContainersAppPort"];
+export type AppVolume = Schemas["ContainersAppVolume"];
+export type StackSpec = Schemas["ContainersStackSpec"];
+export type StackStatus = Schemas["ContainersStackStatus"];
+export type StackWeb = Schemas["ContainersStackWeb"];
+export type StackOpening = Schemas["ContainersStackOpening"];
+export type ContainerState = Schemas["ContainersContainerState"];
+export type ComposeSummary = Schemas["ContainersComposeSummary"];
+export type ImportedApp = Schemas["ContainersImportedApp"];
+export type UpdateCheck = Schemas["ContainersUpdateCheck"];
+export type LogLine = Schemas["ContainersLogLine"];
+export type ContainerUse = Schemas["ContainersContainerUse"];
+export type EngineView = Schemas["ContainersEngineView"];
+export type ImageView = Schemas["ContainersImageView"];
+export type EngineSpec = Schemas["ContainersEngineSpec"];
+export type EngineStatus = Schemas["ContainersEngineStatus"];
+
+/** The module's kinds. */
+export const appKind = "containers.app";
+export const stackKind = "containers.stack";
+export const networkKind = "containers.network";
+export const engineKind = "containers.engine";
+
+/** Who an app or a stack belongs to. */
+export interface Owner {
+  level: "server" | "account";
+  id?: string;
+}
+
+/** Settings that come with a warning, as acceptRisks names them. */
+export type Risk = "privileged" | "docker-socket" | "host-network";
+
+/** The warnings in the order the screens show them. */
+export const risks: readonly Risk[] = ["privileged", "docker-socket", "host-network"];
+
+// As the panel checks variables' names.
+const varName = /^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/;
+
+/** Variables read from NAME=value lines, and the lines, from 1, that aren't. */
+export interface ParsedVars {
+  values: Record<string, string>;
+  bad: number[];
+}
+
+/**
+ * Reads NAME=value lines as a .env file has them, as the panel reads secret
+ * variables: blank lines and comments are skipped, "export " before a name
+ * is dropped, and a value in double quotes is unquoted.
+ */
+export function parseVars(text: string): ParsedVars {
+  const values: Record<string, string> = {};
+  const bad: number[] = [];
+  text.split(/\r?\n/).forEach((raw, i) => {
+    const line = raw.trim();
+    if (line === "" || line.startsWith("#")) {
+      return;
+    }
+    const cut = line.indexOf("=");
+    const name =
+      cut < 0
+        ? ""
+        : line
+            .slice(0, cut)
+            .replace(/^export\s+/, "")
+            .trim();
+    if (!varName.test(name)) {
+      bad.push(i + 1);
+      return;
+    }
+    let value = line.slice(cut + 1);
+    if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) {
+      try {
+        value = JSON.parse(value) as string;
+      } catch {
+        // Kept as written, quotes and all, as the panel keeps it.
+      }
+    }
+    values[name] = value;
+  });
+  return { values, bad };
+}
+
+/** Variables as NAME=value lines, sorted by name. */
+export function varLines(values: Readonly<Record<string, string>> | null | undefined): string {
+  return Object.keys(values ?? {})
+    .sort()
+    .map((name) => `${name}=${values?.[name] ?? ""}`)
+    .join("\n");
+}
+
+/** The warnings an app's settings need accepted. */
+export function appRisks(spec: Pick<AppSpec, "privileged" | "dockerSocket" | "network">): Risk[] {
+  return risks.filter(
+    (risk) =>
+      (risk === "privileged" && spec.privileged) ||
+      (risk === "docker-socket" && spec.dockerSocket) ||
+      (risk === "host-network" && spec.network?.mode === "host"),
+  );
+}
+
+/** Whether a mount's source is a container engine's socket. */
+function engineSocket(mount: string): boolean {
+  const source = mount.split(":")[0] ?? "";
+  return /(?:^|\/)(?:docker|podman)\.sock$/.test(source);
+}
+
+/** The warnings a compose file's services need accepted, as its summary shows them. */
+export function composeRisks(summary: ComposeSummary): Risk[] {
+  const services = summary.services ?? [];
+  return risks.filter(
+    (risk) =>
+      (risk === "privileged" && services.some((s) => s.privileged)) ||
+      (risk === "docker-socket" && services.some((s) => (s.mounts ?? []).some(engineSocket))) ||
+      (risk === "host-network" && services.some((s) => s.hostNetwork)),
+  );
+}
+
+/**
+ * A name for an app from its image: the image's last path part without
+ * its tag or digest, in small letters, digits and dashes, as app names are.
+ */
+export function suggestName(image: string): string {
+  const path = image.trim().split("@")[0] ?? "";
+  const last = path.split("/").pop() ?? "";
+  const bare = last.split(":")[0] ?? "";
+  return bare
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/, "");
+}
+
+/** Whether a name is one an app or a stack can have. */
+export function validName(name: string): boolean {
+  return /^[a-z0-9][a-z0-9-]*$/.test(name) && name.length <= 40;
+}
+
+/** A digest short enough to read: sha256: and the first twelve characters. */
+export function shortDigest(digest: string | undefined): string {
+  if (!digest) {
+    return "";
+  }
+  const [algorithm, hex = ""] = digest.split(":");
+  return hex ? `${algorithm}:${hex.slice(0, 12)}` : digest;
+}
+
+export type Tone = "success" | "warning" | "danger" | "neutral" | "info";
+
+/** How a container's state reads at a glance. */
+export function stateTone(state: string | undefined, health?: string): Tone {
+  if (health === "unhealthy") {
+    return "danger";
+  }
+  switch (state) {
+    case "running":
+      return health === "starting" ? "info" : "success";
+    case "restarting":
+    case "paused":
+      return "warning";
+    case "dead":
+      return "danger";
+    default:
+      return "neutral";
+  }
+}
+
+/** A row of the ports an app publishes, as the form edits it. */
+export interface PortRow {
+  key: string;
+  host: string;
+  container: string;
+  protocol: "tcp" | "udp";
+  open: boolean;
+}
+
+/** A row of an app's volumes, as the form edits it. */
+export interface VolumeRow {
+  key: string;
+  type: "data" | "host" | "tmpfs" | "share";
+  /** A data volume's name, or a host volume's directory. */
+  name: string;
+  source: string;
+  path: string;
+  readOnly: boolean;
+  exclude: boolean;
+}
+
+/** An app as the install form edits it. */
+export interface AppDraft {
+  name: string;
+  image: string;
+  description: string;
+  ports: PortRow[];
+  volumes: VolumeRow[];
+  env: string;
+  secretEnv: string;
+  web: {
+    enabled: boolean;
+    port: string;
+    publish: boolean;
+    host: string;
+    access: "public" | "panel";
+  };
+  gpu: boolean;
+  policy: "manual" | "notify" | "auto";
+  restart: "" | "no" | "always" | "unless-stopped" | "on-failure";
+  networkMode: "bridge" | "host" | "network" | "none";
+  network: string;
+  ipv4: string;
+  privileged: boolean;
+  dockerSocket: boolean;
+  devices: string;
+  /** The warnings accepted. */
+  accepted: Risk[];
+  /** Settings the form doesn't show, as a template set them, kept as they are. */
+  base?: AppSpec;
+}
+
+let rowCount = 0;
+
+/** A key for a new row, unique while the page is open. */
+export function rowKey(): string {
+  rowCount += 1;
+  return `row-${rowCount}`;
+}
+
+export function emptyDraft(): AppDraft {
+  return {
+    name: "",
+    image: "",
+    description: "",
+    ports: [],
+    volumes: [],
+    env: "",
+    secretEnv: "",
+    web: { enabled: false, port: "", publish: true, host: "", access: "panel" },
+    gpu: false,
+    policy: "notify",
+    restart: "",
+    networkMode: "bridge",
+    network: "",
+    ipv4: "",
+    privileged: false,
+    dockerSocket: false,
+    devices: "",
+    accepted: [],
+  };
+}
+
+const volumeTypes = new Set(["data", "host", "tmpfs", "share"]);
+
+/** An app's settings, and the values of its secret variables, as the form edits them. */
+export function draftFromSpec(spec: AppSpec, secrets: Record<string, string> = {}): AppDraft {
+  const base = emptyDraft();
+  const mode = spec.network?.mode;
+  const policy = spec.updates?.policy;
+  const restart = spec.restart;
+  return {
+    ...base,
+    name: spec.name,
+    image: spec.image,
+    description: spec.description ?? "",
+    ports: (spec.ports ?? []).map((p) => ({
+      key: rowKey(),
+      host: String(p.host),
+      container: String(p.container),
+      protocol: p.protocol === "udp" ? "udp" : "tcp",
+      open: Boolean(p.open),
+    })),
+    volumes: (spec.volumes ?? []).map((v) => {
+      const type = volumeTypes.has(v.type ?? "") ? (v.type as VolumeRow["type"]) : "data";
+      return {
+        key: rowKey(),
+        type,
+        name: v.name ?? "",
+        source: v.source ?? "",
+        path: v.path,
+        readOnly: Boolean(v.readOnly),
+        exclude: Boolean(v.excludeFromBackups),
+      };
+    }),
+    env: varLines(spec.env),
+    secretEnv: varLines(secrets),
+    web: spec.web
+      ? {
+          enabled: true,
+          port: String(spec.web.port),
+          publish: Boolean(spec.web.publish),
+          host: spec.web.host ?? "",
+          access: spec.web.access === "public" ? "public" : "panel",
+        }
+      : base.web,
+    gpu: Boolean(spec.gpu),
+    policy: policy === "manual" || policy === "auto" ? policy : "notify",
+    restart: restart ?? "",
+    networkMode: mode === "host" || mode === "network" || mode === "none" ? mode : "bridge",
+    network: spec.network?.network ?? "",
+    ipv4: spec.network?.ipv4 ?? "",
+    privileged: Boolean(spec.privileged),
+    dockerSocket: Boolean(spec.dockerSocket),
+    devices: (spec.devices ?? []).join("\n"),
+    accepted: (spec.acceptRisks ?? []).filter((r): r is Risk => risks.includes(r as Risk)),
+    base: spec,
+  };
+}
+
+/** A port number from what was typed, or undefined when it isn't one. */
+export function portNumber(text: string): number | undefined {
+  const n = Number(text.trim());
+  return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : undefined;
+}
+
+/** What is wrong with a draft before the panel looks at it, by field. */
+export interface DraftProblems {
+  name?: "missing" | "invalid";
+  image?: "missing";
+  ports: number[];
+  volumes: number[];
+  env: number[];
+  secretEnv: number[];
+  webPort?: boolean;
+  risks: Risk[];
+}
+
+/** Whether a draft's problems leave nothing to fix. */
+export function draftOK(p: DraftProblems): boolean {
+  return (
+    !p.name &&
+    !p.image &&
+    p.ports.length === 0 &&
+    p.volumes.length === 0 &&
+    p.env.length === 0 &&
+    p.secretEnv.length === 0 &&
+    !p.webPort &&
+    p.risks.length === 0
+  );
+}
+
+/** Checks a draft as far as the form can: the panel checks the rest. */
+export function checkDraft(draft: AppDraft): DraftProblems {
+  const name = draft.name.trim();
+  const spec = {
+    privileged: draft.privileged,
+    dockerSocket: draft.dockerSocket,
+    network: { mode: draft.networkMode },
+  };
+  return {
+    ...(name === ""
+      ? { name: "missing" as const }
+      : validName(name)
+        ? {}
+        : { name: "invalid" as const }),
+    ...(draft.image.trim() === "" ? { image: "missing" as const } : {}),
+    ports: draft.ports.flatMap((p, i) =>
+      portNumber(p.host) === undefined || portNumber(p.container) === undefined ? [i] : [],
+    ),
+    volumes: draft.volumes.flatMap((v, i) =>
+      !v.path.startsWith("/") ||
+      (v.type === "host" && !v.source.startsWith("/")) ||
+      (v.type === "data" && v.name.trim() === "")
+        ? [i]
+        : [],
+    ),
+    env: parseVars(draft.env).bad,
+    secretEnv: parseVars(draft.secretEnv).bad,
+    ...(draft.web.enabled && portNumber(draft.web.port) === undefined ? { webPort: true } : {}),
+    risks: appRisks(spec).filter((r) => !draft.accepted.includes(r)),
+  };
+}
+
+/** Lines of text as a list, without blank ones. */
+function lines(text: string): string[] {
+  return text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l !== "");
+}
+
+/**
+ * The app's settings from a draft, keeping what the form doesn't show as
+ * the template or the earlier settings had it, and the values of its
+ * secret variables, which go with the change apart from its settings.
+ */
+export function specFromDraft(
+  draft: AppDraft,
+  forAccount = false,
+): { spec: AppSpec; secretEnv?: string } {
+  const {
+    secretEnv: _secret,
+    secretEnvNames: _names,
+    acceptRisks: _risks,
+    ...kept
+  } = draft.base ?? ({} as Partial<AppSpec>);
+  const secrets = parseVars(draft.secretEnv).values;
+  const secretNames = Object.keys(secrets).sort();
+  const env = parseVars(draft.env).values;
+  const networkMode = forAccount && draft.networkMode === "host" ? "bridge" : draft.networkMode;
+  const privileged = !forAccount && draft.privileged;
+  const dockerSocket = !forAccount && draft.dockerSocket;
+  const network = {
+    ...(kept.network ?? {}),
+    mode: networkMode,
+    ...(networkMode === "network" && draft.network ? { network: draft.network } : {}),
+    ...(networkMode === "network" && draft.ipv4.trim() ? { ipv4: draft.ipv4.trim() } : {}),
+  };
+  if (networkMode !== "network") {
+    delete network.network;
+    delete network.ipv4;
+    delete network.ipv6;
+  }
+  const webPort = portNumber(draft.web.port);
+  const accepted = appRisks({ privileged, dockerSocket, network }).filter((r) =>
+    draft.accepted.includes(r),
+  );
+  const devices = forAccount ? [] : lines(draft.devices);
+  const spec: AppSpec = {
+    ...kept,
+    name: draft.name.trim(),
+    image: draft.image.trim(),
+    ...(draft.description.trim() ? { description: draft.description.trim() } : {}),
+    ports: draft.ports.flatMap((p) => {
+      const host = portNumber(p.host);
+      const container = portNumber(p.container);
+      if (host === undefined || container === undefined) {
+        return [];
+      }
+      const old = kept.ports?.find((o) => o.container === container && o.host === host);
+      return [
+        {
+          ...(old ?? {}),
+          host,
+          container,
+          protocol: p.protocol,
+          open: p.open,
+        },
+      ];
+    }),
+    volumes: draft.volumes.map((v) => {
+      const old = kept.volumes?.find((o) => o.path === v.path);
+      const volume: AppVolume = {
+        ...(old ?? {}),
+        type: v.type,
+        path: v.path.trim(),
+        ...(v.readOnly ? { readOnly: true } : { readOnly: false }),
+      };
+      if (v.type === "data") {
+        volume.name = v.name.trim();
+        volume.excludeFromBackups = v.exclude;
+        delete volume.source;
+      } else if (v.type === "host") {
+        volume.source = v.source.trim();
+        delete volume.name;
+        delete volume.excludeFromBackups;
+      }
+      return volume;
+    }),
+    env,
+    ...(secretNames.length > 0 ? { secretEnvNames: secretNames } : {}),
+    network,
+    gpu: !forAccount && draft.gpu,
+    devices,
+    privileged,
+    dockerSocket,
+    ...(accepted.length > 0 ? { acceptRisks: accepted } : {}),
+    updates: { ...(kept.updates ?? {}), policy: draft.policy },
+    ...(draft.restart ? { restart: draft.restart } : {}),
+  };
+  if (!draft.restart) {
+    delete spec.restart;
+  }
+  if (draft.web.enabled && webPort !== undefined) {
+    spec.web = {
+      ...(kept.web ?? {}),
+      port: webPort,
+      publish: draft.web.publish,
+      access: draft.web.access,
+      ...(draft.web.host.trim() ? { host: draft.web.host.trim() } : {}),
+    };
+    if (!draft.web.host.trim()) {
+      delete spec.web.host;
+    }
+  } else {
+    delete spec.web;
+  }
+  return secretNames.length > 0 ? { spec, secretEnv: draft.secretEnv } : { spec };
+}
+
+/** The scope of an owner, as the panel takes it. */
+export function scopeOf(owner: Owner): { level: string; id?: string } {
+  return owner.level === "server" ? { level: "server" } : { level: "account", id: owner.id ?? "" };
+}
+
+/** Where a stack's service's web interface may be, from what its compose file publishes. */
+export function webChoices(summary: ComposeSummary): { service: string; port: number }[] {
+  return (summary.services ?? []).flatMap((s) =>
+    (s.webPorts ?? []).map((port) => ({ service: s.name, port })),
+  );
+}
+
+/** The ports a compose file publishes on the server, as host:container/protocol says. */
+export function publishedPorts(summary: ComposeSummary): { port: number; protocol: string }[] {
+  const seen = new Set<string>();
+  const out: { port: number; protocol: string }[] = [];
+  for (const s of summary.services ?? []) {
+    for (const p of s.ports ?? []) {
+      const match = /^(\d+):\d+\/(tcp|udp)$/.exec(p);
+      if (!match) {
+        continue;
+      }
+      const key = `${match[1]}/${match[2]}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        out.push({ port: Number(match[1]), protocol: match[2] ?? "tcp" });
+      }
+    }
+  }
+  return out;
+}

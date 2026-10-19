@@ -1,0 +1,334 @@
+import { describe, expect, it } from "vitest";
+import { appendLines } from "./logs-tab";
+import { selectKey } from "./messages";
+import {
+  appRisks,
+  checkDraft,
+  composeRisks,
+  draftFromSpec,
+  draftOK,
+  emptyDraft,
+  parseVars,
+  publishedPorts,
+  shortDigest,
+  specFromDraft,
+  stateTone,
+  suggestName,
+  validName,
+  varLines,
+  webChoices,
+} from "./model";
+
+describe("variables", () => {
+  it("are read from NAME=value lines as a .env file has them", () => {
+    const parsed = parseVars(
+      [
+        "# the time zone",
+        "TZ=Europe/Lisbon",
+        "",
+        "export PUID=1000",
+        'GREETING="hello\\nworld"',
+        "EMPTY=",
+        "WITH_EQUALS=a=b",
+        "not a variable",
+        "1BAD=x",
+      ].join("\n"),
+    );
+    expect(parsed.values).toEqual({
+      TZ: "Europe/Lisbon",
+      PUID: "1000",
+      GREETING: "hello\nworld",
+      EMPTY: "",
+      WITH_EQUALS: "a=b",
+    });
+    expect(parsed.bad).toEqual([8, 9]);
+  });
+
+  it("are written back as sorted lines", () => {
+    expect(varLines({ TZ: "UTC", A: "1" })).toBe("A=1\nTZ=UTC");
+    expect(varLines(undefined)).toBe("");
+  });
+});
+
+describe("warnings", () => {
+  it("are needed for privileges, the engine's socket and the server's own network", () => {
+    expect(appRisks({ privileged: true, dockerSocket: true, network: { mode: "host" } })).toEqual([
+      "privileged",
+      "docker-socket",
+      "host-network",
+    ]);
+    expect(appRisks({ network: { mode: "bridge" } })).toEqual([]);
+  });
+
+  it("are found in what a compose file's services ask for", () => {
+    expect(
+      composeRisks({
+        services: [
+          { name: "web", image: "nginx", mounts: ["/var/run/docker.sock:/var/run/docker.sock"] },
+          { name: "agent", image: "portainer/agent", hostNetwork: true },
+          { name: "db", image: "postgres:17", mounts: ["data:/var/lib/postgresql/data"] },
+        ],
+      }),
+    ).toEqual(["docker-socket", "host-network"]);
+    expect(
+      composeRisks({ services: [{ name: "x", image: "x", mounts: ["/srv/docker.socket:/a"] }] }),
+    ).toEqual([]);
+  });
+
+  it("have select keys without dashes", () => {
+    expect(selectKey("docker-socket")).toBe("dockerSocket");
+    expect(selectKey("unless-stopped")).toBe("unlessStopped");
+    expect(selectKey("privileged")).toBe("privileged");
+  });
+});
+
+describe("names", () => {
+  it("are suggested from the image", () => {
+    expect(suggestName("jellyfin/jellyfin:10.10")).toBe("jellyfin");
+    expect(suggestName("ghcr.io/home-assistant/home-assistant:stable")).toBe("home-assistant");
+    expect(suggestName("lscr.io/linuxserver/Plex_Media@sha256:abc")).toBe("plex-media");
+    expect(suggestName("localhost:5000/my_app")).toBe("my-app");
+    expect(suggestName("")).toBe("");
+  });
+
+  it("are small letters, digits and dashes", () => {
+    expect(validName("nextcloud-2")).toBe(true);
+    expect(validName("-web")).toBe(false);
+    expect(validName("Web")).toBe(false);
+    expect(validName("a".repeat(41))).toBe(false);
+  });
+});
+
+describe("display", () => {
+  it("shortens digests", () => {
+    expect(shortDigest(`sha256:${"a".repeat(64)}`)).toBe("sha256:aaaaaaaaaaaa");
+    expect(shortDigest(undefined)).toBe("");
+  });
+
+  it("gives states a tone", () => {
+    expect(stateTone("running")).toBe("success");
+    expect(stateTone("running", "unhealthy")).toBe("danger");
+    expect(stateTone("running", "starting")).toBe("info");
+    expect(stateTone("restarting")).toBe("warning");
+    expect(stateTone("exited")).toBe("neutral");
+  });
+
+  it("keeps at most the last lines of output, numbered on", () => {
+    const line = (text: string) => ({
+      time: "2026-10-19T10:00:00Z",
+      stream: "stdout" as const,
+      text,
+    });
+    const kept = appendLines([], [line("a"), line("b")]);
+    expect(kept.map((l) => l.seq)).toEqual([1, 2]);
+    const more = appendLines(kept, [line("c")]);
+    expect(more.map((l) => [l.seq, l.text])).toEqual([
+      [1, "a"],
+      [2, "b"],
+      [3, "c"],
+    ]);
+    const many = appendLines(
+      [],
+      Array.from({ length: 2500 }, (_, i) => line(String(i))),
+    );
+    expect(many).toHaveLength(2000);
+    expect(many[0]?.text).toBe("500");
+  });
+});
+
+describe("compose summaries", () => {
+  const summary = {
+    services: [
+      { name: "app", image: "nextcloud", ports: ["8080:80/tcp", "8080:80/tcp"], webPorts: [80] },
+      { name: "turn", image: "coturn", ports: ["3478:3478/udp", "bad"] },
+    ],
+  };
+
+  it("offer the web interfaces and the ports to open", () => {
+    expect(webChoices(summary)).toEqual([{ service: "app", port: 80 }]);
+    expect(publishedPorts(summary)).toEqual([
+      { port: 8080, protocol: "tcp" },
+      { port: 3478, protocol: "udp" },
+    ]);
+  });
+});
+
+describe("the app form's draft", () => {
+  it("checks what it can before the panel does", () => {
+    const draft = {
+      ...emptyDraft(),
+      name: "Bad Name",
+      ports: [
+        { key: "a", host: "8080", container: "70000", protocol: "tcp" as const, open: false },
+      ],
+      volumes: [
+        {
+          key: "b",
+          type: "host" as const,
+          name: "",
+          source: "media",
+          path: "/media",
+          readOnly: true,
+          exclude: false,
+        },
+      ],
+      env: "TZ=UTC\noops",
+      web: { enabled: true, port: "", publish: true, host: "", access: "panel" as const },
+      privileged: true,
+    };
+    const problems = checkDraft(draft);
+    expect(problems).toEqual({
+      name: "invalid",
+      image: "missing",
+      ports: [0],
+      volumes: [0],
+      env: [2],
+      secretEnv: [],
+      webPort: true,
+      risks: ["privileged"],
+    });
+    expect(draftOK(problems)).toBe(false);
+    expect(draftOK(checkDraft({ ...emptyDraft(), name: "web", image: "nginx" }))).toBe(true);
+  });
+
+  it("becomes an app's settings and its secret variables", () => {
+    const draft = {
+      ...emptyDraft(),
+      name: " jellyfin ",
+      image: "jellyfin/jellyfin:10.10",
+      ports: [{ key: "a", host: "8096", container: "8096", protocol: "tcp" as const, open: true }],
+      volumes: [
+        {
+          key: "b",
+          type: "data" as const,
+          name: "config",
+          source: "",
+          path: "/config",
+          readOnly: false,
+          exclude: false,
+        },
+        {
+          key: "c",
+          type: "host" as const,
+          name: "",
+          source: "/mnt/media",
+          path: "/media",
+          readOnly: true,
+          exclude: false,
+        },
+      ],
+      env: "TZ=UTC",
+      secretEnv: "API_KEY=s3cret",
+      web: { enabled: true, port: "8096", publish: true, host: "", access: "panel" as const },
+      gpu: true,
+      privileged: true,
+      accepted: ["privileged" as const, "docker-socket" as const],
+    };
+    const { spec, secretEnv } = specFromDraft(draft);
+    expect(spec).toEqual({
+      name: "jellyfin",
+      image: "jellyfin/jellyfin:10.10",
+      ports: [{ host: 8096, container: 8096, protocol: "tcp", open: true }],
+      volumes: [
+        {
+          type: "data",
+          path: "/config",
+          readOnly: false,
+          name: "config",
+          excludeFromBackups: false,
+        },
+        { type: "host", path: "/media", readOnly: true, source: "/mnt/media" },
+      ],
+      env: { TZ: "UTC" },
+      secretEnvNames: ["API_KEY"],
+      network: { mode: "bridge" },
+      gpu: true,
+      devices: [],
+      privileged: true,
+      dockerSocket: false,
+      acceptRisks: ["privileged"],
+      updates: { policy: "notify" },
+      web: { port: 8096, publish: true, access: "panel" },
+    });
+    expect(secretEnv).toBe("API_KEY=s3cret");
+  });
+
+  it("leaves out for an account what only the server's apps may have", () => {
+    const { spec } = specFromDraft({
+      ...emptyDraft(),
+      name: "web",
+      image: "nginx",
+      gpu: true,
+      privileged: true,
+      dockerSocket: true,
+      networkMode: "host",
+      devices: "/dev/ttyUSB0",
+      accepted: ["privileged", "docker-socket", "host-network"],
+    });
+    expect(spec.privileged).toBe(true);
+    const account = specFromDraft(
+      {
+        ...emptyDraft(),
+        name: "web",
+        image: "nginx",
+        gpu: true,
+        privileged: true,
+        dockerSocket: true,
+        networkMode: "host",
+        devices: "/dev/ttyUSB0",
+        accepted: ["privileged", "docker-socket", "host-network"],
+      },
+      true,
+    ).spec;
+    expect(account).toMatchObject({
+      gpu: false,
+      privileged: false,
+      dockerSocket: false,
+      devices: [],
+      network: { mode: "bridge" },
+    });
+    expect(account.acceptRisks).toBeUndefined();
+  });
+
+  it("keeps what a template set that the form doesn't show", () => {
+    const draft = draftFromSpec(
+      {
+        name: "plex",
+        image: "plexinc/pms-docker",
+        command: ["--verbose"],
+        capAdd: ["NET_ADMIN"],
+        source: "Unraid template Plex-Media-Server",
+        healthCheck: { shell: "curl -f http://localhost:32400/identity" },
+        ports: [{ name: "web", host: 32400, container: 32400, protocol: "tcp" }],
+        volumes: [{ type: "data", name: "config", path: "/config", excludeFromBackups: true }],
+        web: { port: 32400, publish: true, access: "public", path: "/web" },
+        updates: { policy: "auto", keepImages: 3 },
+        restart: "always",
+        network: { mode: "bridge", dns: ["1.1.1.1"] },
+      },
+      { PLEX_CLAIM: "claim-1" },
+    );
+    expect(draft).toMatchObject({
+      name: "plex",
+      secretEnv: "PLEX_CLAIM=claim-1",
+      policy: "auto",
+      restart: "always",
+      web: { enabled: true, port: "32400", access: "public" },
+    });
+    const { spec, secretEnv } = specFromDraft(draft);
+    expect(spec).toMatchObject({
+      command: ["--verbose"],
+      capAdd: ["NET_ADMIN"],
+      source: "Unraid template Plex-Media-Server",
+      healthCheck: { shell: "curl -f http://localhost:32400/identity" },
+      ports: [{ name: "web", host: 32400, container: 32400, protocol: "tcp", open: false }],
+      volumes: [{ type: "data", name: "config", path: "/config", excludeFromBackups: true }],
+      web: { port: 32400, publish: true, access: "public", path: "/web" },
+      updates: { policy: "auto", keepImages: 3 },
+      restart: "always",
+      network: { mode: "bridge", dns: ["1.1.1.1"] },
+      secretEnvNames: ["PLEX_CLAIM"],
+    });
+    expect(secretEnv).toBe("PLEX_CLAIM=claim-1");
+  });
+});

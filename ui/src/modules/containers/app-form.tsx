@@ -1,0 +1,694 @@
+import { useNavigate } from "@tanstack/react-router";
+import { Plus, Trash2 } from "lucide-react";
+import { type FormEvent, type ReactNode, useId, useState } from "react";
+import { useIntl } from "react-intl";
+import { ChangeDialog } from "@/app/screens/changes/dialog";
+import { useChangeFlow } from "@/app/screens/changes/flow";
+import { createResource } from "@/app/screens/resources/api";
+import type { Kind } from "@/app/screens/resources/kinds";
+import { resourcePath, resourceTitle } from "@/app/screens/resources/kinds";
+import { useKindLabels } from "@/app/screens/resources/labels";
+import { useResourceList } from "@/app/screens/resources/queries";
+import { Button } from "@/design/components/ui/button";
+import { RadioGroup, RadioGroupItem } from "@/design/components/ui/choice";
+import {
+  Alert,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/design/components/ui/display";
+import { Field, Label } from "@/design/components/ui/field";
+import { Input, Textarea } from "@/design/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/design/components/ui/select";
+import { useApi } from "@/lib/api/context";
+import type { ChangeSet } from "@/lib/changes";
+import { CheckField, ChoiceField, ProblemAlert, RiskWarnings, VarsField } from "./components";
+import { messages as m, selectKey } from "./messages";
+import {
+  type AppDraft,
+  appRisks,
+  checkDraft,
+  draftOK,
+  type Owner,
+  type PortRow,
+  rowKey,
+  scopeOf,
+  specFromDraft,
+  suggestName,
+  type VolumeRow,
+} from "./model";
+
+const policies = ["notify", "manual", "auto"] as const;
+const restarts = ["default", "unless-stopped", "always", "on-failure", "no"] as const;
+const modes = ["bridge", "network", "host", "none"] as const;
+const volumeTypes = ["data", "host", "tmpfs"] as const;
+
+/** A group of fields with a heading and help. */
+function Group({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <fieldset
+      className="flex flex-col gap-3"
+      aria-describedby={description ? `${id}-help` : undefined}
+    >
+      <legend className="font-medium text-sm">{title}</legend>
+      {description ? (
+        <p id={`${id}-help`} className="-mt-2 text-muted-foreground text-xs">
+          {description}
+        </p>
+      ) : null}
+      {children}
+    </fieldset>
+  );
+}
+
+/** The ports an app publishes, a row each. */
+function PortRows({
+  rows,
+  bad,
+  onChange,
+  account,
+}: {
+  rows: PortRow[];
+  bad: readonly number[];
+  onChange: (rows: PortRow[]) => void;
+  account: boolean;
+}) {
+  const intl = useIntl();
+  const set = (i: number, patch: Partial<PortRow>) =>
+    onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const label = (field: string, row: number) => intl.formatMessage(m.rowField, { field, row });
+  return (
+    <div className="flex flex-col gap-2">
+      {rows.map((row, i) => (
+        <div key={row.key} className="flex flex-wrap items-center gap-2">
+          <Input
+            value={row.host}
+            onChange={(e) => set(i, { host: e.target.value })}
+            inputMode="numeric"
+            className="w-28"
+            placeholder={intl.formatMessage(m.portHost)}
+            aria-label={label(intl.formatMessage(m.portHost), i + 1)}
+            {...(bad.includes(i) ? { "aria-invalid": true } : {})}
+          />
+          <span aria-hidden="true">:</span>
+          <Input
+            value={row.container}
+            onChange={(e) => set(i, { container: e.target.value })}
+            inputMode="numeric"
+            className="w-28"
+            placeholder={intl.formatMessage(m.portContainer)}
+            aria-label={label(intl.formatMessage(m.portContainer), i + 1)}
+            {...(bad.includes(i) ? { "aria-invalid": true } : {})}
+          />
+          <Select
+            value={row.protocol}
+            onValueChange={(v) => set(i, { protocol: v === "udp" ? "udp" : "tcp" })}
+          >
+            <SelectTrigger
+              className="w-24"
+              aria-label={label(intl.formatMessage(m.protocol), i + 1)}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="tcp">TCP</SelectItem>
+              <SelectItem value="udp">UDP</SelectItem>
+            </SelectContent>
+          </Select>
+          {account ? null : (
+            <CheckField
+              checked={row.open}
+              onChange={(open) => set(i, { open })}
+              label={intl.formatMessage(m.portOpen)}
+            />
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={intl.formatMessage(m.removeRow, { row: i + 1 })}
+            onClick={() => onChange(rows.filter((_, j) => j !== i))}
+          >
+            <Trash2 aria-hidden="true" />
+          </Button>
+        </div>
+      ))}
+      {bad.length > 0 ? (
+        <p className="text-danger text-xs" role="alert">
+          {intl.formatMessage(m.portsBad)}
+        </p>
+      ) : null}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="self-start"
+        onClick={() =>
+          onChange([
+            ...rows,
+            { key: rowKey(), host: "", container: "", protocol: "tcp", open: false },
+          ])
+        }
+      >
+        <Plus aria-hidden="true" />
+        {intl.formatMessage(m.addPort)}
+      </Button>
+    </div>
+  );
+}
+
+/** What an app keeps and mounts, a row each. */
+function VolumeRows({
+  rows,
+  bad,
+  onChange,
+}: {
+  rows: VolumeRow[];
+  bad: readonly number[];
+  onChange: (rows: VolumeRow[]) => void;
+}) {
+  const intl = useIntl();
+  const set = (i: number, patch: Partial<VolumeRow>) =>
+    onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const label = (field: string, row: number) => intl.formatMessage(m.rowField, { field, row });
+  return (
+    <div className="flex flex-col gap-3">
+      {rows.map((row, i) => (
+        <div key={row.key} className="flex flex-col gap-2 rounded-md border border-border p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              value={row.type}
+              onValueChange={(v) => set(i, { type: v as VolumeRow["type"] })}
+              disabled={row.type === "share"}
+            >
+              <SelectTrigger
+                className="w-44"
+                aria-label={label(intl.formatMessage(m.volumeType), i + 1)}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(row.type === "share" ? (["share"] as const) : volumeTypes).map((t) => (
+                  <SelectItem key={t} value={t}>
+                    {intl.formatMessage(m.volumeTypeName, { type: t })}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {row.type === "data" || row.type === "host" ? (
+              <Input
+                value={row.type === "data" ? row.name : row.source}
+                onChange={(e) =>
+                  set(
+                    i,
+                    row.type === "data" ? { name: e.target.value } : { source: e.target.value },
+                  )
+                }
+                className="min-w-40 flex-1 font-mono"
+                spellCheck={false}
+                translate="no"
+                placeholder={row.type === "data" ? "config" : "/mnt/media"}
+                aria-label={label(intl.formatMessage(m.volumeSource), i + 1)}
+                {...(bad.includes(i) ? { "aria-invalid": true } : {})}
+              />
+            ) : null}
+            <Input
+              value={row.path}
+              onChange={(e) => set(i, { path: e.target.value })}
+              className="min-w-40 flex-1 font-mono"
+              spellCheck={false}
+              translate="no"
+              placeholder="/config"
+              aria-label={label(intl.formatMessage(m.volumePath), i + 1)}
+              {...(bad.includes(i) ? { "aria-invalid": true } : {})}
+            />
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={intl.formatMessage(m.removeRow, { row: i + 1 })}
+              onClick={() => onChange(rows.filter((_, j) => j !== i))}
+            >
+              <Trash2 aria-hidden="true" />
+            </Button>
+          </div>
+          <div className="flex flex-wrap gap-4">
+            {row.type === "tmpfs" ? null : (
+              <CheckField
+                checked={row.readOnly}
+                onChange={(readOnly) => set(i, { readOnly })}
+                label={intl.formatMessage(m.volumeReadOnly)}
+              />
+            )}
+            {row.type === "data" ? (
+              <CheckField
+                checked={row.exclude}
+                onChange={(exclude) => set(i, { exclude })}
+                label={intl.formatMessage(m.volumeExclude)}
+              />
+            ) : null}
+          </div>
+        </div>
+      ))}
+      {bad.length > 0 ? (
+        <p className="text-danger text-xs" role="alert">
+          {intl.formatMessage(m.volumesBad)}
+        </p>
+      ) : null}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="self-start"
+        onClick={() =>
+          onChange([
+            ...rows,
+            {
+              key: rowKey(),
+              type: "data",
+              name: "",
+              source: "",
+              path: "",
+              readOnly: false,
+              exclude: false,
+            },
+          ])
+        }
+      >
+        <Plus aria-hidden="true" />
+        {intl.formatMessage(m.addVolume)}
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * An app's settings to install it: its image and name, ports, volumes,
+ * variables, web interface and updates, with the settings that need care
+ * under More settings and a warning to accept before they go ahead. The
+ * change goes through its preview, and the app's screen opens once it's
+ * applied.
+ */
+export function AppForm({
+  kind,
+  networkKind,
+  owner,
+  initial,
+  onCancel,
+  before,
+}: {
+  kind: Kind;
+  networkKind: Kind | undefined;
+  owner: Owner;
+  initial: AppDraft;
+  onCancel: () => void;
+  /** What shows above the fields, such as the template's warnings. */
+  before?: ReactNode;
+}) {
+  const intl = useIntl();
+  const api = useApi();
+  const navigate = useNavigate();
+  const labels = useKindLabels();
+  const errorId = useId();
+  const [draft, setDraft] = useState<AppDraft>(initial);
+  const [named, setNamed] = useState(initial.name !== "");
+  const [tried, setTried] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [open, setOpen] = useState(false);
+  const networks = useResourceList(networkKind);
+  const account = owner.level === "account";
+  const flow = useChangeFlow({
+    onApplied: (cs: ChangeSet) => {
+      const id = cs.changes?.[0]?.id;
+      if (id) {
+        void navigate({ to: resourcePath(kind, id) });
+      }
+    },
+  });
+  const set = (patch: Partial<AppDraft>) => setDraft((d) => ({ ...d, ...patch }));
+  const problems = checkDraft(draft);
+  const shown = tried ? problems : { ...problems, name: undefined, image: undefined };
+  const owned = (networks.data?.items ?? []).filter(
+    (n) => n.scope.level === owner.level && (owner.level === "server" || n.scope.id === owner.id),
+  );
+  const needed = appRisks({
+    privileged: !account && draft.privileged,
+    dockerSocket: !account && draft.dockerSocket,
+    network: { mode: account && draft.networkMode === "host" ? "bridge" : draft.networkMode },
+  });
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setTried(true);
+    setError(null);
+    if (!draftOK(checkDraft(draft))) {
+      return;
+    }
+    // The network the field shows when none was chosen yet.
+    const chosen =
+      draft.networkMode === "network" && !draft.network && owned[0]
+        ? { ...draft, network: owned[0].id }
+        : draft;
+    const { spec, secretEnv } = specFromDraft(chosen, account);
+    setOpen(true);
+    try {
+      await flow.preview({
+        carriesSecrets: secretEnv !== undefined,
+        send: (options) =>
+          createResource(
+            api,
+            kind,
+            {
+              spec,
+              scope: scopeOf(owner),
+              ...(secretEnv !== undefined ? { secrets: { secretEnv } } : {}),
+            },
+            options,
+          ),
+      });
+    } catch (err) {
+      setOpen(false);
+      flow.reset();
+      setError(err);
+    }
+  };
+
+  return (
+    <form className="flex flex-col gap-6" onSubmit={(e) => void submit(e)} noValidate>
+      {before}
+      {error ? <ProblemAlert error={error} id={errorId} /> : null}
+      <div className="flex flex-col gap-4">
+        <Field
+          label={intl.formatMessage(m.image)}
+          description={intl.formatMessage(m.imageHelp)}
+          required
+          requiredLabel={intl.formatMessage(m.required)}
+          error={shown.image ? intl.formatMessage(m.imageMissing) : undefined}
+        >
+          <Input
+            value={draft.image}
+            onChange={(e) => {
+              const image = e.target.value;
+              set(named ? { image } : { image, name: suggestName(image) });
+            }}
+            spellCheck={false}
+            autoComplete="off"
+            translate="no"
+            className="font-mono"
+            placeholder="jellyfin/jellyfin:latest"
+          />
+        </Field>
+        <Field
+          label={intl.formatMessage(m.formName)}
+          description={intl.formatMessage(m.nameHelp)}
+          required
+          requiredLabel={intl.formatMessage(m.required)}
+          error={
+            shown.name === "missing"
+              ? intl.formatMessage(m.nameMissing)
+              : shown.name === "invalid"
+                ? intl.formatMessage(m.nameInvalid)
+                : undefined
+          }
+        >
+          <Input
+            value={draft.name}
+            onChange={(e) => {
+              setNamed(true);
+              set({ name: e.target.value });
+            }}
+            spellCheck={false}
+            autoComplete="off"
+            translate="no"
+            className="max-w-md font-mono"
+            maxLength={40}
+          />
+        </Field>
+        <Field label={intl.formatMessage(m.formDescription)}>
+          <Textarea
+            value={draft.description}
+            onChange={(e) => set({ description: e.target.value })}
+            maxLength={500}
+            rows={2}
+          />
+        </Field>
+      </div>
+
+      <Group title={intl.formatMessage(m.ports)} description={intl.formatMessage(m.portsHelp)}>
+        <PortRows
+          rows={draft.ports}
+          bad={problems.ports}
+          onChange={(ports) => set({ ports })}
+          account={account}
+        />
+      </Group>
+
+      <Group title={intl.formatMessage(m.volumes)} description={intl.formatMessage(m.volumesHelp)}>
+        <VolumeRows
+          rows={draft.volumes}
+          bad={problems.volumes}
+          onChange={(volumes) => set({ volumes })}
+        />
+      </Group>
+
+      <div className="flex flex-col gap-4">
+        <VarsField
+          label={intl.formatMessage(m.env)}
+          description={intl.formatMessage(m.envHelp)}
+          value={draft.env}
+          onChange={(env) => set({ env })}
+        />
+        <VarsField
+          label={intl.formatMessage(m.secretEnv)}
+          description={intl.formatMessage(m.secretEnvHelp)}
+          value={draft.secretEnv}
+          onChange={(secretEnv) => set({ secretEnv })}
+          secret
+        />
+      </div>
+
+      <Group title={intl.formatMessage(m.web)}>
+        <CheckField
+          toggle
+          checked={draft.web.enabled}
+          onChange={(enabled) => set({ web: { ...draft.web, enabled } })}
+          label={intl.formatMessage(m.webEnabled)}
+        />
+        {draft.web.enabled ? (
+          <div className="flex flex-col gap-4 ps-1">
+            <Field
+              label={intl.formatMessage(m.webPort)}
+              error={problems.webPort ? intl.formatMessage(m.webPortBad) : undefined}
+            >
+              <Input
+                value={draft.web.port}
+                onChange={(e) => set({ web: { ...draft.web, port: e.target.value } })}
+                inputMode="numeric"
+                className="w-32"
+                placeholder="8096"
+              />
+            </Field>
+            <CheckField
+              checked={draft.web.publish}
+              onChange={(publish) => set({ web: { ...draft.web, publish } })}
+              label={intl.formatMessage(m.publish)}
+            />
+            {draft.web.publish ? (
+              <>
+                <Field
+                  label={intl.formatMessage(m.host)}
+                  description={intl.formatMessage(m.hostHelp)}
+                >
+                  <Input
+                    value={draft.web.host}
+                    onChange={(e) => set({ web: { ...draft.web, host: e.target.value } })}
+                    spellCheck={false}
+                    autoComplete="off"
+                    translate="no"
+                    className="max-w-md"
+                    placeholder="media.example.com"
+                  />
+                </Field>
+                <AccessChoice
+                  value={draft.web.access}
+                  onChange={(access) => set({ web: { ...draft.web, access } })}
+                />
+              </>
+            ) : null}
+          </div>
+        ) : null}
+      </Group>
+
+      <Group title={intl.formatMessage(m.updates)}>
+        <ChoiceField
+          label={intl.formatMessage(m.policy)}
+          value={draft.policy}
+          values={policies}
+          onChange={(policy) => set({ policy })}
+          name={(policy) => intl.formatMessage(m.policyName, { policy })}
+        />
+        <ChoiceField
+          label={intl.formatMessage(m.restart)}
+          value={draft.restart === "" ? "default" : draft.restart}
+          values={restarts}
+          onChange={(v) => set({ restart: v === "default" ? "" : v })}
+          name={(v) => intl.formatMessage(m.restartName, { policy: selectKey(v) })}
+        />
+      </Group>
+
+      {account ? (
+        <Alert tone="info">{intl.formatMessage(m.accountOnly)}</Alert>
+      ) : (
+        <CheckField
+          checked={draft.gpu}
+          onChange={(gpu) => set({ gpu })}
+          label={intl.formatMessage(m.gpu)}
+        />
+      )}
+
+      <Collapsible>
+        <CollapsibleTrigger>{intl.formatMessage(m.more)}</CollapsibleTrigger>
+        <CollapsibleContent className="mt-3 flex flex-col gap-4">
+          <ChoiceField
+            label={intl.formatMessage(m.networkMode)}
+            value={draft.networkMode}
+            values={account ? modes.filter((x) => x !== "host") : modes}
+            onChange={(networkMode) => set({ networkMode })}
+            name={(mode) => intl.formatMessage(m.networkModeName, { mode })}
+          />
+          {draft.networkMode === "network" ? (
+            owned.length > 0 && networkKind ? (
+              <>
+                <ChoiceField
+                  label={intl.formatMessage(m.network)}
+                  value={draft.network || (owned[0]?.id ?? "")}
+                  values={owned.map((n) => n.id)}
+                  onChange={(network) => set({ network })}
+                  name={(id) => {
+                    const n = owned.find((x) => x.id === id);
+                    return n ? resourceTitle(networkKind, n) : id;
+                  }}
+                />
+                <Field
+                  label={intl.formatMessage(m.ipv4)}
+                  description={intl.formatMessage(m.ipv4Help)}
+                >
+                  <Input
+                    value={draft.ipv4}
+                    onChange={(e) => set({ ipv4: e.target.value })}
+                    spellCheck={false}
+                    translate="no"
+                    className="max-w-xs font-mono"
+                    placeholder="192.168.1.40"
+                  />
+                </Field>
+              </>
+            ) : (
+              <p className="text-muted-foreground text-sm">{intl.formatMessage(m.networkNone)}</p>
+            )
+          ) : null}
+          {account ? null : (
+            <>
+              <Field
+                label={intl.formatMessage(m.devices)}
+                description={intl.formatMessage(m.devicesHelp)}
+              >
+                <Textarea
+                  value={draft.devices}
+                  onChange={(e) => set({ devices: e.target.value })}
+                  spellCheck={false}
+                  translate="no"
+                  className="font-mono"
+                  rows={2}
+                />
+              </Field>
+              <CheckField
+                checked={draft.privileged}
+                onChange={(privileged) => set({ privileged })}
+                label={intl.formatMessage(m.privileged)}
+              />
+              <CheckField
+                checked={draft.dockerSocket}
+                onChange={(dockerSocket) => set({ dockerSocket })}
+                label={intl.formatMessage(m.dockerSocket)}
+              />
+            </>
+          )}
+        </CollapsibleContent>
+      </Collapsible>
+
+      <RiskWarnings
+        needed={needed}
+        accepted={draft.accepted}
+        onChange={(accepted) => set({ accepted })}
+      />
+      {tried && problems.risks.length > 0 ? (
+        <p className="text-danger text-sm" role="alert">
+          {intl.formatMessage(m.riskNeeded)}
+        </p>
+      ) : null}
+
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={flow.state.step === "previewing"}>
+          {intl.formatMessage(m.review)}
+        </Button>
+        <Button type="button" variant="outline" onClick={onCancel}>
+          {intl.formatMessage(m.cancel)}
+        </Button>
+      </div>
+      <ChangeDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={intl.formatMessage(m.reviewApp, { name: draft.name })}
+        flow={flow}
+        kindLabel={labels.kind}
+        resourceName={labels.resourceName}
+      />
+    </form>
+  );
+}
+
+/** Who may reach a published web interface. */
+export function AccessChoice({
+  value,
+  onChange,
+}: {
+  value: "public" | "panel";
+  onChange: (value: "public" | "panel") => void;
+}) {
+  const intl = useIntl();
+  const id = useId();
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-1 font-medium text-sm">{intl.formatMessage(m.access)}</legend>
+      <RadioGroup
+        value={value}
+        onValueChange={(v) => onChange(v === "public" ? "public" : "panel")}
+      >
+        {(["panel", "public"] as const).map((v) => (
+          <div key={v} className="flex items-center gap-2">
+            <RadioGroupItem id={`${id}-${v}`} value={v} />
+            <Label htmlFor={`${id}-${v}`} className="font-normal">
+              {intl.formatMessage(v === "panel" ? m.accessPanel : m.accessPublic)}
+            </Label>
+          </div>
+        ))}
+      </RadioGroup>
+    </fieldset>
+  );
+}
