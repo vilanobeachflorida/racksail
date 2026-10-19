@@ -888,6 +888,72 @@ describe("resources that belong to accounts", () => {
     expect(new Set(marks)).toEqual(new Set(["required"]));
   });
 
+  it("show once the accounts have loaded, so no field changes under someone typing", async () => {
+    const user = userEvent.setup();
+    let answer: () => void = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const { api, sent } = accountsPanel({
+      "GET /api/v1/core/accounts": async () => {
+        await answered;
+        return json({ items: accounts });
+      },
+    });
+    render("/web/sites/new", api);
+    await screen.findByRole("heading", { level: 1, name: "New site" });
+    await waitFor(() =>
+      expect(sent.some((s) => s.method === "GET" && s.path === "/api/v1/core/accounts")).toBe(true),
+    );
+    // The databases and the schema have loaded by now; the accounts haven't.
+    await waitFor(() =>
+      expect(sent.some((s) => s.path === "/api/v1/databases/databases")).toBe(true),
+    );
+    expect(screen.queryByRole("textbox", { name: /Account/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: /Domain/ })).not.toBeInTheDocument();
+    answer();
+    const owner = await screen.findByRole("combobox", { name: /Account/ });
+    const domain = screen.getByRole("textbox", { name: /Domain/ });
+    await user.type(domain, "shop.example.com");
+    await user.click(owner);
+    await user.click(await screen.findByRole("option", { name: "Shop" }));
+    expect(screen.getByRole("textbox", { name: /Domain/ })).toBe(domain);
+    expect(domain).toHaveValue("shop.example.com");
+  });
+
+  it("keep taking IDs as text when the lists load only after the form showed", async () => {
+    const user = userEvent.setup();
+    let refuse = true;
+    const listing = (items: unknown[]) => () =>
+      refuse ? refusal(403, "core.forbidden") : json({ items });
+    const { api } = accountsPanel({
+      "GET /api/v1/core/accounts": listing(accounts),
+      "GET /api/v1/databases/databases": listing([database]),
+    });
+    const { queryClient } = render("/web/sites/new", api);
+    const owner = await screen.findByRole("textbox", { name: /Account/ });
+    const db = screen.getByRole("textbox", { name: /Database/ });
+    await user.type(owner, "acct_01jq");
+    await user.type(db, "db_01jq");
+    // The lists load when they're fetched again, such as when the window
+    // gets focus back.
+    refuse = false;
+    await act(() => queryClient.refetchQueries({ queryKey: ["resources"] }));
+    expect(queryClient.getQueryData(["resources", "core.account", "owners"])).toEqual({
+      items: accounts,
+    });
+    expect(queryClient.getQueryData(["resources", "databases.database", "choices"])).toEqual({
+      items: [database],
+    });
+    await user.type(owner, "0000000000000000000001");
+    await user.type(db, "0000000000000000000001");
+    expect(screen.getByRole("textbox", { name: /Account/ })).toBe(owner);
+    expect(screen.getByRole("textbox", { name: /Database/ })).toBe(db);
+    expect(owner).toHaveValue("acct_01jq0000000000000000000001");
+    expect(db).toHaveValue("db_01jq0000000000000000000001");
+    expect(screen.queryByRole("combobox", { name: /Account|Database/ })).not.toBeInTheDocument();
+  });
+
   it("say what's wrong with the owner the panel was given", async () => {
     const user = userEvent.setup();
     const { api } = accountsPanel({
