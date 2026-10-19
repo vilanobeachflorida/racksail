@@ -1,0 +1,334 @@
+package vms
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// monitoringTargets gives monitoring the machines and Incus.
+type monitoringTargets struct{ m *Module }
+
+// Targets implements capabilities.MonitoringTargets: Incus, once machines
+// need it, and every machine, with the forwards that reach it.
+func (t monitoringTargets) Targets(ctx context.Context, rd store.Reader) ([]capabilities.MonitoringTarget, error) {
+	machines, err := listMachines(ctx, rd, nil)
+	if err != nil {
+		return nil, err
+	}
+	if len(machines) == 0 {
+		return nil, nil
+	}
+	out := []capabilities.MonitoringTarget{{
+		Name: "Incus", Scope: store.ServerScope(), Units: []string{"incus.service"},
+		Checks: []reconcile.HealthCheck{{Name: "incus", Type: "unit", Target: "incus.service"}},
+	}}
+	for _, mc := range machines {
+		target := capabilities.MonitoringTarget{Name: mc.Spec.Name, Resource: mc.ID, Kind: Machine.Name(), Scope: mc.Scope}
+		for _, md := range mc.Spec.Media {
+			target.DependsOn = append(target.DependsOn, md.ISO)
+		}
+		out = append(out, target)
+	}
+	return out, nil
+}
+
+// Collect implements capabilities.MonitoringTargets: what each machine
+// uses, from Incus.
+func (t monitoringTargets) Collect(ctx context.Context) ([]capabilities.MetricSample, error) {
+	svc := t.m.services()
+	if svc == nil || svc.Agent == nil {
+		return nil, nil
+	}
+	list, err := agent.ListInstances.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
+	if err != nil {
+		return nil, err
+	}
+	return metricsOf(list.Instances), nil
+}
+
+// metricsOf turns what Incus reports of the machines into metrics.
+func metricsOf(list []system.Instance) []capabilities.MetricSample {
+	out := []capabilities.MetricSample{{Name: "racksail_vms_machines", Help: "How many machines Incus runs for Racksail.", Value: float64(len(list))}}
+	for _, in := range list {
+		labels := map[string]string{"machine": in.Name, "type": string(in.Type)}
+		id := store.ID(in.Owner)
+		running := 0.0
+		if in.State == system.StateRunning {
+			running = 1
+		}
+		out = append(out,
+			capabilities.MetricSample{Name: "racksail_vms_machine_running", Help: "Whether the machine runs.", Labels: labels, Value: running, Resource: id},
+			capabilities.MetricSample{Name: "racksail_vms_machine_cpu_seconds_total", Help: "CPU time the machine used since it started.", Counter: true, Labels: labels, Value: in.Usage.CPUSeconds, Resource: id},
+			capabilities.MetricSample{Name: "racksail_vms_machine_memory_bytes", Help: "Memory the machine uses.", Labels: labels, Value: float64(in.Usage.MemoryBytes), Resource: id},
+			capabilities.MetricSample{Name: "racksail_vms_machine_disk_bytes", Help: "What the machine's root disk takes.", Labels: labels, Value: float64(in.Usage.DiskBytes), Resource: id},
+			capabilities.MetricSample{Name: "racksail_vms_machine_network_receive_bytes_total", Help: "Bytes the machine's network cards received.", Counter: true, Labels: labels, Value: float64(in.Usage.RxBytes), Resource: id},
+			capabilities.MetricSample{Name: "racksail_vms_machine_network_transmit_bytes_total", Help: "Bytes the machine's network cards sent.", Counter: true, Labels: labels, Value: float64(in.Usage.TxBytes), Resource: id},
+			capabilities.MetricSample{Name: "racksail_vms_machine_snapshots", Help: "How many snapshots the machine has.", Labels: labels, Value: float64(len(in.Snapshots)), Resource: id},
+		)
+	}
+	return out
+}
+
+// Backups implements modules.BackupProvider: a machine's data is its
+// backup as Incus writes it, without stopping it, and an ISO image's its
+// file.
+func (m *Module) Backups() []modules.Backup {
+	return []modules.Backup{
+		{
+			Kind: Machine.Name(),
+			Dump: func(ctx context.Context, r *store.Resource, dir string) ([]agent.Step, error) {
+				obj, err := Machine.Decode(r)
+				if err != nil {
+					return nil, err
+				}
+				return []agent.Step{agent.ExportInstance.Titled("Back up "+obj.Spec.Name, agent.ExportInput{
+					InstanceName: agent.InstanceName{Name: obj.Spec.Name, Owner: string(obj.ID)}, Path: path.Join(dir, obj.Spec.Name+".tar.gz"),
+				})}, nil
+			},
+			Restore: func(ctx context.Context, r *store.Resource, dir string) ([]agent.Step, error) {
+				obj, err := Machine.Decode(r)
+				if err != nil {
+					return nil, err
+				}
+				id := agent.InstanceName{Name: obj.Spec.Name, Owner: string(obj.ID)}
+				return []agent.Step{
+					agent.ImportInstance.Titled("Restore "+obj.Spec.Name+" from its backup", agent.ImportInput{
+						InstanceName: id, Pool: poolFor(obj.Spec, obj.Spec.Name), Path: path.Join(dir, obj.Spec.Name+".tar.gz"), Replace: true,
+					}),
+					agent.SetInstanceState.Titled("Bring "+obj.Spec.Name+" back to how it should be", agent.InstanceStateInput{InstanceName: id, State: string(obj.Spec.State)}),
+				}, nil
+			},
+		},
+		{
+			Kind: ISO.Name(),
+			Paths: func(ctx context.Context, r *store.Resource) ([]string, error) {
+				return []string{isoPath(r.ID)}, nil
+			},
+		},
+	}
+}
+
+// accountArchive is the machines' part of accounts' portable archives:
+// a virtual machine's disks as raw images, which import elsewhere.
+type accountArchive struct{ m *Module }
+
+// Kinds implements capabilities.AccountArchive.
+func (a accountArchive) Kinds() []string { return []string{Machine.Name()} }
+
+// Types implements capabilities.AccountArchive.
+func (a accountArchive) Types() []capabilities.ItemType {
+	return []capabilities.ItemType{capabilities.ItemVM}
+}
+
+// archiveDisks are a virtual machine's disks in an archive: their data
+// names, Incus's names and sizes.
+func archiveDisks(s MachineSpec) (names, disks []string, sizes []int64) {
+	for i, d := range s.Disks {
+		disk := "root"
+		if i > 0 {
+			disk = s.Name + "-" + d.Name
+		}
+		names = append(names, "disk"+strconv.Itoa(i))
+		disks = append(disks, disk)
+		sizes = append(sizes, int64(d.SizeGB)<<30)
+	}
+	return names, disks, sizes
+}
+
+// Export implements capabilities.AccountArchive: a virtual machine becomes
+// a vm item, its disks raw images written while it is stopped for a
+// moment; a system container's backup as Incus writes it goes with the
+// machine's resource.
+func (a accountArchive) Export(ctx context.Context, rd store.Reader, r *store.Resource, dir string) (capabilities.ArchiveExport, error) {
+	obj, err := Machine.Decode(r)
+	if err != nil {
+		return capabilities.ArchiveExport{}, err
+	}
+	s := obj.Spec
+	id := agent.InstanceName{Name: s.Name, Owner: string(obj.ID)}
+	base := path.Join("data", "vms", s.Name)
+	mkdir := agent.EnsureDir.Titled("Make the archive's directory for "+s.Name, agent.EnsureDirInput{Path: path.Join(dir, base), Mode: 0o700, Parents: true})
+	if s.Type == TypeContainer {
+		file := path.Join(base, s.Name+".tar.gz")
+		return capabilities.ArchiveExport{
+			Contents: []capabilities.ArchiveContent{{Type: capabilities.ContentAppData, Resource: obj.ID, Path: file, Format: capabilities.FormatTar}},
+			Steps: []agent.Step{mkdir, agent.ExportInstance.Titled("Write "+s.Name+"'s backup into the archive", agent.ExportInput{
+				InstanceName: id, Path: path.Join(dir, file),
+			})},
+		}, nil
+	}
+	key := machineKey(s.Name)
+	names, disks, sizes := archiveDisks(s)
+	vm := &capabilities.VMItem{
+		Name: s.Name, CPUs: s.CPUs, MemoryMB: s.MemoryMB, Firmware: s.Firmware.Type, SecureBoot: s.Firmware.SecureBoot, TPM: s.Firmware.TPM,
+	}
+	if vm.Firmware == "" {
+		vm.Firmware = "uefi"
+	}
+	item := capabilities.ArchiveItem{Type: capabilities.ItemVM, Key: key, Title: s.Name, Resource: obj.ID, VM: vm}
+	steps := []agent.Step{mkdir, agent.SetInstanceState.Titled("Stop "+s.Name+" while its disks are copied", agent.InstanceStateInput{InstanceName: id, State: string(StateStopped), TimeoutSeconds: 120})}
+	var contents []capabilities.ArchiveContent
+	for i, name := range names {
+		bus := map[string]string{"": "virtio", "virtio-scsi": "scsi", "virtio-blk": "virtio", "nvme": "virtio"}[s.Disks[i].Bus]
+		vm.Disks = append(vm.Disks, capabilities.VMDisk{Data: name, SizeBytes: sizes[i], Bus: bus})
+		item.Data = append(item.Data, capabilities.ItemData{Name: name, Type: capabilities.ContentVMDisk, Format: capabilities.FormatRaw, SizeBytes: sizes[i]})
+		file := path.Join(base, name+".img")
+		contents = append(contents, capabilities.ArchiveContent{Type: capabilities.ContentVMDisk, Resource: obj.ID, Item: key, Name: name, Path: file, Format: capabilities.FormatRaw})
+		steps = append(steps, agent.ReadInstanceDisk.Titled(fmt.Sprintf("Write %s's disk %s into the archive", s.Name, s.Disks[i].Name), agent.DiskReadInput{
+			InstanceName: id, Disk: system.DiskRead{Instance: s.Name, Disk: disks[i], Path: path.Join(dir, file), Format: "raw"},
+		}))
+	}
+	for _, n := range s.Networks {
+		vm.Networks = append(vm.Networks, n.Mode)
+	}
+	steps = append(steps, agent.SetInstanceState.Titled("Bring "+s.Name+" back to how it should be", agent.InstanceStateInput{InstanceName: id, State: string(s.State)}))
+	return capabilities.ArchiveExport{Items: []capabilities.ArchiveItem{item}, Contents: contents, Steps: steps}, nil
+}
+
+// Import implements capabilities.AccountArchive: each vm item becomes a
+// stopped virtual machine, as it was exported when the archive has its
+// settings or as the source described it otherwise, and its disk images
+// are written into it once it is made. Devices of the source server don't
+// come with it.
+func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabilities.ArchiveImport) (capabilities.ArchivePlan, error) {
+	if err := req.Validate(); err != nil {
+		return capabilities.ArchivePlan{}, err
+	}
+	plan := capabilities.ArchivePlan{IDs: map[string]store.ID{}}
+	existing, err := listMachines(ctx, rd, nil)
+	if err != nil {
+		return plan, err
+	}
+	taken := map[string]bool{}
+	for _, mc := range existing {
+		taken[mc.Spec.Name] = true
+	}
+	for _, it := range req.Items {
+		if it.Type != capabilities.ItemVM || it.VM == nil {
+			continue
+		}
+		s, formats := a.specOf(req, it)
+		name := s.Name
+		for i := 2; taken[name]; i++ {
+			name = machineName(s.Name + "-" + strconv.Itoa(i))
+		}
+		s.Name = name
+		taken[name] = true
+		id := store.NewID(Machine.Info().Prefix)
+		var steps []agent.Step
+		missing := ""
+		for i, d := range it.VM.Disks {
+			data, ok := req.DataOf(it.Key, d.Data)
+			if !ok || data.Unpacked {
+				missing = d.Data
+				break
+			}
+			disk := "root"
+			if i > 0 {
+				disk = s.Name + "-" + s.Disks[i].Name
+			}
+			steps = append(steps, agent.WriteInstanceDisk.Titled(fmt.Sprintf("Write the disk %s of %s", d.Data, s.Name), agent.DiskWriteInput{
+				InstanceName: agent.InstanceName{Name: s.Name, Owner: string(id)},
+				Disk:         system.DiskWrite{Instance: s.Name, Disk: disk, Image: data.Path, Format: formatOf(data.Path, formats, i)},
+			}))
+		}
+		if missing != "" {
+			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: "the archive doesn't hold its disk " + missing})
+			continue
+		}
+		spec, err := json.Marshal(s)
+		if err != nil {
+			return plan, err
+		}
+		plan.Changes = append(plan.Changes, changeset.Change{Op: changeset.OpCreate, Kind: Machine.Name(), ID: id, Scope: req.Scope, Spec: spec})
+		plan.Steps = append(plan.Steps, steps...)
+		plan.IDs[it.Key] = id
+	}
+	return plan, nil
+}
+
+// specOf is the machine an item becomes: its settings as they were
+// exported, when the archive is Racksail's, or what the source described,
+// its libvirt definition first. It returns the disks' formats the
+// definition gives.
+func (a accountArchive) specOf(req capabilities.ArchiveImport, it capabilities.ArchiveItem) (MachineSpec, []string) {
+	vm := it.VM
+	var s MachineSpec
+	var formats []string
+	if r, ok := req.Resources[it.Resource]; ok && r.Kind == Machine.Name() && json.Unmarshal(r.Spec, &s) == nil && s.Type == TypeVM {
+		// As it was, but made from its disks, and stopped until someone
+		// starts it.
+	} else if imp, err := parseLibvirt([]byte(vm.Definition), nil); vm.Definition != "" && err == nil {
+		s = imp.Spec
+		for _, d := range imp.Disks {
+			formats = append(formats, d.Format)
+		}
+	} else {
+		s = MachineSpec{Name: machineName(vm.Name), Type: TypeVM, OS: guessOS(vm.Name), CPUs: max(vm.CPUs, 1), MemoryMB: max(vm.MemoryMB, 128),
+			Firmware: Firmware{Type: vm.Firmware, SecureBoot: vm.SecureBoot, TPM: vm.TPM && vm.Firmware == "uefi"}}
+		for i, mode := range vm.Networks {
+			if mode == "lan" || mode == "nat" || mode == "isolated" {
+				s.Networks = append(s.Networks, NIC{Name: "eth" + strconv.Itoa(i), Mode: mode})
+			}
+		}
+	}
+	s.Name = machineName(s.Name)
+	s.State, s.Source, s.PCI, s.USB, s.Media, s.StoragePool, s.CPUSet = StateStopped, Source{Type: "empty"}, nil, nil, nil, "", nil
+	s.Description = strings.TrimSpace(s.Description)
+	if s.Description == "" {
+		s.Description = "Imported from " + vm.Name
+	}
+	disks := make([]Disk, 0, len(vm.Disks))
+	for i, d := range vm.Disks {
+		name := "root"
+		if i > 0 {
+			name = "data"
+			if i > 1 {
+				name += strconv.Itoa(i)
+			}
+		}
+		disk := Disk{Name: name, SizeGB: sizeGB(d.SizeBytes)}
+		if i < len(s.Disks) {
+			disk.Bus = s.Disks[i].Bus
+			disk.SizeGB = max(disk.SizeGB, s.Disks[i].SizeGB)
+		}
+		disks = append(disks, disk)
+	}
+	if len(disks) == 0 {
+		disks = []Disk{{Name: "root", SizeGB: 20}}
+	}
+	s.Disks = disks
+	return s, formats
+}
+
+// formatOf is the format a disk image is in: the one its definition gives,
+// or its file's extension says; raw otherwise.
+func formatOf(p string, formats []string, i int) string {
+	if i < len(formats) && slices.Contains(system.DiskFormats, formats[i]) {
+		return formats[i]
+	}
+	switch strings.ToLower(path.Ext(p)) {
+	case ".qcow2", ".qcow":
+		return "qcow2"
+	case ".vmdk":
+		return "vmdk"
+	case ".vdi":
+		return "vdi"
+	case ".vhdx":
+		return "vhdx"
+	}
+	return "raw"
+}

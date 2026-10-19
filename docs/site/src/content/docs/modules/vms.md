@@ -3,4 +3,121 @@ title: "Virtual machines"
 description: "Virtual machines, system containers, the ISO library, templates, passthrough, consoles and snapshots."
 ---
 
-Virtual machines, system containers, the ISO library, templates, passthrough, consoles and snapshots.
+The Virtual machines module runs virtual machines and system containers with [Incus](https://linuxcontainers.org/incus/). A virtual machine has its own kernel and firmware, so it runs Windows, other Linux distributions or anything else that boots on a PC. A system container is a whole Linux system that shares the server's kernel: lighter and quicker to start, for Linux only. Find them under **Virtual machines** in the panel.
+
+Nothing is installed when you turn the module on. Incus and QEMU are installed the first time you make a machine, the UEFI firmware with them, swtpm with the first machine that has a TPM, and distrobuilder the first time Windows media gets its drivers.
+
+## What the server needs
+
+Virtual machines need hardware virtualization, Intel VT-x or AMD-V, switched on in the firmware. Passing a PCI device or a graphics card through also needs the IOMMU: VT-d or AMD-Vi in the firmware, and `intel_iommu=on` or `amd_iommu=on` on the kernel's command line. System containers need none of it.
+
+**Virtual machines → Hardware** shows what the server can do, with what to change when something is missing: whether KVM works, whether the IOMMU is on, how many huge pages the kernel keeps, and every PCI device by IOMMU group, with the machine each one is passed through to.
+
+## Making a machine
+
+**New machine** walks through it:
+
+1. **Start from** a template, an ISO image of the library, a copy of another machine, disk images from another hypervisor, or a backup.
+2. **Hardware**: CPUs, memory, disks and network cards.
+3. **Set up**: for a cloud image, the user, SSH keys, packages and time zone cloud-init sets up on first boot.
+4. **Review** the change before it is made, as every change in Racksail is.
+
+The templates Racksail comes with are Debian 13 and 12, Ubuntu 24.04 and 26.04, AlmaLinux 10, Rocky Linux 10 and Alpine as cloud images, Windows 11 and Windows Server 2025 from your installation media, an empty machine that boots from an ISO image, and Debian and Ubuntu system containers, one of them ready to run Docker inside. Cloud images come from [images.linuxcontainers.org](https://images.linuxcontainers.org/), which Incus checks against the image server's checksums; each is downloaded once and kept for the next machine. Save a machine's settings as a template of your own from **Templates**.
+
+A machine's name is its host name and its name in Incus: lowercase letters, digits and dashes.
+
+## Hardware
+
+- **CPUs**: a number of CPUs, which a running Linux machine takes more of without restarting, or the server's CPUs to pin it to, such as `2-3,6-7`, which takes a restart.
+- **Memory**, in MiB. **Huge pages** back a virtual machine's memory with 2 MiB pages the kernel sets aside for it, which large or busy machines run faster on; Racksail keeps as many as the machines that use them need, and refuses more than the server can spare.
+- **Disks**: the root disk and up to fifteen more, each with its size in GiB and how the machine sees it: virtio-scsi, virtio-blk or NVMe. Disks grow but don't shrink. With the [Storage](../storage/) module, a machine's disks can be on one of its pools, copy-on-write off.
+- **Network cards**, each one of three kinds:
+  - **LAN**: on the network beside the server, through a bridge of its interface, with its own address from your router. A VLAN tag is optional.
+  - **NAT**: a private address behind the server's. Give it a fixed address to forward the server's ports to it, such as port 2222 to the machine's SSH.
+  - **Isolated**: reaches only the other machines on the isolated network.
+
+  The [Network](../network/) module makes the bridges. A card keeps the MAC address it is given, or one that stays the same for the machine and card, so the guest keeps its leases after a restore or a move.
+- **Firmware**: UEFI, with Secure Boot on or off, or BIOS for systems that can't boot with UEFI, and a virtual TPM 2.0.
+
+Changes that a running virtual machine only takes when it boots, such as its firmware, pinned CPUs, a TPM or a passed-through device, restart it, and the preview says so first.
+
+## The ISO library
+
+**Virtual machines → ISO images** keeps the images machines install from:
+
+- **Download by URL** over https. The image is checked against its SHA-256 or SHA-512, which you paste, or which is read from the list of checksums published beside it, such as Debian's `SHA256SUMS`. An image that doesn't match is thrown away.
+- **Upload** from your computer. The browser sends the file in pieces of 8 MiB, so an upload that was cut off carries on where it stopped, and the server puts them together and checks the SHA-256 once every piece is there. Pieces of an upload nobody finished are removed after a day.
+
+Put an image in a machine's CD drive, and mark it to boot from it while you install. An image can't be deleted while a machine has it in a CD drive.
+
+### Windows
+
+Windows Setup doesn't see the virtual disk or network card without the virtio drivers. Add the virtio drivers to the library (the wizard offers their image), then add your Windows installation media with the drivers set: Racksail puts the drivers into a copy of the media with distrobuilder, so Setup finds the disk on its own. The Windows 11 template gives the machine UEFI with Secure Boot and a TPM, which Windows 11 needs, and the drivers' image in a second CD drive for the network card and the guest tools.
+
+### Cloud-init
+
+Machines made from cloud images are set up by cloud-init on first boot: their host name, a user who may use sudo with your SSH keys, packages to install and the time zone. Paste more cloud-config to have it merged in after Racksail's: its lists are added to Racksail's and its other settings replace them. A NAT or isolated card with a fixed address gets it through cloud-init too.
+
+## Passthrough
+
+Pass a PCI device to a virtual machine from its **Devices** tab: a graphics card, a network card, a controller with its disks. Devices the IOMMU can't keep apart are in the same group and go to the machine together, such as a graphics card and its audio function; the Hardware screen shows each group. Racksail refuses, and says why, a device the server's console is on, one the server's own disks or network are on, one in a group with others that weren't passed through with it, and one another machine has.
+
+A graphics card goes to a virtual machine whole. A system container gets the card's render and display devices instead, so several containers can share one card for transcoding.
+
+USB devices are passed through by their vendor and product IDs, with the serial number to pick one of several alike, so a Zigbee or Z-Wave stick follows the machine whichever port it is in.
+
+## Consoles
+
+The **Console** tab opens the machine's console in the browser: the screen of a virtual machine, with its keyboard and mouse, or the serial console of a virtual machine or a system container, in a terminal. Opening a console is recorded in the audit log. A console nobody types in or reads for an hour closes.
+
+## Snapshots, clones and backups
+
+- **Snapshots** keep a machine's disks as they are, and the memory of a running virtual machine too when live migration is on for it. Take one before an upgrade, or on a schedule (hourly, daily, weekly, monthly or a cron schedule) that deletes them after the days you choose. **Restore** puts the machine back as a snapshot has it.
+- **Clone** makes a new machine as a copy of another, as it is now or as one of its snapshots has it.
+- **Backups**: the [Backups](../backups/) module backs up machines as Incus writes them, while they run, and restores them over what they became. A virtual machine goes into an account's portable archive with its disks as raw images, which import on another Racksail server.
+
+## Starting with the server
+
+Machines set to start with the server start in their order, lowest first, each after the delay you set after the one before, and stop in the opposite order when the server shuts down. Turning the module off stops every machine and keeps them; turning it on again starts those that should run.
+
+## Moving machines between servers
+
+With the [Multi-server](../cluster/) module, **Move to another server** moves a machine to another server of the cluster with its disks. A virtual machine with live migration on moves while it runs, between servers with the same processor; anything else stops, moves and starts again there. A machine whose disks are on a storage pool, which has disks besides its root disk, ISO images in its CD drives or devices of its server passed through stays where it is until those are taken out, and the move says which.
+
+## Importing from Unraid and libvirt
+
+**Import** turns another hypervisor's VM into a machine of Racksail. Paste the VM's libvirt definition, which Unraid shows in the VM's XML view, and say where the source's directories are on this server, such as Unraid's `/mnt/user` where its adopted array is mounted. Racksail reads the definition into a machine you can change before it is made: its CPUs and their pinning, memory, firmware with Secure Boot and the TPM, network cards with their MAC addresses, passed-through devices and its disk images, with their sizes as the server reads them. It lists what doesn't carry over, such as the images in its CD drives or a whole disk of the source server passed to it, which you copy to an image first.
+
+The disk images, raw, qcow2, VMDK, VDI or VHDX, are converted into the machine's disks with qemu-img when it is made. Images that name other files, such as a backing file, are refused. An admin imports from the data disks and from `/srv/racksail/vms/imports`; an account imports only from its own directory there, `/srv/racksail/vms/imports/<account id>`.
+
+## From the command line
+
+Everything on these screens is in the CLI too:
+
+```sh
+racksail vms machine list
+racksail vms machine create --file web1.yaml --dry-run
+racksail vms machine snapshot vm_01j9… --name before-upgrade
+racksail vms machine stop vm_01j9…
+racksail vms machine host
+racksail vms iso create --file debian.yaml
+```
+
+A machine's settings, as `web1.yaml`:
+
+```yaml
+scope: {level: server}
+spec:
+  name: web1
+  type: vm
+  os: linux
+  source: {type: image, image: debian/13/cloud}
+  cpus: 2
+  memoryMB: 2048
+  disks: [{name: root, sizeGB: 20}]
+  networks: [{name: eth0, mode: nat}]
+  cloudInit:
+    user: ana
+    sshKeys: ["ssh-ed25519 AAAA… ana@laptop"]
+  state: running
+```

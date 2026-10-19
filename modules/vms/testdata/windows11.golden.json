@@ -1,0 +1,77 @@
+{
+  "name": "windows11",
+  "type": "virtual-machine",
+  "description": "Gaming and office",
+  "owner": "vm_01k3windows11",
+  "pool": "racksail",
+  "config": {
+    "boot.autostart": "true",
+    "boot.autostart.delay": "30",
+    "boot.autostart.priority": "99",
+    "boot.stop.priority": "2",
+    "limits.cpu": "2-3,6-7",
+    "limits.memory": "16384MiB",
+    "limits.memory.hugepages": "true",
+    "security.secureboot": "true"
+  },
+  "devices": {
+    "cd0": {
+      "boot.priority": "10",
+      "source": "/srv/racksail/vms/isos/iso_1-virtio.iso",
+      "type": "disk"
+    },
+    "cd1": {
+      "source": "/srv/racksail/vms/isos/iso_2.iso",
+      "type": "disk"
+    },
+    "disk-games": {
+      "io.bus": "nvme",
+      "pool": "racksail",
+      "source": "windows11-games",
+      "type": "disk"
+    },
+    "gpu0": {
+      "gputype": "physical",
+      "pci": "0000:01:00.0",
+      "type": "gpu"
+    },
+    "nic-eth0": {
+      "hwaddr": "52:54:00:3a:5c:7e",
+      "nictype": "bridged",
+      "parent": "rsbr1",
+      "type": "nic"
+    },
+    "pci1": {
+      "address": "0000:01:00.1",
+      "type": "pci"
+    },
+    "root": {
+      "io.bus": "nvme",
+      "path": "/",
+      "pool": "racksail",
+      "size": "128GiB",
+      "type": "disk"
+    },
+    "tpm": {
+      "path": "/dev/tpm0",
+      "type": "tpm"
+    },
+    "usb0": {
+      "productid": "ea60",
+      "required": "false",
+      "serial": "a2d1f4c63e10ed11b4a5d1d6c1b2c3d4",
+      "type": "usb",
+      "vendorid": "10c4"
+    }
+  },
+  "volumes": [
+    {
+      "name": "windows11-games",
+      "size": "512GiB",
+      "block": true
+    }
+  ],
+  "source": {
+    "type": "empty"
+  }
+}

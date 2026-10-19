@@ -1,0 +1,456 @@
+package vms
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/netip"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// instancePoint is where hooks patch a machine's Incus instance before it
+// is applied.
+const instancePoint = hooks.Point("system.incus.instance")
+
+// Hooks implements modules.HookProvider: what machines need of other
+// modules, their bridges, firewall openings, storage volumes and web
+// interfaces, joins their change sets; changes that name what isn't
+// there are refused; and machines waiting for a bridge start once a change
+// set made it.
+func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
+	m.keep(svc)
+	if svc != nil && svc.Hooks != nil && svc.Hooks.Registry != nil {
+		// The point's patches are checked as the agent would check the
+		// instance, and may not move it to another name, owner or pool.
+		_ = svc.Hooks.Registry.DeclareConfig(hooks.ConfigService{
+			Point: instancePoint, Description: "Patches to a machine's Incus instance before it is applied: its config keys and devices, within what Racksail allows.",
+			Check: func(ctx context.Context, doc map[string]any) error {
+				spec, err := specFromDoc(doc)
+				if err != nil {
+					return err
+				}
+				return spec.Validate()
+			},
+			Invariants: []hooks.Invariant{
+				hooks.KeepValue("name", "the instance's name"), hooks.KeepValue("type", "whether it is a virtual machine"),
+				hooks.KeepValue("owner", "the machine it belongs to"), hooks.KeepValue("pool", "where its disks are"),
+				hooks.KeepValue("source", "what it is made from"),
+			},
+		})
+	}
+	owner := "module:vms"
+	contribute := func(op string) hooks.Registration {
+		return hooks.Registration{
+			Point: hooks.KindPoint(Machine.Name(), op, changeset.StagePlan), Kind: hooks.Modify, Owner: owner,
+			Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Virtual machines",
+			OnModify: func(ctx context.Context, c *hooks.Context) error { return m.contribute(ctx, c, op) },
+		}
+	}
+	return []hooks.Registration{
+		contribute("create"), contribute("update"), contribute("delete"),
+		{
+			Point: hooks.Point("vms.machine.*.validate"), Kind: hooks.Validate, Owner: owner, Failure: hooks.Block, Deadline: 5 * time.Second,
+			OnValidate: m.validateMachine,
+		},
+		{
+			Point: hooks.KindPoint(ISO.Name(), "create", changeset.StageValidate), Kind: hooks.Validate, Owner: owner, Failure: hooks.Block, Deadline: 10 * time.Second,
+			OnValidate: m.validateISOCreate,
+		},
+		{
+			Point: hooks.KindPoint(ISO.Name(), "delete", changeset.StageValidate), Kind: hooks.Validate, Owner: owner, Failure: hooks.Block, Deadline: 5 * time.Second,
+			OnValidate: m.validateISODelete,
+		},
+		{
+			Point: hooks.Point("*.*.*.applied"), Kind: hooks.Observe, Owner: owner, Deadline: 10 * time.Second,
+			OnObserve: m.startWaiting,
+		},
+	}
+}
+
+// specFromDoc reads an instance back from the document hooks patched.
+func specFromDoc(doc map[string]any) (system.InstanceSpec, error) {
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		return system.InstanceSpec{}, err
+	}
+	var spec system.InstanceSpec
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		return system.InstanceSpec{}, fmt.Errorf("the patched instance isn't one: %w", err)
+	}
+	return spec, nil
+}
+
+// patchInstance offers a machine's instance to the hooks of its point.
+func patchInstance(ctx context.Context, svc *modules.Services, spec system.InstanceSpec) (system.InstanceSpec, error) {
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		return spec, err
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		return spec, err
+	}
+	res, err := svc.Hooks.PatchConfig(ctx, "incus", "instance", doc)
+	if err != nil {
+		return spec, err
+	}
+	if len(res.Applied) == 0 {
+		return spec, nil
+	}
+	return specFromDoc(res.Config)
+}
+
+// contribute adds what a machine needs of other modules to its change
+// set: bridges for its network cards, the firewall's forwards to it and a
+// volume on a storage pool for its disks, and takes them away with it.
+func (m *Module) contribute(ctx context.Context, c *hooks.Context, op string) error {
+	svc := m.services()
+	caps := capsOf(svc)
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok {
+		return nil
+	}
+	for _, i := range c.Changes {
+		ch := c.ChangeSet.Changes[i]
+		o := capabilities.Owner{ID: ch.ID, Kind: ch.Kind, Scope: ch.Scope}
+		if op == "delete" {
+			changes, err := releaseAll(ctx, caps, rd, ch.ID)
+			if err != nil {
+				return err
+			}
+			if err := capabilities.Contribute(c.ChangeSet, changes); err != nil {
+				return err
+			}
+			continue
+		}
+		var s MachineSpec
+		if err := json.Unmarshal(ch.After, &s); err != nil {
+			return err
+		}
+		var changes []changeset.Change
+		if len(s.Networks) > 0 {
+			bridges, err := capabilities.Bridges.Get(caps)
+			if err != nil {
+				return ErrNoBridges.New("reason", reasonOf(err))
+			}
+			seen := map[string]bool{}
+			for _, n := range s.Networks {
+				key := n.Mode + "/" + n.Uplink
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				plan, err := bridges.Ensure(ctx, rd, capabilities.BridgeRequest{Owner: o, Mode: capabilities.BridgeMode(n.Mode), Uplink: n.Uplink})
+				if err != nil {
+					return err
+				}
+				changes = append(changes, plan.Changes...)
+			}
+		}
+		if openings := forwardsOf(s); len(openings) > 0 || op == "update" {
+			if fw, err := capabilities.Firewall.Get(caps); err == nil {
+				more, err := fw.Open(ctx, rd, capabilities.OpeningsRequest{Owner: o, Openings: openings})
+				if err != nil {
+					return err
+				}
+				changes = append(changes, more...)
+			} else if len(openings) > 0 {
+				return err
+			}
+		}
+		if op == "create" && s.StoragePool != "" {
+			alloc, err := capabilities.Storage.Get(caps)
+			if err != nil {
+				return ErrStorageNeeded.New("reason", reasonOf(err))
+			}
+			plan, err := alloc.Allocate(ctx, rd, volumeRequest(o, s.StoragePool))
+			if err != nil {
+				return err
+			}
+			changes = append(changes, plan.Changes...)
+		}
+		if err := capabilities.Contribute(c.ChangeSet, changes); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// releaseAll returns the changes that take back what a machine had of
+// other modules, of those that are on.
+func releaseAll(ctx context.Context, caps *capabilities.Registry, rd store.Reader, id store.ID) ([]changeset.Change, error) {
+	var out []changeset.Change
+	if b, err := capabilities.Bridges.Get(caps); err == nil {
+		more, err := b.Release(ctx, rd, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, more...)
+	}
+	if fw, err := capabilities.Firewall.Get(caps); err == nil {
+		more, err := fw.Close(ctx, rd, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, more...)
+	}
+	if st, err := capabilities.Storage.Get(caps); err == nil {
+		more, err := st.Release(ctx, rd, id, false)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, more...)
+	}
+	return out, nil
+}
+
+// forwardsOf is the firewall's forwards of the server's ports to a
+// machine's NAT cards.
+func forwardsOf(s MachineSpec) []capabilities.FirewallOpening {
+	var out []capabilities.FirewallOpening
+	for _, n := range s.Networks {
+		if n.Mode != "nat" || n.Address == "" {
+			continue
+		}
+		pfx, err := netip.ParsePrefix(n.Address)
+		if err != nil {
+			continue
+		}
+		for _, f := range n.Forwards {
+			to := f.ToPort
+			if to == 0 {
+				to = f.Port
+			}
+			o := capabilities.FirewallOpening{
+				Name: fmt.Sprintf("%s-%s-%d", n.Name, f.Protocol, f.Port), Protocol: f.Protocol, Port: uint16(f.Port),
+				Forward:     &capabilities.PortForward{Address: pfx.Addr(), Port: uint16(to)},
+				Description: fmt.Sprintf("%s/%d to %s's port %d", strings.ToUpper(f.Protocol), f.Port, s.Name, to),
+			}
+			for _, from := range f.From {
+				if p, err := netip.ParsePrefix(from); err == nil {
+					o.From = append(o.From, p)
+				}
+			}
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// validateMachine refuses a machine that names what isn't there or isn't
+// the owner's: ISO images of the library, a machine to clone, a storage
+// pool without the storage module.
+func (m *Module) validateMachine(ctx context.Context, c *hooks.Context) error {
+	ch := c.Change
+	if ch == nil || ch.Kind != Machine.Name() || ch.Op == changeset.OpDelete || len(ch.After) == 0 {
+		return nil
+	}
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok {
+		return nil
+	}
+	var s MachineSpec
+	if err := json.Unmarshal(ch.After, &s); err != nil {
+		return err
+	}
+	// What hooks refuse is said in a message of its own, which the panel
+	// shows as it is.
+	for _, md := range s.Media {
+		iso, err := ISO.Get(ctx, rd, md.ISO)
+		if err != nil || !isoVisible(iso.Scope, ch.Scope) {
+			return ErrISOMissing.New("iso", string(md.ISO))
+		}
+	}
+	if ch.Op == changeset.OpCreate && s.Source.Type == "clone" {
+		from, err := Machine.Get(ctx, rd, s.Source.Machine)
+		switch {
+		case err != nil || from.Scope != ch.Scope && ch.Scope.Level != store.ScopeServer:
+			return ErrMachineMissing.New("machine", string(s.Source.Machine))
+		case from.Spec.Type != s.Type:
+			return ErrCloneType.New("machine", from.Spec.Name, "type", typeName(from.Spec.Type))
+		case s.Source.Snapshot != "" && !slices.ContainsFunc(from.Status.Snapshots, func(sn Snapshot) bool { return sn.Name == s.Source.Snapshot }):
+			return ErrSnapshotMissing.New("machine", from.Spec.Name, "snapshot", s.Source.Snapshot)
+		}
+	}
+	caps := capsOf(m.services())
+	if s.StoragePool != "" {
+		if _, err := capabilities.Storage.Get(caps); err != nil {
+			return ErrStorageNeeded.New("reason", reasonOf(err))
+		}
+	}
+	if len(s.Networks) > 0 {
+		if _, err := capabilities.Bridges.Get(caps); err != nil {
+			return ErrNoBridges.New("reason", reasonOf(err))
+		}
+	}
+	return nil
+}
+
+// validateISOCreate takes an uploaded image only from an upload of the
+// image's owner, of its size and checksum, once every piece of it is
+// there.
+func (m *Module) validateISOCreate(ctx context.Context, c *hooks.Context) error {
+	ch := c.Change
+	if ch == nil || ch.Kind != ISO.Name() || len(ch.After) == 0 {
+		return nil
+	}
+	var s ISOSpec
+	if err := json.Unmarshal(ch.After, &s); err != nil {
+		return err
+	}
+	svc := m.services()
+	if s.Source.Type != "upload" || svc == nil || svc.Agent == nil {
+		return nil
+	}
+	u, err := readUpload(ctx, svc, s.Source.Upload)
+	if err != nil || u.Scope != ch.Scope {
+		return ErrUploadMissing.New("upload", s.Source.Upload)
+	}
+	if u.SizeBytes != s.Source.SizeBytes {
+		return ErrUploadMismatch.New("reason", fmt.Sprintf("the upload is of %d bytes, not %d", u.SizeBytes, s.Source.SizeBytes))
+	}
+	if u.SHA256 != "" && s.Source.SHA256 != "" && u.SHA256 != s.Source.SHA256 {
+		return ErrUploadMismatch.New("reason", "its SHA-256 isn't the one the upload was started with")
+	}
+	st, err := uploadStatus(ctx, svc, u)
+	if err != nil {
+		return err
+	}
+	if !st.Complete {
+		return ErrUploadIncomplete.New("missing", st.Chunks-len(st.Received), "chunks", st.Chunks)
+	}
+	return nil
+}
+
+// validateISODelete keeps an ISO image in the library while a machine has
+// it in a CD drive or Windows media is made from it.
+func (m *Module) validateISODelete(ctx context.Context, c *hooks.Context) error {
+	ch := c.Change
+	if ch == nil {
+		return nil
+	}
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok {
+		return nil
+	}
+	machines, err := listMachines(ctx, rd, nil)
+	if err != nil {
+		return err
+	}
+	var using []string
+	for _, mc := range machines {
+		if slices.ContainsFunc(mc.Spec.Media, func(md Media) bool { return md.ISO == ch.ID }) {
+			using = append(using, mc.Spec.Name)
+		}
+	}
+	isos, _, err := ISO.List(ctx, rd, store.Query{Limit: store.MaxLimit})
+	if err != nil {
+		return err
+	}
+	for _, iso := range isos {
+		if iso.Spec.Drivers == ch.ID && iso.ID != ch.ID {
+			using = append(using, iso.Spec.Name)
+		}
+	}
+	if len(using) == 0 {
+		return nil
+	}
+	name := string(ch.ID)
+	if iso, err := ISO.Get(ctx, rd, ch.ID); err == nil {
+		name = iso.Spec.Name
+	}
+	return ErrISOInUse.New("iso", name, "machines", strings.Join(using, ", "))
+}
+
+// waitRetry is how long a machine that waited for its bridge waits before
+// it is started again.
+const waitRetry = 30 * time.Second
+
+// attempts keeps when each waiting machine was last started.
+type attempts struct {
+	mu   sync.Mutex
+	last map[store.ID]time.Time
+}
+
+var started = attempts{last: map[store.ID]time.Time{}}
+
+// startWaiting starts the machines that waited for a bridge once a change
+// set has been applied, as when the one that made the bridge is.
+func (m *Module) startWaiting(ctx context.Context, c *hooks.Context) {
+	svc := m.services()
+	if svc == nil || svc.Pipeline == nil || c.ChangeSet == nil {
+		return
+	}
+	// The machines' own starts don't make bridges.
+	if !slices.ContainsFunc(c.ChangeSet.Changes, func(ch changeset.ResourceChange) bool { return ch.Kind != Machine.Name() }) {
+		return
+	}
+	machines, err := listMachines(ctx, svc.Store, nil)
+	if err != nil {
+		return
+	}
+	now := time.Now()
+	for _, mc := range machines {
+		if mc.Deleted() || mc.Spec.State != StateRunning || !waiting(mc.Status.Status) {
+			continue
+		}
+		started.mu.Lock()
+		recent := now.Sub(started.last[mc.ID]) < waitRetry
+		if !recent {
+			started.last[mc.ID] = now
+		}
+		started.mu.Unlock()
+		if recent {
+			continue
+		}
+		_, err := svc.Pipeline.Submit(ctx, changeset.Request{
+			Actor: auth.System("vms"), Title: "Start " + mc.Spec.Name + " now that its network is there",
+			Changes: []changeset.Change{{Op: changeset.OpAction, Kind: Machine.Name(), ID: mc.ID, Action: "start"}},
+		})
+		if err != nil && svc.Log != nil {
+			svc.Log.Warn("starting a machine that waited for its bridge", "machine", mc.Spec.Name, "error", err)
+		}
+	}
+}
+
+// conditionWaiting is the reason of the Ready condition of a machine that
+// waits for a bridge.
+const conditionWaiting = "WaitingForNetwork"
+
+func waiting(st store.Status) bool {
+	for _, c := range st.Conditions {
+		if c.Type == reconcile.ConditionReady && c.Reason == conditionWaiting {
+			return true
+		}
+	}
+	return false
+}
+
+// machineKey is a machine's key among an archive's items.
+func machineKey(name string) string { return "vm:" + name }
+
+// sizeGB reads a disk's size in whole GiB, rounded up, at least one.
+func sizeGB(bytes int64) int {
+	gb := (bytes + 1<<30 - 1) >> 30
+	return max(int(gb), 1)
+}
+
+// typeName says what kind of machine a type is.
+func typeName(t MachineType) string {
+	if t == TypeContainer {
+		return "system container"
+	}
+	return "virtual machine"
+}

@@ -34,6 +34,9 @@ var outsidePipeline = map[string]string{
 	"dismissInboxItem":     "hides an item from the signed-in person's own inbox; nothing Racksail manages changes",
 	"restoreInboxItem":     "shows a dismissed item in the signed-in person's own inbox again; nothing Racksail manages changes",
 	"uploadThemePackage":   "keeps the files of a theme's package; the theme changes when its core.theme resource does, through the pipeline",
+	"startVmsUpload":       "keeps the pieces of an ISO image as they arrive; the image joins the library when its vms.iso resource is created, through the pipeline",
+	"putVmsUploadChunk":    "keeps one piece of an upload; the image joins the library when its vms.iso resource is created, through the pipeline",
+	"cancelVmsUpload":      "removes the pieces of an upload nobody finished; nothing Racksail manages changes",
 
 	// How people sign in is kept apart from their users, in the identity
 	// service's own tables, and never goes through change sets; the audit

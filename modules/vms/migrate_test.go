@@ -1,0 +1,99 @@
+package vms
+
+import (
+	"encoding/json"
+	"net/netip"
+	"strings"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+)
+
+// twoServers is a panel with the module on and a cluster of its own
+// server and another, each simulated.
+func twoServers(t *testing.T) (*testEnv, *capabilitiestest.Cluster, *sim.Machine, capabilities.ClusterServer) {
+	t.Helper()
+	panel := sim.New(sim.Options{Hostname: "panel"})
+	own := capabilities.ClusterServer{Name: "panel", Address: netip.MustParseAddr("10.0.0.11"), Online: true, Arch: "amd64", KVM: true, CPU: "Intel Core i7-12700"}
+	cl := capabilitiestest.NewCluster(own, agent.NewLocal(panel.Backend(), nil))
+	te := newEnv(t, modulestest.Options{Machine: panel}, capabilities.Servers.Provide(cl))
+	te.TurnOn(t, "cluster")
+	other := sim.New(sim.Options{Hostname: "web2"})
+	web2 := capabilities.ClusterServer{ID: store.NewID("srv"), Name: "web2", Address: netip.MustParseAddr("10.0.0.12"), Online: true, Arch: "amd64", KVM: true, CPU: own.CPU}
+	cl.Join(web2, agent.NewLocal(other.Backend(), nil))
+	return te, cl, other, web2
+}
+
+// A running virtual machine with live migration on moves to another
+// server while it runs: the other server gets Incus and the pool, the
+// machine runs there and is gone from here, and the cluster is told.
+func TestLiveMigration(t *testing.T) {
+	te, cl, other, web2 := twoServers(t)
+	s := debian("mover")
+	s.LiveMigration = true
+	obj := te.create(t, s)
+	cs := te.action(t, obj.ID, "migrate", MigrateInput{Server: web2.ID, Live: true})
+	var out MigrateOutput
+	if json.Unmarshal(cs.Changes[0].Output, &out) != nil || out.Server != web2.ID || !out.Live {
+		t.Errorf("output = %s", cs.Changes[0].Output)
+	}
+	in := instance(t, other, "mover")
+	if in.State != system.StateRunning || in.Owner != string(obj.ID) {
+		t.Errorf("on web2 = %+v", in)
+	}
+	if _, err := te.Machine.Backend().Virt.Instance(ctx, "mover"); err == nil {
+		t.Error("the machine is still on the panel's server")
+	}
+	if cl.Moves()[obj.ID] != web2.ID {
+		t.Errorf("moves = %v", cl.Moves())
+	}
+	if installed, _ := other.Backend().Packages.Installed(ctx, "incus"); len(installed) != 1 {
+		t.Error("web2 didn't get Incus")
+	}
+}
+
+// A machine that can't move is refused before anything happens: what
+// stays on its server goes with it nowhere.
+func TestMigrationRefused(t *testing.T) {
+	te, _, _, web2 := twoServers(t)
+	s := debian("stays")
+	s.Disks = append(s.Disks, Disk{Name: "data", SizeGB: 5})
+	obj := te.create(t, s)
+	plain := te.create(t, debian("plain"))
+	for name, c := range map[string]struct {
+		id   store.ID
+		in   MigrateInput
+		want string
+	}{
+		"extra disk":   {obj.ID, MigrateInput{Server: web2.ID}, "disks besides its root disk"},
+		"live off":     {plain.ID, MigrateInput{Server: web2.ID, Live: true}, "live migration is off"},
+		"same server":  {plain.ID, MigrateInput{}, "runs there already"},
+		"no such host": {plain.ID, MigrateInput{Server: store.NewID("srv")}, "isn't a server of the cluster"},
+	} {
+		_, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpAction, Kind: Machine.Name(), ID: c.id, Action: "migrate", Input: spec(t, c.in)}}})
+		if !ErrMigrate.Is(err) || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	te.Settle(t)
+	if in := instance(t, te.Machine, "plain"); in.State != system.StateRunning {
+		t.Errorf("a refused move changed the machine: %+v", in)
+	}
+}
+
+// Without the cluster module, moving is refused for want of it.
+func TestMigrationNeedsCluster(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	obj := te.create(t, debian("alone"))
+	_, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpAction, Kind: Machine.Name(), ID: obj.ID, Action: "migrate", Input: spec(t, MigrateInput{Server: store.NewID("srv")})}}})
+	if !ErrClusterNeeded.Is(err) {
+		t.Errorf("moving without a cluster: %v", err)
+	}
+}

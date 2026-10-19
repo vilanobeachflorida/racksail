@@ -1,0 +1,312 @@
+package vms
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// A virtual machine is made with everything it asks for: Incus and QEMU
+// installed, its pool, its instance with its config, devices and volumes,
+// its bridge and its forwards, and it runs; its power, snapshots and
+// settings change, and deleting it takes everything away.
+func TestVirtualMachine(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	te.bridge(t, "rsbr0")
+	s := debian("web1")
+	s.Disks = append(s.Disks, Disk{Name: "data", SizeGB: 10})
+	s.Networks = []NIC{{Name: "eth0", Mode: "nat", Address: "10.64.0.20/24", Forwards: []Forward{{Protocol: "tcp", Port: 2222, ToPort: 22}}}}
+	s.CloudInit = &CloudInit{User: "ana", SSHKeys: []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFw7LvwMxHf0FpGF5oxM8D5Gd+wMx3sVQyBO9g0R4e7 ana@laptop"}}
+	s.Autostart = Autostart{Enabled: true, Order: 1}
+	s.Snapshots = SnapshotSchedule{Schedule: "daily", KeepDays: 7}
+	obj := te.create(t, s)
+
+	if obj.Status.Phase != store.PhaseReady || obj.Status.State != "running" {
+		t.Fatalf("status = %+v", obj.Status)
+	}
+	installed, _ := te.Machine.Backend().Packages.Installed(ctx, "incus", "qemu-system-x86", "qemu-utils", "ovmf")
+	if len(installed) != 4 {
+		t.Errorf("installed = %v", installed)
+	}
+	in := instance(t, te.Machine, "web1")
+	if in.Owner != string(obj.ID) || in.Config["limits.cpu"] != "2" || in.Config["limits.memory"] != "2048MiB" || in.Config["boot.autostart.priority"] != "100" {
+		t.Errorf("config = %v", in.Config)
+	}
+	if in.Config["snapshots.schedule"] != "@daily" || in.Config["snapshots.expiry"] != "7d" || !strings.Contains(in.Config["cloud-init.user-data"], "name: ana") {
+		t.Errorf("config = %v", in.Config)
+	}
+	if in.Devices["nic-eth0"]["parent"] != "rsbr0" || in.Devices["disk-data"]["source"] != "web1-data" || in.Devices["cloudinit"]["source"] != "cloud-init:config" {
+		t.Errorf("devices = %v", in.Devices)
+	}
+	if len(in.Volumes) != 1 || in.Volumes[0].Size != "10GiB" {
+		t.Errorf("volumes = %v", in.Volumes)
+	}
+	if obj.Status.Bridges["eth0"] != "rsbr0" || obj.Status.Pool != system.DefaultVirtPool || len(obj.Status.Addresses) == 0 {
+		t.Errorf("status = %+v", obj.Status)
+	}
+	openings, _ := te.firewall.Openings(ctx, nil, obj.ID)
+	if len(openings) != 1 || openings[0].Port != 2222 || openings[0].Forward == nil || openings[0].Forward.Port != 22 || openings[0].Forward.Address.String() != "10.64.0.20" {
+		t.Errorf("openings = %+v", openings)
+	}
+	bridges, _ := te.bridges.Bridges(ctx, nil)
+	if len(bridges) != 1 || bridges[0].Mode != capabilities.BridgeNAT || !slices.Contains(bridges[0].Users, obj.ID) {
+		t.Errorf("bridges = %+v", bridges)
+	}
+
+	// Power.
+	te.action(t, obj.ID, "stop", StopInput{})
+	if got := te.machine(t, obj.ID); got.Spec.State != StateStopped || got.Status.State != "stopped" {
+		t.Errorf("after stop = %s, %s", got.Spec.State, got.Status.State)
+	}
+	te.action(t, obj.ID, "start", nil)
+	te.action(t, obj.ID, "pause", nil)
+	if got := te.machine(t, obj.ID); got.Status.State != "paused" {
+		t.Errorf("after pause = %s", got.Status.State)
+	}
+	te.action(t, obj.ID, "resume", nil)
+	te.action(t, obj.ID, "restart", StopInput{Force: true})
+	if got := te.machine(t, obj.ID); got.Status.State != "running" {
+		t.Errorf("after resume and restart = %s", got.Status.State)
+	}
+
+	// Snapshots.
+	te.action(t, obj.ID, "snapshot", SnapshotInput{Name: "before-upgrade"})
+	taken := te.action(t, obj.ID, "snapshot", SnapshotInput{})
+	if out := string(taken.Changes[0].Output); out != `{"snapshot":"snap1"}` {
+		t.Errorf("the snapshot action said %s", out)
+	}
+	got := te.machine(t, obj.ID)
+	names := []string{}
+	for _, sn := range got.Status.Snapshots {
+		names = append(names, sn.Name)
+	}
+	if !slices.Equal(names, []string{"before-upgrade", "snap1"}) {
+		t.Errorf("snapshots = %v", names)
+	}
+	te.action(t, obj.ID, "restore", SnapshotNameInput{Snapshot: "before-upgrade"})
+	te.action(t, obj.ID, "delete_snapshot", SnapshotNameInput{Snapshot: "snap1"})
+	if got := te.machine(t, obj.ID); len(got.Status.Snapshots) != 1 {
+		t.Errorf("after deleting one = %+v", got.Status.Snapshots)
+	}
+	if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpAction, Kind: Machine.Name(), ID: obj.ID, Action: "restore", Input: spec(t, SnapshotNameInput{Snapshot: "gone"})}}}); !ErrSnapshotMissing.Is(err) {
+		t.Errorf("restoring a snapshot that isn't there: %v", err)
+	}
+
+	// Settings change, a disk grows and the hardware that needs a restart
+	// gets it.
+	got = te.machine(t, obj.ID)
+	next := got.Spec
+	next.MemoryMB, next.Disks[1].SizeGB, next.Firmware.TPM = 4096, 20, true
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Machine.Name(), ID: obj.ID, Spec: spec(t, next)}}})
+	in = instance(t, te.Machine, "web1")
+	if in.Config["limits.memory"] != "4096MiB" || in.Volumes[0].Size != "20GiB" || in.Devices["tpm"]["path"] != "/dev/tpm0" {
+		t.Errorf("after the update = %v %v %v", in.Config, in.Volumes, in.Devices)
+	}
+	if _, ok := firstInstalled(te, "swtpm"); !ok {
+		t.Error("swtpm wasn't installed for the TPM")
+	}
+	shrink := next
+	shrink.Disks[1].SizeGB = 5
+	if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Machine.Name(), ID: obj.ID, Spec: spec(t, shrink)}}}); !hasField(err, "spec.disks[1].sizeGB") {
+		t.Errorf("a disk shrinking: %v", err)
+	}
+
+	// Deleting it takes away its instance, forwards and bridge.
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Machine.Name(), ID: obj.ID}}})
+	if _, err := te.Machine.Backend().Virt.Instance(ctx, "web1"); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the instance is still there: %v", err)
+	}
+	if openings, _ := te.firewall.Openings(ctx, nil, obj.ID); len(openings) != 0 {
+		t.Errorf("openings after delete = %+v", openings)
+	}
+	if bridges, _ := te.bridges.Bridges(ctx, nil); len(bridges) != 0 {
+		t.Errorf("bridges after delete = %+v", bridges)
+	}
+}
+
+// hasField reports whether err refuses a field.
+func hasField(err error, path string) bool {
+	if err == nil {
+		return false
+	}
+	for _, f := range i18n.From(err).Fields {
+		if strings.HasSuffix(f.Path, path) {
+			return true
+		}
+	}
+	return false
+}
+
+func firstInstalled(te *testEnv, name string) (string, bool) {
+	pkgs, err := te.Machine.Backend().Packages.Installed(ctx, name)
+	if err != nil || len(pkgs) == 0 {
+		return "", false
+	}
+	return pkgs[0].Version, true
+}
+
+// A system container runs from an image without QEMU, with its disks
+// mounted where it asks.
+func TestSystemContainer(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	s := MachineSpec{
+		Name: "box", Type: TypeContainer, OS: "linux", Source: Source{Type: "image", Image: "debian/13/cloud"},
+		CPUs: 1, MemoryMB: 512, Disks: []Disk{{Name: "root", SizeGB: 8}, {Name: "data", SizeGB: 4, Path: "/data"}}, State: StateRunning, Nesting: true,
+	}
+	obj := te.create(t, s)
+	if obj.Status.State != "running" || slices.Contains(obj.Status.Consoles, "vga") {
+		t.Errorf("status = %+v", obj.Status)
+	}
+	if _, ok := firstInstalled(te, "qemu-system-x86"); ok {
+		t.Error("a system container installed QEMU")
+	}
+	in := instance(t, te.Machine, "box")
+	if in.Type != system.InstanceContainer || in.Config["security.nesting"] != "true" || in.Devices["disk-data"]["path"] != "/data" || in.Volumes[0].Block {
+		t.Errorf("instance = %+v", in)
+	}
+}
+
+// A machine whose bridge the network module hasn't made yet waits for it
+// rather than fail, and starts once a change set made it.
+func TestWaitingForTheBridge(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	s := debian("late")
+	s.Networks = []NIC{{Name: "eth0", Mode: "lan"}}
+	obj := te.create(t, s)
+	if obj.Status.Phase != store.PhasePending || !waiting(obj.Status.Status) || obj.Status.State != "stopped" {
+		t.Fatalf("status = %+v", obj.Status)
+	}
+	te.bridge(t, "rsbr0")
+	// Any change set that isn't only machines' starts it.
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Template.Name(), Scope: store.ServerScope(), Spec: spec(t, TemplateSpec{
+		Name: "Small", Type: TypeVM, Image: "debian/13/cloud", CPUs: 1, MemoryMB: 512, DiskGB: 8,
+	})}}})
+	eventually(t, "the machine starting", func() bool {
+		te.Settle(t)
+		return te.machine(t, obj.ID).Status.State == "running"
+	})
+}
+
+// Devices of the server pass through only as the IOMMU allows: a graphics
+// card with its audio function, never the console's card or one another
+// machine has.
+func TestPassthrough(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	s := debian("gamer")
+	s.PCI = []PCIDevice{{Address: "0000:01:00.0", GPU: true}}
+	if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: store.ServerScope(), Spec: spec(t, s)}}}); !ErrDeviceShared.Is(err) {
+		t.Fatalf("a graphics card without its audio: %v", err)
+	}
+	s.PCI = append(s.PCI, PCIDevice{Address: "0000:01:00.1"})
+	s.USB = []USBDevice{{VendorID: "10c4", ProductID: "ea60", Name: "Zigbee"}}
+	obj := te.create(t, s)
+	in := instance(t, te.Machine, "gamer")
+	if in.Devices["gpu0"]["pci"] != "0000:01:00.0" || in.Devices["pci1"]["address"] != "0000:01:00.1" || in.Devices["usb0"]["vendorid"] != "10c4" {
+		t.Errorf("devices = %v", in.Devices)
+	}
+	other := debian("thief")
+	other.PCI = s.PCI
+	if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: store.ServerScope(), Spec: spec(t, other)}}}); !ErrDeviceTaken.Is(err) {
+		t.Errorf("a device another machine has: %v", err)
+	}
+	console := debian("console")
+	console.PCI = []PCIDevice{{Address: "0000:00:02.0", GPU: true}}
+	if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: store.ServerScope(), Spec: spec(t, console)}}}); !ErrDeviceHost.Is(err) {
+		t.Errorf("the console's graphics card: %v", err)
+	}
+	// System containers share the server's own graphics card, as for
+	// transcoding, but not one a virtual machine has.
+	for _, name := range []string{"media1", "media2"} {
+		c := MachineSpec{Name: name, Type: TypeContainer, OS: "linux", Source: Source{Type: "image", Image: "debian/13"}, CPUs: 2, MemoryMB: 1024,
+			Disks: []Disk{{Name: "root", SizeGB: 8}}, PCI: []PCIDevice{{Address: "0000:00:02.0", GPU: true}}, State: StateRunning}
+		te.create(t, c)
+		if in := instance(t, te.Machine, name); in.Devices["gpu0"]["pci"] != "0000:00:02.0" {
+			t.Errorf("%s = %v", name, in.Devices)
+		}
+	}
+	box := MachineSpec{Name: "box", Type: TypeContainer, OS: "linux", Source: Source{Type: "image", Image: "debian/13"}, CPUs: 1, MemoryMB: 512,
+		Disks: []Disk{{Name: "root", SizeGB: 4}}, PCI: []PCIDevice{{Address: "0000:01:00.0", GPU: true}}, State: StateRunning}
+	if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: store.ServerScope(), Spec: spec(t, box)}}}); !ErrDeviceTaken.Is(err) {
+		t.Errorf("a container with a virtual machine's graphics card: %v", err)
+	}
+	_ = obj
+}
+
+// Huge pages are kept for the machines that use them, as many as they need.
+func TestHugepages(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	s := debian("fast")
+	s.Hugepages, s.MemoryMB = true, 1024
+	obj := te.create(t, s)
+	if v, _ := te.Machine.Backend().Sysctl.Get(ctx, "vm.nr_hugepages"); v != "512" {
+		t.Errorf("vm.nr_hugepages = %q", v)
+	}
+	if !obj.Status.Hugepages || obj.Status.State != "running" {
+		t.Errorf("status = %+v", obj.Status)
+	}
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Machine.Name(), ID: obj.ID}}})
+	if v, _ := te.Machine.Backend().Sysctl.Get(ctx, "vm.nr_hugepages"); v != "0" {
+		t.Errorf("vm.nr_hugepages after the machine went = %q", v)
+	}
+}
+
+// A clone copies another machine's disks, from one of its snapshots.
+func TestClone(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	src := te.create(t, debian("origin"))
+	te.action(t, src.ID, "snapshot", SnapshotInput{Name: "golden"})
+	c := debian("copy")
+	c.Source = Source{Type: "clone", Machine: src.ID, Snapshot: "golden"}
+	obj := te.create(t, c)
+	if obj.Status.State != "running" {
+		t.Errorf("clone = %+v", obj.Status)
+	}
+	bad := debian("copy2")
+	bad.Source = Source{Type: "clone", Machine: src.ID, Snapshot: "nope"}
+	if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: store.ServerScope(), Spec: spec(t, bad)}}}); err == nil {
+		t.Error("a clone of a snapshot that isn't there was made")
+	}
+}
+
+// A machine on a pool of the storage module gets a volume there, and an
+// Incus pool of its own on it.
+func TestStoragePool(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	s0 := debian("early")
+	s0.StoragePool = store.NewID("pool")
+	if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: store.ServerScope(), Spec: spec(t, s0)}}}); !ErrStorageNeeded.Is(err) {
+		t.Errorf("a storage pool while the storage module is off: %v", err)
+	}
+	te.TurnOn(t, "storage")
+	pools, _ := te.storage.Pools(ctx, nil)
+	s := debian("tanked")
+	s.StoragePool = pools[0].ID
+	id := store.NewID("vm")
+	dir := "/mnt/racksail/tank/vms/" + string(id) + "/disks"
+	if _, err := agent.EnsureDir.Call(ctx, te.Agent, agent.EnsureDirInput{Path: dir, Mode: 0o711, Parents: true}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), ID: id, Scope: store.ServerScope(), Spec: spec(t, s)}}})
+	obj := te.machine(t, id)
+	if obj.Status.Pool != "rs-tanked" || obj.Status.Volume != dir {
+		t.Errorf("status = %+v", obj.Status)
+	}
+	st, _ := te.Machine.Backend().Virt.Status(ctx)
+	if !slices.ContainsFunc(st.Pools, func(p system.VirtPool) bool { return p.Name == "rs-tanked" && p.Source == dir }) {
+		t.Errorf("pools = %+v", st.Pools)
+	}
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Machine.Name(), ID: id}}})
+	st, _ = te.Machine.Backend().Virt.Status(ctx)
+	if slices.ContainsFunc(st.Pools, func(p system.VirtPool) bool { return p.Name == "rs-tanked" }) {
+		t.Errorf("the machine's pool stayed: %+v", st.Pools)
+	}
+}
