@@ -337,7 +337,67 @@ func streamLines(ctx context.Context, hc huma.Context, svc *modules.Services, w 
 	}
 }
 
-// sendProblem ends a stream with what went wrong.
+// statsEvery is how often a stream of what containers use measures again.
+const statsEvery = 5 * time.Second
+
+// streamStats follows what a workload's containers use as Server-Sent
+// Events: what they use now, then again every so often. A measurement
+// that fails is told as a problem, and the next one tried all the same,
+// as an engine that restarts answers again.
+func streamStats(ctx context.Context, hc huma.Context, svc *modules.Services, w workload, every time.Duration) {
+	_, rw := humago.Unwrap(hc)
+	rc := http.NewResponseController(rw)
+	hc.SetHeader("Content-Type", "text/event-stream")
+	hc.SetHeader("Cache-Control", "no-store")
+	hc.SetHeader("X-Accel-Buffering", "no")
+	hc.SetStatus(http.StatusOK)
+	out := hc.BodyWriter()
+	if _, err := io.WriteString(out, ": connected\n\n"); err != nil || rc.Flush() != nil {
+		return
+	}
+	measure := func() error {
+		use, err := readStats(ctx, svc, w)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return sendProblem(out, rc, err)
+		}
+		raw, err := json.Marshal(map[string]any{"containers": use})
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(out, "event: stats\ndata: %s\n\n", raw); err != nil {
+			return err
+		}
+		return rc.Flush()
+	}
+	if measure() != nil {
+		return
+	}
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if measure() != nil {
+				return
+			}
+		}
+	}
+}
+
+// statsResponse documents the stream of what a workload uses.
+func statsResponse() map[string]*huma.Response {
+	return map[string]*huma.Response{"200": {
+		Description: "A stream of Server-Sent Events: stats events carry what each running container uses, as {\"containers\": [...]}, and a problem event says why a measurement failed",
+		Content:     map[string]*huma.MediaType{"text/event-stream": {Schema: &huma.Schema{Type: huma.TypeString, Description: "Server-Sent Events, one JSON document per event"}}},
+	}}
+}
+
+// sendProblem tells a stream's client what went wrong.
 func sendProblem(out io.Writer, rc *http.ResponseController, err error) error {
 	e := i18n.From(err)
 	raw, _ := json.Marshal(map[string]any{"code": e.Code, "detail": e.Message})
@@ -589,6 +649,23 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			out := &statsOutput{}
 			out.Body.Containers = use
 			return out, nil
+		})
+
+		op = huma.Operation{
+			OperationID: "streamContainers" + kind.id + "Stats", Method: http.MethodGet, Path: base + "/stats/stream",
+			Summary:     "Follow what " + kind.title + " uses",
+			Description: "Streams what each running container of " + kind.title + " uses, measured again every few seconds, as Server-Sent Events.",
+			Tags:        apiTags, Security: api.Protected, Responses: statsResponse(),
+		}
+		api.Describe(&op, api.Info{Kind: kind.name, Operation: "stats_stream", Permission: readPerm, Risk: store.RiskRead, Stream: true})
+		huma.Register(a, op, func(ctx context.Context, in *statsInput) (*huma.StreamResponse, error) {
+			w, err := loadWorkload(ctx, svc, kind.name, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			return &huma.StreamResponse{Body: func(hc huma.Context) {
+				streamStats(hc.Context(), hc, svc, w, statsEvery)
+			}}, nil
 		})
 
 		op = huma.Operation{

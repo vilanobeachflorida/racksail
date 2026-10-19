@@ -627,8 +627,8 @@ describe("the logs tab", () => {
 });
 
 describe("the usage tab", () => {
-  it("shows what each container uses", async () => {
-    renderTab(
+  it("shows what each container uses, as the panel streams it", async () => {
+    const live = renderTab(
       <UsageTab kind="containers.app" resource={app()} />,
       panel({
         "GET /api/v1/containers/apps/app_01jq0000000000000000000001/stats": () =>
@@ -655,6 +655,34 @@ describe("the usage tab", () => {
     const table = await screen.findByRole("table", { name: "What it uses now" });
     expect(within(table).getByText("25% of a CPU")).toBeInTheDocument();
     expect(within(table).getByText("12")).toBeInTheDocument();
+    // Each measurement after the first comes over the stream.
+    const source = await waitFor(() => {
+      const found = live.sources.find((s) => s.url.includes("/stats/stream"));
+      expect(found).toBeDefined();
+      return found;
+    });
+    expect(source?.url).toBe("/api/v1/containers/apps/app_01jq0000000000000000000001/stats/stream");
+    act(() => {
+      source?.emit("stats", {
+        containers: [
+          {
+            container: "jellyfin",
+            stats: {
+              cpuPercent: 50,
+              memoryBytes: 512 * 1024 * 1024,
+              netRxBytes: 1000,
+              netTxBytes: 2000,
+              blockReadBytes: 0,
+              blockWriteBytes: 0,
+              pids: 14,
+              time: "2026-10-19T10:00:05Z",
+            },
+          },
+        ],
+      });
+    });
+    expect(await within(table).findByText("50% of a CPU")).toBeInTheDocument();
+    expect(within(table).getByText("14")).toBeInTheDocument();
   });
 });
 

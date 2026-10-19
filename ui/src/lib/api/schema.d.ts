@@ -804,6 +804,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/containers/apps/{id}/stats/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow what an app uses
+         * @description Streams what each running container of an app uses, measured again every few seconds, as Server-Sent Events.
+         */
+        get: operations["streamContainersAppStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/containers/apps/{id}/updates": {
         parameters: {
             query?: never;
@@ -1312,6 +1332,26 @@ export interface paths {
          * @description Returns the CPU, memory, network, disk and processes each running container of a stack uses now.
          */
         get: operations["getContainersStackStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/stacks/{id}/stats/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow what a stack uses
+         * @description Streams what each running container of a stack uses, measured again every few seconds, as Server-Sent Events.
+         */
+        get: operations["streamContainersStackStats"];
         put?: never;
         post?: never;
         delete?: never;
@@ -13902,6 +13942,38 @@ export interface operations {
             };
         };
     };
+    streamContainersAppStats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The app's or stack's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A stream of Server-Sent Events: stats events carry what each running container uses, as {"containers": [...]}, and a problem event says why a measurement failed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     getContainersAppUpdates: {
         parameters: {
             query?: {
@@ -15287,6 +15359,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StatsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    streamContainersStackStats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The app's or stack's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A stream of Server-Sent Events: stats events carry what each running container uses, as {"containers": [...]}, and a problem event says why a measurement failed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
                 };
             };
             /** @description Error */

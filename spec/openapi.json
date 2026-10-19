@@ -19654,6 +19654,64 @@
         "x-racksail-risk": "read"
       }
     },
+    "/api/v1/containers/apps/{id}/stats/stream": {
+      "get": {
+        "description": "Streams what each running container of an app uses, measured again every few seconds, as Server-Sent Events.",
+        "operationId": "streamContainersAppStats",
+        "parameters": [
+          {
+            "description": "The app's or stack's ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The app's or stack's ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "description": "Server-Sent Events, one JSON document per event",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "A stream of Server-Sent Events: stats events carry what each running container uses, as {\"containers\": [...]}, and a problem event says why a measurement failed"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Follow what an app uses",
+        "tags": [
+          "Containers"
+        ],
+        "x-racksail-kind": "containers.app",
+        "x-racksail-operation": "stats_stream",
+        "x-racksail-permission": "containers.app.read",
+        "x-racksail-risk": "read",
+        "x-racksail-stream": true
+      }
+    },
     "/api/v1/containers/apps/{id}/updates": {
       "get": {
         "description": "Says whether a newer image is out for an app, as the last check found, or asks the registries now with check=true. Nothing is pulled.",
@@ -22371,6 +22429,64 @@
         "x-racksail-operation": "stats",
         "x-racksail-permission": "containers.stack.read",
         "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/containers/stacks/{id}/stats/stream": {
+      "get": {
+        "description": "Streams what each running container of a stack uses, measured again every few seconds, as Server-Sent Events.",
+        "operationId": "streamContainersStackStats",
+        "parameters": [
+          {
+            "description": "The app's or stack's ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The app's or stack's ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "description": "Server-Sent Events, one JSON document per event",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "A stream of Server-Sent Events: stats events carry what each running container uses, as {\"containers\": [...]}, and a problem event says why a measurement failed"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Follow what a stack uses",
+        "tags": [
+          "Containers"
+        ],
+        "x-racksail-kind": "containers.stack",
+        "x-racksail-operation": "stats_stream",
+        "x-racksail-permission": "containers.stack.read",
+        "x-racksail-risk": "read",
+        "x-racksail-stream": true
       }
     },
     "/api/v1/containers/stacks/{id}/updates": {

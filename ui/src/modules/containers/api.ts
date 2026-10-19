@@ -166,6 +166,11 @@ export function logStreamURL(
   return `/api/v1/containers/${workload}/${encodeURIComponent(id)}/logs/stream?${query}`;
 }
 
+/** Where what a workload's containers use streams from, as Server-Sent Events. */
+export function statsStreamURL(workload: Workload, id: string): string {
+  return `/api/v1/containers/${workload}/${encodeURIComponent(id)}/stats/stream`;
+}
+
 /** Where a shell in a workload's container opens, over a WebSocket. */
 export function execURL(
   workload: Workload,

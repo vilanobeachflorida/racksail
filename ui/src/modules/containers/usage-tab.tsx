@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { Gauge } from "lucide-react";
 import { useIntl } from "react-intl";
 import { Skeleton } from "@/design/components/ui/skeleton";
@@ -13,23 +12,26 @@ import {
 } from "@/design/components/ui/table";
 import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
+import { useLiveQuery } from "@/lib/live";
 import type { ResourceContext } from "@/modules/types";
-import { containersKey, getStats, workloadOf } from "./api";
+import { containersKey, getStats, statsStreamURL, workloadOf } from "./api";
 import { messages as m } from "./messages";
+import type { ContainerUse } from "./model";
 
-/** How often what the containers use is measured again while the tab is open. */
-const every = 5000;
-
-/** What each running container of an app or a stack uses now, measured again every few seconds. */
+/**
+ * What each running container of an app or a stack uses now, as the panel
+ * streams it, measured again every few seconds.
+ */
 export default function UsageTab({ kind, resource }: ResourceContext) {
   const intl = useIntl();
   const api = useApi();
   const format = useFormat();
   const workload = workloadOf(kind);
-  const stats = useQuery({
+  const stats = useLiveQuery<ContainerUse[], { containers?: ContainerUse[] | null }>({
     queryKey: [...containersKey, "stats", resource.id],
     queryFn: () => getStats(api, workload, resource.id),
-    refetchInterval: every,
+    stream: { url: statsStreamURL(workload, resource.id), types: ["stats"] },
+    apply: (current, event) => event.data?.containers ?? current ?? [],
   });
   if (stats.isPending) {
     return <Skeleton className="h-32 w-full" />;

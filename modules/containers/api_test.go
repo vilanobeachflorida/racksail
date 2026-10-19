@@ -343,3 +343,72 @@ func TestAPIOpensAShell(t *testing.T) {
 		t.Error("another site's page opened a shell")
 	}
 }
+
+func TestAPIFollowsWhatAnAppUses(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	id := create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{Name: "web", Image: "nginx:1.27"}, nil)
+	w, err := loadWorkload(auth.WithActor(context.Background(), e.Admin), e.Services, AppKind.Name(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The stream measures at once, then again at every tick.
+	mux := http.NewServeMux()
+	a := humago.New(mux, huma.DefaultConfig("Racksail", "test"))
+	huma.Register(a, huma.Operation{OperationID: "stats", Method: http.MethodGet, Path: "/stats"}, func(ctx context.Context, _ *struct{}) (*huma.StreamResponse, error) {
+		return &huma.StreamResponse{Body: func(hc huma.Context) { streamStats(hc.Context(), hc, e.Services, w, 50*time.Millisecond) }}, nil
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/stats", nil)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.Header.Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("content type %q", resp.Header.Get("Content-Type"))
+	}
+	sc := bufio.NewScanner(resp.Body)
+	var event string
+	seen := 0
+	for sc.Scan() && seen < 2 {
+		line := sc.Text()
+		if strings.HasPrefix(line, "event: ") {
+			event = strings.TrimPrefix(line, "event: ")
+		}
+		if data, ok := strings.CutPrefix(line, "data: "); ok {
+			if event != "stats" {
+				t.Fatalf("%s: %s", event, data)
+			}
+			var got struct{ Containers []ContainerUse }
+			if err := json.Unmarshal([]byte(data), &got); err != nil || len(got.Containers) != 1 || got.Containers[0].Container != "web" {
+				t.Fatalf("stats %s: %v", data, err)
+			}
+			seen++
+		}
+	}
+	if seen < 2 {
+		t.Fatalf("the stream measured %d times: %v", seen, sc.Err())
+	}
+	// Through the panel's API, the stream is for who may read the app.
+	base := apiServer(t, e, e.Admin) + "/api/v1/containers"
+	ctx2, cancel2 := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel2()
+	req, _ = http.NewRequestWithContext(ctx2, http.MethodGet, base+"/apps/"+string(id)+"/stats/stream", nil)
+	resp2, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp2.Body.Close()
+	if resp2.StatusCode != http.StatusOK || resp2.Header.Get("Content-Type") != "text/event-stream" {
+		t.Errorf("the panel's stream answered %s", resp2.Status)
+	}
+	nobody := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "nobody", Source: auth.SourceUI}
+	other := apiServer(t, e, nobody) + "/api/v1/containers"
+	if code := call(t, http.MethodGet, other+"/apps/"+string(id)+"/stats/stream", nil, nil); code != http.StatusNotFound && code != http.StatusForbidden {
+		t.Errorf("stats for nobody: %d", code)
+	}
+}
