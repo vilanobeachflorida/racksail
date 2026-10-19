@@ -49,7 +49,9 @@ function AccountZones({ resource }: ResourceContext) {
           ? {
               action: (
                 <Button variant="outline" asChild>
-                  <Link to="/dns/zones/new">{intl.formatMessage(m("dns.zones.add"))}</Link>
+                  <Link to="/dns/zones/new" search={{ owner: `account:${resource.id}` }}>
+                    {intl.formatMessage(m("dns.zones.add"))}
+                  </Link>
                 </Button>
               ),
             }

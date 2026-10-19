@@ -1,4 +1,4 @@
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { FileInput, Globe, Plus, Settings } from "lucide-react";
 import { type FormEvent, useId, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
@@ -50,7 +50,9 @@ function NewZoneDialog({ onClose }: { onClose: () => void }) {
   const intl = useIntl();
   const api = useApi();
   const navigate = useNavigate();
-  const owner = useOwnerChoice();
+  // ?owner= comes from a screen of whoever the zone is for, such as an account's.
+  const search = useSearch({ strict: false }) as { owner?: unknown };
+  const owner = useOwnerChoice(true, typeof search.owner === "string" ? search.owner : undefined);
   const connections = useConnections();
   const change = useDnsChange();
   const [name, setName] = useState("");

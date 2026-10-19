@@ -212,6 +212,28 @@ describe("the zones list", () => {
     ).toBeInTheDocument();
   });
 
+  it("adds a zone for the account it was asked for from", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel({
+      "POST /api/v1/dns/zones": () => json(changeSet({ id: "chg_zone", title: "Create zone" })),
+    });
+    render(`/dns/zones/new?owner=account:${account}`, api);
+    const dialog = await screen.findByRole("dialog", { name: "Add a zone" });
+    expect(await within(dialog).findByRole("combobox", { name: "Belongs to" })).toHaveTextContent(
+      "Acme",
+    );
+    await user.type(within(dialog).getByRole("textbox", { name: /Domain/ }), "example.net");
+    await user.click(within(dialog).getByRole("button", { name: "Preview" }));
+    await waitFor(() =>
+      expect(sent.some((s) => s.path === "/api/v1/dns/zones" && s.method === "POST")).toBe(true),
+    );
+    const request = sent.find((s) => s.path === "/api/v1/dns/zones" && s.method === "POST");
+    expect(request?.body).toMatchObject({
+      scope: { level: "account", id: account },
+      spec: { name: "example.net" },
+    });
+  });
+
   it("shows what the module does while it's off", async () => {
     render("/dns", panel().api, { dns: "off" });
     expect(await screen.findByText(/Zones, records, DNSSEC/)).toBeInTheDocument();

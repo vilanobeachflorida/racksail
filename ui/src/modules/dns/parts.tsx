@@ -151,9 +151,11 @@ function scopeOf(value: string): Scope {
 
 /**
  * Who something new belongs to: the person's own account when that is
- * where they belong, or an account they look after, or the server.
+ * where they belong, or an account they look after, or the server. initial
+ * chooses one up front, as a scope's select value, such as the account a
+ * screen was opened from.
  */
-export function useOwnerChoice(serverAllowed = true) {
+export function useOwnerChoice(serverAllowed = true, initial?: string) {
   const { session } = useSession();
   const allowed = usePermission();
   const home = session?.user.home;
@@ -170,8 +172,9 @@ export function useOwnerChoice(serverAllowed = true) {
       .sort((a, b) => (a.label ?? "").localeCompare(b.label ?? ""));
     return server ? [{ value: "server", label: null }, ...list] : list;
   }, [own, accounts.data, server]);
-  const [chosen, setChosen] = useState<string | null>(null);
-  const value = chosen ?? options[0]?.value ?? "";
+  const [chosen, setChosen] = useState<string | null>(initial ?? null);
+  // Someone who belongs to an account makes things there alone.
+  const value = (own ? null : chosen) ?? options[0]?.value ?? "";
   return {
     value,
     scope: value ? scopeOf(value) : null,
