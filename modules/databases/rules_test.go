@@ -361,3 +361,32 @@ func TestDerivedID(t *testing.T) {
 		t.Errorf("%s doesn't name its kind", a)
 	}
 }
+
+// TestHints checks that the assistant's hints name the module's kinds and
+// their actions, and that every action has one.
+func TestHints(t *testing.T) {
+	hinted := map[string]bool{}
+	for _, h := range New().Hints() {
+		i := slices.IndexFunc(kinds, func(k store.Kind) bool { return k.Info().Name == h.Kind })
+		if i < 0 {
+			t.Errorf("a hint is about %q, which isn't one of the module's kinds", h.Kind)
+			continue
+		}
+		if h.Description == "" || len(h.Examples) == 0 {
+			t.Errorf("the hint about %s %s has no description or examples", h.Kind, h.Action)
+		}
+		if h.Action != "" {
+			if !slices.ContainsFunc(kinds[i].Info().Actions, func(a store.Action) bool { return a.Name == h.Action }) {
+				t.Errorf("a hint is about %s's action %q, which it doesn't have", h.Kind, h.Action)
+			}
+			hinted[h.Kind+" "+h.Action] = true
+		}
+	}
+	for _, k := range kinds {
+		for _, a := range k.Info().Actions {
+			if !hinted[k.Info().Name+" "+a.Name] {
+				t.Errorf("%s's action %s has no hint", k.Info().Name, a.Name)
+			}
+		}
+	}
+}
