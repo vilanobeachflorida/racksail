@@ -257,7 +257,14 @@ func SendEmail(ctx context.Context, env Env, to []string, msg Message) error {
 	if msg.Event != nil {
 		headers["X-Racksail-Event"] = msg.Event.Type
 	}
-	return relay.Send(ctx, Email{To: to, Subject: Subject(msg), Text: Text(msg), HTML: body, Headers: headers})
+	if msg.ReplyTo != "" {
+		addr, err := mail.ParseAddress(msg.ReplyTo)
+		if err != nil {
+			return fmt.Errorf("the reply address %q isn't valid", msg.ReplyTo)
+		}
+		headers["Reply-To"] = addr.Address
+	}
+	return relay.Send(ctx, Email{To: to, Subject: Subject(msg), Text: Text(msg), HTML: body, Headers: headers, FromName: msg.Brand})
 }
 
 // WebhookSettings are a webhook channel's.

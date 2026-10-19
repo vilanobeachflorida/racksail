@@ -24,6 +24,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
 )
 
 // Module is a bundled module. Only the manifest is required; every other
@@ -58,6 +59,9 @@ type Services struct {
 	// preferences people set, and messages for one person or address,
 	// such as sign-in alerts and customer emails.
 	Notify *notify.Service
+	// Themes keeps the server's and resellers' themes with their files,
+	// which dress emails and the pages visitors of hosted sites see.
+	Themes *themes.Service
 	// Catalogs fetches and checks catalogs, and Recipes installs,
 	// upgrades and uninstalls what they offer.
 	Catalogs *recipes.Catalogs

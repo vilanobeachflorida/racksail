@@ -10784,6 +10784,10 @@
             "description": "What happened and what to do, in plain text",
             "type": "string"
           },
+          "brand": {
+            "description": "The name an email comes from and is signed with; the server's when empty",
+            "type": "string"
+          },
           "digest": {
             "description": "The messages a summary of quiet hours stands for",
             "items": {
@@ -10806,6 +10810,10 @@
             "description": "The language of the panel's own words in the message, such as de or pt-BR; English when empty",
             "type": "string"
           },
+          "replyTo": {
+            "description": "Where replies to an email go, such as a reseller's support address; to whoever sent it when empty",
+            "type": "string"
+          },
           "severity": {
             "description": "How serious it is: info, notice, warning, error or critical",
             "enum": [
@@ -10815,6 +10823,10 @@
               "error",
               "critical"
             ],
+            "type": "string"
+          },
+          "theme": {
+            "description": "Whose theme dresses an email, as scopes are written, such as reseller:\u003cid\u003e; the server's when empty",
             "type": "string"
           },
           "title": {

@@ -34,6 +34,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/theme"
 	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
 	"github.com/vilanobeachflorida/racksail/internal/webui"
@@ -210,6 +211,14 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 		Store: st, Log: timeline, Secrets: vault, Registry: hookReg, Directory: users, Authorizer: authorizer, BrandName: "Racksail",
 		Link: panelLink(cfg), AllowNetworks: hooksAllowed, Retention: time.Duration(keep.Deliveries), Logger: log,
 		LocalRelay: func(ctx context.Context) (*notify.Relay, error) { return localRelay(ctx, svc.Capabilities) },
+		// Emails wear the server's theme, or the reseller's a message names,
+		// once the themes' files are kept.
+		Theme: func(ctx context.Context) (*theme.Package, error) {
+			return emailTheme(ctx, svc, st, store.ServerScope().String())
+		},
+		ThemeOf: func(ctx context.Context, owner string) (*theme.Package, error) {
+			return emailTheme(ctx, svc, st, owner)
+		},
 	})
 	if err != nil {
 		return nil, err
@@ -286,6 +295,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 		return nil, err
 	}
 	looks := themes.New(themes.Options{Files: themeFiles, Store: st, Log: log})
+	svc.Themes = looks
 	for _, h := range slices.Concat(manager.Hooks(), addonRuntime.Hooks(), notifier.Hooks(), recipeEngine.Hooks(), looks.Hooks()) {
 		if err := hookReg.Register(h); err != nil {
 			return nil, err
@@ -465,6 +475,15 @@ func localRelay(ctx context.Context, caps *capabilities.Registry) (*notify.Relay
 		Host: sub.Host, Port: sub.Port, Security: sub.Security, Username: sub.Username, Password: sub.Password,
 		From: sub.From, FromName: sub.FromName, HELO: sub.HELO,
 	}, nil
+}
+
+// emailTheme is the theme an owner's emails wear: its own, the server's,
+// or Racksail's, and Racksail's until the themes' files are kept.
+func emailTheme(ctx context.Context, svc *modules.Services, rd store.Reader, owner string) (*theme.Package, error) {
+	if svc.Themes == nil {
+		return nil, nil
+	}
+	return svc.Themes.ThemeOf(rd)(ctx, owner)
 }
 
 // moduleHealthChecks returns the health checks modules declare, named

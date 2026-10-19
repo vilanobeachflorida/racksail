@@ -62,6 +62,9 @@ type Email struct {
 	HTML string
 	// Headers are added as they are, such as Auto-Submitted.
 	Headers map[string]string
+	// FromName names the sender instead of the relay's name, as for the
+	// emails a reseller's customers get.
+	FromName string
 }
 
 // security is the relay's connection security; STARTTLS unless set.
@@ -230,6 +233,9 @@ func headerValue(s string) string {
 func (r *Relay) compose(from *mail.Address, to []string, e Email) ([]byte, error) {
 	var buf bytes.Buffer
 	sender := mail.Address{Name: headerValue(r.FromName), Address: from.Address}
+	if name := headerValue(e.FromName); name != "" {
+		sender.Name = name
+	}
 	if sender.Name == "" {
 		sender.Name = from.Name
 	}

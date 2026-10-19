@@ -9862,6 +9862,8 @@ export interface components {
             actionLabel?: string;
             /** @description What happened and what to do, in plain text */
             body: string;
+            /** @description The name an email comes from and is signed with; the server's when empty */
+            brand?: string;
             /** @description The messages a summary of quiet hours stands for */
             digest?: components["schemas"]["Message"][] | null;
             /** @description The event the message is about, when there is one */
@@ -9870,11 +9872,15 @@ export interface components {
             id?: string;
             /** @description The language of the panel's own words in the message, such as de or pt-BR; English when empty */
             locale?: string;
+            /** @description Where replies to an email go, such as a reseller's support address; to whoever sent it when empty */
+            replyTo?: string;
             /**
              * @description How serious it is: info, notice, warning, error or critical
              * @enum {string}
              */
             severity: "info" | "notice" | "warning" | "error" | "critical";
+            /** @description Whose theme dresses an email, as scopes are written, such as reseller:<id>; the server's when empty */
+            theme?: string;
             /** @description What happened, in a few words */
             title: string;
             /** @description Where in the panel to look */
