@@ -434,10 +434,18 @@ type statusRecorder struct {
 	http.ResponseWriter
 	status int
 	bytes  int
+	// started says the status line went out; a status set after it, as
+	// Huma sets 499 when the client goes away while the body is written,
+	// is only kept for the access log.
+	started bool
 }
 
 func (r *statusRecorder) WriteHeader(code int) {
 	r.status = code
+	if r.started {
+		return
+	}
+	r.started = true
 	r.ResponseWriter.WriteHeader(code)
 }
 
@@ -445,6 +453,7 @@ func (r *statusRecorder) Write(b []byte) (int, error) {
 	if r.status == 0 {
 		r.status = http.StatusOK
 	}
+	r.started = true
 	n, err := r.ResponseWriter.Write(b)
 	r.bytes += n
 	return n, err

@@ -33,7 +33,7 @@ func newEdgeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			log := newLogger(os.Stderr, cfg.Log)
+			log := useLogger(os.Stderr, cfg.Log)
 			admin, activated, err := adminListener(socket, log)
 			if err != nil {
 				return err

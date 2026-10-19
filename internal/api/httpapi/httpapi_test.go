@@ -1,9 +1,14 @@
 package httpapi
 
 import (
+	"bytes"
+	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -54,6 +59,37 @@ func TestFromError(t *testing.T) {
 	}
 	if p.ContentType("application/json") != "application/problem+json" {
 		t.Error("problems must use application/problem+json")
+	}
+}
+
+// A request whose client went away ends its handler's context: that is the
+// client's cancel, a 499 for the access log, and not logged as the
+// server's failure. An error with a code that wraps it keeps its code.
+func TestClientsThatGoAwayAreNoFailure(t *testing.T) {
+	var logged bytes.Buffer
+	before := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelInfo})))
+	t.Cleanup(func() { slog.SetDefault(before) })
+	for _, err := range []error{context.Canceled, fmt.Errorf("listing jobs: %w", context.Canceled)} {
+		p := FromError(err)
+		if p.Status != StatusClientClosed || p.Code != i18n.ErrCanceled.Code {
+			t.Errorf("FromError(%v) = %+v", err, p)
+		}
+		if p := NewError(http.StatusInternalServerError, err.Error(), err).(*Problem); p.Status != StatusClientClosed {
+			t.Errorf("NewError(%v) = %+v", err, p)
+		}
+	}
+	if logged.Len() != 0 {
+		t.Errorf("a client going away was logged: %s", logged.String())
+	}
+	timeout := i18n.ErrTimeout.Wrap(context.Canceled, "what", "The import")
+	if p := FromError(timeout); p.Status != http.StatusGatewayTimeout || p.Code != i18n.ErrTimeout.Code {
+		t.Errorf("a coded error wrapping a cancel = %+v", p)
+	}
+	// An internal error is logged.
+	FromErrorContext(context.Background(), errors.New("database is on fire"))
+	if !strings.Contains(logged.String(), "request failed") || !strings.Contains(logged.String(), "database is on fire") {
+		t.Errorf("an internal error wasn't logged: %s", logged.String())
 	}
 }
 

@@ -34,7 +34,7 @@ func newPanelCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			log := newLogger(os.Stderr, cfg.Log)
+			log := useLogger(os.Stderr, cfg.Log)
 			ctx := cmd.Context()
 			// The edge reaches the panel over the Unix socket systemd passes
 			// in, where requests carry a forwarded client address the panel

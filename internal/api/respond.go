@@ -84,7 +84,7 @@ func jsonResponse(description string, schema *huma.Schema) *huma.Response {
 }
 
 func writeProblemTo(ctx huma.Context, err error) {
-	p := httpapi.FromError(err)
+	p := httpapi.FromErrorContext(ctx.Context(), err)
 	ctx.SetHeader("Content-Type", "application/problem+json")
 	ctx.SetStatus(p.Status)
 	json.NewEncoder(ctx.BodyWriter()).Encode(p)
