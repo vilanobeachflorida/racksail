@@ -205,6 +205,9 @@ function ServerCard({ server, engines }: { server: Resource; engines: readonly E
     (n, d) => n + (d.suggestions?.length ?? 0),
     0,
   );
+  // What a server holds is known once it was first measured.
+  const measured = Boolean(status.measuredAt);
+  const notMeasured = intl.formatMessage(m("databases.server.notMeasured"));
   return (
     <li className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -255,9 +258,9 @@ function ServerCard({ server, engines }: { server: Resource; engines: readonly E
         <dt className="text-muted-foreground">
           {intl.formatMessage(m("databases.server.databases"))}
         </dt>
-        <dd>{format.number(status.databases ?? 0)}</dd>
+        <dd>{measured ? format.number(status.databases ?? 0) : notMeasured}</dd>
         <dt className="text-muted-foreground">{intl.formatMessage(m("databases.server.size"))}</dt>
-        <dd>{format.bytes(status.sizeBytes ?? 0)}</dd>
+        <dd>{measured ? format.bytes(status.sizeBytes ?? 0) : notMeasured}</dd>
         <dt className="text-muted-foreground">
           {intl.formatMessage(m("databases.server.listens"))}
         </dt>

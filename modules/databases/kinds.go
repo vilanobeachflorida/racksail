@@ -151,7 +151,6 @@ var Server = store.Define[ServerSpec, ServerStatus](store.KindInfo{
 			"engine":   {CreateOnly: true, Widget: "select"},
 			"version":  {CreateOnly: true},
 			"password": {Sensitive: true},
-			"memoryMB": {Widget: "size"},
 		},
 	},
 })

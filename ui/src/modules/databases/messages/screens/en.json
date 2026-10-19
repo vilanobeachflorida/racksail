@@ -26,6 +26,7 @@
   "databases.server.state": "{state, select, running {Running} stopped {Not running} setting_up {Being set up} failed {Failed} other {Unknown}}",
   "databases.server.databases": "Databases",
   "databases.server.size": "Size",
+  "databases.server.notMeasured": "Not measured yet",
   "databases.server.listens": "Listens on",
   "databases.server.port": "Port {port, number, ::group-off}",
   "databases.server.socketOnly": "Its socket alone",
