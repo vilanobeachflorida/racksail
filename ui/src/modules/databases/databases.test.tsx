@@ -4,7 +4,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentType } from "react";
 import type { MessageDescriptor } from "react-intl";
@@ -14,10 +14,11 @@ import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import type { ApiClient } from "@/lib/api/client";
 import { shellMessages } from "@/lib/i18n";
 import type { ResourceContext } from "@/modules/types";
-import { fakeApi, json, renderWithProviders } from "@/test/render";
+import { fakeApi, fakeLive, json, renderWithProviders } from "@/test/render";
 import { changeSet } from "@/test/resources";
 import { type EngineInfo, switchTargets } from "./api";
 import Connect from "./connect";
+import DatabasesCard from "./home-card";
 import databases from "./index";
 import catalog from "./messages/en.json";
 import screensOwn from "./messages/screens/en.json";
@@ -182,13 +183,14 @@ function renderPart<P extends object>(
   props: P,
   api: ApiClient = fakeApi(),
   shown: Record<string, string> = messages,
+  live = fakeLive().live,
 ) {
   const root = createRootRoute({ component: () => <Part {...props} /> });
   const router = createRouter({
     routeTree: root,
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
-  return renderWithProviders(<RouterProvider router={router} />, { api, messages: shown });
+  return renderWithProviders(<RouterProvider router={router} />, { api, messages: shown, live });
 }
 
 /** Every message the module's entry names, wherever it shows. */
@@ -620,5 +622,47 @@ describe("the module's first screen", () => {
     expect(screen.getByText("11.8 (default), installed")).toBeInTheDocument();
     expect(screen.getByText("11.4, amd64 servers only")).toBeInTheDocument();
     expect(screen.getByText("11.4 and 10.11 come from the vendor's archives.")).toBeInTheDocument();
+  });
+});
+
+describe("the module's home card", () => {
+  it("sums the databases up and reads them again when one changes", async () => {
+    let locked = false;
+    const api = fakeApi({
+      "GET /api/v1/databases/servers": () =>
+        json({
+          items: [
+            {
+              ...mariadb,
+              status: { ...(mariadb.status as Record<string, unknown>), sizeBytes: 2_000_000 },
+            },
+          ],
+        }),
+      "GET /api/v1/databases/databases": () =>
+        json({
+          items: [
+            resource(
+              "db_01",
+              { name: "acme_shop", server: "dbserver_01" },
+              { phase: "ready", writeLocked: locked },
+              { kind: "databases.database" },
+            ),
+          ],
+        }),
+    });
+    const { live, sources } = fakeLive();
+    renderPart(DatabasesCard, {}, api, messages, live);
+    expect(await screen.findByText("1 database on 1 server, taking 2 MB.")).toBeInTheDocument();
+    expect(screen.getByText(/Every server is running/)).toBeInTheDocument();
+    locked = true;
+    const stream = sources.find((source) => source.url.startsWith("/api/v1/resources/stream"));
+    expect(stream?.url).toBe(
+      "/api/v1/resources/stream?kind=databases.server&kind=databases.database",
+    );
+    act(() => {
+      stream?.open();
+      stream?.emit("notice", { op: "updated", id: "db_01", kind: "databases.database" });
+    });
+    expect(await screen.findByText("A database is over its quota and locked.")).toBeInTheDocument();
   });
 });

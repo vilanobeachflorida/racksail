@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Database } from "lucide-react";
 import { useIntl } from "react-intl";
@@ -8,6 +8,7 @@ import { StatusDot } from "@/design/components/ui/states";
 import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
+import { useLiveEvents } from "@/lib/live";
 import { m } from "./m";
 
 type ServerResource = Schemas["DatabasesServer"];
@@ -15,6 +16,9 @@ type DatabaseResource = Schemas["DatabasesDatabase"];
 
 /** The first page of a kind's resources, which the card counts: the home screen loads no more. */
 const page = 1000;
+
+/** Where notices of changes to servers and databases stream from. */
+const changes = "/api/v1/resources/stream?kind=databases.server&kind=databases.database";
 
 /**
  * The databases at a glance on the home screen: how many, how big, and any
@@ -25,6 +29,11 @@ export default function DatabasesCard() {
   const intl = useIntl();
   const api = useApi();
   const format = useFormat();
+  const queryClient = useQueryClient();
+  // The lists are read again when a server or a database changes, or when
+  // notices may have been missed.
+  const reload = () => void queryClient.invalidateQueries({ queryKey: ["databases", "home"] });
+  useLiveEvents(changes, ["notice"], reload, reload);
   const servers = useQuery({
     queryKey: ["databases", "home", "servers"],
     queryFn: async (): Promise<ServerResource[]> =>
