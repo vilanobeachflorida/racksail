@@ -9417,7 +9417,9 @@ export interface components {
             score: number;
         };
         MailDeliverabilityCheck: {
-            /** @description What was found, and what to do about it */
+            /** @description What was found, as a code: the check's ID and the case, such as records.missing */
+            code: string;
+            /** @description What was found, and what to do about it, in English */
             detail: string;
             /**
              * @description The change that fixes it, when the panel can make it
@@ -9429,6 +9431,10 @@ export interface components {
              * @enum {string}
              */
             id: "records" | "dkim" | "spf" | "dmarc" | "alignment" | "mta_sts" | "tls_reports" | "hostname" | "reverse_dns" | "port25" | "blocklists" | "certificate";
+            /** @description The values the detail names, such as count, address or hostname */
+            params?: {
+                [key: string]: string;
+            };
             /** @description For the records check, each record and what the world answers */
             records?: components["schemas"]["MailRecordCheck"][] | null;
             /**

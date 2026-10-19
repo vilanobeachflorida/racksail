@@ -47,12 +47,99 @@ var ErrNoFix = i18n.Define("mail.no_fix", http.StatusConflict, "There is nothing
 
 // DeliverabilityCheck is one thing that decides whether mail arrives.
 type DeliverabilityCheck struct {
-	ID      string        `json:"id" enum:"records,dkim,spf,dmarc,alignment,mta_sts,tls_reports,hostname,reverse_dns,port25,blocklists,certificate" doc:"What is checked"`
-	Title   string        `json:"title" doc:"What is checked, in a few words"`
-	State   string        `json:"state" enum:"pass,warn,fail,unknown" doc:"pass, warn when it could be better, fail when mail suffers, or unknown when it couldn't be checked"`
-	Detail  string        `json:"detail" doc:"What was found, and what to do about it"`
-	Fix     string        `json:"fix,omitempty" enum:"publish_records,dkim_on,dmarc_quarantine,mta_sts_testing,tls_reports_on" doc:"The change that fixes it, when the panel can make it"`
-	Records []RecordCheck `json:"records,omitempty" doc:"For the records check, each record and what the world answers"`
+	ID     string `json:"id" enum:"records,dkim,spf,dmarc,alignment,mta_sts,tls_reports,hostname,reverse_dns,port25,blocklists,certificate" doc:"What is checked"`
+	Title  string `json:"title" doc:"What is checked, in a few words"`
+	State  string `json:"state" enum:"pass,warn,fail,unknown" doc:"pass, warn when it could be better, fail when mail suffers, or unknown when it couldn't be checked"`
+	Detail string `json:"detail" doc:"What was found, and what to do about it, in English"`
+	// Code and Params say what Detail says, for clients that word it in
+	// their reader's language, as the panel's pages do.
+	Code    string            `json:"code" doc:"What was found, as a code: the check's ID and the case, such as records.missing"`
+	Params  map[string]string `json:"params,omitempty" doc:"The values the detail names, such as count, address or hostname"`
+	Fix     string            `json:"fix,omitempty" enum:"publish_records,dkim_on,dmarc_quarantine,mta_sts_testing,tls_reports_on" doc:"The change that fixes it, when the panel can make it"`
+	Records []RecordCheck     `json:"records,omitempty" doc:"For the records check, each record and what the world answers"`
+}
+
+// checkDetails is what the checks find, by code, in English with the
+// placeholders of the UI's messages: the UI's catalog words each code as
+// mail.check.detail.<code>.
+var checkDetails = map[string]string{
+	"records.unknown":      "The records couldn't be checked: this server's DNS isn't on, or the world's name servers didn't answer.",
+	"records.pass":         "The world sees every record the domain's mail needs.",
+	"records.conflicts":    "{count, plural, one {# of the records clashes} other {# of the records clash}} with records already in the zone, which stay as they are. Remove or change those, as listed, and publish the records again.",
+	"records.missing_here": "{count, plural, one {# of the records isn't there yet} other {# of the records aren't there yet}}. This server's DNS can keep them; records it just made take a few minutes to show.",
+	"records.missing":      "{count, plural, one {# of the records isn't there yet} other {# of the records aren't there yet}}. Make them where the domain's DNS is hosted, as listed.",
+
+	"dkim.off":     "The domain's mail isn't signed, so receivers can't tell it from forgeries. Turn signing on.",
+	"dkim.pass":    "Mail is signed, and receivers find the key.",
+	"dkim.fail":    "Mail is signed, but receivers don't find the key yet: publish the DKIM record.",
+	"dkim.unknown": "Mail is signed; whether receivers find the key couldn't be checked.",
+
+	"spf.pass":    "Receivers know which servers send the domain's mail.",
+	"spf.fail":    "Receivers don't find the domain's SPF record: publish it.",
+	"spf.unknown": "The SPF record couldn't be checked.",
+	"spf.neutral": "The SPF record says nothing about other servers (?all), so forgeries pass it. Use softfail or fail.",
+
+	"dmarc.pass":    "Receivers know what to do with mail that isn't the domain's.",
+	"dmarc.fail":    "Receivers don't find the domain's DMARC record: publish it.",
+	"dmarc.unknown": "The DMARC record couldn't be checked.",
+	"dmarc.none":    "The policy only asks for reports, so receivers deliver forgeries. Once the reports show only your servers, quarantine what fails.",
+
+	"mta_sts.off":     "Other servers may send here without TLS when someone in between strips it. Publish a policy in testing mode first.",
+	"mta_sts.testing": "The policy is in testing mode: servers report TLS problems but still send. Enforce it once the TLS reports are clean.",
+	"mta_sts.enforce": "Other servers must use TLS to send here.",
+
+	"tls_reports.off": "Nobody tells you when servers fail to reach this one over TLS. Ask for reports.",
+	"tls_reports.on":  "Servers report the TLS problems they have sending here, which the reports page shows.",
+
+	"hostname.invalid":      "The server greets others as {hostname}, which isn't a name on the internet. Set the mail hostname in the mail server's settings.",
+	"hostname.no_addresses": "The server greets others as {hostname}; whether the name leads here couldn't be checked without the server's addresses.",
+	"hostname.unknown":      "The server greets others as {hostname}; whether the name leads here couldn't be checked.",
+	"hostname.no_address":   "{hostname} has no address, so mail sent to the domains' MX can't arrive. Give it the server's address, {address}.",
+	"hostname.pass":         "The server greets others as {hostname}, which leads to {address}.",
+	"hostname.elsewhere":    "{hostname} leads to {answers}, not to this server. Point it at {address}.",
+
+	"reverse_dns.no_address": "The address mail leaves from isn't known.",
+	"reverse_dns.unknown":    "The reverse DNS of {address} couldn't be checked.",
+	"reverse_dns.pass":       "{address} is {hostname} both ways.",
+	"reverse_dns.mismatch":   "The reverse DNS of {address} says {answers}, not {hostname}. Ask whoever gave you the address to set it to {hostname}.",
+	"reverse_dns.missing":    "{address} has no reverse DNS, and many receivers refuse mail from such addresses. Ask whoever gave you the address to set it to {hostname}.",
+
+	"blocklists.no_address": "The address mail leaves from isn't known.",
+	"blocklists.unknown":    "The blocklists couldn't be asked.",
+	"blocklists.ipv6":       "Blocklists are checked for IPv4 addresses.",
+	"blocklists.listed":     "{address} is listed by {lists}. Find out why from each list's site, fix it, and ask to be removed.",
+	"blocklists.pass":       "{address} isn't on the blocklists most receivers consult.",
+
+	"port25.unknown": "Port 25 couldn't be checked.",
+	"port25.relay":   "Mail goes out through a relay, so port 25 doesn't matter.",
+	"port25.pass":    "The server reaches other mail servers on port 25.",
+	"port25.blocked": "The server can't reach other mail servers on port 25, which many providers block. Ask yours to open it, or send through a relay.",
+
+	"certificate.trusted": "Mail clients and servers see a trusted certificate for {hostname}.",
+	"certificate.error":   "The server uses its own certificate, since a trusted one couldn't be had: {error}",
+	"certificate.pending": "The server uses its own certificate until a trusted one for {hostname} comes; mail clients warn about it.",
+
+	"alignment.no_reports":  "No DMARC reports came in the last 30 days. Receivers send them daily once the domain's DMARC record asks for them.",
+	"alignment.pass":        "Receivers reported {total, plural, one {# message} other {# messages}} in the last 30 days, and every one passed DKIM or SPF aligned with {domain}.",
+	"alignment.failed":      "{failed} of the {total} messages receivers reported in the last 30 days passed neither DKIM nor SPF aligned with {domain}. If those are services that send for you, add them to the SPF record or have them sign with DKIM; otherwise someone is sending as you, which a stricter DMARC policy stops.",
+	"alignment.failed_from": "{failed} of the {total} messages receivers reported in the last 30 days passed neither DKIM nor SPF aligned with {domain}, most of them from {sources}. If those are services that send for you, add them to the SPF record or have them sign with DKIM; otherwise someone is sending as you, which a stricter DMARC policy stops.",
+}
+
+// found says what a check found: its state, and its detail as a code of
+// checkDetails with the values it names, given as name and value pairs.
+func (c *DeliverabilityCheck) found(state, code string, params ...any) {
+	values := map[string]any{}
+	for i := 0; i+1 < len(params); i += 2 {
+		values[fmt.Sprint(params[i])] = params[i+1]
+	}
+	c.State, c.Code, c.Params = state, code, nil
+	c.Detail = i18n.Format(checkDetails[code], values)
+	for k, v := range values {
+		if c.Params == nil {
+			c.Params = map[string]string{}
+		}
+		c.Params[k] = fmt.Sprint(v)
+	}
 }
 
 // RecordCheck is a record a domain needs and what the world answers.
@@ -168,19 +255,17 @@ func (m *Module) deliverability(ctx context.Context, rd store.Reader, d *store.O
 	}
 	switch {
 	case answers == nil:
-		rc.State, rc.Detail = stateUnknown, "The records couldn't be checked: this server's DNS isn't on, or the world's name servers didn't answer."
+		rc.found(stateUnknown, "records.unknown")
 	case missing == 0:
-		rc.State, rc.Detail = statePass, "The world sees every record the domain's mail needs."
+		rc.found(statePass, "records.pass")
 	case conflicts > 0:
-		rc.State = stateFail
-		rc.Detail = fmt.Sprintf("%d of the records clash with records already in the zone, which stay as they are. Remove or change those, as listed, and publish the records again.", conflicts)
+		rc.found(stateFail, "records.conflicts", "count", conflicts)
 		rc.Fix = FixPublishRecords
 	case missingHere > 0 || d.Spec.DNS == "manual":
-		rc.State, rc.Fix = stateFail, FixPublishRecords
-		rc.Detail = fmt.Sprintf("%d of the records aren't there yet. This server's DNS can keep them; records it just made take a few minutes to show.", missing)
+		rc.found(stateFail, "records.missing_here", "count", missing)
+		rc.Fix = FixPublishRecords
 	default:
-		rc.State = stateFail
-		rc.Detail = fmt.Sprintf("%d of the records aren't there yet. Make them where the domain's DNS is hosted, as listed.", missing)
+		rc.found(stateFail, "records.missing", "count", missing)
 	}
 	known := answers != nil
 	checkRecord := func(purpose string) string {
@@ -195,85 +280,80 @@ func (m *Module) deliverability(ctx context.Context, rd store.Reader, d *store.O
 
 	dkim := DeliverabilityCheck{ID: "dkim", Title: "DKIM signing"}
 	if d.Spec.DKIM.Mode == "off" {
-		dkim.State, dkim.Fix = stateFail, FixDKIM
-		dkim.Detail = "The domain's mail isn't signed, so receivers can't tell it from forgeries. Turn signing on."
+		dkim.found(stateFail, "dkim.off")
+		dkim.Fix = FixDKIM
 	} else {
-		dkim.State = checkRecord("dkim")
-		dkim.Detail = map[string]string{
-			statePass: "Mail is signed, and receivers find the key.", stateFail: "Mail is signed, but receivers don't find the key yet: publish the DKIM record.",
-			stateUnknown: "Mail is signed; whether receivers find the key couldn't be checked.",
-		}[dkim.State]
+		state := checkRecord("dkim")
+		dkim.found(state, "dkim."+state)
 	}
 
-	spf := DeliverabilityCheck{ID: "spf", Title: "SPF", State: checkRecord("spf")}
-	spf.Detail = map[string]string{
-		statePass: "Receivers know which servers send the domain's mail.", stateFail: "Receivers don't find the domain's SPF record: publish it.",
-		stateUnknown: "The SPF record couldn't be checked.",
-	}[spf.State]
-	if spf.State == statePass && d.Spec.SPF.Policy == "neutral" {
-		spf.State, spf.Detail = stateWarn, "The SPF record says nothing about other servers (?all), so forgeries pass it. Use softfail or fail."
+	spf := DeliverabilityCheck{ID: "spf", Title: "SPF"}
+	if state := checkRecord("spf"); state == statePass && d.Spec.SPF.Policy == "neutral" {
+		spf.found(stateWarn, "spf.neutral")
+	} else {
+		spf.found(state, "spf."+state)
 	}
 
-	dmarc := DeliverabilityCheck{ID: "dmarc", Title: "DMARC", State: checkRecord("dmarc")}
-	switch {
-	case dmarc.State == stateFail:
-		dmarc.Detail = "Receivers don't find the domain's DMARC record: publish it."
-	case dmarc.State == stateUnknown:
-		dmarc.Detail = "The DMARC record couldn't be checked."
+	dmarc := DeliverabilityCheck{ID: "dmarc", Title: "DMARC"}
+	switch state := checkRecord("dmarc"); {
+	case state != statePass:
+		dmarc.found(state, "dmarc."+state)
 	case orDefault(d.Spec.DMARC.Policy, "none") == "none":
-		dmarc.State, dmarc.Fix = stateWarn, FixDMARC
-		dmarc.Detail = "The policy only asks for reports, so receivers deliver forgeries. Once the reports show only your servers, quarantine what fails."
+		dmarc.found(stateWarn, "dmarc.none")
+		dmarc.Fix = FixDMARC
 	default:
-		dmarc.Detail = "Receivers know what to do with mail that isn't the domain's."
+		dmarc.found(statePass, "dmarc.pass")
 	}
 
 	sts := DeliverabilityCheck{ID: "mta_sts", Title: "MTA-STS"}
 	switch d.Spec.MTASTS.Mode {
 	case "off":
-		sts.State, sts.Fix, sts.Detail = stateWarn, FixMTASTS, "Other servers may send here without TLS when someone in between strips it. Publish a policy in testing mode first."
+		sts.found(stateWarn, "mta_sts.off")
+		sts.Fix = FixMTASTS
 	case "enforce":
-		sts.State, sts.Detail = statePass, "Other servers must use TLS to send here."
+		sts.found(statePass, "mta_sts.enforce")
 	default:
-		sts.State, sts.Detail = statePass, "The policy is in testing mode: servers report TLS problems but still send. Enforce it once the TLS reports are clean."
+		sts.found(statePass, "mta_sts.testing")
 	}
 
 	tlsrpt := DeliverabilityCheck{ID: "tls_reports", Title: "TLS reports"}
 	if d.Spec.TLSReports == "off" {
-		tlsrpt.State, tlsrpt.Fix, tlsrpt.Detail = stateWarn, FixTLSReports, "Nobody tells you when servers fail to reach this one over TLS. Ask for reports."
+		tlsrpt.found(stateWarn, "tls_reports.off")
+		tlsrpt.Fix = FixTLSReports
 	} else {
-		tlsrpt.State, tlsrpt.Detail = statePass, "Servers report the TLS problems they have sending here, which the reports page shows."
+		tlsrpt.found(statePass, "tls_reports.on")
 	}
 
 	host := DeliverabilityCheck{ID: "hostname", Title: "Mail hostname"}
 	if !strings.Contains(hostname, ".") || strings.HasSuffix(hostname, ".local") || strings.HasSuffix(hostname, ".localhost") || strings.HasSuffix(hostname, ".internal") {
-		host.State = stateFail
-		host.Detail = fmt.Sprintf("The server greets others as %s, which isn't a name on the internet. Set the mail hostname in the mail server's settings.", hostname)
+		host.found(stateFail, "hostname.invalid", "hostname", hostname)
 	} else {
-		host.State, host.Detail = m.hostnameCheck(ctx, rd, hostname, ask)
+		m.hostnameCheck(ctx, rd, &host, hostname, ask)
 	}
 
 	ip := m.outboundAddress(ctx, rd, d)
 	if ip.IsValid() {
 		out.Address = ip.String()
 	}
-	ptr := DeliverabilityCheck{ID: "reverse_dns", Title: "Reverse DNS", State: stateUnknown, Detail: "The address mail leaves from isn't known."}
-	lists := DeliverabilityCheck{ID: "blocklists", Title: "Blocklists", State: stateUnknown, Detail: "The address mail leaves from isn't known."}
-	if ip.IsValid() {
+	ptr := DeliverabilityCheck{ID: "reverse_dns", Title: "Reverse DNS"}
+	lists := DeliverabilityCheck{ID: "blocklists", Title: "Blocklists"}
+	if !ip.IsValid() {
+		ptr.found(stateUnknown, "reverse_dns.no_address")
+		lists.found(stateUnknown, "blocklists.no_address")
+	} else {
 		res := ask([]capabilities.DNSRecord{{Name: reverseName(ip, "in-addr.arpa"), Type: capabilities.DNSPTR, Value: hostname + "."}})
 		if ip.Is6() {
 			res = ask([]capabilities.DNSRecord{{Name: reverseName(ip, "ip6.arpa"), Type: capabilities.DNSPTR, Value: hostname + "."}})
 		}
 		switch {
 		case len(res) == 0:
-			ptr.Detail = "The reverse DNS of " + ip.String() + " couldn't be checked."
+			ptr.found(stateUnknown, "reverse_dns.unknown", "address", ip)
 		case res[0].Found:
-			ptr.State, ptr.Detail = statePass, ip.String()+" is "+hostname+" both ways."
+			ptr.found(statePass, "reverse_dns.pass", "address", ip, "hostname", hostname)
 		case len(res[0].Answers) > 0:
-			ptr.State = stateFail
-			ptr.Detail = fmt.Sprintf("%s's reverse DNS says %s, not %s. Ask whoever gave you the address to set it to %s.", ip, strings.Join(res[0].Answers, ", "), hostname, hostname)
+			ptr.found(stateFail, "reverse_dns.mismatch", "address", ip, "answers", strings.Join(res[0].Answers, ", "), "hostname", hostname)
 		default:
-			ptr.State = stateFail
-			ptr.Detail = fmt.Sprintf("%s has no reverse DNS, and many receivers refuse mail from such addresses. Ask whoever gave you the address to set it to %s.", ip, hostname)
+			ptr.found(stateFail, "reverse_dns.missing", "address", ip, "hostname", hostname)
 		}
 		if ip.Is4() {
 			var queries []capabilities.DNSRecord
@@ -289,30 +369,29 @@ func (m *Module) deliverability(ctx context.Context, rd store.Reader, d *store.O
 			}
 			switch {
 			case len(res) == 0:
-				lists.Detail = "The blocklists couldn't be asked."
+				lists.found(stateUnknown, "blocklists.unknown")
 			case len(listed) > 0:
-				lists.State = stateFail
-				lists.Detail = fmt.Sprintf("%s is listed by %s. Find out why from each list's site, fix it, and ask to be removed.", ip, strings.Join(listed, ", "))
+				lists.found(stateFail, "blocklists.listed", "address", ip, "lists", strings.Join(listed, ", "))
 			default:
-				lists.State, lists.Detail = statePass, ip.String()+" isn't on the blocklists most receivers consult."
+				lists.found(statePass, "blocklists.pass", "address", ip)
 			}
 		} else {
-			lists.Detail = "Blocklists are checked for IPv4 addresses."
+			lists.found(stateUnknown, "blocklists.ipv6")
 		}
 	}
 
-	port := DeliverabilityCheck{ID: "port25", Title: "Outgoing port 25", State: stateUnknown, Detail: "Port 25 couldn't be checked."}
+	port := DeliverabilityCheck{ID: "port25", Title: "Outgoing port 25"}
+	port.found(stateUnknown, "port25.unknown")
 	srv, _ := serverOf(ctx, rd)
 	relayed := d.Spec.Relay.Host != "" || srv != nil && srv.Spec.Relay.Host != ""
 	if relayed {
-		port.State, port.Detail = statePass, "Mail goes out through a relay, so port 25 doesn't matter."
+		port.found(statePass, "port25.relay")
 	} else if svc != nil && svc.Agent != nil {
 		if p, err := ProbeSMTP.Call(ctx, svc.Agent, ProbeInput{Host: probeHost}, agent.CallOptions{}); err == nil {
 			if p.Reachable {
-				port.State, port.Detail = statePass, "The server reaches other mail servers on port 25."
+				port.found(statePass, "port25.pass")
 			} else {
-				port.State = stateFail
-				port.Detail = "The server can't reach other mail servers on port 25, which many providers block. Ask yours to open it, or send through a relay."
+				port.found(stateFail, "port25.blocked")
 			}
 		}
 	}
@@ -320,11 +399,11 @@ func (m *Module) deliverability(ctx context.Context, rd store.Reader, d *store.O
 	cert := DeliverabilityCheck{ID: "certificate", Title: "Certificate"}
 	switch {
 	case srv != nil && srv.Status.Certificate.Trusted:
-		cert.State, cert.Detail = statePass, "Mail clients and servers see a trusted certificate for "+hostname+"."
+		cert.found(statePass, "certificate.trusted", "hostname", hostname)
 	case srv != nil && srv.Status.Certificate.Error != "":
-		cert.State, cert.Detail = stateWarn, "The server uses its own certificate, since a trusted one couldn't be had: "+srv.Status.Certificate.Error
+		cert.found(stateWarn, "certificate.error", "error", srv.Status.Certificate.Error)
 	default:
-		cert.State, cert.Detail = stateWarn, "The server uses its own certificate until a trusted one for "+hostname+" comes; mail clients warn about it."
+		cert.found(stateWarn, "certificate.pending", "hostname", hostname)
 	}
 
 	align := m.alignmentCheck(ctx, d.Spec.Name)
@@ -348,10 +427,11 @@ func (m *Module) deliverability(ctx context.Context, rd store.Reader, d *store.O
 
 // hostnameCheck says whether the mail hostname, which the domains' MX
 // records name, leads to this server.
-func (m *Module) hostnameCheck(ctx context.Context, rd store.Reader, hostname string, ask func([]capabilities.DNSRecord) []capabilities.DNSRecordCheck) (string, string) {
+func (m *Module) hostnameCheck(ctx context.Context, rd store.Reader, c *DeliverabilityCheck, hostname string, ask func([]capabilities.DNSRecord) []capabilities.DNSRecordCheck) {
 	ours := m.serverAddresses(ctx, rd)
 	if len(ours) == 0 {
-		return stateUnknown, "The server greets others as " + hostname + "; whether the name leads here couldn't be checked without the server's addresses."
+		c.found(stateUnknown, "hostname.no_addresses", "hostname", hostname)
+		return
 	}
 	var want netip.Addr
 	for _, a := range ours {
@@ -370,16 +450,19 @@ func (m *Module) hostnameCheck(ctx context.Context, rd store.Reader, hostname st
 	res := ask([]capabilities.DNSRecord{{Name: hostname, Type: typ, Value: want.String()}})
 	switch {
 	case len(res) == 0:
-		return stateUnknown, "The server greets others as " + hostname + "; whether the name leads here couldn't be checked."
+		c.found(stateUnknown, "hostname.unknown", "hostname", hostname)
+		return
 	case len(res[0].Answers) == 0:
-		return stateFail, fmt.Sprintf("%s has no address, so mail sent to the domains' MX can't arrive. Give it the server's address, %s.", hostname, want)
+		c.found(stateFail, "hostname.no_address", "hostname", hostname, "address", want)
+		return
 	}
 	for _, answer := range res[0].Answers {
 		if a, err := netip.ParseAddr(answer); err == nil && slices.Contains(ours, a) {
-			return statePass, fmt.Sprintf("The server greets others as %s, which leads to %s.", hostname, a)
+			c.found(statePass, "hostname.pass", "hostname", hostname, "address", a)
+			return
 		}
 	}
-	return stateFail, fmt.Sprintf("%s leads to %s, not to this server. Point it at %s.", hostname, strings.Join(res[0].Answers, ", "), want)
+	c.found(stateFail, "hostname.elsewhere", "hostname", hostname, "answers", strings.Join(res[0].Answers, ", "), "address", want)
 }
 
 // serverAddresses are every address of the server's, as the world
@@ -413,8 +496,8 @@ const alignmentWindow = 30 * 24 * time.Hour
 // of the mail bearing the domain passed neither DKIM nor SPF aligned with
 // it, and where that mail came from.
 func (m *Module) alignmentCheck(ctx context.Context, domain string) DeliverabilityCheck {
-	c := DeliverabilityCheck{ID: "alignment", Title: "DMARC alignment", State: stateUnknown,
-		Detail: "No DMARC reports came in the last 30 days. Receivers send them daily once the domain's DMARC record asks for them."}
+	c := DeliverabilityCheck{ID: "alignment", Title: "DMARC alignment"}
+	c.found(stateUnknown, "alignment.no_reports")
 	kept := m.reportStore()
 	if kept == nil {
 		return c
@@ -438,8 +521,7 @@ func (m *Module) alignmentCheck(ctx context.Context, domain string) Deliverabili
 		return c
 	}
 	if failed == 0 {
-		c.State = statePass
-		c.Detail = fmt.Sprintf("Receivers reported %d messages in the last 30 days, and every one passed DKIM or SPF aligned with %s.", total, domain)
+		c.found(statePass, "alignment.pass", "total", total, "domain", domain)
 		return c
 	}
 	sources := sortedNames(bySource)
@@ -447,15 +529,15 @@ func (m *Module) alignmentCheck(ctx context.Context, domain string) Deliverabili
 	if len(sources) > 3 {
 		sources = sources[:3]
 	}
-	c.State = stateWarn
+	state := stateWarn
 	if failed*10 >= total {
-		c.State = stateFail
+		state = stateFail
 	}
-	c.Detail = fmt.Sprintf("%d of the %d messages receivers reported in the last 30 days passed neither DKIM nor SPF aligned with %s", failed, total, domain)
-	if len(sources) > 0 {
-		c.Detail += ", most of them from " + strings.Join(sources, ", ")
+	if len(sources) == 0 {
+		c.found(state, "alignment.failed", "failed", failed, "total", total, "domain", domain)
+	} else {
+		c.found(state, "alignment.failed_from", "failed", failed, "total", total, "domain", domain, "sources", strings.Join(sources, ", "))
 	}
-	c.Detail += ". If those are services that send for you, add them to the SPF record or have them sign with DKIM; otherwise someone is sending as you, which a stricter DMARC policy stops."
 	return c
 }
 

@@ -2,6 +2,10 @@ package mail
 
 import (
 	"context"
+	"encoding/json"
+	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -19,10 +23,17 @@ func (e *mailEnv) check(t *testing.T, id string) DeliverabilityCheck {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var found *DeliverabilityCheck
 	for _, c := range e.mod.deliverability(context.Background(), e.Store, d).Checks {
-		if c.ID == id {
-			return c
+		if _, known := checkDetails[c.Code]; !known || !strings.HasPrefix(c.Code, c.ID+".") || c.Detail == "" {
+			t.Errorf("the %s check found %q: %q", c.ID, c.Code, c.Detail)
 		}
+		if c.ID == id {
+			found = &c
+		}
+	}
+	if found != nil {
+		return *found
 	}
 	t.Fatalf("the checklist has no %s check", id)
 	return DeliverabilityCheck{}
@@ -233,5 +244,53 @@ func TestLearnFromTheQuarantine(t *testing.T) {
 	}}})
 	if err == nil && again.State == changeset.StateApplied {
 		t.Error("learning from a message that isn't held went through")
+	}
+}
+
+// TestCheckDetailsHaveUIWords holds the UI's catalog to the checklist:
+// every code a check finds has its words there, the same in English, and
+// the catalog words no code the checks don't find.
+func TestCheckDetailsHaveUIWords(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "ui", "src", "modules", "mail", "screens", "messages", "en.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var catalog map[string]string
+	if err := json.Unmarshal(raw, &catalog); err != nil {
+		t.Fatal(err)
+	}
+	for code, english := range checkDetails {
+		if got, ok := catalog["mail.check.detail."+code]; !ok {
+			t.Errorf("the UI's catalog doesn't word %s", code)
+		} else if got != english {
+			t.Errorf("the UI words %s as %q, the API as %q", code, got, english)
+		}
+	}
+	for id := range catalog {
+		if code, ok := strings.CutPrefix(id, "mail.check.detail."); ok {
+			if _, known := checkDetails[code]; !known {
+				t.Errorf("the UI's catalog words %s, which no check finds", code)
+			}
+		}
+	}
+}
+
+func TestCheckDetailsCountAndName(t *testing.T) {
+	var c DeliverabilityCheck
+	c.found(stateFail, "records.missing", "count", 1)
+	if c.Detail != "1 of the records isn't there yet. Make them where the domain's DNS is hosted, as listed." || c.Params["count"] != "1" {
+		t.Errorf("one record: %q %v", c.Detail, c.Params)
+	}
+	c.found(stateFail, "records.missing", "count", 3)
+	if !strings.HasPrefix(c.Detail, "3 of the records aren't there yet.") {
+		t.Errorf("three records: %q", c.Detail)
+	}
+	c.found(statePass, "reverse_dns.pass", "address", netip.MustParseAddr("203.0.113.10"), "hostname", "mail.example.com")
+	if c.Detail != "203.0.113.10 is mail.example.com both ways." || c.Params["address"] != "203.0.113.10" || c.State != statePass {
+		t.Errorf("reverse DNS: %+v", c)
+	}
+	c.found(statePass, "dkim.pass")
+	if c.Params != nil || c.Code != "dkim.pass" {
+		t.Errorf("a detail without values keeps the last one's: %+v", c)
 	}
 }
