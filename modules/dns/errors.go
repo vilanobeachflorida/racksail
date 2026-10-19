@@ -1,0 +1,30 @@
+package dns
+
+import (
+	"net/http"
+
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+)
+
+// Errors the DNS module answers with. Each has a message of the same
+// English text in ui/src/modules/dns/messages/en.json, as error.<code>.
+var (
+	ErrZoneTaken         = i18n.Define("dns.zone_taken", http.StatusConflict, "{value} is already a zone on this server.")
+	ErrZoneMissing       = i18n.Define("dns.zone_missing", http.StatusUnprocessableEntity, "The zone {zone} doesn't exist or is being deleted.")
+	ErrZoneScope         = i18n.Define("dns.zone_scope", http.StatusUnprocessableEntity, "A record belongs to whoever its zone {zone} belongs to.")
+	ErrRecordInvalid     = i18n.Define("dns.record_invalid", http.StatusUnprocessableEntity, "{message}")
+	ErrConnectionMissing = i18n.Define("dns.connection_missing", http.StatusUnprocessableEntity, "The connection {connection} doesn't exist, or belongs to someone else.")
+	ErrProviderMissing   = i18n.Define("dns.provider_missing", http.StatusConflict, "Nothing provides the DNS service {provider}. Install the add-on that does, or choose another connection.")
+	ErrProviderFailed    = i18n.Define("dns.provider_failed", http.StatusBadGateway, "{provider} answered with an error: {reason}.")
+	ErrProviderZone      = i18n.Define("dns.provider_zone", http.StatusConflict, "{provider} doesn't hold the zone {zone} for this connection. Add it there first.")
+	ErrNotPrimary        = i18n.Define("dns.not_primary", http.StatusConflict, "{zone} is served by an outside DNS service, which does that itself.")
+	ErrUnsigned          = i18n.Define("dns.unsigned", http.StatusConflict, "{zone} isn't signed. Turn DNSSEC on for it first.")
+	ErrBadZoneFile       = i18n.Define("dns.bad_zone_file", http.StatusUnprocessableEntity, "The zone file can't be read: {reason}.")
+	ErrTransferFailed    = i18n.Define("dns.transfer_failed", http.StatusBadGateway, "{server} didn't hand over {zone}: {reason}.")
+	ErrLookupFailed      = i18n.Define("dns.lookup_failed", http.StatusBadGateway, "Looking up {name} failed: {reason}.")
+	ErrNotServed         = i18n.Define("dns.not_served", http.StatusNotFound, "No zone on this server serves {name}.")
+	ErrBadBlock          = i18n.Define("dns.bad_block", http.StatusUnprocessableEntity, "{block} can't have a reverse zone: {reason}.")
+	ErrNothingToImport   = i18n.Define("dns.nothing_to_import", http.StatusUnprocessableEntity, "There are no records to import.")
+	ErrClusterPlacement  = i18n.Define("dns.cluster_placement", http.StatusUnprocessableEntity, "A cluster secondary is placed on the server of the cluster that serves the zones, not on this one.")
+	ErrChallengeZone     = i18n.Define("dns.challenge_zone", http.StatusNotFound, "No zone on this server serves {name}, so its certificate's challenge can't be published here.")
+)

@@ -1,0 +1,833 @@
+package dns
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/secrets"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// Everything a plan needs is read from the store, or from the state a
+// change set leaves, through a store.Reader, so plans stay pure.
+
+// Defaults of zones that don't set their own, and of the server when its
+// DNS settings don't either.
+const (
+	defaultTTL       = 3600
+	defaultRefresh   = 3600
+	defaultRetry     = 600
+	defaultExpire    = 1209600
+	defaultMinimum   = 3600
+	defaultAlgorithm = "ecdsap256sha256"
+	defaultZSKDays   = 90
+)
+
+// listAll reads every resource a query matches, page by page.
+func listAll(ctx context.Context, rd store.Reader, q store.Query) ([]*store.Resource, error) {
+	q.Limit = store.MaxLimit
+	var out []*store.Resource
+	for {
+		page, err := rd.List(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, page.Items...)
+		if page.Next == "" {
+			return out, nil
+		}
+		q.Cursor = page.Next
+	}
+}
+
+func listTyped[S, T any](ctx context.Context, rd store.Reader, kind *store.KindOf[S, T], q store.Query) ([]*store.Object[S, T], error) {
+	q.Kind = kind.Name()
+	res, err := listAll(ctx, rd, q)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*store.Object[S, T], 0, len(res))
+	for _, r := range res {
+		obj, err := kind.Decode(r)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, obj)
+	}
+	return out, nil
+}
+
+// zoneRecords lists a zone's records, leaving out those being deleted.
+func zoneRecords(ctx context.Context, rd store.Reader, zone store.ID) ([]*store.Object[RecordSpec, RecordStatus], error) {
+	return listTyped(ctx, rd, Record, store.Query{Index: map[string]string{"zone": string(zone)}})
+}
+
+// allZones lists every zone, leaving out those being deleted.
+func allZones(ctx context.Context, rd store.Reader) ([]*store.Object[ZoneSpec, ZoneStatus], error) {
+	return listTyped(ctx, rd, Zone, store.Query{})
+}
+
+// zoneByName finds a zone by its name.
+func zoneByName(ctx context.Context, rd store.Reader, name string) (*store.Object[ZoneSpec, ZoneStatus], error) {
+	zones, _, err := Zone.List(ctx, rd, store.Query{Index: map[string]string{"name": name}, Limit: 1})
+	if err != nil || len(zones) == 0 {
+		return nil, err
+	}
+	return zones[0], nil
+}
+
+// servingZone returns the longest zone that is name or one of its parents.
+func servingZone(ctx context.Context, rd store.Reader, name string) (*store.Object[ZoneSpec, ZoneStatus], error) {
+	for n := name; strings.Contains(n, "."); n = parentZone(n) {
+		z, err := zoneByName(ctx, rd, n)
+		if err != nil {
+			return nil, err
+		}
+		if z != nil {
+			return z, nil
+		}
+	}
+	return nil, nil
+}
+
+// settingsOf returns the server's DNS settings; the zero value when none
+// were saved, which means every default.
+func settingsOf(ctx context.Context, rd store.Reader) (SettingsSpec, error) {
+	scope := store.ServerScope()
+	list, _, err := Settings.List(ctx, rd, store.Query{Scope: &scope, Limit: 1})
+	if err != nil || len(list) == 0 {
+		return SettingsSpec{}, err
+	}
+	return list[0].Spec, nil
+}
+
+func (s SettingsSpec) ttl() uint32 {
+	if s.TTL > 0 {
+		return s.TTL
+	}
+	return defaultTTL
+}
+
+// templateValues fill a template's placeholders.
+type templateValues struct {
+	IPv4, IPv6, Zone, Hostname string
+}
+
+var placeholders = []string{"{ipv4}", "{ipv6}", "{zone}", "{hostname}"}
+
+// expandTemplate fills a value's placeholders.
+func expandTemplate(value string, v templateValues) string {
+	return strings.NewReplacer("{ipv4}", v.IPv4, "{ipv6}", v.IPv6, "{zone}", v.Zone, "{hostname}", v.Hostname).Replace(value)
+}
+
+// lacks reports whether a value has a placeholder with nothing to fill it.
+func lacks(value string, v templateValues) bool {
+	have := map[string]string{"{ipv4}": v.IPv4, "{ipv6}": v.IPv6, "{zone}": v.Zone, "{hostname}": v.Hostname}
+	for _, p := range placeholders {
+		if strings.Contains(value, p) && have[p] == "" {
+			return true
+		}
+	}
+	return false
+}
+
+// DefaultTemplate is what new zones get when the settings don't say
+// otherwise: the zone's addresses, and www pointing at them.
+var DefaultTemplate = []TemplateRecord{
+	{Name: Apex, Type: TypeA, Value: "{ipv4}"},
+	{Name: Apex, Type: TypeAAAA, Value: "{ipv6}"},
+	{Name: "www", Type: TypeCNAME, Value: "{zone}"},
+}
+
+// environment is what plans know of the server beyond the store.
+type environment struct {
+	settings SettingsSpec
+	// hostname is the server's fully qualified name.
+	hostname string
+	// addresses are the server's, as the network module keeps them.
+	addresses []capabilities.NetworkAddress
+}
+
+// baseDomain is the domain of the server's own name, which its default
+// name servers are named in: example.com for server.example.com.
+func (e environment) baseDomain() string {
+	labels := strings.Split(e.hostname, ".")
+	switch {
+	case len(labels) >= 3:
+		return strings.Join(labels[1:], ".")
+	case len(labels) == 2:
+		return e.hostname
+	}
+	return ""
+}
+
+// nameserverAddresses are the addresses name servers get unless they're
+// given their own: those for name servers, or the shared ones.
+func (e environment) nameserverAddresses() []string {
+	for _, role := range []capabilities.AddressRole{capabilities.AddressNameserver, capabilities.AddressShared} {
+		var out []string
+		for _, a := range e.addresses {
+			if a.Role == role {
+				out = append(out, a.Reached().String())
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	return nil
+}
+
+// listen are where Knot DNS answers: the settings', or every address of
+// the server; nil when neither says.
+func (e environment) listen() []string {
+	if len(e.settings.Listen) > 0 {
+		return slices.Clone(e.settings.Listen)
+	}
+	var out []string
+	for _, a := range e.addresses {
+		if ip := a.IP.String(); a.IP.IsValid() && !slices.Contains(out, ip) {
+			out = append(out, ip)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// resolverRuns says whether the local resolver runs: it takes port 53 on
+// the loopback addresses, so Knot DNS has to answer on the server's
+// addresses alone, which have to be known.
+func (e environment) resolverRuns() bool {
+	return !e.settings.Resolver.Disabled && len(e.listen()) > 0
+}
+
+// templateFor returns the placeholder values for a zone.
+func (e environment) templateFor(zone string, addrs []capabilities.NetworkAddress) templateValues {
+	v := templateValues{Zone: zone, Hostname: e.hostname}
+	for _, a := range addrs {
+		ip := a.Reached()
+		switch {
+		case ip.Is4() && v.IPv4 == "":
+			v.IPv4 = ip.String()
+		case ip.Is6() && v.IPv6 == "":
+			v.IPv6 = ip.String()
+		}
+	}
+	return v
+}
+
+// environment reads what plans know of the server.
+func (m *Module) environment(ctx context.Context, rd store.Reader, facts system.MachineFacts) (environment, error) {
+	settings, err := settingsOf(ctx, rd)
+	if err != nil {
+		return environment{}, err
+	}
+	env := environment{settings: settings, hostname: cleanName(facts.FQDN)}
+	if env.hostname == "" {
+		env.hostname = cleanName(facts.Hostname)
+	}
+	if addrs, err := capabilities.Addresses.Get(m.capabilities()); err == nil {
+		list, err := addrs.Addresses(ctx, rd, capabilities.AddressFilter{})
+		if err != nil {
+			return environment{}, err
+		}
+		env.addresses = list
+	}
+	return env, nil
+}
+
+// nsSet is the name servers a zone names, with the addresses they have.
+type nsSet struct {
+	hosts   []NameserverHost
+	contact string
+}
+
+func (s nsSet) names() []string {
+	out := make([]string, len(s.hosts))
+	for i, h := range s.hosts {
+		out[i] = h.Name
+	}
+	return out
+}
+
+// nameserverSet reads the set of name servers at a scope, if one was saved.
+func nameserverSet(ctx context.Context, rd store.Reader, scope store.Scope) (*NameserversSpec, error) {
+	list, _, err := Nameservers.List(ctx, rd, store.Query{Scope: &scope, Limit: 1})
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	return &list[0].Spec, nil
+}
+
+// resellerOf returns the reseller an account belongs to, if any.
+func resellerOf(ctx context.Context, rd store.Reader, scope store.Scope) store.ID {
+	if scope.Level != store.ScopeAccount {
+		if scope.Level == store.ScopeReseller {
+			return scope.ID
+		}
+		return ""
+	}
+	a, err := account.Kind.Get(ctx, rd, scope.ID)
+	if err != nil {
+		return ""
+	}
+	return a.Spec.Reseller
+}
+
+// nameserversFor works out the name servers a zone names: its own, its
+// reseller's vanity ones, the server's, or names in the server's domain,
+// each with its addresses.
+func nameserversFor(ctx context.Context, rd store.Reader, scope store.Scope, own []string, zone string, env environment) (nsSet, error) {
+	var base *NameserversSpec
+	if r := resellerOf(ctx, rd, scope); r != "" {
+		set, err := nameserverSet(ctx, rd, store.ResellerScope(r))
+		if err != nil {
+			return nsSet{}, err
+		}
+		base = set
+	}
+	server, err := nameserverSet(ctx, rd, store.ServerScope())
+	if err != nil {
+		return nsSet{}, err
+	}
+	if base == nil {
+		base = server
+	}
+	var set nsSet
+	if base != nil {
+		set.hosts, set.contact = slices.Clone(base.Hosts), base.Contact
+	} else {
+		domain := env.baseDomain()
+		if domain == "" {
+			domain = zone
+		}
+		set.hosts = []NameserverHost{{Name: "ns1." + domain}, {Name: "ns2." + domain}}
+	}
+	defaults := env.nameserverAddresses()
+	known := map[string][]string{}
+	for _, list := range []*NameserversSpec{base, server} {
+		if list == nil {
+			continue
+		}
+		for _, h := range list.Hosts {
+			if _, ok := known[h.Name]; !ok {
+				known[h.Name] = h.Addresses
+			}
+		}
+	}
+	for i, h := range set.hosts {
+		if len(h.Addresses) == 0 {
+			set.hosts[i].Addresses = defaults
+		}
+	}
+	if len(own) > 0 {
+		set.hosts = nil
+		for _, name := range own {
+			addrs, ok := known[name]
+			if ok && len(addrs) == 0 {
+				addrs = defaults
+			}
+			set.hosts = append(set.hosts, NameserverHost{Name: name, Addresses: addrs})
+		}
+	}
+	return set, nil
+}
+
+// contactFor is the SOA contact of a zone.
+func contactFor(spec ZoneSpec, ns nsSet, env environment) string {
+	switch {
+	case spec.Contact != "":
+		return spec.Contact
+	case ns.contact != "":
+		return ns.contact
+	case env.settings.Contact != "":
+		return env.settings.Contact
+	case env.baseDomain() != "":
+		return "hostmaster@" + env.baseDomain()
+	}
+	return "hostmaster@" + spec.Name
+}
+
+// secondariesOf lists the secondaries that copy a zone.
+func secondariesOf(ctx context.Context, rd store.Reader, zone store.ID) ([]*store.Object[SecondarySpec, SecondaryStatus], error) {
+	all, err := listTyped(ctx, rd, Secondary, store.Query{})
+	if err != nil {
+		return nil, err
+	}
+	var out []*store.Object[SecondarySpec, SecondaryStatus]
+	for _, s := range all {
+		if len(s.Spec.Zones) == 0 || slices.Contains(s.Spec.Zones, zone) {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+// built is a zone's file with what the status reports of it.
+type built struct {
+	file        ZoneFile
+	nameservers []string
+	glue        []GlueHost
+	records     int
+	patch       *hooks.PatchResult
+}
+
+// buildZone works out a primary zone's file from the store.
+func (m *Module) buildZone(ctx context.Context, rd store.Reader, z *store.Object[ZoneSpec, ZoneStatus], env environment) (*built, error) {
+	spec := z.Spec
+	ns, err := nameserversFor(ctx, rd, z.Scope, spec.Nameservers, spec.Name, env)
+	if err != nil {
+		return nil, err
+	}
+	names := ns.names()
+	secs, err := secondariesOf(ctx, rd, z.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, list := range [][]string{spec.Transfers.Nameservers} {
+		names = appendNew(names, list...)
+	}
+	for _, s := range secs {
+		names = appendNew(names, s.Spec.Nameservers...)
+	}
+	ttl := spec.TTL
+	if ttl == 0 {
+		ttl = env.settings.ttl()
+	}
+	soa := SOA{
+		Primary: names[0], Contact: contactFor(spec, ns, env),
+		Refresh: or(spec.SOA.Refresh, defaultRefresh), Retry: or(spec.SOA.Retry, defaultRetry),
+		Expire: or(spec.SOA.Expire, defaultExpire), Minimum: or(spec.SOA.Minimum, defaultMinimum),
+	}
+	records, err := zoneRecords(ctx, rd, z.ID)
+	if err != nil {
+		return nil, err
+	}
+	b := &built{file: ZoneFile{Name: spec.Name, TTL: ttl, SOA: soa, Nameservers: names}, nameservers: names, records: len(records)}
+	addressed := map[string]bool{}
+	for _, r := range records {
+		value, err := NormalizeValue(r.Spec.Type, r.Spec.Value)
+		if err != nil || r.Scope != z.Scope {
+			continue
+		}
+		b.file.Records = append(b.file.Records, FileRecord{Name: r.Spec.Name, Type: r.Spec.Type, TTL: r.Spec.TTL, Value: value, Addresses: r.Status.Addresses})
+		if r.Spec.Type == TypeA || r.Spec.Type == TypeAAAA {
+			addressed[r.Spec.Name] = true
+		}
+	}
+	// Name servers inside the zone get their addresses here, and need host
+	// records at the registrar.
+	for _, h := range ns.hosts {
+		rel, ok := relativeName(h.Name, spec.Name)
+		if !ok || len(h.Addresses) == 0 {
+			continue
+		}
+		b.glue = append(b.glue, GlueHost(h))
+		if addressed[rel] {
+			continue
+		}
+		for _, a := range h.Addresses {
+			b.file.Records = append(b.file.Records, addressRecord(rel, a, "name server "+h.Name))
+		}
+		addressed[rel] = true
+	}
+	if err := m.delegate(ctx, rd, z, b, env); err != nil {
+		return nil, err
+	}
+	if err := m.patchZone(ctx, b); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+func addressRecord(name, addr, comment string) FileRecord {
+	t := TypeA
+	if strings.Contains(addr, ":") {
+		t = TypeAAAA
+	}
+	return FileRecord{Name: name, Type: t, Value: addr, Comment: comment}
+}
+
+// delegate adds the NS, DS and glue records of zones this server serves
+// below a zone, unless the zone has NS records of its own there.
+func (m *Module) delegate(ctx context.Context, rd store.Reader, parent *store.Object[ZoneSpec, ZoneStatus], b *built, env environment) error {
+	zones, err := allZones(ctx, rd)
+	if err != nil {
+		return err
+	}
+	hosted := map[string]bool{}
+	for _, z := range zones {
+		hosted[z.Spec.Name] = true
+	}
+	for _, child := range zones {
+		name := child.Spec.Name
+		if name == parent.Spec.Name || !inZone(name, parent.Spec.Name) || child.Spec.mode() != ModePrimary {
+			continue
+		}
+		// Only the nearest zone above delegates.
+		between := false
+		for p := parentZone(name); p != parent.Spec.Name && p != ""; p = parentZone(p) {
+			between = between || hosted[p]
+		}
+		rel, _ := relativeName(name, parent.Spec.Name)
+		if between || slices.ContainsFunc(b.file.Records, func(r FileRecord) bool { return r.Name == rel && r.Type == TypeNS }) {
+			continue
+		}
+		ns, err := nameserversFor(ctx, rd, child.Scope, child.Spec.Nameservers, name, env)
+		if err != nil {
+			return err
+		}
+		for _, h := range ns.hosts {
+			b.file.Records = append(b.file.Records, FileRecord{Name: rel, Type: TypeNS, Value: h.Name, Comment: "delegation to " + name + ", served here"})
+			if glueRel, ok := relativeName(h.Name, parent.Spec.Name); ok && inZone(h.Name, name) {
+				for _, a := range h.Addresses {
+					b.file.Records = append(b.file.Records, addressRecord(glueRel, a, "glue of "+h.Name))
+				}
+			}
+		}
+		if s := child.Status.DNSSEC; s != nil && s.Signed {
+			for _, ds := range s.DS {
+				b.file.Records = append(b.file.Records, FileRecord{Name: rel, Type: TypeDS, Value: ds})
+			}
+		}
+	}
+	return nil
+}
+
+// zoneDoc is the document system.knot.zone hooks patch.
+type zoneDoc struct {
+	TTL     uint32       `json:"ttl"`
+	Records []FileRecord `json:"records"`
+}
+
+// patchZone offers a zone's records to the system.knot.zone hooks, which
+// may add, change or remove records before the zone is signed.
+func (m *Module) patchZone(ctx context.Context, b *built) error {
+	runner := m.hooks()
+	if runner == nil || len(runner.Registry.For(pointZone, hooks.System)) == 0 {
+		return nil
+	}
+	doc, err := toMap(zoneDoc{TTL: b.file.TTL, Records: b.file.Records})
+	if err != nil {
+		return err
+	}
+	doc["zone"] = b.file.Name
+	pr, err := runner.PatchConfig(ctx, "knot", "zone", doc)
+	if err != nil {
+		return err
+	}
+	var patched zoneDoc
+	if err := fromMap(pr.Config, &patched); err != nil {
+		return err
+	}
+	b.file.TTL, b.file.Records, b.patch = patched.TTL, patched.Records, pr
+	return nil
+}
+
+// checkZoneDoc is system.knot.zone's own check: every record a hook leaves
+// is valid, and the zone's records pass the linter's errors.
+func checkZoneDoc(ctx context.Context, doc map[string]any) error {
+	var z zoneDoc
+	if err := fromMap(doc, &z); err != nil {
+		return err
+	}
+	name, _ := doc["zone"].(string)
+	var list []LintRecord
+	for i, r := range z.Records {
+		if r.Type == TypeALIAS {
+			continue
+		}
+		list = append(list, LintRecord{Key: fmt.Sprint(i), Name: r.Name, Type: r.Type, TTL: r.TTL, Value: r.Value})
+	}
+	for _, f := range Lint(LintZone{Name: name}, list) {
+		if f.Severity == SeverityError && f.Code != "duplicate" {
+			return errors.New(f.Message)
+		}
+	}
+	return nil
+}
+
+func toMap(v any) (map[string]any, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	return out, json.Unmarshal(raw, &out)
+}
+
+func fromMap(m map[string]any, v any) error {
+	raw, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, v)
+}
+
+func appendNew(list []string, items ...string) []string {
+	for _, it := range items {
+		if !slices.Contains(list, it) {
+			list = append(list, it)
+		}
+	}
+	return list
+}
+
+func or(v, def uint32) uint32 {
+	if v == 0 {
+		return def
+	}
+	return v
+}
+
+// keyFor resolves a transfer key's secret.
+func keyFor(ctx context.Context, sr secrets.Reader, ref string) (string, error) {
+	if sr == nil {
+		return "", errors.New("the transfer key can't be read here")
+	}
+	v, err := sr.Get(ctx, secrets.Ref(ref))
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(v)), nil
+}
+
+// knotConfig works out Knot DNS's configuration on a server: the primary
+// zones placed there, the secondaries that copy them, and the catalog a
+// cluster secondary placed there reads.
+func (m *Module) knotConfig(ctx context.Context, rd store.Reader, sr secrets.Reader, server store.ID, env environment) (KnotConfig, error) {
+	var c KnotConfig
+	listen := env.listen()
+	if len(listen) == 0 {
+		c.Listen = []string{"0.0.0.0@53", "::@53"}
+	} else {
+		for _, l := range listen {
+			c.Listen = append(c.Listen, l+"@53")
+		}
+	}
+	if env.resolverRuns() {
+		c.Listen = append(c.Listen, KnotLocal)
+	}
+	zones, err := allZones(ctx, rd)
+	if err != nil {
+		return c, err
+	}
+	secondaries, err := listTyped(ctx, rd, Secondary, store.Query{})
+	if err != nil {
+		return c, err
+	}
+	addKey := func(id, algorithm, ref string) (string, error) {
+		if ref == "" {
+			return "", nil
+		}
+		secret, err := keyFor(ctx, sr, ref)
+		if err != nil {
+			return "", err
+		}
+		if algorithm == "" {
+			algorithm = "hmac-sha256"
+		}
+		if !slices.ContainsFunc(c.Keys, func(k KnotKey) bool { return k.ID == id }) {
+			c.Keys = append(c.Keys, KnotKey{ID: id, Algorithm: algorithm, Secret: secret})
+		}
+		return id, nil
+	}
+	// What each outgoing secondary needs: a remote per address to notify
+	// and an ACL that lets it transfer.
+	type outgoing struct {
+		notify []string
+		acl    string
+	}
+	out := map[store.ID]outgoing{}
+	var cluster []store.ID
+	for _, s := range secondaries {
+		// A cluster secondary placed here copies from elsewhere, below.
+		if s.Spec.Type == SecondaryCluster && s.Server == server {
+			continue
+		}
+		key, err := addKey(knotID("secondary", string(s.ID)), s.Spec.Algorithm, s.Spec.TSIGKey)
+		if err != nil {
+			return c, fmt.Errorf("the transfer key of %s: %w", s.Spec.Title, err)
+		}
+		var o outgoing
+		for i, a := range plainAddresses(s.Spec.Addresses) {
+			id := fmt.Sprintf("%s-%d", knotID("secondary", string(s.ID)), i+1)
+			c.Remotes = append(c.Remotes, KnotRemote{ID: id, Addresses: []string{withPort(a)}, Key: key})
+			o.notify = append(o.notify, id)
+		}
+		o.acl = knotID("secondary", string(s.ID))
+		c.ACLs = append(c.ACLs, KnotACL{ID: o.acl, Addresses: s.Spec.Addresses, Key: key, Actions: []string{"transfer"}})
+		out[s.ID] = o
+		if s.Spec.Type == SecondaryCluster {
+			cluster = append(cluster, s.ID)
+		}
+	}
+	policies := map[string]bool{}
+	for _, z := range zones {
+		if z.Server != server || z.Spec.mode() != ModePrimary {
+			continue
+		}
+		kz := KnotZone{Domain: z.Spec.Name, File: zoneFilePath(z.Spec.Name)}
+		if d := z.Spec.DNSSEC; !d.Disabled {
+			alg := d.Algorithm
+			if alg == "" {
+				alg = env.settings.Algorithm
+			}
+			if alg == "" {
+				alg = defaultAlgorithm
+			}
+			zsk := d.ZSKLifetimeDays
+			if zsk == 0 {
+				zsk = defaultZSKDays
+			}
+			id := policyID(alg, d.NSEC3, d.KSKLifetimeDays, zsk)
+			if !policies[id] {
+				policies[id] = true
+				c.Policies = append(c.Policies, KnotPolicy{
+					ID: id, Algorithm: alg, NSEC3: d.NSEC3, KSKLifetime: lifetime(d.KSKLifetimeDays), ZSKLifetime: lifetime(zsk), Submission: "racksail",
+				})
+			}
+			kz.Policy = id
+		}
+		if t := z.Spec.Transfers; len(t.Addresses) > 0 {
+			key, err := addKey(knotID("zone", z.Spec.Name), t.Algorithm, z.Spec.TSIGKey)
+			if err != nil {
+				return c, fmt.Errorf("the transfer key of %s: %w", z.Spec.Name, err)
+			}
+			acl := knotID("zone", z.Spec.Name)
+			c.ACLs = append(c.ACLs, KnotACL{ID: acl, Addresses: t.Addresses, Key: key, Actions: []string{"transfer"}})
+			kz.ACLs = append(kz.ACLs, acl)
+			for i, a := range plainAddresses(t.Addresses) {
+				id := fmt.Sprintf("%s-%d", acl, i+1)
+				c.Remotes = append(c.Remotes, KnotRemote{ID: id, Addresses: []string{withPort(a)}, Key: key})
+				kz.Notify = append(kz.Notify, id)
+			}
+		}
+		for _, s := range secondaries {
+			o, ok := out[s.ID]
+			if !ok || (len(s.Spec.Zones) > 0 && !slices.Contains(s.Spec.Zones, z.ID)) {
+				continue
+			}
+			kz.Notify = append(kz.Notify, o.notify...)
+			kz.ACLs = append(kz.ACLs, o.acl)
+		}
+		if len(cluster) > 0 {
+			kz.CatalogRole, kz.CatalogZone = "member", CatalogZone
+		}
+		c.Zones = append(c.Zones, kz)
+	}
+	if len(cluster) > 0 && len(c.Zones) > 0 {
+		catalog := KnotZone{Domain: CatalogZone, CatalogRole: "generate"}
+		for _, id := range cluster {
+			catalog.Notify = append(catalog.Notify, out[id].notify...)
+			catalog.ACLs = append(catalog.ACLs, out[id].acl)
+		}
+		c.Zones = append(c.Zones, catalog)
+	}
+	// A cluster secondary placed on this server reads the catalog of the
+	// server it copies from.
+	for _, s := range secondaries {
+		if s.Server != server || server == "" || s.Spec.Type != SecondaryCluster {
+			continue
+		}
+		key, err := addKey(knotID("primary", string(s.ID)), s.Spec.Algorithm, s.Spec.TSIGKey)
+		if err != nil {
+			return c, err
+		}
+		primaries := s.Spec.Primaries
+		if len(primaries) == 0 {
+			primaries = env.nameserverAddresses()
+		}
+		remote, acl := knotID("primary", string(s.ID)), knotID("from-primary", string(s.ID))
+		var addrs []string
+		for _, a := range primaries {
+			addrs = append(addrs, withPort(a))
+		}
+		c.Remotes = append(c.Remotes, KnotRemote{ID: remote, Addresses: addrs, Key: key})
+		c.ACLs = append(c.ACLs, KnotACL{ID: acl, Addresses: primaries, Key: key, Actions: []string{"notify"}})
+		c.Templates = append(c.Templates, KnotTemplate{ID: knotID("member", string(s.ID)), Masters: []string{remote}, ACLs: []string{acl}})
+		c.Zones = append(c.Zones, KnotZone{
+			Domain: CatalogZone, Masters: []string{remote}, ACLs: []string{acl},
+			CatalogRole: "interpret", CatalogTemplate: knotID("member", string(s.ID)),
+		})
+		break
+	}
+	if len(c.Policies) > 0 {
+		parent := KnotRemote{ID: "racksail-parent", Addresses: []string{"127.0.0.1@53"}}
+		if !env.resolverRuns() {
+			parent.Addresses = []string{"9.9.9.9@53", "149.112.112.112@53"}
+		}
+		c.Remotes = append(c.Remotes, parent)
+		c.Submission = &KnotSubmission{ID: "racksail", Parents: []string{parent.ID}, CheckInterval: "1h"}
+	}
+	return m.patchKnotConfig(ctx, c)
+}
+
+// patchKnotConfig offers the configuration to the system.knot.config
+// hooks; what they return is read back into its typed form, so they can
+// only change settings it has.
+func (m *Module) patchKnotConfig(ctx context.Context, c KnotConfig) (KnotConfig, error) {
+	runner := m.hooks()
+	if runner == nil || len(runner.Registry.For(pointConfig, hooks.System)) == 0 {
+		return c, nil
+	}
+	doc, err := toMap(c)
+	if err != nil {
+		return c, err
+	}
+	pr, err := runner.PatchConfig(ctx, "knot", "config", doc)
+	if err != nil {
+		return c, err
+	}
+	var patched KnotConfig
+	if err := strictFromMap(pr.Config, &patched); err != nil {
+		return c, err
+	}
+	return patched, nil
+}
+
+// checkKnotDoc is system.knot.config's own check: the patched document
+// reads back into the configuration's typed form and validates.
+func checkKnotDoc(ctx context.Context, doc map[string]any) error {
+	var c KnotConfig
+	if err := strictFromMap(doc, &c); err != nil {
+		return err
+	}
+	return c.Validate()
+}
+
+func strictFromMap(m map[string]any, v any) error {
+	raw, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.DisallowUnknownFields()
+	return dec.Decode(v)
+}
+
+// resolverConfig works out the local resolver's configuration.
+func resolverConfig(ctx context.Context, rd store.Reader, server store.ID, env environment) (ResolverConfig, error) {
+	zones, err := allZones(ctx, rd)
+	if err != nil {
+		return ResolverConfig{}, err
+	}
+	var c ResolverConfig
+	for _, z := range zones {
+		if z.Server == server && z.Spec.mode() == ModePrimary {
+			c.Stubs = append(c.Stubs, z.Spec.Name)
+		}
+	}
+	sort.Strings(c.Stubs)
+	c.Forwarders = slices.Clone(env.settings.Resolver.Forwarders)
+	return c, nil
+}

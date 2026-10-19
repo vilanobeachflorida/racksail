@@ -1,0 +1,240 @@
+package dns
+
+import (
+	"context"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+)
+
+// installed is a simulated server with Knot DNS and Unbound installed and
+// running, and an agent to call.
+func installed(t *testing.T) (*sim.Machine, *agent.Local) {
+	t.Helper()
+	m := sim.New(sim.Options{})
+	ctx := context.Background()
+	if err := m.Backend().Packages.Install(ctx, system.PackageRequest{Name: "knot"}, system.PackageRequest{Name: "unbound"}); err != nil {
+		t.Fatal(err)
+	}
+	return m, agent.NewLocal(m.Backend(), slog.New(slog.DiscardHandler))
+}
+
+func simpleConfig(zones ...string) KnotConfig {
+	c := KnotConfig{Listen: []string{"203.0.113.10@53"}}
+	for _, z := range zones {
+		c.Zones = append(c.Zones, KnotZone{Domain: z, File: zoneFilePath(z)})
+	}
+	return c
+}
+
+func TestServerConfigIsCheckedAndPutBack(t *testing.T) {
+	ctx := context.Background()
+	bare := agent.NewLocal(sim.New(sim.Options{}).Backend(), slog.New(slog.DiscardHandler))
+	// Before Knot DNS is installed, a preview says what would change and
+	// nothing else happens.
+	res, err := ApplyServerConfig.Call(ctx, bare, ServerConfigInput{Config: simpleConfig("example.com")}, agent.CallOptions{Check: true})
+	if err != nil || !res.Changed {
+		t.Fatalf("a preview before the install: %+v %v", res, err)
+	}
+	if _, err := ApplyServerConfig.Call(ctx, bare, ServerConfigInput{Config: simpleConfig("example.com")}, agent.CallOptions{}); !ErrKnotMissing.Is(err) {
+		t.Errorf("configuring Knot DNS before it is installed: %v", err)
+	}
+	if res, err := ApplyServerConfig.Call(ctx, bare, ServerConfigInput{Config: simpleConfig(), Optional: true}, agent.CallOptions{}); err != nil || res.Changed {
+		t.Errorf("an optional configuration without Knot DNS: %+v %v", res, err)
+	}
+
+	m, a := installed(t)
+	if res, err := ApplyServerConfig.Call(ctx, a, ServerConfigInput{Config: simpleConfig("example.com")}, agent.CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("the first configuration: %+v %v", res, err)
+	}
+	if res, err := ApplyServerConfig.Call(ctx, a, ServerConfigInput{Config: simpleConfig("example.com")}, agent.CallOptions{}); err != nil || res.Changed {
+		t.Fatalf("the same configuration again: %+v %v", res, err)
+	}
+	before, _ := m.Backend().Files.ReadFile(ctx, KnotConfigFile, 0)
+	// knotc refuses the next one: the file stays as it was.
+	m.SetProgram(knotcPath, func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+		if len(cmd.Args) == 3 && cmd.Args[2] == "conf-check" {
+			return system.Output{ExitCode: 1, Stderr: []byte("error: config, item 'zone' (invalid value)")}, nil
+		}
+		return simKnotc(ctx, m, cmd)
+	})
+	_, err = ApplyServerConfig.Call(ctx, a, ServerConfigInput{Config: simpleConfig("example.com", "example.org")}, agent.CallOptions{})
+	if !ErrConfigRefused.Is(err) || !strings.Contains(err.Error(), "invalid value") {
+		t.Fatalf("a refused configuration: %v", err)
+	}
+	after, _ := m.Backend().Files.ReadFile(ctx, KnotConfigFile, 0)
+	if string(after) != string(before) {
+		t.Error("a refused configuration replaced the one before")
+	}
+	entries, _ := m.Backend().Files.ReadDir(ctx, knotDir)
+	for _, e := range entries {
+		if strings.HasPrefix(e.Path, knotDir+"/.knot.conf") {
+			t.Errorf("%s was left behind", e.Path)
+		}
+	}
+	// Invalid input never reaches the agent's programs.
+	if _, err := ApplyServerConfig.Call(ctx, a, ServerConfigInput{Config: KnotConfig{Listen: []string{"x"}}}, agent.CallOptions{}); err == nil {
+		t.Error("an invalid configuration was taken")
+	}
+}
+
+func TestZoneFilesAreCheckedFirst(t *testing.T) {
+	ctx := context.Background()
+	m, a := installed(t)
+	zone := smallZone()
+	if _, err := PublishZone.Call(ctx, a, PublishZoneInput{Zone: "example.com", Content: string(zone)}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := PublishZone.Call(ctx, a, PublishZoneInput{Zone: "example.com", Content: string(zone)}, agent.CallOptions{}); err != nil || res.Changed {
+		t.Fatalf("publishing the same file again: %+v %v", res, err)
+	}
+	_, err := PublishZone.Call(ctx, a, PublishZoneInput{Zone: "example.com", Content: "@ 3600 IN A 203.0.113.10\n"}, agent.CallOptions{})
+	if !ErrZoneRefused.Is(err) {
+		t.Fatalf("a file without its SOA record: %v", err)
+	}
+	if got, _ := m.Backend().Files.ReadFile(ctx, zoneFilePath("example.com"), 0); string(got) != string(zone) {
+		t.Error("a refused file replaced the one before")
+	}
+	if res, err := RemoveZone.Call(ctx, a, ZoneInput{Zone: "example.com"}, agent.CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("removing the zone: %+v %v", res, err)
+	}
+	if res, err := RemoveZone.Call(ctx, a, ZoneInput{Zone: "example.com"}, agent.CallOptions{}); err != nil || res.Changed {
+		t.Errorf("removing it again: %+v %v", res, err)
+	}
+}
+
+// smallZone is a small zone file.
+func smallZone() []byte {
+	return ZoneFile{
+		Name: "example.com", TTL: 3600, Nameservers: []string{"ns1.example.net"},
+		SOA:     SOA{Primary: "ns1.example.net", Contact: "hostmaster@example.net", Refresh: 3600, Retry: 600, Expire: 1209600, Minimum: 3600},
+		Records: []FileRecord{{Name: Apex, Type: TypeA, Value: "203.0.113.10"}},
+	}.Render()
+}
+
+func TestTheServersResolverIsPutBack(t *testing.T) {
+	ctx := context.Background()
+	m, a := installed(t)
+	files := m.Backend().Files
+	stub := "/run/systemd/resolve/stub-resolv.conf"
+	if err := files.WriteFile(ctx, ResolvConf, nil, 0o644, sysRoot); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Remove(ctx, ResolvConf); err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{"/run/systemd", "/run/systemd/resolve"} {
+		_ = files.Mkdir(ctx, dir, 0o755, sysRoot)
+	}
+	if err := files.WriteFile(ctx, stub, []byte("nameserver 127.0.0.53\nsearch lan\n"), 0o644, sysRoot); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Symlink(ctx, "../run/systemd/resolve/stub-resolv.conf", ResolvConf); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := UseLocalResolver.Call(ctx, a, LocalResolverInput{Enable: true}, agent.CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("pointing the server at the local resolver: %+v %v", res, err)
+	}
+	got, err := files.ReadFile(ctx, ResolvConf, 0)
+	if err != nil || !ours(got) || !strings.Contains(string(got), "search lan") || strings.Contains(string(got), "127.0.0.53") {
+		t.Fatalf("resolv.conf: %s %v", got, err)
+	}
+	if res, err := UseLocalResolver.Call(ctx, a, LocalResolverInput{Enable: true}, agent.CallOptions{}); err != nil || res.Changed {
+		t.Errorf("doing it again: %+v %v", res, err)
+	}
+	if res, err := UseLocalResolver.Call(ctx, a, LocalResolverInput{Enable: false}, agent.CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("putting it back: %+v %v", res, err)
+	}
+	info, err := files.Stat(ctx, ResolvConf)
+	if err != nil || !info.IsSymlink() || info.Target != "../run/systemd/resolve/stub-resolv.conf" {
+		t.Errorf("the link wasn't put back: %+v %v", info, err)
+	}
+	if _, err := files.Stat(ctx, ResolvConfSaved); err == nil {
+		t.Error("the saved settings stay")
+	}
+
+	// With the resolver stopped, the server isn't pointed at it.
+	if err := m.Backend().Units.Stop(ctx, unboundUnit); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := UseLocalResolver.Call(ctx, a, LocalResolverInput{Enable: true}, agent.CallOptions{}); err != nil || res.Changed {
+		t.Errorf("pointing the server at a stopped resolver: %+v %v", res, err)
+	}
+}
+
+func TestServicesStartAndStopWhenThere(t *testing.T) {
+	ctx := context.Background()
+	bare := agent.NewLocal(sim.New(sim.Options{}).Backend(), slog.New(slog.DiscardHandler))
+	in := StopServicesInput{Units: []string{knotUnit, unboundUnit}}
+	for _, op := range []*agent.Op[StopServicesInput, agent.Result]{StopServices, StartServices} {
+		if res, err := op.Call(ctx, bare, in, agent.CallOptions{}); err != nil || res.Changed {
+			t.Errorf("%s without the software: %+v %v", op.Name(), res, err)
+		}
+	}
+	m, a := installed(t)
+	if res, err := StopServices.Call(ctx, a, in, agent.CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("stopping: %+v %v", res, err)
+	}
+	if st, _ := m.Backend().Units.Status(ctx, knotUnit); st.Active() || st.UnitFileState == "enabled" {
+		t.Errorf("knot is %+v", st)
+	}
+	if _, err := ZoneControl.Call(ctx, a, ZoneControlInput{Zone: "example.com", Action: ControlSign}, agent.CallOptions{}); !ErrKnotStopped.Is(err) {
+		t.Errorf("signing with Knot DNS stopped: %v", err)
+	}
+	if res, err := StartServices.Call(ctx, a, in, agent.CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("starting: %+v %v", res, err)
+	}
+	if _, err := StopServices.Call(ctx, a, StopServicesInput{Units: []string{"ssh.service"}}, agent.CallOptions{}); err == nil {
+		t.Error("another service was stopped")
+	}
+}
+
+func TestOperationInputsAreChecked(t *testing.T) {
+	for name, in := range map[string]agent.Input{
+		"a zone with a slash":       ZoneInput{Zone: "../etc"},
+		"a challenge elsewhere":     ChallengeInput{Zone: "example.com", Name: "www", Value: "abc"},
+		"a challenge with a quote":  ChallengeInput{Zone: "example.com", Name: "_acme-challenge", Value: `a" "b`},
+		"a backup outside the root": BackupInput{Zone: "example.com", Dir: "/etc"},
+		"a backup that climbs":      BackupInput{Zone: "example.com", Dir: "/var/lib/racksail/../../etc"},
+		"a backup at the root":      BackupInput{Zone: "example.com", Dir: "/var/lib/racksail"},
+		"an unknown control":        ZoneControlInput{Zone: "example.com", Action: "purge"},
+		"a zone file with a NUL":    PublishZoneInput{Zone: "example.com", Content: "a\x00b"},
+		"a resolver's bad stub":     ResolverConfigInput{Config: ResolverConfig{Stubs: []string{"x"}}},
+	} {
+		if err := in.Validate(); err == nil {
+			t.Errorf("%s was taken", name)
+		}
+	}
+	if err := (BackupInput{Zone: "example.com", Dir: "/srv/racksail/backups/run1"}).Validate(); err != nil {
+		t.Error(err)
+	}
+}
+
+func timeAt(sec int64) time.Time { return time.Unix(sec, 0) }
+
+func TestKeyListsAndStats(t *testing.T) {
+	keys := parseKeyList("ab12 ksk=yes zsk=no tag=40001 algorithm=13 size=256 public-only=no pre-active=0 publish=1000 ready=0 active=1000 retire-active=0 retire=0 post-active=0 revoke=0 remove=0\n"+
+		"cd34 ksk=yes zsk=no tag=40002 algorithm=13 size=256 publish=2000 ready=2000 active=0 retire=0 remove=0\n"+
+		"ef56 ksk=no zsk=yes tag=40003 algorithm=13 size=256 publish=1000 active=1000 retire=1500 remove=0\n"+
+		"0000 ksk=no zsk=yes tag=40004 algorithm=13 size=256 publish=1000 active=1000 retire=1500 remove=1600\n", timeAt(3000))
+	var got []string
+	for _, k := range keys {
+		got = append(got, k.State)
+	}
+	if strings.Join(got, ",") != "active,ready,retiring" {
+		t.Errorf("states: %v", got)
+	}
+	ds := parseDS("example.com. DS 40001 13 2 2a3f4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f70819\nnonsense\n")
+	if len(ds) != 1 || ds[0] != "40001 13 2 2A3F4C5D6E7F8091A2B3C4D5E6F708192A3B4C5D6E7F8091A2B3C4D5E6F70819" {
+		t.Errorf("DS: %v", ds)
+	}
+	stats := parseStats("server.zone-count = 2\nmod-stats.request-protocol[udp4] = 10\nnot a counter\n")
+	if stats["server.zone-count"] != 2 || stats["mod-stats.request-protocol[udp4]"] != 10 || len(stats) != 2 {
+		t.Errorf("stats: %v", stats)
+	}
+}

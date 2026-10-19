@@ -291,6 +291,26 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"getNotificationPreferences": {open: true},
 		"setNotificationPreferences": {open: true, body: map[string]any{"email": false}},
 		"sendTestNotification":       {open: true},
+
+		// DNS: what reads or changes a zone is for who may read or change
+		// it; imports and reverse zones are for who may create zones where
+		// they go.
+		"lintDnsZone":         {path: map[string]string{"id": string(store.NewID("zone"))}, body: map[string]any{}},
+		"checkDnsPropagation": {path: map[string]string{"id": string(store.NewID("zone"))}, query: url.Values{"type": {"A"}}},
+		"checkDnsDelegation":  {path: map[string]string{"id": string(store.NewID("zone"))}},
+		"exportDnsZone":       {path: map[string]string{"id": string(store.NewID("zone"))}},
+		"listDnsZoneChanges":  {path: map[string]string{"id": string(store.NewID("zone"))}},
+		"previewDnsImport": {body: map[string]any{
+			"scope": map[string]any{"level": "account", "id": account.ID}, "name": "example.com", "source": "file", "file": "@ 3600 IN A 192.0.2.1",
+		}},
+		"importDnsZone": {body: map[string]any{
+			"scope": map[string]any{"level": "account", "id": account.ID}, "name": "example.com",
+			"records": []map[string]any{{"name": "@", "type": "A", "value": "192.0.2.1"}},
+		}},
+		"importDnsRecords": {path: map[string]string{"id": string(store.NewID("zone"))}, body: map[string]any{
+			"records": []map[string]any{{"name": "@", "type": "A", "value": "192.0.2.1"}},
+		}},
+		"createDnsReverseZone": {body: map[string]any{"scope": map[string]any{"level": "account", "id": account.ID}, "block": "203.0.113.0/24"}},
 	}
 
 	do := func(who, method, path string, body any) *http.Response {

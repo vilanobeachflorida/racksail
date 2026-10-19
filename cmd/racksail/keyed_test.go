@@ -48,6 +48,9 @@ var keyless = map[string]string{
 	"resetUser":        secretOnce,
 
 	"testRule": noChange,
+
+	"lintDnsZone":      noChange,
+	"previewDnsImport": noChange,
 }
 
 // Every call that changes something takes dryRun, which checks it without

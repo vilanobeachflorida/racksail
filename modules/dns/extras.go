@@ -1,0 +1,257 @@
+package dns
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/inbox"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// The module's events, beyond those every kind has.
+var (
+	EventKeysChanged = events.Type{
+		Name: "dns.zone.keys_changed", Severity: events.SeverityNotice, Data: KeysEvent{},
+		Description: "A zone's DNSSEC keys changed: a key was added, started signing or retired, so the DS records its parent needs may have too.",
+	}
+	EventDSRequested = events.Type{
+		Name: "dns.zone.ds_requested", Severity: events.SeverityWarning, Data: KeysEvent{},
+		Description: "A new key-signing key of a zone waits until the parent zone has its DS record, which the domain's registrar publishes.",
+	}
+	EventImported = events.Type{
+		Name: "dns.zone.imported", Severity: events.SeverityInfo, Data: ImportEvent{},
+		Description: "Records were imported into a zone from a zone file, a zone transfer, a scan of its public records or an outside DNS service.",
+	}
+	EventFlattened = events.Type{
+		Name: "dns.record.flattened", Severity: events.SeverityInfo, Data: FlattenEvent{},
+		Description: "The target of an ALIAS record has other addresses now, which the zone serves in its place.",
+	}
+	EventChallengePublished = events.Type{
+		Name: "dns.zone.challenge_published", Severity: events.SeverityInfo, Data: ChallengeEvent{},
+		Description: "A DNS-01 challenge record was published in a zone, so a certificate authority can check a certificate's name.",
+	}
+	EventChallengeRemoved = events.Type{
+		Name: "dns.zone.challenge_removed", Severity: events.SeverityInfo, Data: ChallengeEvent{},
+		Description: "A DNS-01 challenge record was taken away again once the certificate authority checked it.",
+	}
+)
+
+// KeysEvent is the data of the key events.
+type KeysEvent struct {
+	Zone      string   `json:"zone" doc:"The zone's name"`
+	DS        []string `json:"ds,omitempty" doc:"The DS records of its active key-signing keys"`
+	WaitingDS []string `json:"waitingDs,omitempty" doc:"The DS records of the keys that wait for them at the parent"`
+}
+
+// ImportEvent is the data of dns.zone.imported.
+type ImportEvent struct {
+	Zone    string   `json:"zone" doc:"The zone's name"`
+	Source  string   `json:"source" doc:"Where the records came from: file, transfer, scan or connection"`
+	Records int      `json:"records" doc:"How many records were imported"`
+	Change  store.ID `json:"changeSet,omitempty" doc:"The change set that imported them"`
+}
+
+// FlattenEvent is the data of dns.record.flattened.
+type FlattenEvent struct {
+	Name      string   `json:"name" doc:"The ALIAS record's fully qualified name"`
+	Target    string   `json:"target" doc:"The name it points at"`
+	Addresses []string `json:"addresses" doc:"The addresses the zone serves for it now"`
+}
+
+// ChallengeEvent is the data of the challenge events.
+type ChallengeEvent struct {
+	Name string `json:"name" doc:"The challenge record's fully qualified name"`
+}
+
+// Events implements modules.EventProvider.
+func (m *Module) Events() []events.Type {
+	return []events.Type{EventKeysChanged, EventDSRequested, EventImported, EventFlattened, EventChallengePublished, EventChallengeRemoved}
+}
+
+func marshal(v any) (json.RawMessage, error) { return json.Marshal(v) }
+
+// Backups implements modules.BackupProvider. A zone's records are
+// settings, which the store keeps; its data is its DNSSEC keys, which a
+// dump writes and a restore loads back, so a restored zone keeps the DS
+// record its parent has.
+func (m *Module) Backups() []modules.Backup {
+	signed := func(r *store.Resource) (*store.Object[ZoneSpec, ZoneStatus], bool, error) {
+		z, err := Zone.Decode(r)
+		if err != nil {
+			return nil, false, err
+		}
+		return z, z.Spec.mode() == ModePrimary && !z.Spec.DNSSEC.Disabled, nil
+	}
+	return []modules.Backup{{
+		Kind:  Zone.Name(),
+		Paths: func(ctx context.Context, r *store.Resource) ([]string, error) { return nil, nil },
+		Dump: func(ctx context.Context, r *store.Resource, dir string) ([]agent.Step, error) {
+			z, ok, err := signed(r)
+			if err != nil || !ok {
+				return nil, err
+			}
+			return []agent.Step{BackupZone.Step(BackupInput{Zone: z.Spec.Name, Dir: dir})}, nil
+		},
+		Restore: func(ctx context.Context, r *store.Resource, dir string) ([]agent.Step, error) {
+			z, ok, err := signed(r)
+			if err != nil || !ok {
+				return nil, err
+			}
+			return []agent.Step{RestoreZone.Step(BackupInput{Zone: z.Spec.Name, Dir: dir})}, nil
+		},
+	}}
+}
+
+// HealthChecks implements modules.HealthProvider: Knot DNS runs while the
+// server serves zones, and the local resolver while it should.
+func (m *Module) HealthChecks() []modules.HealthCheck {
+	unit := func(name, label string, needed func(ctx context.Context, svc *modules.Services) (bool, error)) modules.HealthCheck {
+		return modules.HealthCheck{Name: label, Check: func(ctx context.Context, svc *modules.Services) error {
+			if ok, err := needed(ctx, svc); err != nil || !ok {
+				return err
+			}
+			st, err := agent.UnitStatus.Call(ctx, svc.Agent, agent.UnitStatusInput{Name: name}, agent.CallOptions{})
+			if err != nil {
+				return err
+			}
+			if !st.Active() {
+				return errors.New(name + " is " + st.ActiveState + ", not active")
+			}
+			return nil
+		}}
+	}
+	serving := func(ctx context.Context, svc *modules.Services) (bool, error) {
+		return m.serving(ctx, svc.Store, "")
+	}
+	resolver := func(ctx context.Context, svc *modules.Services) (bool, error) {
+		ok, err := serving(ctx, svc)
+		if err != nil || !ok {
+			return false, err
+		}
+		settings, err := settingsOf(ctx, svc.Store)
+		return !settings.Resolver.Disabled, err
+	}
+	return []modules.HealthCheck{unit(knotUnit, "knot", serving), unit(unboundUnit, "resolver", resolver)}
+}
+
+// Hints implements modules.HintProvider.
+func (m *Module) Hints() []modules.Hint {
+	return []modules.Hint{
+		{Kind: Zone.Name(), Description: "A domain's DNS. Create one for a domain this server should answer for; it gets default records and is signed with DNSSEC. Its status lists the name servers and DS records to give the registrar.",
+			Examples: []string{"Host DNS for example.com here", "Which name servers do I give my registrar for example.com?", "Show the DS record of example.com"}},
+		{Kind: Zone.Name(), Action: "roll_ksk", Description: "Starts a key-signing key rollover; the new key waits until the registrar publishes its DS record, then confirm_ds carries on.",
+			Examples: []string{"Roll over the signing key of example.com"}},
+		{Kind: Zone.Name(), Action: "confirm_ds", Description: "Use once the registrar shows the new DS record of a zone whose key-signing key waits for it.",
+			Examples: []string{"The registrar has the new DS record of example.com now"}},
+		{Kind: Record.Name(), Description: "A record in a zone. Names are relative to the zone (@ for the zone itself), values are written as in a zone file without the final dot. Use ALIAS, not CNAME, at the zone's own name.",
+			Examples: []string{"Point www.example.com at 203.0.113.10", "Add Google Workspace's MX records to example.com", "Add a TXT record to verify example.com"}},
+		{Kind: Secondary.Name(), Description: "A secondary name server that copies the zones, such as a free secondary DNS service, reached with signed zone transfers.",
+			Examples: []string{"Let Hurricane Electric's secondary DNS copy my zones"}},
+		{Kind: Connection.Name(), Description: "A connection to an outside DNS service an add-on provides, which external zones keep their records at.",
+			Examples: []string{"Keep example.com's records at my DNS provider"}},
+	}
+}
+
+// InboxSources implements modules.InboxProvider: zones whose new
+// key-signing key waits for its DS record at the registrar.
+func (m *Module) InboxSources(svc *modules.Services) []inbox.Registration {
+	m.bind(svc)
+	return []inbox.Registration{{
+		Name: "dns", Owner: "dns",
+		Source: inbox.SourceFunc(func(ctx context.Context, q inbox.Query) ([]inbox.Item, error) {
+			return m.inboxItems(ctx, q)
+		}),
+	}}
+}
+
+func (m *Module) inboxItems(ctx context.Context, q inbox.Query) ([]inbox.Item, error) {
+	rd := m.store()
+	if rd == nil {
+		return nil, nil
+	}
+	query := store.Query{}
+	if !q.All {
+		if len(q.Scopes) == 0 {
+			return nil, nil
+		}
+		query.Scopes = q.Scopes
+	}
+	zones, err := listTyped(ctx, rd, Zone, query)
+	if err != nil {
+		return nil, err
+	}
+	var out []inbox.Item
+	for _, z := range zones {
+		s := z.Status.DNSSEC
+		if s == nil || !s.Waiting {
+			continue
+		}
+		sum := sha256.Sum256([]byte(strings.Join(s.WaitingDS, "\n")))
+		meta := z.Meta
+		at := q.Now
+		if s.CheckedAt != nil {
+			at = *s.CheckedAt
+		}
+		out = append(out, inbox.Item{
+			ID: "dns:ds:" + string(z.ID), Category: inbox.CategoryAlert, Severity: events.SeverityWarning,
+			Code: "ds_waiting", Params: map[string]string{"zone": z.Spec.Name, "ds": strings.Join(s.WaitingDS, ", ")},
+			Title:   "Give the new DS record of " + z.Spec.Name + " to its registrar",
+			Message: "A new key-signing key waits until the parent zone has its DS record: " + strings.Join(s.WaitingDS, ", ") + ".",
+			Time:    at, Subject: z.ID, Kind: z.Kind, Scope: z.Scope,
+			Actions: []inbox.Action{{Type: inbox.ActionOpenResource, Title: "Open the zone", Target: string(z.ID)}},
+			Version: hex.EncodeToString(sum[:8]), Access: inbox.Access{Resource: &meta},
+		})
+	}
+	return out, nil
+}
+
+// PlanTransition implements modules.TransitionPlanner. Turning the module
+// off while zones exist stops Knot DNS and the local resolver and points
+// the server back at the resolvers it had, keeping the zones; turning it
+// on again lets the zones' reconcilers start them. Removing it does the
+// same before its software goes.
+func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionRequest) (reconcile.Plan, error) {
+	if req.To == modules.StateOn {
+		serving, err := m.serving(ctx, req.Read, "")
+		if err != nil || !serving {
+			return reconcile.Plan{}, err
+		}
+		settings, err := settingsOf(ctx, req.Read)
+		if err != nil {
+			return reconcile.Plan{}, err
+		}
+		units := []string{knotUnit}
+		if !settings.Resolver.Disabled {
+			units = append(units, unboundUnit)
+		}
+		steps := []agent.Step{StartServices.Titled("Start Knot DNS and the local resolver again", StopServicesInput{Units: units})}
+		if !settings.Resolver.Disabled && !settings.Resolver.KeepSystem {
+			steps = append(steps, UseLocalResolver.Step(LocalResolverInput{Enable: true}))
+		}
+		return reconcile.Plan{Steps: steps}, nil
+	}
+	if req.To != modules.StateOff {
+		return reconcile.Plan{}, nil
+	}
+	steps := []agent.Step{
+		UseLocalResolver.Titled("Put back the server's resolver settings", LocalResolverInput{Enable: false}),
+		StopServices.Titled("Stop Knot DNS and the local resolver", StopServicesInput{Units: []string{unboundUnit, knotUnit}}),
+	}
+	if req.Remove {
+		steps = append(steps, RemoveResolverConfig.Step(agent.Empty{}))
+	}
+	return reconcile.Plan{Steps: steps}, nil
+}
+
+// systemActor is the module acting on its own, as for the edge's
+// challenges.
+var systemActor = auth.Actor{Type: auth.ActorSystem, Name: "dns"}

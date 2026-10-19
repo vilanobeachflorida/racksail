@@ -1,0 +1,627 @@
+package dns
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// The reconcilers are written against the untyped interface, so Apply
+// sees the request as Plan did and can work out what the status reports.
+
+// installSteps install Knot DNS, and Unbound when the resolver runs, the
+// first time the server serves a zone.
+func (m *Module) installSteps(ctx context.Context, rd store.Reader, resolver bool) ([]agent.Step, error) {
+	steps, err := modules.InstallSteps(ctx, rd, m.Manifest(), "knot", modules.Install{})
+	if err != nil {
+		return nil, err
+	}
+	if resolver {
+		more, err := modules.InstallSteps(ctx, rd, m.Manifest(), "unbound", modules.Install{})
+		if err != nil {
+			return nil, err
+		}
+		steps = append(steps, more...)
+	}
+	return steps, nil
+}
+
+// serverPlan is what keeps a server's DNS service in line: the zones' files
+// in publish, Knot DNS's configuration, then what remove takes away, the
+// services and the local resolver. When the server has nothing left to
+// serve, it stops them.
+func (m *Module) serverPlan(ctx context.Context, req reconcile.Request, server store.ID, env environment, publish, remove []agent.Step) (reconcile.Plan, error) {
+	cfg, err := m.knotConfig(ctx, req.Read, req.Secrets, server, env)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	if len(cfg.Zones) == 0 {
+		steps := []agent.Step{ApplyServerConfig.Titled("Configure Knot DNS without the zone", ServerConfigInput{Config: cfg, Optional: true})}
+		steps = append(steps, remove...)
+		steps = append(steps,
+			UseLocalResolver.Titled("Put back the server's resolver settings", LocalResolverInput{Enable: false}),
+			RemoveResolverConfig.Step(agent.Empty{}),
+			StopServices.Titled("Stop Knot DNS and the local resolver", StopServicesInput{Units: []string{unboundUnit, knotUnit}}),
+		)
+		return reconcile.Plan{Steps: steps}, nil
+	}
+	resolver := env.resolverRuns()
+	steps, err := m.installSteps(ctx, req.Read, resolver)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	steps = append(steps, publish...)
+	steps = append(steps, ApplyServerConfig.Step(ServerConfigInput{Config: cfg}))
+	steps = append(steps, remove...)
+	steps = append(steps,
+		agent.EnableUnits.Titled("Start Knot DNS at boot", agent.UnitsInput{Names: []string{knotUnit}}),
+		agent.StartUnit.Titled("Start Knot DNS", agent.UnitInput{Name: knotUnit}),
+	)
+	checks := []reconcile.HealthCheck{{Name: "Knot DNS runs", Type: reconcile.CheckUnit, Target: knotUnit}}
+	if resolver {
+		rc, err := resolverConfig(ctx, req.Read, server, env)
+		if err != nil {
+			return reconcile.Plan{}, err
+		}
+		steps = append(steps,
+			ApplyResolverConfig.Step(ResolverConfigInput{Config: rc}),
+			agent.EnableUnits.Titled("Start the local resolver at boot", agent.UnitsInput{Names: []string{unboundUnit}}),
+			agent.StartUnit.Titled("Start the local resolver", agent.UnitInput{Name: unboundUnit}),
+			UseLocalResolver.Step(LocalResolverInput{Enable: !env.settings.Resolver.KeepSystem}),
+		)
+		checks = append(checks, reconcile.HealthCheck{Name: "The local resolver runs", Type: reconcile.CheckUnit, Target: unboundUnit})
+	} else {
+		steps = append(steps,
+			UseLocalResolver.Titled("Put back the server's resolver settings", LocalResolverInput{Enable: false}),
+			RemoveResolverConfig.Step(agent.Empty{}),
+			StopServices.Titled("Stop the local resolver", StopServicesInput{Units: []string{unboundUnit}}),
+		)
+	}
+	return reconcile.Plan{Steps: steps, Checks: checks}, nil
+}
+
+// publishAll publishes every primary zone placed on a server, as changes
+// that reach them all do.
+func (m *Module) publishAll(ctx context.Context, rd store.Reader, server store.ID, env environment) ([]agent.Step, []system.Effect, error) {
+	zones, err := allZones(ctx, rd)
+	if err != nil {
+		return nil, nil, err
+	}
+	var steps []agent.Step
+	var effects []system.Effect
+	for _, z := range zones {
+		if z.Server != server || z.Spec.mode() != ModePrimary {
+			continue
+		}
+		b, err := m.buildZone(ctx, rd, z, env)
+		if err != nil {
+			return nil, nil, err
+		}
+		steps = append(steps, publishStep(b))
+		if b.patch != nil {
+			effects = append(effects, b.patch.Effects(zoneFilePath(z.Spec.Name))...)
+		}
+	}
+	return steps, effects, nil
+}
+
+func publishStep(b *built) agent.Step {
+	return PublishZone.Titled("Publish "+b.file.Name, PublishZoneInput{Zone: b.file.Name, Content: string(b.file.Render())})
+}
+
+// zoneReconciler keeps a zone served: its file, Knot DNS's configuration
+// and the services, or the records at an outside DNS service.
+type zoneReconciler struct{ m *Module }
+
+func (zoneReconciler) Kind() string { return Zone.Name() }
+
+// Concurrency is one: every zone of a server shares Knot DNS's
+// configuration.
+func (zoneReconciler) Concurrency() int { return 1 }
+
+func (r zoneReconciler) Plan(ctx context.Context, req reconcile.Request) (reconcile.Plan, error) {
+	z, err := Zone.Decode(req.Resource)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	if z.Spec.mode() == ModeExternal {
+		return r.m.externalZonePlan(ctx, req.Read, z)
+	}
+	env, err := r.m.environment(ctx, req.Read, req.Facts)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	if z.Deleted() {
+		return r.m.serverPlan(ctx, req, z.Server, env, nil,
+			[]agent.Step{RemoveZone.Titled("Remove the file of "+z.Spec.Name, ZoneInput{Zone: z.Spec.Name})})
+	}
+	b, err := r.m.buildZone(ctx, req.Read, z, env)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	plan, err := r.m.serverPlan(ctx, req, z.Server, env, []agent.Step{publishStep(b)}, nil)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	if b.patch != nil {
+		plan.Effects = append(plan.Effects, b.patch.Effects(zoneFilePath(z.Spec.Name))...)
+	}
+	return plan, nil
+}
+
+func (r zoneReconciler) Apply(ctx context.Context, req reconcile.Request, plan reconcile.Plan, ex reconcile.Executor) (any, error) {
+	z, err := Zone.Decode(req.Resource)
+	if err != nil {
+		return nil, err
+	}
+	st := z.Status
+	if err := reconcile.ApplySteps(ctx, z.Generation, plan, ex, &st.Status, time.Now()); err != nil || z.Deleted() {
+		return st, err
+	}
+	if z.Spec.mode() == ModeExternal {
+		return r.m.applyExternalZone(ctx, req, z, st)
+	}
+	env, err := r.m.environment(ctx, req.Read, req.Facts)
+	if err != nil {
+		return st, err
+	}
+	b, err := r.m.buildZone(ctx, req.Read, z, env)
+	if err != nil {
+		return st, err
+	}
+	st.Records, st.Nameservers, st.Glue, st.File = b.records, b.nameservers, b.glue, zoneFilePath(z.Spec.Name)
+	before := st.DNSSEC
+	signed, serial, err := r.m.readKeys(ctx, ex, z, before == nil)
+	if err != nil {
+		return st, err
+	}
+	st.DNSSEC = signed
+	if serial > 0 {
+		st.Serial = serial
+	}
+	r.m.keysChanged(ctx, z, before, signed)
+	return st, nil
+}
+
+// readKeys asks Knot DNS for a zone's keys and DS records, and the serial
+// it serves.
+func (m *Module) readKeys(ctx context.Context, ex reconcile.Executor, z *store.Object[ZoneSpec, ZoneStatus], first bool) (*ZoneSigned, uint32, error) {
+	results, err := ex.Run(ctx, []agent.Step{ZoneKeys.Step(ZoneKeysInput{Zone: z.Spec.Name, Wait: first && !z.Spec.DNSSEC.Disabled})})
+	if err != nil {
+		return nil, 0, err
+	}
+	var out ZoneKeysOutput
+	if len(results) == 1 && len(results[0].Output) > 0 {
+		if err := json.Unmarshal(results[0].Output, &out); err != nil {
+			return nil, 0, err
+		}
+	}
+	now := time.Now().UTC()
+	s := &ZoneSigned{Signed: !z.Spec.DNSSEC.Disabled && len(out.Keys) > 0, Keys: out.Keys, DS: out.DS, WaitingDS: out.WaitingDS, CheckedAt: &now}
+	s.Waiting = len(out.WaitingDS) > 0
+	if s.Signed {
+		alg := z.Spec.DNSSEC.Algorithm
+		if alg == "" {
+			alg = defaultAlgorithm
+			if settings, err := settingsOf(ctx, m.store()); err == nil && settings.Algorithm != "" {
+				alg = settings.Algorithm
+			}
+		}
+		s.Algorithm = alg
+	}
+	return s, out.Serial, nil
+}
+
+// keysChanged publishes what changed of a zone's keys.
+func (m *Module) keysChanged(ctx context.Context, z *store.Object[ZoneSpec, ZoneStatus], before, after *ZoneSigned) {
+	if after == nil || !after.Signed {
+		return
+	}
+	data := KeysEvent{Zone: z.Spec.Name, DS: after.DS, WaitingDS: after.WaitingDS}
+	if before == nil || !slices.Equal(before.DS, after.DS) {
+		m.publish(ctx, z.Meta, EventKeysChanged, events.SeverityNotice, "The DNSSEC keys of "+z.Spec.Name+" changed.", data)
+		// A parent zone served here holds the zone's DS records itself.
+		if rd := m.store(); rd != nil {
+			if parent, err := servingZone(ctx, rd, parentZone(z.Spec.Name)); err == nil && parent != nil && parent.Spec.mode() == ModePrimary {
+				m.republish(ctx, parent.ID, "The DS records of "+z.Spec.Name+", which it delegates to, changed.")
+			}
+		}
+	}
+	if after.Waiting && (before == nil || !slices.Equal(before.WaitingDS, after.WaitingDS)) {
+		m.publish(ctx, z.Meta, EventDSRequested, events.SeverityWarning,
+			"A new key-signing key of "+z.Spec.Name+" waits until the parent zone has its DS record; give it to the domain's registrar.", data)
+	}
+}
+
+// PlanAction runs a zone's actions in Knot DNS.
+func (r zoneReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
+	z, err := Zone.Decode(req.Resource)
+	if err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	if req.Action == "sync" {
+		if z.Spec.mode() != ModeExternal {
+			return reconcile.ActionPlan{}, ErrNotPrimary.New("zone", z.Spec.Name)
+		}
+		return reconcile.ActionPlan{Plan: reconcile.Plan{Effects: []system.Effect{syncEffect(z, "")}}}, nil
+	}
+	if z.Spec.mode() != ModePrimary {
+		return reconcile.ActionPlan{}, ErrNotPrimary.New("zone", z.Spec.Name)
+	}
+	control := map[string]string{
+		"sign": ControlSign, "roll_ksk": ControlRollKSK, "roll_zsk": ControlRollZSK, "confirm_ds": ControlKSKSubmitted, "notify": ControlNotify,
+	}[req.Action]
+	if control == "" {
+		return reconcile.ActionPlan{}, fmt.Errorf("dns.zone has no action %q", req.Action)
+	}
+	if z.Spec.DNSSEC.Disabled && control != ControlNotify {
+		return reconcile.ActionPlan{}, ErrUnsigned.New("zone", z.Spec.Name)
+	}
+	return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: []agent.Step{ZoneControl.Step(ZoneControlInput{Zone: z.Spec.Name, Action: control})}}}, nil
+}
+
+// ApplyAction sends an external zone's records again.
+func (r zoneReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
+	if req.Action != "sync" {
+		return nil, nil
+	}
+	z, err := Zone.Decode(req.Resource)
+	if err != nil {
+		return nil, err
+	}
+	return nil, r.m.pushZone(ctx, req.Read, z)
+}
+
+// recordReconciler publishes the file of a record's zone, or sends the
+// record's set to the outside DNS service of an external zone.
+type recordReconciler struct{ m *Module }
+
+func (recordReconciler) Kind() string { return Record.Name() }
+
+// Concurrency is one: records of one zone share its file.
+func (recordReconciler) Concurrency() int { return 1 }
+
+func (r recordReconciler) Plan(ctx context.Context, req reconcile.Request) (reconcile.Plan, error) {
+	rec, err := Record.Decode(req.Resource)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	z, err := Zone.Get(ctx, req.Read, rec.Spec.Zone)
+	switch {
+	case err != nil && !store.ErrNotFound.Is(err):
+		return reconcile.Plan{}, err
+	case err != nil || z.Deleted():
+		// Its zone is going, and takes its file or records with it, or is
+		// still to come, as when an undo brings both back, and publishes
+		// them then.
+		return reconcile.Plan{}, nil
+	case z.Spec.mode() == ModeExternal:
+		return reconcile.Plan{Effects: []system.Effect{syncEffect(z, absoluteName(rec.Spec.Name, z.Spec.Name)+" "+string(rec.Spec.Type))}}, nil
+	}
+	env, err := r.m.environment(ctx, req.Read, req.Facts)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	b, err := r.m.buildZone(ctx, req.Read, z, env)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	plan := reconcile.Plan{Steps: []agent.Step{publishStep(b)}}
+	if b.patch != nil {
+		plan.Effects = b.patch.Effects(zoneFilePath(z.Spec.Name))
+	}
+	return plan, nil
+}
+
+func (r recordReconciler) Apply(ctx context.Context, req reconcile.Request, plan reconcile.Plan, ex reconcile.Executor) (any, error) {
+	rec, err := Record.Decode(req.Resource)
+	if err != nil {
+		return nil, err
+	}
+	st := rec.Status
+	if err := reconcile.ApplySteps(ctx, rec.Generation, plan, ex, &st.Status, time.Now()); err != nil {
+		return st, err
+	}
+	z, err := Zone.Get(ctx, req.Read, rec.Spec.Zone)
+	if err != nil || z.Deleted() {
+		if !rec.Deleted() {
+			st.Message = "The record waits for its zone, which doesn't exist."
+		}
+		return st, nil
+	}
+	st.FQDN = absoluteName(rec.Spec.Name, z.Spec.Name)
+	if z.Spec.mode() == ModeExternal {
+		published, err := r.m.pushRecord(ctx, req.Read, z, rec)
+		if err != nil {
+			return st, failWith(&st.Status, rec.Generation, err)
+		}
+		st.Published = published
+		return st, nil
+	}
+	if rec.Spec.Type == TypeALIAS && !rec.Deleted() {
+		r.m.flatten(ctx, z, rec, &st)
+	}
+	r.m.recount(ctx, req.Read, ex, z)
+	return st, nil
+}
+
+// recount keeps what a zone's status says of its records current once one
+// of them changed: how many there are, and the serial Knot DNS serves.
+func (m *Module) recount(ctx context.Context, rd store.Reader, ex reconcile.Executor, z *store.Object[ZoneSpec, ZoneStatus]) {
+	svc := m.services()
+	if svc == nil || svc.Store == nil {
+		return
+	}
+	recs, err := zoneRecords(ctx, rd, z.ID)
+	if err != nil {
+		return
+	}
+	var serial uint32
+	if z.Spec.mode() == ModePrimary {
+		if results, err := ex.Run(ctx, []agent.Step{ZoneKeys.Step(ZoneKeysInput{Zone: z.Spec.Name})}); err == nil && len(results) == 1 {
+			var out ZoneKeysOutput
+			if json.Unmarshal(results[0].Output, &out) == nil {
+				serial = out.Serial
+			}
+		}
+	}
+	_ = svc.Store.Write(ctx, store.WriteMeta{Actor: "system:dns"}, func(tx store.Tx) error {
+		r, err := tx.Get(ctx, z.ID)
+		if err != nil || r.Deleted() {
+			return err
+		}
+		cur, err := Zone.Decode(r)
+		if err != nil {
+			return err
+		}
+		cur.Status.Records = len(recs)
+		if serial > 0 {
+			cur.Status.Serial = serial
+		}
+		raw, err := json.Marshal(cur.Status)
+		if err != nil {
+			return err
+		}
+		return tx.UpdateStatus(ctx, z.ID, raw)
+	})
+}
+
+// nameserversReconciler publishes the zones that name a set of name
+// servers again, with its names and addresses.
+type nameserversReconciler struct{ m *Module }
+
+func (nameserversReconciler) Kind() string { return Nameservers.Name() }
+
+func (r nameserversReconciler) Plan(ctx context.Context, req reconcile.Request) (reconcile.Plan, error) {
+	env, err := r.m.environment(ctx, req.Read, req.Facts)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	steps, effects, err := r.m.publishAll(ctx, req.Read, req.Resource.Server, env)
+	return reconcile.Plan{Steps: steps, Effects: effects}, err
+}
+
+func (r nameserversReconciler) Apply(ctx context.Context, req reconcile.Request, plan reconcile.Plan, ex reconcile.Executor) (any, error) {
+	obj, err := Nameservers.Decode(req.Resource)
+	if err != nil {
+		return nil, err
+	}
+	st := obj.Status
+	if err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now()); err != nil || obj.Deleted() {
+		return st, err
+	}
+	env, err := r.m.environment(ctx, req.Read, req.Facts)
+	if err != nil {
+		return st, err
+	}
+	st.Hosts = nil
+	defaults := env.nameserverAddresses()
+	for _, h := range obj.Spec.Hosts {
+		addrs := h.Addresses
+		if len(addrs) == 0 {
+			addrs = defaults
+		}
+		st.Hosts = append(st.Hosts, GlueHost{Name: h.Name, Addresses: addrs})
+	}
+	zones, err := allZones(ctx, req.Read)
+	if err != nil {
+		return st, err
+	}
+	st.Zones = 0
+	for _, z := range zones {
+		if z.Spec.mode() != ModePrimary || len(z.Spec.Nameservers) > 0 {
+			continue
+		}
+		switch obj.Scope.Level {
+		case store.ScopeReseller:
+			if resellerOf(ctx, req.Read, z.Scope) == obj.Scope.ID {
+				st.Zones++
+			}
+		default:
+			if r := resellerOf(ctx, req.Read, z.Scope); r == "" {
+				st.Zones++
+			} else if set, _ := nameserverSet(ctx, req.Read, store.ResellerScope(r)); set == nil {
+				st.Zones++
+			}
+		}
+	}
+	return st, nil
+}
+
+// secondaryReconciler configures Knot DNS for a secondary: on this server
+// for an outside one, and on the cluster server a cluster secondary is
+// placed on.
+type secondaryReconciler struct{ m *Module }
+
+func (secondaryReconciler) Kind() string { return Secondary.Name() }
+
+func (secondaryReconciler) Concurrency() int { return 1 }
+
+func (r secondaryReconciler) Plan(ctx context.Context, req reconcile.Request) (reconcile.Plan, error) {
+	env, err := r.m.environment(ctx, req.Read, req.Facts)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	server := req.Resource.Server
+	var publish []agent.Step
+	var effects []system.Effect
+	if server == "" {
+		// Its names join the NS records of the zones it copies.
+		if publish, effects, err = r.m.publishAll(ctx, req.Read, "", env); err != nil {
+			return reconcile.Plan{}, err
+		}
+	}
+	plan, err := r.m.serverPlan(ctx, req, server, env, publish, nil)
+	plan.Effects = append(plan.Effects, effects...)
+	return plan, err
+}
+
+func (r secondaryReconciler) Apply(ctx context.Context, req reconcile.Request, plan reconcile.Plan, ex reconcile.Executor) (any, error) {
+	obj, err := Secondary.Decode(req.Resource)
+	if err != nil {
+		return nil, err
+	}
+	st := obj.Status
+	if err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now()); err != nil {
+		return st, err
+	}
+	zones, err := allZones(ctx, req.Read)
+	if err != nil {
+		return st, err
+	}
+	st.Zones = 0
+	for _, z := range zones {
+		if z.Spec.mode() == ModePrimary && (len(obj.Spec.Zones) == 0 || slices.Contains(obj.Spec.Zones, z.ID)) {
+			st.Zones++
+			// The zones' own server tells the secondary about them.
+			if z.Server != req.Resource.Server {
+				r.m.republish(ctx, z.ID, "Its secondaries changed, which its server tells them about.")
+			}
+		}
+	}
+	return st, nil
+}
+
+// connectionReconciler checks a connection to an outside DNS service.
+type connectionReconciler struct{ m *Module }
+
+func (connectionReconciler) Kind() string { return Connection.Name() }
+
+func (connectionReconciler) Plan(ctx context.Context, req reconcile.Request) (reconcile.Plan, error) {
+	return reconcile.Plan{}, nil
+}
+
+func (r connectionReconciler) Apply(ctx context.Context, req reconcile.Request, plan reconcile.Plan, ex reconcile.Executor) (any, error) {
+	obj, err := Connection.Decode(req.Resource)
+	if err != nil {
+		return nil, err
+	}
+	st := obj.Status
+	if err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now()); err != nil || obj.Deleted() {
+		return st, err
+	}
+	zones, err := r.m.providerZones(ctx, req.Read, obj)
+	if err != nil {
+		return st, failWith(&st.Status, obj.Generation, err)
+	}
+	st.Zones = zones
+	return st, nil
+}
+
+func (connectionReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
+	return reconcile.ActionPlan{}, nil
+}
+
+// ApplyAction checks the connection.
+func (r connectionReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
+	obj, err := Connection.Decode(req.Resource)
+	if err != nil {
+		return nil, err
+	}
+	zones, err := r.m.providerZones(ctx, req.Read, obj)
+	if err != nil {
+		return nil, err
+	}
+	if zones == nil {
+		zones = []string{}
+	}
+	return CheckOutput{Zones: zones}, nil
+}
+
+// settingsReconciler applies the server's DNS settings to every zone and
+// to the local resolver.
+type settingsReconciler struct{ m *Module }
+
+func (settingsReconciler) Kind() string { return Settings.Name() }
+
+func (settingsReconciler) Concurrency() int { return 1 }
+
+func (r settingsReconciler) Plan(ctx context.Context, req reconcile.Request) (reconcile.Plan, error) {
+	env, err := r.m.environment(ctx, req.Read, req.Facts)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	publish, effects, err := r.m.publishAll(ctx, req.Read, "", env)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	plan, err := r.m.serverPlan(ctx, req, "", env, publish, nil)
+	plan.Effects = append(plan.Effects, effects...)
+	return plan, err
+}
+
+func (r settingsReconciler) Apply(ctx context.Context, req reconcile.Request, plan reconcile.Plan, ex reconcile.Executor) (any, error) {
+	obj, err := Settings.Decode(req.Resource)
+	if err != nil {
+		return nil, err
+	}
+	st := obj.Status
+	if err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now()); err != nil || obj.Deleted() {
+		return st, err
+	}
+	env, err := r.m.environment(ctx, req.Read, req.Facts)
+	if err != nil {
+		return st, err
+	}
+	zones, err := r.m.serving(ctx, req.Read, "")
+	switch {
+	case err != nil:
+		return st, err
+	case !env.resolverRuns() || !zones:
+		st.Resolver = "off"
+	case env.settings.Resolver.KeepSystem:
+		st.Resolver = "running"
+	default:
+		st.Resolver = "server"
+	}
+	return st, nil
+}
+
+// serving reports whether a server serves any zone of its own.
+func (m *Module) serving(ctx context.Context, rd store.Reader, server store.ID) (bool, error) {
+	zones, err := allZones(ctx, rd)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(zones, func(z *store.Object[ZoneSpec, ZoneStatus]) bool {
+		return z.Server == server && z.Spec.mode() == ModePrimary
+	}), nil
+}
+
+// failWith marks a status failed with what went wrong.
+func failWith(st *store.Status, generation int64, err error) error {
+	e := i18n.From(err)
+	st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
+	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, time.Now())
+	return err
+}

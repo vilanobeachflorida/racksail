@@ -1,0 +1,520 @@
+package dns
+
+import (
+	"context"
+	"fmt"
+	"net/mail"
+	"net/netip"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// The DNS module's kinds.
+var (
+	Zone = store.Define[ZoneSpec, ZoneStatus](store.KindInfo{
+		Name: "dns.zone", Prefix: "zone", Scope: store.ScopeAccount, Levels: []store.ScopeLevel{store.ScopeServer},
+		Title: "Zone", Plural: "zones",
+		Description: "A DNS zone: a domain and the names below it. A primary zone is served and signed with DNSSEC by this server's name server, " +
+			"Knot DNS; an external zone is served by an outside DNS service, through a connection, with the records Racksail keeps for it.",
+		Indexes: []store.Index{
+			{Name: "name", Path: "name", Unique: true, Fold: true, Conflict: ErrZoneTaken},
+			{Name: "connection", Path: "connection"},
+		},
+		// Changing a zone's name servers or keys can make it unreachable.
+		Risks: store.Risks{Create: store.RiskLow, Update: store.RiskMedium, Delete: store.RiskHigh},
+		Actions: []store.Action{
+			{
+				Name: "sign", Title: "Sign again", Risk: store.RiskLow,
+				Summary:     "Sign the zone again",
+				Description: "Has Knot DNS make every signature of the zone again now, rather than when they near their expiry. Signing is automatic; this is for after a problem was fixed.",
+			},
+			{
+				Name: "roll_ksk", Title: "Roll the key-signing key", Risk: store.RiskMedium,
+				Summary: "Start a key-signing key rollover",
+				Description: "Makes a new key-signing key. Once it is published, it waits until the parent zone has its DS record, which you give the domain's registrar; " +
+					"the old key retires after that. The zone stays signed the whole time.",
+			},
+			{
+				Name: "roll_zsk", Title: "Roll the zone-signing key", Risk: store.RiskLow,
+				Summary:     "Start a zone-signing key rollover",
+				Description: "Replaces the key that signs the zone's records with a new one, in the steps DNSSEC needs. Nothing changes at the registrar.",
+			},
+			{
+				Name: "confirm_ds", Title: "Confirm the DS record", Risk: store.RiskMedium,
+				Summary: "Say the parent zone has the new DS record",
+				Description: "Tells Knot DNS that the registrar published the DS record of the key-signing key that waits for it, so the rollover carries on. " +
+					"Knot DNS checks the parent zone itself too; confirm only once the registrar shows the new record.",
+			},
+			{
+				Name: "notify", Title: "Notify secondaries", Risk: store.RiskLow,
+				Summary:     "Tell the zone's secondaries it changed",
+				Description: "Sends NOTIFY messages to the zone's secondary name servers, so they copy the zone now rather than at their next check.",
+			},
+			{
+				Name: "sync", Title: "Send records again", Risk: store.RiskLow,
+				Summary:     "Send an external zone's records to its DNS service again",
+				Description: "Sends every record Racksail keeps for an external zone to the outside DNS service that serves it, replacing what differs there.",
+			},
+		},
+		UI: store.UIHints{
+			Icon: "globe", TitleField: "name", SubtitleField: "mode",
+			Columns: []store.Column{
+				{Field: "spec.name"}, {Field: "spec.mode", Format: "badge"}, {Field: "status.records"}, {Field: "status.phase", Format: "status"},
+			},
+			Groups: []store.FieldGroup{
+				{Name: "Zone", Fields: []string{"name", "mode", "connection", "ttl", "contact", "empty", "note"}},
+				{Name: "Name servers", Fields: []string{"nameservers"}, Advanced: true},
+				{Name: "DNSSEC", Fields: []string{"dnssec"}, Advanced: true},
+				{Name: "Secondaries", Fields: []string{"transfers", "tsigKey"}, Advanced: true},
+				{Name: "SOA timers", Fields: []string{"soa"}, Advanced: true},
+			},
+			Fields: map[string]store.FieldHint{
+				"name":       {Order: 0, CreateOnly: true, Placeholder: "example.com"},
+				"mode":       {Order: 1, CreateOnly: true, Widget: "select"},
+				"connection": {Order: 2, Widget: "resource", Kind: "dns.connection"},
+				"ttl":        {Order: 3, Widget: "duration"},
+				"contact":    {Order: 4},
+				"empty":      {Order: 5, CreateOnly: true, Advanced: true},
+				"note":       {Order: 6, Widget: "textarea", Advanced: true},
+				"tsigKey":    {Sensitive: true, Widget: "password"},
+			},
+		},
+	})
+
+	Record = store.Define[RecordSpec, RecordStatus](store.KindInfo{
+		Name: "dns.record", Prefix: "rec", Scope: store.ScopeAccount, Levels: []store.ScopeLevel{store.ScopeServer},
+		Title: "Record", Plural: "records",
+		Description: "A record in a zone, such as an address, a mail server or a text record. Records belong to whoever their zone belongs to; " +
+			"those other modules keep for their resources, such as a site's addresses, carry the label racksail.com/owner.",
+		Indexes: []store.Index{{Name: "zone", Path: "zone"}, {Name: "type", Path: "type"}},
+		// A record is settings only, so deleting one is undone in full.
+		Risks: store.Risks{Create: store.RiskLow, Update: store.RiskLow, Delete: store.RiskMedium},
+		UI: store.UIHints{
+			Icon: "list", TitleField: "name", SubtitleField: "value", Hidden: true,
+			Columns: []store.Column{{Field: "spec.name"}, {Field: "spec.type", Format: "badge"}, {Field: "spec.value"}, {Field: "spec.ttl", Format: "duration"}},
+			Fields: map[string]store.FieldHint{
+				"zone":    {Order: 0, CreateOnly: true, Widget: "resource", Kind: "dns.zone"},
+				"name":    {Order: 1, Placeholder: "www"},
+				"type":    {Order: 2, Widget: "select"},
+				"value":   {Order: 3},
+				"ttl":     {Order: 4, Widget: "duration", Advanced: true},
+				"comment": {Order: 5, Advanced: true},
+			},
+		},
+	})
+
+	Nameservers = store.Define[NameserversSpec, NameserversStatus](store.KindInfo{
+		Name: "dns.nameservers", Prefix: "nsset", Scope: store.ScopeServer, Levels: []store.ScopeLevel{store.ScopeReseller},
+		Singleton: true, Title: "Name servers", Plural: "nameservers",
+		Description: "The name servers zones name in their NS records: the server's own, or a reseller's vanity name servers, which the zones of " +
+			"the reseller's customers name instead. Name servers inside a zone this server serves get their addresses there, and need host records, " +
+			"also called glue, at the domain's registrar.",
+		Risks: store.Risks{Create: store.RiskMedium, Update: store.RiskHigh, Delete: store.RiskHigh},
+		UI: store.UIHints{
+			Icon: "server", Columns: []store.Column{{Field: "spec.hosts"}, {Field: "status.zones"}, {Field: "status.phase", Format: "status"}},
+			Fields: map[string]store.FieldHint{"hosts": {Order: 0}, "contact": {Order: 1}},
+		},
+	})
+
+	Secondary = store.Define[SecondarySpec, SecondaryStatus](store.KindInfo{
+		Name: "dns.secondary", Prefix: "secondary", Scope: store.ScopeServer,
+		Title: "Secondary", Plural: "secondaries",
+		Description: "A secondary name server that copies this server's zones and answers for them too: another server of the cluster, which " +
+			"learns the zones from a catalog zone, or an outside service, such as a free secondary DNS, which copies them with transfers signed with a TSIG key.",
+		Risks: store.Risks{Create: store.RiskMedium, Update: store.RiskMedium, Delete: store.RiskMedium},
+		UI: store.UIHints{
+			Icon: "copy", TitleField: "title", SubtitleField: "type",
+			Columns: []store.Column{{Field: "spec.title"}, {Field: "spec.type", Format: "badge"}, {Field: "status.zones"}, {Field: "status.phase", Format: "status"}},
+			Fields: map[string]store.FieldHint{
+				"title": {Order: 0}, "type": {Order: 1, Widget: "select"}, "addresses": {Order: 2}, "nameservers": {Order: 3},
+				"zones":     {Order: 4, Advanced: true},
+				"primaries": {Order: 5, Advanced: true},
+				"tsigName":  {Order: 6}, "algorithm": {Order: 7, Advanced: true},
+				"tsigKey": {Order: 8, Sensitive: true, Widget: "password"},
+			},
+		},
+	})
+
+	Connection = store.Define[ConnectionSpec, ConnectionStatus](store.KindInfo{
+		Name: "dns.connection", Prefix: "dnsconn", Scope: store.ScopeAccount, Levels: []store.ScopeLevel{store.ScopeServer},
+		Title: "DNS connection", Plural: "connections",
+		Description: "A connection to an outside DNS service, through a provider an add-on adds. External zones keep their records there, " +
+			"and certificates for their names are proved through it.",
+		Risks: store.Risks{Create: store.RiskMedium, Update: store.RiskMedium, Delete: store.RiskMedium},
+		Actions: []store.Action{{
+			Name: "check", Title: "Check", Risk: store.RiskLow, Output: CheckOutput{},
+			Summary:     "Check the connection",
+			Description: "Asks the DNS service which zones it holds for the connection's account, which shows that the connection works.",
+		}},
+		UI: store.UIHints{
+			Icon: "plug", TitleField: "title", SubtitleField: "provider",
+			Columns: []store.Column{{Field: "spec.title"}, {Field: "spec.provider", Format: "badge"}, {Field: "status.phase", Format: "status"}},
+			Fields: map[string]store.FieldHint{
+				"title": {Order: 0}, "provider": {Order: 1}, "settings": {Order: 2, Widget: "code"},
+				"secret": {Order: 3, Sensitive: true, Widget: "password"},
+			},
+		},
+	})
+
+	Settings = store.Define[SettingsSpec, SettingsStatus](store.KindInfo{
+		Name: "dns.settings", Prefix: "dnsset", Scope: store.ScopeServer, Singleton: true,
+		Title: "DNS settings", Plural: "settings",
+		Description: "How the server's DNS works: the TTL, contact and signing algorithm zones have unless they choose their own, " +
+			"the records new zones get, where Knot DNS answers, and the local resolver, Unbound.",
+		Risks: store.Risks{Create: store.RiskMedium, Update: store.RiskMedium, Delete: store.RiskMedium},
+		UI: store.UIHints{
+			Icon: "settings",
+			Groups: []store.FieldGroup{
+				{Name: "Zones", Fields: []string{"ttl", "contact", "algorithm"}},
+				{Name: "New zones", Fields: []string{"defaultRecords", "noDefaultRecords"}},
+				{Name: "Resolver", Fields: []string{"resolver"}},
+				{Name: "Listening", Fields: []string{"listen"}, Advanced: true},
+			},
+			Fields: map[string]store.FieldHint{"ttl": {Widget: "duration"}},
+		},
+	})
+)
+
+// CheckOutput is what checking a connection found.
+type CheckOutput struct {
+	Zones []string `json:"zones" doc:"The zones the DNS service holds for the connection's account"`
+}
+
+// kinds are the module's kinds, in the order they are registered.
+var kinds = []store.Kind{Zone, Record, Nameservers, Secondary, Connection, Settings}
+
+// The validators read other resources of the module's kinds, so they are
+// attached once the kinds exist.
+func init() {
+	Zone.WithDefaults(defaultZone).WithValidator(validateZone)
+	Record.WithDefaults(defaultRecord).WithValidator(validateRecord)
+	Nameservers.WithValidator(validateNameservers)
+	Secondary.WithValidator(validateSecondary)
+	Connection.WithValidator(validateConnection)
+	Settings.WithValidator(validateSettings)
+}
+
+// mode returns a zone's mode, primary unless set.
+func (s ZoneSpec) mode() ZoneMode {
+	if s.Mode == "" {
+		return ModePrimary
+	}
+	return s.Mode
+}
+
+func defaultZone(ctx context.Context, z *store.Object[ZoneSpec, ZoneStatus]) error {
+	z.Spec.Name = cleanName(z.Spec.Name)
+	if z.Spec.Mode == "" {
+		z.Spec.Mode = ModePrimary
+	}
+	for i, ns := range z.Spec.Nameservers {
+		z.Spec.Nameservers[i] = cleanName(ns)
+	}
+	return nil
+}
+
+func defaultRecord(ctx context.Context, r *store.Object[RecordSpec, RecordStatus]) error {
+	r.Spec.Name = cleanName(r.Spec.Name)
+	if r.Spec.Name == "" {
+		r.Spec.Name = Apex
+	}
+	r.Spec.Type = RecordType(strings.ToUpper(string(r.Spec.Type)))
+	if v, err := NormalizeValue(r.Spec.Type, r.Spec.Value); err == nil {
+		r.Spec.Value = v
+	}
+	return nil
+}
+
+var (
+	keyNamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]{0,62})$`)
+	algorithms     = []string{"hmac-sha256", "hmac-sha384", "hmac-sha512", "hmac-sha224", "hmac-sha1", "hmac-md5"}
+)
+
+// fieldErrors collects what a validator finds.
+type fieldErrors []i18n.FieldError
+
+func (f *fieldErrors) bad(path, reason string) {
+	*f = append(*f, i18n.Field(path, i18n.ErrBadValue, "reason", reason))
+}
+
+func (f *fieldErrors) add(e i18n.FieldError) { *f = append(*f, e) }
+
+func (f fieldErrors) err() error {
+	if len(f) == 0 {
+		return nil
+	}
+	return i18n.Invalid(f...)
+}
+
+func validEmail(s string) bool {
+	a, err := mail.ParseAddress(s)
+	return err == nil && a.Address == s && strings.Contains(s, "@")
+}
+
+// parseAddress reads an address, or a network with addressAllowed.
+func parseAddress(s string, networks bool) (netip.Prefix, bool) {
+	if a, err := netip.ParseAddr(s); err == nil && a.Zone() == "" {
+		return netip.PrefixFrom(a, a.BitLen()), true
+	}
+	if networks {
+		if p, err := netip.ParsePrefix(s); err == nil {
+			return p, p.Masked() == p
+		}
+	}
+	return netip.Prefix{}, false
+}
+
+func checkNames(f *fieldErrors, path string, names []string) {
+	seen := map[string]bool{}
+	for i, n := range names {
+		p := fmt.Sprintf("%s[%d]", path, i)
+		switch {
+		case cleanName(n) != n || !validHostname(n):
+			f.bad(p, "use a fully qualified name in lowercase, such as ns1.example.net, without the final dot")
+		case seen[n]:
+			f.bad(p, n+" is named twice")
+		}
+		seen[n] = true
+	}
+}
+
+func checkAddresses(f *fieldErrors, path string, addrs []string, networks bool) {
+	for i, a := range addrs {
+		if _, ok := parseAddress(a, networks); !ok {
+			reason := "use an IPv4 or IPv6 address"
+			if networks {
+				reason = "use an IPv4 or IPv6 address, or a network such as 192.0.2.0/24"
+			}
+			f.bad(fmt.Sprintf("%s[%d]", path, i), reason)
+		}
+	}
+}
+
+func checkKey(f *fieldErrors, prefix, name, algorithm, key string) {
+	if name != "" && !keyNamePattern.MatchString(name) {
+		f.bad(prefix+"tsigName", "use lowercase letters, digits, dots, hyphens and underscores")
+	}
+	if algorithm != "" && !slices.Contains(algorithms, algorithm) {
+		f.bad(prefix+"algorithm", "use one of "+strings.Join(algorithms, ", "))
+	}
+	if (name == "") != (key == "") {
+		f.bad(prefix+"tsigKey", "a signed transfer needs both the key's name and the key")
+	}
+}
+
+func validateZone(ctx context.Context, obj, old *store.Object[ZoneSpec, ZoneStatus]) error {
+	s := obj.Spec
+	var f fieldErrors
+	switch {
+	case cleanName(s.Name) != s.Name || !validZoneName(s.Name):
+		f.bad("spec.name", "use a domain name in lowercase, such as example.com, without the final dot")
+	case strings.HasSuffix(s.Name, ".arpa"):
+		if _, ok := reversePrefix(s.Name); !ok {
+			f.bad("spec.name", "a reverse zone covers whole octets or nibbles, such as 113.0.203.in-addr.arpa")
+		}
+	}
+	if old != nil {
+		if old.Spec.Name != s.Name {
+			f.add(i18n.Field("spec.name", i18n.ErrImmutable))
+		}
+		if old.Spec.mode() != s.mode() {
+			f.add(i18n.Field("spec.mode", i18n.ErrImmutable))
+		}
+		if old.Spec.Empty != s.Empty {
+			f.add(i18n.Field("spec.empty", i18n.ErrImmutable))
+		}
+	}
+	switch s.mode() {
+	case ModePrimary:
+		if s.Connection != "" {
+			f.bad("spec.connection", "only external zones have a connection")
+		}
+	case ModeExternal:
+		if s.Connection == "" {
+			f.add(i18n.Field("spec.connection", i18n.ErrRequired))
+		} else if rd, ok := store.ReaderFrom(ctx); ok {
+			c, err := Connection.Get(ctx, rd, s.Connection)
+			if err != nil || c.Deleted() || (c.Scope != obj.Scope && c.Scope.Level != store.ScopeServer) {
+				f.add(i18n.Field("spec.connection", ErrConnectionMissing, "connection", string(s.Connection)))
+			}
+		}
+		if len(s.Transfers.Addresses) > 0 || s.TSIGKey != "" {
+			f.bad("spec.transfers", "an outside DNS service sends its zones to secondaries itself")
+		}
+		if len(s.Nameservers) > 0 {
+			f.bad("spec.nameservers", "an outside DNS service names its own name servers")
+		}
+	default:
+		f.bad("spec.mode", "use primary or external")
+	}
+	if s.Contact != "" && !validEmail(s.Contact) {
+		f.bad("spec.contact", "use an email address, such as hostmaster@example.com")
+	}
+	checkNames(&f, "spec.nameservers", s.Nameservers)
+	checkNames(&f, "spec.transfers.nameservers", s.Transfers.Nameservers)
+	checkAddresses(&f, "spec.transfers.addresses", s.Transfers.Addresses, true)
+	checkKey(&f, "spec.transfers.", s.Transfers.TSIGName, s.Transfers.Algorithm, s.TSIGKey)
+	if len(f) > 0 || old != nil {
+		return f.err()
+	}
+	// A new zone may find records waiting for it, as when undoing its
+	// deletion brings them back first: they're held to the zone now.
+	if rd, ok := store.ReaderFrom(ctx); ok && obj.ID != "" {
+		recs, err := zoneRecords(ctx, rd, obj.ID)
+		if err != nil {
+			return err
+		}
+		var list []LintRecord
+		for _, r := range recs {
+			if r.Scope != obj.Scope {
+				return fieldErrors{i18n.Field("scope", ErrZoneScope, "zone", s.Name)}.err()
+			}
+			list = append(list, lintRecord(string(r.ID), r.Spec))
+		}
+		for _, finding := range Lint(LintZone{Name: s.Name}, list) {
+			if finding.Severity == SeverityError {
+				f.add(i18n.Field("spec.name", ErrRecordInvalid, "message", finding.Message))
+			}
+		}
+	}
+	return f.err()
+}
+
+// thisRecord is the key the record being validated is linted with.
+const thisRecord = "this"
+
+func validateRecord(ctx context.Context, obj, old *store.Object[RecordSpec, RecordStatus]) error {
+	s := obj.Spec
+	var f fieldErrors
+	if !validRelativeName(s.Name) {
+		f.bad("spec.name", "use a name relative to the zone in lowercase, such as @, www or _dmarc")
+	}
+	if !slices.Contains(capabilities.DNSRecordTypes, s.Type) {
+		f.bad("spec.type", "use one of the record types zones here hold")
+	} else if _, err := NormalizeValue(s.Type, s.Value); err != nil {
+		f.bad("spec.value", err.Error())
+	}
+	if !s.Zone.Valid() {
+		f.add(i18n.Field("spec.zone", i18n.ErrRequired))
+	}
+	if old != nil && old.Spec.Zone != s.Zone {
+		f.add(i18n.Field("spec.zone", i18n.ErrImmutable))
+	}
+	if len(f) > 0 {
+		return f.err()
+	}
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok {
+		return nil
+	}
+	zone, err := Zone.Get(ctx, rd, s.Zone)
+	switch {
+	case store.ErrNotFound.Is(err) && strings.HasPrefix(string(s.Zone), Zone.Info().Prefix+"_"):
+		// Undoing a zone's deletion brings its records back before the
+		// zone itself, whose own validation checks them then.
+		return nil
+	case err != nil || zone.Deleted():
+		return fieldErrors{i18n.Field("spec.zone", ErrZoneMissing, "zone", string(s.Zone))}.err()
+	}
+	if zone.Scope != obj.Scope {
+		return fieldErrors{i18n.Field("scope", ErrZoneScope, "zone", zone.Spec.Name)}.err()
+	}
+	others, err := zoneRecords(ctx, rd, zone.ID)
+	if err != nil {
+		return err
+	}
+	list := make([]LintRecord, 0, len(others)+1)
+	for _, o := range others {
+		if o.ID != obj.ID {
+			list = append(list, lintRecord(string(o.ID), o.Spec))
+		}
+	}
+	list = append(list, lintRecord(thisRecord, s))
+	for _, finding := range Lint(LintZone{Name: zone.Spec.Name}, list) {
+		if finding.Record == thisRecord && finding.Severity == SeverityError {
+			f.add(i18n.Field("spec.value", ErrRecordInvalid, "message", finding.Message))
+		}
+	}
+	return f.err()
+}
+
+func lintRecord(key string, s RecordSpec) LintRecord {
+	return LintRecord{Key: key, Name: s.Name, Type: s.Type, TTL: s.TTL, Value: s.Value}
+}
+
+func validateNameservers(ctx context.Context, obj, old *store.Object[NameserversSpec, NameserversStatus]) error {
+	var f fieldErrors
+	names := make([]string, len(obj.Spec.Hosts))
+	for i, h := range obj.Spec.Hosts {
+		names[i] = h.Name
+		checkAddresses(&f, fmt.Sprintf("spec.hosts[%d].addresses", i), h.Addresses, false)
+	}
+	checkNames(&f, "spec.hosts", names)
+	if c := obj.Spec.Contact; c != "" && !validEmail(c) {
+		f.bad("spec.contact", "use an email address, such as hostmaster@example.net")
+	}
+	return f.err()
+}
+
+func validateSecondary(ctx context.Context, obj, old *store.Object[SecondarySpec, SecondaryStatus]) error {
+	s := obj.Spec
+	var f fieldErrors
+	switch s.Type {
+	case SecondaryCluster:
+		if obj.Server == "" {
+			f.add(i18n.Field("server", ErrClusterPlacement))
+		}
+	case SecondaryExternal:
+		if len(s.Primaries) > 0 {
+			f.bad("spec.primaries", "only a cluster secondary copies from addresses chosen here")
+		}
+	default:
+		f.bad("spec.type", "use cluster or external")
+	}
+	checkAddresses(&f, "spec.addresses", s.Addresses, true)
+	checkAddresses(&f, "spec.primaries", s.Primaries, false)
+	checkNames(&f, "spec.nameservers", s.Nameservers)
+	for i, z := range s.Zones {
+		if !z.Valid() {
+			f.bad(fmt.Sprintf("spec.zones[%d]", i), "use a zone's ID")
+		}
+	}
+	checkKey(&f, "spec.", s.TSIGName, s.Algorithm, s.TSIGKey)
+	return f.err()
+}
+
+func validateConnection(ctx context.Context, obj, old *store.Object[ConnectionSpec, ConnectionStatus]) error {
+	var f fieldErrors
+	if _, taken := obj.Spec.Settings["secret"]; taken {
+		f.bad("spec.settings.secret", "the secret goes in the connection's secret field, which keeps it encrypted")
+	}
+	return f.err()
+}
+
+func validateSettings(ctx context.Context, obj, old *store.Object[SettingsSpec, SettingsStatus]) error {
+	s := obj.Spec
+	var f fieldErrors
+	if s.Contact != "" && !validEmail(s.Contact) {
+		f.bad("spec.contact", "use an email address, such as hostmaster@example.net")
+	}
+	for i, r := range s.DefaultRecords {
+		p := fmt.Sprintf("spec.defaultRecords[%d]", i)
+		if !validRelativeName(r.Name) {
+			f.bad(p+".name", "use a name relative to the zone, such as @ or www")
+		}
+		sample := expandTemplate(r.Value, templateValues{IPv4: "192.0.2.1", IPv6: "2001:db8::1", Zone: "example.com", Hostname: "server.example.com"})
+		if !slices.Contains(capabilities.DNSRecordTypes, r.Type) {
+			f.bad(p+".type", "use one of the record types zones here hold")
+		} else if _, err := NormalizeValue(r.Type, sample); err != nil {
+			f.bad(p+".value", err.Error())
+		}
+	}
+	checkAddresses(&f, "spec.resolver.forwarders", s.Resolver.Forwarders, false)
+	checkAddresses(&f, "spec.listen", s.Listen, false)
+	return f.err()
+}
