@@ -119,7 +119,7 @@ A site's rules run on the edge before the site answers:
 
 - redirects and rewrites, with `{uri}`, `{path}` and `{query}` standing for parts of the request,
 - headers, a preset of security headers and HSTS,
-- protected paths that ask for a username and password,
+- protected paths that ask for a username and password; **Who may open protected paths**, under the rules, sets each person's password, which is kept hashed, or takes them away,
 - addresses let in or kept out, for the whole site or under a path,
 - CORS for pages of other origins, and hotlink protection,
 - error pages and a maintenance page, which addresses you name still get past,
