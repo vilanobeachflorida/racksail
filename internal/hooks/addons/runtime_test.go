@@ -566,6 +566,30 @@ func TestAddonValidationSaysWhatIsWrongOnce(t *testing.T) {
 	}
 }
 
+// What only a server admin may approve is approved by the person: an API
+// token carries its person's grants, a server admin's included, and is
+// still refused, as the assistant or an automation acting for them would
+// be.
+func TestOnlyAPersonApprovesWhatOnlyAdminsMay(t *testing.T) {
+	e := newEnv(t)
+	trusted := guard(true)
+	trusted.Approved.Secrets, trusted.Approved.Override = true, true
+	install := func(actor *auth.Actor) error {
+		t.Helper()
+		_, err := e.engine.Submit(context.Background(), changeset.Request{Actor: actor, DryRun: true, Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Addon.Name(), Scope: store.ServerScope(), Spec: spec(t, trusted)}}})
+		return err
+	}
+	for _, typ := range []auth.ActorType{auth.ActorToken, auth.ActorAssistant, auth.ActorAutomation} {
+		actor := &auth.Actor{Type: typ, ID: store.NewID("tok"), Name: "for the admin", User: e.admin.ID, Source: auth.SourceAPI, Grants: e.admin.Grants}
+		if err := install(actor); !errors.Is(err, ErrAdminApproval) {
+			t.Errorf("%s with a server admin's grants approving secrets.read and core.override: %v", typ, err)
+		}
+	}
+	if err := install(e.admin); err != nil {
+		t.Errorf("the server admin themselves: %v", err)
+	}
+}
+
 func TestChecks(t *testing.T) {
 	ok := guard(true)
 	if _, err := Check(ok, false); err != nil {
