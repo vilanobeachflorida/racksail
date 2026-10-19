@@ -522,7 +522,7 @@ func validateServer(ctx context.Context, obj, old *store.Object[ServerSpec, Serv
 		if s.Password != "" && (s.Engine != engineValkey || obj.Scope.Level != store.ScopeServer) {
 			bad("password", "only a shared Valkey server has a password")
 		}
-		if err := checkSettings(string(e.Family), s.Settings); err != nil {
+		if err := checkSettings(allowlistOf(e), s.Settings); err != nil {
 			bad("settings", err.Error())
 		}
 		if s.Limits.MemoryMaxMB > 0 && s.Limits.MemoryMaxMB < 64 {

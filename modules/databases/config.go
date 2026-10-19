@@ -178,7 +178,8 @@ var (
 // more than one value.
 var settingValue = regexp.MustCompile(`^[A-Za-z0-9_.,:+/%-]{1,64}$`)
 
-// allowedSettings are the settings people may change, per engine family.
+// allowedSettings are the settings people may change, per SQL engine family
+// and per key-value engine, which share no settings.
 var allowedSettings = map[string][]string{
 	"mysql": {
 		"innodb_buffer_pool_size", "innodb_log_file_size", "innodb_flush_log_at_trx_commit", "innodb_io_capacity",
@@ -195,15 +196,24 @@ var allowedSettings = map[string][]string{
 		"idle_in_transaction_session_timeout", "statement_timeout", "timezone", "datestyle", "autovacuum",
 		"autovacuum_naptime", "log_min_duration_statement", "lock_timeout", "temp_buffers",
 	},
-	"keyvalue": {"timeout", "tcp-keepalive", "maxclients", "databases", "threads", "lazyfree-lazy-eviction"},
+	engineValkey:    {"timeout", "tcp-keepalive", "maxclients", "databases", "io-threads", "lazyfree-lazy-eviction"},
+	engineMemcached: {"threads", "maxclients"},
 }
 
-// checkSettings checks extra settings against the engine family's
-// allowlist and the values settings take.
-func checkSettings(family string, settings map[string]string) error {
+// allowlistOf names the allowlist an engine's settings come from.
+func allowlistOf(e engine) string {
+	if e.sql() {
+		return string(e.Family)
+	}
+	return e.ID
+}
+
+// checkSettings checks extra settings against an allowlist and the values
+// settings take.
+func checkSettings(allowlist string, settings map[string]string) error {
 	for _, k := range slices.Sorted(maps.Keys(settings)) {
-		if !slices.Contains(allowedSettings[family], k) {
-			return fmt.Errorf("%s isn't a setting Racksail changes; it takes %s", k, strings.Join(allowedSettings[family], ", "))
+		if !slices.Contains(allowedSettings[allowlist], k) {
+			return fmt.Errorf("%s isn't a setting Racksail changes; it takes %s", k, strings.Join(allowedSettings[allowlist], ", "))
 		}
 		if !settingValue.MatchString(settings[k]) {
 			return fmt.Errorf("%s=%q isn't a value a setting takes", k, settings[k])
@@ -218,8 +228,7 @@ func (c ServerConfig) Validate() error {
 		return err
 	}
 	e := c.Server.engine()
-	family := string(e.Family)
-	if err := checkSettings(family, c.Settings); err != nil {
+	if err := checkSettings(allowlistOf(e), c.Settings); err != nil {
 		return err
 	}
 	if c.MemoryMB < 0 || c.MemoryMB > 1<<20 || c.MaxConnections < 0 || c.MaxConnections > 100000 || c.SlowQueryMS < 0 {
@@ -415,7 +424,6 @@ func renderPgHba(c ServerConfig) []byte {
 		}
 		prefixes, _ := remotePrefixes([]string{r.Network})
 		for _, p := range prefixes {
-			fmt.Fprintf(&b, "hostssl %s %s %s scram-sha-256\n", db, r.User, p)
 			fmt.Fprintf(&b, "host %s %s %s scram-sha-256\n", db, r.User, p)
 		}
 	}
