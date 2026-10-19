@@ -414,6 +414,58 @@ func TestKindOperationsKeepClearOfModulesOwn(t *testing.T) {
 	New(Options{Modules: reg, Services: &modules.Services{Kinds: kinds}, Log: slog.New(slog.DiscardHandler)})
 }
 
+// A module's operation served where a kind's generated operation would be,
+// under another ID, stops the server from being built with a message that
+// names the kind and both operations, rather than the router's own; one the
+// router tells apart from the kind's, being more specific, doesn't.
+func TestKindRoutesKeepClearOfModulesOwn(t *testing.T) {
+	build := func(path string) (stopped string) {
+		t.Helper()
+		reg := modules.NewRegistry()
+		if err := reg.Add(newOpsModule(t, "clash", func(a huma.API, svc *modules.Services) {
+			op := huma.Operation{OperationID: "findTestSite", Method: http.MethodGet, Path: Prefix + path,
+				Summary: "Find a site", Description: "Finds a site by its name.", Security: Protected}
+			Describe(&op, Info{Risk: store.RiskRead})
+			if !strings.Contains(path, "{name}") {
+				huma.Register(a, op, func(ctx context.Context, in *struct{}) (*struct{}, error) { return nil, nil })
+				return
+			}
+			huma.Register(a, op, func(ctx context.Context, in *struct {
+				Name string `path:"name"`
+			}) (*struct{}, error) {
+				return nil, nil
+			})
+		}), nil); err != nil {
+			t.Fatal(err)
+		}
+		kinds := store.NewKindRegistry()
+		if err := kinds.Register(siteKind); err != nil {
+			t.Fatal(err)
+		}
+		defer func() {
+			if p := recover(); p != nil {
+				stopped = fmt.Sprint(p)
+			}
+		}()
+		New(Options{Modules: reg, Services: &modules.Services{Kinds: kinds}, Log: slog.New(slog.DiscardHandler)})
+		return ""
+	}
+	stopped := build("/test/sites/{name}")
+	for _, want := range []string{"kind test.site", "getTestSite", "findTestSite", "GET /api/v1/test/sites/{name}"} {
+		if !strings.Contains(stopped, want) {
+			t.Errorf("building the server stopped with %q, which doesn't name %s", stopped, want)
+		}
+	}
+	// The router would stop at this one too: both match
+	// /test/sites/by-name/history, and neither is more specific.
+	if stopped := build("/test/sites/by-name/{name}"); !strings.Contains(stopped, "getTestSiteHistory") {
+		t.Errorf("a route that overlaps the kind's history: %q", stopped)
+	}
+	if stopped := build("/test/sites/search"); stopped != "" {
+		t.Errorf("a route the router tells apart from the kind's stopped the server: %s", stopped)
+	}
+}
+
 // Every operation that changes a kind has its hook points, so hooks can
 // reach every change.
 func TestEveryChangeHasHookPoints(t *testing.T) {

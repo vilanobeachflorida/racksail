@@ -92,6 +92,7 @@ func (s *Server) addExtensions() {
 		sort.Strings(patterns)
 		for _, p := range patterns {
 			s.mux.Handle(p, e.Routes[p](s.opts.Services))
+			s.rawRoutes = append(s.rawRoutes, [2]string{p, "a route of " + e.Name})
 		}
 		for _, p := range e.PathCredentials {
 			s.crossOrigin.AddInsecureBypassPattern(p)

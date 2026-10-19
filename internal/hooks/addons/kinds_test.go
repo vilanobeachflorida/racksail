@@ -588,3 +588,117 @@ func TestAddonKindsFollowTheirAddon(t *testing.T) {
 		t.Errorf("the prefix after the refused version = %s", k.Info().Prefix)
 	}
 }
+
+// An add-on's kind comes back whenever the add-on brings it back: installed
+// again after it was removed, in a version that changes its prefix while it
+// has no resources, and in a version after one that dropped it. Each time
+// the add-on isn't degraded and the kind takes resources.
+func TestAddonKindsComeBack(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	install := func(manifest string) store.ID {
+		t.Helper()
+		cs, err := e.submit(e.admin, changeset.Change{Op: changeset.OpCreate, Kind: "core.addon", Scope: store.ServerScope(), Spec: spec(t, withKinds(t, manifest))})
+		if err != nil || cs.State != changeset.StateApplied {
+			t.Fatalf("installing: %v %+v", err, cs)
+		}
+		return cs.Changes[0].ID
+	}
+	update := func(id store.ID, manifest, version string) {
+		t.Helper()
+		next := withKinds(t, strings.Replace(manifest, "version: 0.3.0", "version: "+version, 1))
+		next.Package.URL = "https://example.com/site-guard-" + version + ".tar.gz"
+		if cs, err := e.submit(e.admin, changeset.Change{Op: changeset.OpUpdate, Kind: "core.addon", ID: id, Spec: spec(t, next)}); err != nil || cs.State != changeset.StateApplied {
+			t.Fatalf("updating to %s: %v %+v", version, err, cs)
+		}
+	}
+	works := func(id store.ID, prefix string) {
+		t.Helper()
+		res, err := e.store.Get(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st, _ := res.CommonStatus(); st.Phase == store.PhaseDegraded {
+			t.Fatalf("the add-on is degraded: %s", st.Message)
+		}
+		k, ok := e.kinds.Get("guard.rule")
+		if !ok || k.Info().Prefix != prefix {
+			t.Fatalf("guard.rule isn't registered with prefix %s: %v", prefix, ok)
+		}
+		cs, err := e.submit(e.admin, changeset.Change{Op: changeset.OpCreate, Kind: "guard.rule", Scope: store.ServerScope(), Spec: json.RawMessage(`{"pattern":"wp-admin"}`)})
+		if err != nil || cs.State != changeset.StateApplied || cs.Changes[0].ID.Prefix() != prefix {
+			t.Fatalf("a rule: %v %+v", err, cs)
+		}
+		rule := cs.Changes[0].ID
+		if cs, err := e.submit(e.admin, changeset.Change{Op: changeset.OpDelete, Kind: "guard.rule", ID: rule}); err != nil || cs.State != changeset.StateApplied {
+			t.Fatalf("deleting the rule: %v %+v", err, cs)
+		}
+		waitFor(t, "the rule is gone", func() bool {
+			_, err := e.store.Get(ctx, rule)
+			return store.ErrNotFound.Is(err)
+		})
+	}
+
+	// Removed and installed again.
+	id := install(kindsManifest)
+	works(id, "grule")
+	if cs, err := e.submit(e.admin, changeset.Change{Op: changeset.OpDelete, Kind: "core.addon", ID: id}); err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("removing: %v %+v", err, cs)
+	}
+	waitFor(t, "the add-on and its kind are gone", func() bool {
+		_, err := e.store.Get(ctx, id)
+		_, registered := e.kinds.Get("guard.rule")
+		return store.ErrNotFound.Is(err) && !registered
+	})
+	id = install(kindsManifest)
+	works(id, "grule")
+
+	// A new prefix while no rule exists.
+	moved := strings.Replace(kindsManifest, "prefix: grule", "prefix: grl", 1)
+	update(id, moved, "0.4.0")
+	works(id, "grl")
+
+	// Dropped, then back.
+	update(id, guardManifest, "0.5.0")
+	if _, ok := e.kinds.Get("guard.rule"); ok {
+		t.Fatal("a version without the kind still has it")
+	}
+	update(id, kindsManifest, "0.6.0")
+	works(id, "grule")
+}
+
+// The kinds of an add-on are checked when it is installed against
+// everything the store's registry would refuse later, so the add-on never
+// installs only to sit degraded without them: a prefix the panel keeps for
+// IDs that aren't resources, and operations or paths its own kinds would
+// share.
+func TestAddonKindsAreCheckedAsTheyWouldRegister(t *testing.T) {
+	e := newEnv(t)
+	second := func(name, prefix, plural string) string {
+		return strings.Replace(kindsManifest, "routes:", "  - {name: "+name+", prefix: "+prefix+", scope: server, title: Thing, plural: "+plural+", description: A thing., schema: {type: object}}\nroutes:", 1)
+	}
+	for _, tc := range []struct {
+		name, manifest, says string
+	}{
+		{"a prefix the panel keeps for jobs", strings.Replace(kindsManifest, "prefix: grule", "prefix: job", 1), "the prefix job_ for jobs"},
+		{"a kind whose get is its other kind's history", second("guard.rule_history", "grhist", "rule-histories"), "its own guard.rule has an operation called getGuardRuleHistory"},
+	} {
+		if _, err := e.submit(e.admin, changeset.Change{Op: changeset.OpCreate, Kind: "core.addon", Scope: store.ServerScope(), Spec: spec(t, withKinds(t, tc.manifest))}); !ErrKindTaken.Is(err) ||
+			!strings.Contains(i18n.From(err).Message, tc.says) {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+		if _, ok := e.kinds.Get("guard.rule"); ok {
+			t.Errorf("%s: guard.rule was registered", tc.name)
+		}
+	}
+	// A schema that can't be compiled is refused, rather than the add-on
+	// installing without its kind.
+	broken := strings.Replace(kindsManifest, "pattern: {type: string, minLength: 2, description: What to watch for}", "pattern: {$ref: 'https://example.com/pattern.json'}", 1)
+	if _, err := e.submit(e.admin, changeset.Change{Op: changeset.OpCreate, Kind: "core.addon", Scope: store.ServerScope(), Spec: spec(t, withKinds(t, broken))}); !ErrKindSchema.Is(err) {
+		t.Errorf("a schema that reaches out: %v", err)
+	}
+	// The same checks pass the add-on as it is.
+	if cs, err := e.submit(e.admin, changeset.Change{Op: changeset.OpCreate, Kind: "core.addon", Scope: store.ServerScope(), Spec: spec(t, withKinds(t, kindsManifest))}); err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("installing: %v %+v", err, cs)
+	}
+}

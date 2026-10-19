@@ -157,6 +157,11 @@ type Server struct {
 	close    context.CancelFunc
 	streams  atomic.Int64
 	requests atomic.Int64
+	// rawRoutes are the patterns extensions serve outside the OpenAPI
+	// document, each with its extension's name, and routes what the router
+	// serves while kinds' operations are generated, to check them against.
+	rawRoutes [][2]string
+	routes    *routeProbe
 }
 
 // Close ends the live streams and the waits for actions to finish, at once

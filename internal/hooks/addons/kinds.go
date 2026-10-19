@@ -432,8 +432,17 @@ func (r *Runtime) declareKinds(inst string, resource store.ID, man *hooks.AddonM
 	var problems []string
 	wanted := map[string]bool{}
 	for _, k := range kinds {
+		wanted[k.info.Name] = true
+	}
+	// Kinds the add-on no longer adds go first, so the ones it adds now can
+	// have the paths and operation IDs they had.
+	for _, k := range r.kindsAddedBy(inst) {
+		if !wanted[k.info.Name] {
+			r.retireKind(k.info.Name)
+		}
+	}
+	for _, k := range kinds {
 		name := k.info.Name
-		wanted[name] = true
 		r.mu.Lock()
 		had := r.added.kinds[name]
 		r.mu.Unlock()
@@ -452,11 +461,17 @@ func (r *Runtime) declareKinds(inst string, resource store.ID, man *hooks.AddonM
 				continue
 			}
 		default:
+			// A new prefix is a new kind as far as the registry knows, since
+			// IDs carry it; when the new one can't be registered, the old
+			// one stays.
 			if had != nil {
 				r.opts.Kinds.Unregister(name)
 			}
 			if err := r.opts.Kinds.Register(k); err != nil {
 				problems = append(problems, name+": "+err.Error())
+				if had != nil {
+					r.opts.Kinds.Register(had)
+				}
 				continue
 			}
 		}
@@ -471,11 +486,6 @@ func (r *Runtime) declareKinds(inst string, resource store.ID, man *hooks.AddonM
 			if err := r.opts.Reconcilers.Register(kindReconciler{r: r, kind: name}); err != nil {
 				problems = append(problems, name+": "+err.Error())
 			}
-		}
-	}
-	for _, k := range r.kindsAddedBy(inst) {
-		if !wanted[k.info.Name] {
-			r.retireKind(k.info.Name)
 		}
 	}
 	return problems
@@ -882,6 +892,9 @@ func (r *Runtime) checkKinds(ctx context.Context, c *hooks.Context) error {
 	if err := r.checkTaken(inst, name, wanted); err != nil {
 		return err
 	}
+	if err := r.checkRegistrable(inst, name, wanted); err != nil {
+		return err
+	}
 	_, _, _, _, running := r.Running(inst)
 	if ch.Op == changeset.OpDelete && !running {
 		return nil
@@ -932,6 +945,75 @@ func (r *Runtime) resourcesLeft(ctx context.Context, planned store.Reader, kind 
 		return false, err
 	}
 	return slices.ContainsFunc(stored.Items, func(res *store.Resource) bool { return res.Deleted() }), nil
+}
+
+// checkRegistrable refuses kinds the store's registry would refuse once the
+// add-on is applied, by registering them in a copy of it without the kinds
+// the add-on adds now: a prefix the panel keeps for IDs that aren't
+// resources, such as job, and an API path or an operation ID another kind
+// has, the add-on's own others included, such as guard.rule_history beside
+// guard.rule, whose history is getGuardRuleHistory. A kind whose schemas
+// can't be compiled is refused as well, rather than installed without it.
+func (r *Runtime) checkRegistrable(inst, name string, wanted []hooks.AddonKind) error {
+	if len(wanted) == 0 {
+		return nil
+	}
+	trial := r.opts.Kinds.Clone()
+	for _, k := range r.kindsAddedBy(inst) {
+		trial.Unregister(k.info.Name)
+	}
+	for _, d := range wanted {
+		k, err := NewKind(inst, name, d)
+		if err != nil {
+			return err
+		}
+		err = trial.Register(k)
+		var conflict *store.KindConflict
+		switch {
+		case err == nil:
+			continue
+		case !errors.As(err, &conflict):
+			return ErrManifest.Wrap(err, "reason", d.Name+": "+err.Error())
+		}
+		owner, taken := "the panel", ""
+		switch conflict.What {
+		case store.ConflictPrefix:
+			taken = "the prefix " + conflict.Value + "_"
+			if conflict.Reserved {
+				taken += " for " + conflict.Owner
+			}
+		case store.ConflictPath:
+			taken = "the API path /api/v1/" + conflict.Value
+		case store.ConflictOperation:
+			taken = "an operation called " + conflict.Value
+		default:
+			taken = "a kind called " + conflict.Value
+		}
+		if !conflict.Reserved {
+			owner = kindOwner(trial, inst, conflict.Owner)
+		}
+		return ErrKindTaken.New("addon", name, "kind", d.Name, "owner", owner, "taken", taken)
+	}
+	return nil
+}
+
+// kindOwner says who has a kind of a registry, for messages: one of the
+// add-on's own kinds, another add-on, a module or the panel.
+func kindOwner(reg *store.KindRegistry, inst, kind string) string {
+	k, ok := reg.Get(kind)
+	if !ok {
+		return "the panel"
+	}
+	if ak, added := k.(*Kind); added {
+		if ak.Addon == inst {
+			return "its own " + kind
+		}
+		return ak.AddonName
+	}
+	if module := k.Info().Module(); module != "core" {
+		return "the " + module + " module"
+	}
+	return "the panel"
 }
 
 // checkTaken refuses kinds that another add-on, a module or the panel

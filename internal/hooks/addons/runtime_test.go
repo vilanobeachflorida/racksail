@@ -373,6 +373,10 @@ func newEnv(t *testing.T) *env {
 			t.Fatal(err)
 		}
 	}
+	// As in the process-wide registry, which the panel uses.
+	if err := kinds.Reserve(store.PrefixJob, "jobs"); err != nil {
+		t.Fatal(err)
+	}
 	st := store.NewMemory(kinds)
 	reg := hooks.NewRegistry()
 	for _, k := range kinds.All() {
