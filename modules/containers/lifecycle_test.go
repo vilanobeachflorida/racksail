@@ -1,0 +1,134 @@
+package containers
+
+import (
+	"context"
+	"encoding/json"
+	"net/netip"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// fakes are what the modules the containers module works with provide,
+// in its tests.
+type fakes struct {
+	firewall  *capabilitiestest.Firewall
+	bridges   *capabilitiestest.Bridges
+	addresses *capabilitiestest.Addresses
+	storage   *capabilitiestest.Storage
+	edge      *capabilitiestest.Edge
+	snapshots *capabilitiestest.Snapshots
+}
+
+func newFakes() *fakes {
+	return &fakes{
+		firewall: capabilitiestest.NewFirewall(), bridges: capabilitiestest.NewBridges(),
+		addresses: capabilitiestest.NewAddresses(capabilities.NetworkAddress{
+			ID: store.NewID("addr"), IP: netip.MustParseAddr("192.168.1.10"), Prefix: 24, Interface: "eth0", Role: capabilities.AddressShared,
+		}),
+		storage: capabilitiestest.NewStorage(), edge: capabilitiestest.NewEdge(), snapshots: capabilitiestest.NewSnapshots(),
+	}
+}
+
+// standIns are the modules the containers module requires and uses,
+// providing the fakes.
+func (f *fakes) standIns() []modules.Module {
+	return []modules.Module{
+		modulestest.StandIn("network", capabilities.Firewall.Provide(f.firewall), capabilities.Bridges.Provide(f.bridges), capabilities.Addresses.Provide(f.addresses)),
+		modulestest.StandIn("storage", capabilities.Storage.Provide(f.storage)),
+		modulestest.StandIn("web", capabilities.Edge.Provide(f.edge)),
+		modulestest.StandIn("backups", capabilities.Snapshots.Provide(f.snapshots)),
+	}
+}
+
+func spec(t testing.TB, v any) json.RawMessage {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+var docker = system.EngineRef{Runtime: system.RuntimeDocker}
+
+// newEnv is a panel with the module and the modules it works with on.
+func newEnv(t *testing.T, f *fakes) *modulestest.Env {
+	t.Helper()
+	e := modulestest.New(t, modulestest.Options{}, append(f.standIns(), New())...)
+	for _, id := range []string{"storage", "web", "backups", "containers"} {
+		e.TurnOn(t, id)
+	}
+	return e
+}
+
+func TestLifecycle(t *testing.T) {
+	f := newFakes()
+	modulestest.Lifecycle(t, New(), modulestest.Use{
+		Changes: func(e *modulestest.Env) []changeset.Change {
+			return []changeset.Change{{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: store.ServerScope(), Spec: spec(t, AppSpec{
+				Name: "web", Image: "nginx:1.27",
+				Ports:   []AppPort{{Container: 80, Host: 8080, Open: true}},
+				Volumes: []AppVolume{{Name: "html", Path: "/usr/share/nginx/html"}},
+				Web:     &AppWeb{Port: 80, Publish: true, Access: AccessPublic},
+			})}}
+		},
+		Check: func(t *testing.T, e *modulestest.Env) {
+			c, ok := e.Machine.ContainerState(docker, "web")
+			if !ok || c.State != "running" {
+				t.Fatalf("the app's container is %+v", c)
+			}
+		},
+		Packages: []string{"docker.io"},
+	}, f.standIns()...)
+}
+
+func TestAppRunsAndPublishes(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := context.Background()
+	cs := e.MustApply(t, changeset.Request{Title: "Add jellyfin", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: store.ServerScope(), Spec: spec(t, AppSpec{
+			Name: "jellyfin", Image: "jellyfin/jellyfin:10.10",
+			Ports:   []AppPort{{Container: 8920, Host: 8920, Open: true, From: []string{"192.168.1.0/24"}}},
+			Volumes: []AppVolume{{Name: "config", Path: "/config"}, {Name: "cache", Path: "/cache", Exclude: true}},
+			Web:     &AppWeb{Port: 8096, Publish: true, Access: AccessPublic, Host: "media.example.com"},
+			GPU:     true,
+		}),
+	}}})
+	id := cs.Changes[0].ID
+	app, err := AppKind.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if app.Spec.DataDir != "/srv/racksail/apps/jellyfin" || app.Spec.Web.LocalPort != firstLocalPort {
+		t.Fatalf("defaults: dataDir %q, local port %d", app.Spec.DataDir, app.Spec.Web.LocalPort)
+	}
+	if app.Status.Phase != store.PhaseReady || app.Status.Container == nil || app.Status.Container.State != "running" {
+		t.Fatalf("status %+v", app.Status)
+	}
+	if app.Status.Image.Digest == "" || app.Status.Engine != "docker" {
+		t.Fatalf("image %+v on %q", app.Status.Image, app.Status.Engine)
+	}
+	if app.Status.Web == nil || app.Status.Web.URL != "https://media.example.com" {
+		t.Fatalf("web %+v", app.Status.Web)
+	}
+	if !f.firewall.Opened("tcp", 8920) {
+		t.Fatal("the open port wasn't opened in the firewall")
+	}
+	c, ok := e.Machine.ContainerState(docker, "jellyfin")
+	if !ok || c.State != "running" {
+		t.Fatalf("container %+v", c)
+	}
+	for _, d := range []string{"/srv/racksail/apps/jellyfin/config", "/srv/racksail/apps/jellyfin/cache"} {
+		if info, err := e.Machine.Backend().Files.Stat(ctx, d); err != nil || !info.IsDir() {
+			t.Fatalf("%s: %v", d, err)
+		}
+	}
+}

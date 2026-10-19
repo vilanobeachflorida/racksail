@@ -7,16 +7,27 @@ license: AGPL-3.0-or-later
 category: apps
 dependencies:
   requires: [network]
+  uses: [storage, web, backups]
+  note: >-
+    Without Storage, apps keep their data on the system disk; without Web hosting, web interfaces
+    aren't published through the edge; without Backups, updates take no snapshot first.
 profiles: [all-in-one, home-server, virtualization-host]
 hardware:
   arch: [amd64, arm64]
+  minDiskGB: 4
+  notes: >-
+    Needs cgroup v2 and user namespaces, which Debian 13 has. GPU access for apps uses Intel or AMD
+    graphics through /dev/dri.
 cost:
   idleMemoryMB: 5
-  activeMemoryMB: 80
-  diskMB: 400
-  notes: The engine itself; apps use what their images need.
+  activeMemoryMB: 90
+  diskMB: 450
+  notes: >-
+    Docker Engine or Podman itself, and rootless Podman for each account that runs containers. Apps use
+    the memory their images need, and images take disk until no app keeps them.
 services:
-  - {unit: docker.service, description: Runs the containers.}
+  - {unit: docker.service, description: Runs the server's own apps with Docker Engine.}
+  - {unit: podman.socket, description: Starts Podman for the server's own apps when it is the chosen engine.}
 upstream:
   - id: docker
     name: Docker Engine
@@ -25,15 +36,29 @@ upstream:
     source:
       type: debian
       packages: [docker.io]
-    install: When the first container app or compose stack is created.
+      verification: Debian's signed archive.
+    install: >-
+      When the server's first container app, compose stack or network is created, unless its engine
+      is Podman.
   - id: podman
     name: Podman
     license: Apache-2.0
     homepage: https://podman.io/
     source:
       type: debian
-      packages: [podman]
-    install: "When the first account runs containers of its own, rootless."
+      packages: [podman, uidmap, passt, dbus-user-session, systemd-container]
+      verification: Debian's signed archive.
+    install: >-
+      When an account first runs containers of its own, rootless in its own slice, or when Podman is
+      chosen as the server's engine.
 capabilities:
   provides: [containers.apps, monitoring.targets, accounts.archive]
-  needs: [network.firewall]
+  needs: [network.firewall, network.bridges, network.addresses]
+permissions:
+  - name: containers.app.exec
+    description: Open a shell in an app's or a stack's containers.
+hooks:
+  - point: system.docker.daemon
+    description: Patches to Docker Engine's daemon.json before it is written, checked against its invariants.
+  - point: system.podman.containers
+    description: "Patches to Podman's containers.conf drop-in before it is written."
