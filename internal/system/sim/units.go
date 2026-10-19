@@ -26,6 +26,9 @@ type unitRuntime struct {
 	// daemon-reload or reboot, which replaces these with what the unit's
 	// files say.
 	applied map[string]string
+	// frozen says the unit's processes, and those of the units below it,
+	// are frozen.
+	frozen bool
 }
 
 type simUnits struct{ m *Machine }
@@ -102,6 +105,10 @@ func (m *Machine) unitState(name string) system.UnitState {
 		st.Restarts = rt.restarts
 		if rt.active == "active" {
 			st.ActiveSince = rt.since
+			st.FreezerState = "running"
+			if m.frozenUnit(name) {
+				st.FreezerState = "frozen"
+			}
 			if p, ok := m.procs[rt.pid]; ok {
 				st.MemoryBytes = p.RSSBytes
 				st.CPUTime = p.CPUTime
@@ -315,7 +322,7 @@ func (m *Machine) stopUnit(name string) {
 	if rt.pid != 0 {
 		delete(m.procs, rt.pid)
 	}
-	rt.active, rt.sub, rt.pid = "inactive", "dead", 0
+	rt.active, rt.sub, rt.pid, rt.frozen = "inactive", "dead", 0, false
 	if wasActive {
 		m.logSystemd(name, system.PriorityInfo, "Stopped %s.", m.describe(name))
 	}
@@ -659,6 +666,68 @@ func (u simUnits) Kill(ctx context.Context, name string, signal system.Signal) e
 	}
 	m.signal(rt.pid, signal)
 	return nil
+}
+
+// Freeze does what systemctl freeze does: a unit that runs, and every unit
+// below it, keeps its processes frozen until Thaw.
+func (u simUnits) Freeze(ctx context.Context, name string) error {
+	return u.freeze(ctx, name, true)
+}
+
+// Thaw lets the processes of a frozen unit run again.
+func (u simUnits) Thaw(ctx context.Context, name string) error {
+	return u.freeze(ctx, name, false)
+}
+
+func (u simUnits) freeze(ctx context.Context, name string, frozen bool) error {
+	m := u.m
+	verb := "thaw"
+	if frozen {
+		verb = "freeze"
+	}
+	if err := m.lock(ctx); err != nil {
+		return err
+	}
+	defer m.mu.Unlock()
+	if err := m.record("units", verb, name); err != nil {
+		return err
+	}
+	if !m.unitExists(name) {
+		return notFound("unit " + name)
+	}
+	rt, ok := m.units[name]
+	if !ok || rt.active != "active" {
+		return invalid("unit %s isn't active, so there is nothing to %s", name, verb)
+	}
+	if rt.frozen != frozen {
+		rt.frozen = frozen
+		state := "thawed"
+		if frozen {
+			state = "frozen"
+		}
+		m.logSystemd(name, system.PriorityInfo, "%s: Unit now %s.", name, state)
+	}
+	return nil
+}
+
+// frozenUnit reports whether a unit is frozen, itself or through the
+// slices it runs in. The caller holds m.mu.
+func (m *Machine) frozenUnit(name string) bool {
+	for range 16 {
+		if rt, ok := m.units[name]; ok && rt.frozen {
+			return true
+		}
+		content, ok := m.unitFile(name)
+		if !ok {
+			return false
+		}
+		slice := unitDirective(content, "Slice")
+		if slice == "" || slice == name {
+			return false
+		}
+		name = slice
+	}
+	return false
 }
 
 func (u simUnits) ResetFailed(ctx context.Context, name string) error {

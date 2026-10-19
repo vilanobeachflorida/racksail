@@ -34,6 +34,10 @@ type Systemd interface {
 	List(ctx context.Context, patterns []string) ([]string, error)
 	Kill(ctx context.Context, name string, signal int32) error
 	ResetFailed(ctx context.Context, name string) error
+	// Freeze and Thaw use the cgroup freezer, which needs cgroup v2, as
+	// Debian 13 has.
+	Freeze(ctx context.Context, name string) error
+	Thaw(ctx context.Context, name string) error
 }
 
 // Linux signal numbers, which differ from other systems for USR1 and USR2.
@@ -344,6 +348,26 @@ func (u *units) ResetFailed(ctx context.Context, name string) error {
 	return u.systemd.ResetFailed(ctx, name)
 }
 
+func (u *units) Freeze(ctx context.Context, name string) error {
+	if err := checkUnit(name); err != nil {
+		return err
+	}
+	if err := u.systemd.Freeze(ctx, name); err != nil {
+		return fmt.Errorf("freezing %s: %w", name, err)
+	}
+	return nil
+}
+
+func (u *units) Thaw(ctx context.Context, name string) error {
+	if err := checkUnit(name); err != nil {
+		return err
+	}
+	if err := u.systemd.Thaw(ctx, name); err != nil {
+		return fmt.Errorf("thawing %s: %w", name, err)
+	}
+	return nil
+}
+
 // unitStateFromProperties converts D-Bus properties to a UnitState.
 func unitStateFromProperties(name string, p map[string]any) system.UnitState {
 	st := system.UnitState{
@@ -355,6 +379,9 @@ func unitStateFromProperties(name string, p map[string]any) system.UnitState {
 		UnitFileState: str(p["UnitFileState"]),
 		MainPID:       int(num(p["MainPID"])),
 		Restarts:      int(num(p["NRestarts"])),
+	}
+	if st.ActiveState == "active" || st.ActiveState == "reloading" {
+		st.FreezerState = str(p["FreezerState"])
 	}
 	if mem := num(p["MemoryCurrent"]); mem > 0 && mem < 1<<62 {
 		st.MemoryBytes = int64(mem)

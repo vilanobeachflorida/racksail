@@ -119,6 +119,12 @@ func (f *fakeSystemd) Kill(ctx context.Context, n string, sig int32) error {
 func (f *fakeSystemd) ResetFailed(ctx context.Context, n string) error {
 	return f.op("reset-failed", n)
 }
+func (f *fakeSystemd) Freeze(ctx context.Context, n string) error {
+	return f.op("freeze", n)
+}
+func (f *fakeSystemd) Thaw(ctx context.Context, n string) error {
+	return f.op("thaw", n)
+}
 func (f *fakeSystemd) op(verb, name string) error {
 	f.ops = append(f.ops, verb+" "+name)
 	return nil
@@ -315,6 +321,39 @@ func TestUnitsAdapter(t *testing.T) {
 	}
 	if got := runner.argv(); len(got) != 1 || got[0] != "/usr/bin/systemctl set-property --runtime -- racksail-accounts-blog.slice MemoryMax=512M CPUQuota=50%" {
 		t.Errorf("commands = %v", got)
+	}
+}
+
+// Freezing goes to systemd's FreezeUnit and ThawUnit, and the status of a
+// running unit says whether its processes are frozen.
+func TestUnitsFreeze(t *testing.T) {
+	ctx := context.Background()
+	b, _, sd, _ := newTestBackend(t, nil)
+	sd.props["racksail-accounts-acme.slice"] = map[string]any{
+		"LoadState": "loaded", "ActiveState": "active", "SubState": "active", "FreezerState": "frozen",
+	}
+	sd.props["racksail-accounts-idle.slice"] = map[string]any{
+		"LoadState": "loaded", "ActiveState": "inactive", "SubState": "dead", "FreezerState": "running",
+	}
+	if err := b.Units.Freeze(ctx, "racksail-accounts-acme.slice"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Units.Thaw(ctx, "racksail-accounts-acme.slice"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(sd.ops, "freeze racksail-accounts-acme.slice") || !slices.Contains(sd.ops, "thaw racksail-accounts-acme.slice") {
+		t.Errorf("ops = %v", sd.ops)
+	}
+	if err := b.Units.Freeze(ctx, "../evil.slice"); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("bad unit name: %v", err)
+	}
+	st, err := b.Units.Status(ctx, "racksail-accounts-acme.slice")
+	if err != nil || !st.Frozen() {
+		t.Errorf("status = %+v, %v", st, err)
+	}
+	// A unit that doesn't run has nothing frozen, whatever systemd says.
+	if st, _ := b.Units.Status(ctx, "racksail-accounts-idle.slice"); st.FreezerState != "" || st.Frozen() {
+		t.Errorf("status of an inactive unit = %+v", st)
 	}
 }
 

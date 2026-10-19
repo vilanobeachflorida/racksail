@@ -45,6 +45,12 @@ type Units interface {
 	ResourceControl(ctx context.Context, name string, runtime bool) (map[string]string, error)
 	Kill(ctx context.Context, name string, signal Signal) error
 	ResetFailed(ctx context.Context, name string) error
+	// Freeze suspends every process of an active unit and of the units
+	// below it, as systemctl freeze does with the cgroup freezer, without
+	// stopping anything; Thaw lets them run again. A frozen slice keeps
+	// what starts in it frozen too.
+	Freeze(ctx context.Context, name string) error
+	Thaw(ctx context.Context, name string) error
 }
 
 // UnitState is the state of a unit as systemd reports it.
@@ -62,6 +68,9 @@ type UnitState struct {
 	Tasks       int           `json:"tasks,omitempty"`
 	Restarts    int           `json:"restarts,omitempty"`
 	ActiveSince time.Time     `json:"activeSince,omitzero"`
+	// FreezerState is running, freezing, frozen or thawing for a unit
+	// that runs, and empty otherwise.
+	FreezerState string `json:"freezerState,omitempty" doc:"running, freezing, frozen or thawing; empty for a unit that doesn't run"`
 }
 
 // Active reports whether the unit is running.
@@ -69,6 +78,9 @@ func (s UnitState) Active() bool { return s.ActiveState == "active" || s.ActiveS
 
 // Failed reports whether the unit is in the failed state.
 func (s UnitState) Failed() bool { return s.ActiveState == "failed" }
+
+// Frozen reports whether the unit's processes are frozen, or being frozen.
+func (s UnitState) Frozen() bool { return s.FreezerState == "frozen" || s.FreezerState == "freezing" }
 
 // UnitProperty is one property for SetProperties, such as MemoryMax=512M.
 type UnitProperty struct {
