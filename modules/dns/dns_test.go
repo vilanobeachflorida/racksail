@@ -226,9 +226,22 @@ func TestReplacingARecordInOneChange(t *testing.T) {
 	if _, err := e.Submit(t, changeset.Request{Title: "Add first", DryRun: true, Changes: []changeset.Change{add, remove}}); err == nil {
 		t.Error("an address beside the CNAME it replaces was let through")
 	}
-	e.MustApply(t, changeset.Request{Title: "Replace www", Changes: []changeset.Change{remove, add}})
+	cs := e.MustApply(t, changeset.Request{Title: "Replace www", Changes: []changeset.Change{remove, add}})
 	if file := readFile(t, e, zoneFilePath("example.com")); !strings.Contains(file, "www\t3600\tIN\tA\t203.0.113.80") || strings.Contains(file, "CNAME") {
 		t.Errorf("www wasn't replaced:\n%s", file)
+	}
+	// Undoing it goes last change first, so the address is gone before the
+	// CNAME comes back.
+	undo, err := e.Pipeline.Undo(ctx, changeset.UndoRequest{Actor: e.Admin, ChangeSet: cs.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Queue.Wait(ctx, undo.Job); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	if file := readFile(t, e, zoneFilePath("example.com")); !strings.Contains(file, "www\t3600\tIN\tCNAME\texample.com.") || strings.Contains(file, "203.0.113.80") {
+		t.Errorf("the undo didn't bring the CNAME back:\n%s", file)
 	}
 }
 
