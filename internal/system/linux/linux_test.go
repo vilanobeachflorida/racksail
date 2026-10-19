@@ -197,10 +197,16 @@ func TestAccounts(t *testing.T) {
 	if err := b.Users.CreateUser(ctx, system.User{Name: "--evil"}); !errors.Is(err, system.ErrInvalid) {
 		t.Errorf("a name that looks like an option must be refused: %v", err)
 	}
+	// userdel never removes the home, which it would do as root through any
+	// link in it; the agent removes homes itself.
+	if err := b.Users.DeleteUser(ctx, "shop"); err != nil {
+		t.Fatal(err)
+	}
 	want := []string{
 		"/usr/sbin/useradd --no-create-home --shell /usr/sbin/nologin -K SUB_UID_COUNT=0 -K SUB_GID_COUNT=0 --home-dir /srv/racksail/accounts/shop --uid 20002 --user-group -- shop",
 		"/usr/sbin/usermod --add-subuids 1131072-1196607 --add-subgids 1131072-1196607 -- shop",
 		"/usr/sbin/usermod --shell /usr/sbin/nologin --comment  --groups  --unlock --del-subuids 1065536-1131071 --del-subgids 1065536-1131071 --add-subuids 2000000-2065535 --add-subgids 2000000-2065535 -- blog",
+		"/usr/sbin/userdel -- shop",
 	}
 	if got := runner.argv(); !slices.Equal(got, want) {
 		t.Errorf("commands:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

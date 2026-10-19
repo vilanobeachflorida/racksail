@@ -407,9 +407,10 @@ func checkCreatableUser(in EnsureUserInput, check bool) error {
 
 // checkUserHome confines where a managed user's home may point, so it can't
 // be a location the panel itself writes or another account's. An account's
-// home is its own directory under the accounts area (decision D1), or a
-// directory inside it, never the accounts' parent, a sibling such as the
-// replica or backups staging, or another account's; Racksail's own service
+// home is exactly its own directory under the accounts area (decision D1):
+// never a directory inside it, which the account's own workloads could turn
+// into a link to anywhere, the accounts' parent, a sibling such as the
+// replica or backups staging, or another account's. Racksail's own service
 // users, which are system users, keep their homes out of the way: none
 // (/nonexistent) or inside the panel's state.
 func checkUserHome(account bool, name, home string) error {
@@ -419,7 +420,7 @@ func checkUserHome(account bool, name, home string) error {
 		}
 		return nil
 	}
-	if own := system.AccountDir(name); home != own && !strings.HasPrefix(home, own+"/") {
+	if own := system.AccountDir(name); home != own {
 		return fmt.Errorf("account %s's home must be its own directory, %s, not %s: %w", name, own, home, system.ErrInvalid)
 	}
 	return nil
@@ -427,9 +428,10 @@ func checkUserHome(account bool, name, home string) error {
 
 // checkRemovableHome holds the home DeleteUser removes along with a user to
 // where a managed user's home may be: an account's own directory, or for a
-// service user a directory inside the panel's state, never the state
-// itself. A home set elsewhere before can't take another account's data or
-// the panel's state with it.
+// service user a directory inside the panel's state, never the state itself
+// or a root the agent manages. A home set elsewhere before, as an older
+// release allowed, can't take another account's data or the panel's state
+// with it.
 func checkRemovableHome(u system.User) error {
 	if u.Home == "/nonexistent" {
 		return nil
@@ -437,7 +439,39 @@ func checkRemovableHome(u system.User) error {
 	if !accountUser(u) && u.Home == system.StateDir {
 		return fmt.Errorf("user %s's home is the panel's state, which isn't removed with it: %w", u.Name, system.ErrInvalid)
 	}
+	if isWriteRoot(u.Home) {
+		return fmt.Errorf("user %s's home is %s, a Racksail root directory, which isn't removed with it: %w", u.Name, u.Home, system.ErrInvalid)
+	}
 	return checkUserHome(accountUser(u), u.Name, u.Home)
+}
+
+// removeHome removes the home DeleteUser was asked to take with its user,
+// through the agent's view of its managed root, which follows no symbolic
+// link: a home that is a link, or is reached through one, is refused, and a
+// link inside it is removed rather than followed, so nothing an account's
+// workloads put in its directory leads the removal anywhere else. It reports
+// whether there was a home to remove.
+func removeHome(ctx context.Context, env *Env, home string) (bool, error) {
+	if err := checkNoSymlinks(ctx, env, home); err != nil {
+		return false, err
+	}
+	f, err := beneath(env, home, false)
+	if err != nil {
+		return false, err
+	}
+	if _, err := f.Stat(ctx, home); errors.Is(err, system.ErrNotFound) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	if env.Check {
+		return true, nil
+	}
+	if err := f.RemoveAll(ctx, home); err != nil {
+		return false, fmt.Errorf("removing the home %s: %w", home, err)
+	}
+	env.forget(ctx, home)
+	return true, nil
 }
 
 // accountUser reports whether a user is an account: its UID is in the
@@ -463,18 +497,37 @@ type DeleteUserInput struct {
 func (in DeleteUserInput) Validate() error { return checkAccountName("user", in.Name) }
 
 // DeleteUser removes a user Racksail created. Only account users and
-// racksail-* system users can be removed.
+// racksail-* system users can be removed. The home goes with it only when
+// asked, and only where a managed user's home may be, removed by the agent
+// itself without following links (removeHome), never by userdel --remove,
+// which deletes as root whatever a link in the home points at. The user goes
+// first, which userdel refuses while the user still runs processes, so
+// nothing is removed from under them; a retry once the user is gone still
+// removes what would be an account's own directory, so a removal that
+// failed half way finishes.
 var DeleteUser = Register(Def[DeleteUserInput, Result]{
 	Name:    "DeleteUser",
 	Summary: "Delete a user",
+	Description: "Removes an account or a racksail-* system user, and with removeHome its home: an account's own directory, " +
+		"or a service user's directory in the panel's state. The home is removed without following symbolic links, and one " +
+		"that is a link, or is reached through one, is refused.",
 	Effects: func(in DeleteUserInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectUser, Action: "delete", Target: in.Name, Destructive: in.RemoveHome}}
 	},
 	Run: func(ctx context.Context, env *Env, in DeleteUserInput) (Result, error) {
 		u := env.System.Users
+		effect := system.Effect{Type: system.EffectUser, Action: "delete", Target: in.Name, Destructive: in.RemoveHome}
 		cur, err := u.LookupUser(ctx, in.Name)
 		if errors.Is(err, system.ErrNotFound) {
-			return Unchanged(), nil
+			if !in.RemoveHome || strings.HasPrefix(in.Name, "racksail-") || ReservedName(in.Name) {
+				return Unchanged(), nil
+			}
+			// The account went before its directory did.
+			removed, err := removeHome(ctx, env, system.AccountDir(in.Name))
+			if err != nil || !removed {
+				return Result{}, err
+			}
+			return Changed(effect), nil
 		}
 		if err != nil {
 			return Result{}, err
@@ -482,16 +535,29 @@ var DeleteUser = Register(Def[DeleteUserInput, Result]{
 		if !managedUser(cur) {
 			return Result{}, ErrNotAllowed.New("op", "DeleteUser", "target", in.Name)
 		}
+		home := in.RemoveHome && cur.Home != "/nonexistent"
 		if in.RemoveHome {
 			if err := checkRemovableHome(cur); err != nil {
 				return Result{}, err
 			}
 		}
-		effect := system.Effect{Type: system.EffectUser, Action: "delete", Target: in.Name, Destructive: in.RemoveHome}
+		if home {
+			if err := checkNoSymlinks(ctx, env, cur.Home); err != nil {
+				return Result{}, err
+			}
+		}
 		if env.Check {
 			return Changed(effect), nil
 		}
-		return Changed(effect), u.DeleteUser(ctx, in.Name, in.RemoveHome)
+		if err := u.DeleteUser(ctx, in.Name); err != nil {
+			return Result{}, err
+		}
+		if home {
+			if _, err := removeHome(ctx, env, cur.Home); err != nil {
+				return Result{}, err
+			}
+		}
+		return Changed(effect), nil
 	},
 })
 

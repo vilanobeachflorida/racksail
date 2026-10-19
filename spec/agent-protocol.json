@@ -6728,6 +6728,7 @@
     },
     "/v1/ops/DeleteUser": {
       "post": {
+        "description": "Removes an account or a racksail-* system user, and with removeHome its home: an account's own directory, or a service user's directory in the panel's state. The home is removed without following symbolic links, and one that is a link, or is reached through one, is refused.",
         "operationId": "DeleteUser",
         "parameters": [
           {
