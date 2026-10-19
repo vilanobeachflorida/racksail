@@ -17,14 +17,20 @@ Virtual machines need hardware virtualization, Intel VT-x or AMD-V, switched on 
 
 **New machine** walks through it:
 
-1. **Start from** a template, an ISO image of the library, a copy of another machine, disk images from another hypervisor, or a backup.
-2. **Hardware**: CPUs, memory, disks and network cards.
-3. **Set up**: for a cloud image, the user, SSH keys, packages and time zone cloud-init sets up on first boot.
-4. **Review** the change before it is made, as every change in Racksail is.
+1. **Start from** a template, a copy of another machine, an import from another hypervisor, or a backup file Racksail wrote.
+2. **Hardware**: its name, whether it is the server's or an account's, CPUs, memory, disks, firmware, installation media and network cards, whether it starts now and with the server, and under **Advanced** what needs care: pinned CPUs, huge pages, live migration, containers inside a system container and the storage pool its disks are on.
+3. **Set up**: for a cloud image, the user, SSH keys, packages and time zone cloud-init sets up on first boot. **Add my SSH key** adds the SSH keys you keep under **Settings**.
+4. **Review** what the machine will be, then the change before it is made, as every change in Racksail is. The preview says what is installed and downloaded: Incus and QEMU the first time, and the image with its size unless the server has it already.
 
-The templates Racksail comes with are Debian 13 and 12, Ubuntu 24.04 and 26.04, AlmaLinux 10, Rocky Linux 10 and Alpine as cloud images, Windows 11 and Windows Server 2025 from your installation media, an empty machine that boots from an ISO image, and Debian and Ubuntu system containers, one of them ready to run Docker inside. Cloud images come from [images.linuxcontainers.org](https://images.linuxcontainers.org/), which Incus checks against the image server's checksums; each is downloaded once and kept for the next machine. Save a machine's settings as a template of your own from **Templates**.
+Anything the panel refuses takes you back to the step with the setting it is about.
+
+The templates Racksail comes with are Debian 13 and 12, Ubuntu 24.04 and 26.04, AlmaLinux 10, Rocky Linux 10 and Alpine as cloud images, Windows 11 and Windows Server 2025 from your installation media, an empty machine that boots from an ISO image, and Debian and Ubuntu system containers, one of them ready to run Docker inside. Cloud images come from [images.linuxcontainers.org](https://images.linuxcontainers.org/), which Incus checks against the image server's checksums; each is downloaded once and kept for the next machine. Save a machine's settings as a template of your own with **Save as a template** in its **More actions** menu, or when you review a new machine; **Virtual machines → Templates** lists them, and the wizard offers them after the popular templates.
 
 A machine's name is its host name and its name in Incus: lowercase letters, digits and dashes.
+
+A machine is the server's own or an account's. An account's machine runs beside other people's, so the server's PCI and USB devices, pinned CPUs, huge pages and storage pools go to the server's own machines only.
+
+Change a machine later on its **Settings** tab, which has every setting, or on its **Devices** tab for passthrough and CD drives. Each change is previewed before it is made.
 
 ## Hardware
 
@@ -45,14 +51,14 @@ Changes that a running virtual machine only takes when it boots, such as its fir
 
 **Virtual machines → ISO images** keeps the images machines install from:
 
-- **Download by URL** over https. The image is checked against its SHA-256 or SHA-512, which you paste, or which is read from the list of checksums published beside it, such as Debian's `SHA256SUMS`. An image that doesn't match is thrown away.
+- **Download by URL** over https. The image is checked against its SHA-256 or SHA-512, which you paste, or which is read from the list of checksums published beside it, such as Debian's `SHA256SUMS`. An image that doesn't match is thrown away. The preview says how big the download is when the server it comes from says.
 - **Upload** from your computer. The browser sends the file in pieces of 8 MiB, so an upload that was cut off carries on where it stopped, and the server puts them together and checks the SHA-256 once every piece is there. Pieces of an upload nobody finished are removed after a day.
 
 Put an image in a machine's CD drive, and mark it to boot from it while you install. An image can't be deleted while a machine has it in a CD drive.
 
 ### Windows
 
-Windows Setup doesn't see the virtual disk or network card without the virtio drivers. Add the virtio drivers to the library (the wizard offers their image), then add your Windows installation media with the drivers set: Racksail puts the drivers into a copy of the media with distrobuilder, so Setup finds the disk on its own. The Windows 11 template gives the machine UEFI with Secure Boot and a TPM, which Windows 11 needs, and the drivers' image in a second CD drive for the network card and the guest tools.
+Windows Setup doesn't see the virtual disk or network card without the virtio drivers. Add the virtio drivers to the library (**Add the virtio drivers** on the ISO images screen fills in their download), then add your Windows installation media with the drivers set: Racksail puts the drivers into a copy of the media with distrobuilder, so Setup finds the disk on its own. The Windows 11 template gives the machine UEFI with Secure Boot and a TPM, which Windows 11 needs, and the drivers' image in a second CD drive for the network card and the guest tools.
 
 ### Cloud-init
 
@@ -68,7 +74,7 @@ USB devices are passed through by their vendor and product IDs, with the serial 
 
 ## Consoles
 
-The **Console** tab opens the machine's console in the browser: the screen of a virtual machine, with its keyboard and mouse, or the serial console of a virtual machine or a system container, in a terminal. Opening a console is recorded in the audit log. A console nobody types in or reads for an hour closes.
+The **Console** tab opens the machine's console in the browser: the screen of a virtual machine, with its keyboard and mouse, or the serial console of a virtual machine or a system container, in a terminal. Click the screen to type into it; **Send Ctrl+Alt+Del** and **Full screen** are beside it. Using a console takes the permission to use machines' consoles, and opening one is recorded in the audit log. A console nobody types in or reads for an hour closes.
 
 ## Snapshots, clones and backups
 
@@ -82,7 +88,7 @@ Machines set to start with the server start in their order, lowest first, each a
 
 ## Moving machines between servers
 
-With the [Multi-server](../cluster/) module, **Move to another server** moves a machine to another server of the cluster with its disks. A virtual machine with live migration on moves while it runs, between servers with the same processor; anything else stops, moves and starts again there. A machine whose disks are on a storage pool, which has disks besides its root disk, ISO images in its CD drives or devices of its server passed through stays where it is until those are taken out, and the move says which.
+With the [Multi-server](../cluster/) module, **Move to another server** moves a machine to another server of the cluster with its disks. It lists the cluster's servers, whether each answers, and why the machine can't move to one or moves there stopped. A virtual machine with live migration on moves while it runs, between servers with the same processor; anything else stops, moves and starts again there. A machine whose disks are on a storage pool, which has disks besides its root disk, ISO images in its CD drives or devices of its server passed through stays where it is until those are taken out, and the move says which.
 
 ## Importing from Unraid and libvirt
 
