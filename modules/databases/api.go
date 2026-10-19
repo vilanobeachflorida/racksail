@@ -1,0 +1,373 @@
+package databases
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"maps"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/api"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/secrets"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+var tags = []string{"Databases"}
+
+// EngineVersion is a version of an engine servers can run.
+type EngineVersion struct {
+	Version string `json:"version" doc:"The version" example:"11.8"`
+	Default bool   `json:"default,omitempty" doc:"Whether new servers of the engine get it when they name no version"`
+	// Installed says a server of the version runs on this machine.
+	Installed bool `json:"installed,omitempty" doc:"Whether a server of the version runs already, so making another downloads nothing"`
+}
+
+// EngineInfo is an engine servers can run.
+type EngineInfo struct {
+	ID       string                      `json:"id" doc:"The engine's id" example:"mariadb"`
+	Title    string                      `json:"title" doc:"The engine's name" example:"MariaDB"`
+	Family   capabilities.DatabaseFamily `json:"family" enum:"mysql,postgresql,keyvalue" doc:"What its clients speak"`
+	Source   string                      `json:"source" enum:"debian,pgdg,archive" doc:"Where its software comes from: Debian, the PostgreSQL project's repository, or the vendor's archives"`
+	Port     int                         `json:"port" doc:"The engine's usual port"`
+	Versions []EngineVersion             `json:"versions" doc:"The versions servers can run, newest first"`
+	// Default is the engine a family's databases get when they name none.
+	Default bool `json:"default,omitempty" doc:"Whether databases of its family get it when they name no engine"`
+}
+
+type enginesOutput struct {
+	Body struct {
+		Engines []EngineInfo `json:"engines" doc:"Every engine Racksail runs"`
+	}
+}
+
+type compatibilityInput struct {
+	ID      store.ID `path:"id" doc:"The server's ID"`
+	Engine  string   `query:"engine" required:"true" enum:"mariadb,mysql,percona,postgresql" doc:"The engine to check a switch to"`
+	Version string   `query:"version" required:"true" doc:"The version to check a switch to"`
+}
+
+type compatibilityOutput struct {
+	Body Compatibility
+}
+
+type rotateInput struct {
+	api.ChangeParams
+	ID   store.ID `path:"id" doc:"The user's ID"`
+	Body *struct {
+		// Password is the new password; one is made when it is left out.
+		Password string `json:"password,omitempty" minLength:"12" maxLength:"512" doc:"The new password, at least 12 characters; a strong one is made when left out"`
+	}
+}
+
+type cloneInput struct {
+	api.ChangeParams
+	ID   store.ID `path:"id" doc:"The database to copy"`
+	Body struct {
+		Name string `json:"name" doc:"The copy's name on its server; on a shared server it starts with the account's name" example:"acme_shop_staging"`
+		// Server is where the copy goes; the original's server when left
+		// out.
+		Server store.ID `json:"server,omitempty" doc:"The server the copy goes on, of the same family; the original's when left out"`
+		// CopyGrants gives the original's users the same access to the
+		// copy.
+		CopyGrants bool `json:"copyGrants,omitempty" doc:"Whether the original's users get the same access to the copy"`
+	}
+}
+
+type adminerInput struct {
+	api.KeyedParams
+	ID   store.ID `path:"id" doc:"The database to open"`
+	Body *struct {
+		User store.ID `json:"user,omitempty" doc:"The database user to sign in as; one with all access to the database when left out"`
+	}
+}
+
+// AdminerLink is a one-time link that opens a database in Adminer.
+type AdminerLink struct {
+	URL       string    `json:"url,omitempty" doc:"The link, which signs in once; empty for a dry run"`
+	ExpiresAt time.Time `json:"expiresAt,omitzero" doc:"When the link stops working if nobody used it"`
+	Username  string    `json:"username" doc:"The database user Adminer signs in as"`
+}
+
+type adminerOutput struct {
+	Body AdminerLink
+}
+
+// RegisterAPI implements modules.APIProvider.
+func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
+	m.use(svc)
+
+	op := huma.Operation{
+		OperationID: "getDatabasesEngines", Method: http.MethodGet, Path: api.Prefix + "/databases/engines", Tags: tags, Security: api.Protected,
+		Summary: "List the database engines",
+		Description: "Lists every engine and version database servers can run, where its software comes from, and which run on this machine " +
+			"already, so making another server of them downloads nothing.",
+	}
+	api.Describe(&op, api.Info{Kind: Server.Name(), Operation: "engines", Permission: string(auth.KindPermission(Server.Name(), "read")), Risk: store.RiskRead})
+	huma.Register(a, op, func(ctx context.Context, in *struct{}) (*enginesOutput, error) {
+		if err := api.Authorize(ctx, svc.Authorizer, auth.KindPermission(Server.Name(), "read"), auth.Target{Scope: store.ServerScope()}); err != nil {
+			return nil, err
+		}
+		out := &enginesOutput{}
+		running := map[string]bool{}
+		if err := eachServer(ctx, svc.Store, func(s *store.Object[ServerSpec, ServerStatus]) {
+			running[s.Spec.Engine+" "+s.Spec.Version] = true
+		}); err != nil {
+			return nil, err
+		}
+		for _, e := range engines {
+			info := EngineInfo{ID: e.ID, Title: e.Title, Family: e.Family, Source: e.Source, Port: e.Port, Default: familyDefaults[e.Family] == e.ID}
+			for _, v := range e.Versions {
+				info.Versions = append(info.Versions, EngineVersion{Version: v.Version, Default: v.Default, Installed: running[e.ID+" "+v.Version]})
+			}
+			out.Body.Engines = append(out.Body.Engines, info)
+		}
+		return out, nil
+	})
+
+	op = huma.Operation{
+		OperationID: "checkDatabasesServerCompatibility", Method: http.MethodGet, Path: api.Prefix + "/databases/servers/{id}/compatibility", Tags: tags, Security: api.Protected,
+		Summary: "Check whether a server can switch engines",
+		Description: "Inspects what a running server's databases use, such as storage engines, column types and collations, and lists what " +
+			"stands in the way of switching it to another engine or version: blocking problems first, then warnings a switch can accept.",
+	}
+	api.Describe(&op, api.Info{Kind: Server.Name(), Operation: "compatibility", Permission: string(auth.KindPermission(Server.Name(), "read")), Risk: store.RiskRead})
+	huma.Register(a, op, func(ctx context.Context, in *compatibilityInput) (*compatibilityOutput, error) {
+		srv, err := Server.Get(ctx, svc.Store, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		if err := api.AuthorizeRead(ctx, svc.Authorizer, srv.Meta); err != nil {
+			return nil, err
+		}
+		if _, _, err := checkEngine(in.Engine, in.Version); err != nil {
+			return nil, i18n.Invalid(i18n.Field("version", i18n.ErrBadValue, "reason", err.Error()))
+		}
+		ref, err := refFor(ctx, svc.Store, srv, true)
+		if err != nil {
+			return nil, err
+		}
+		facts, err := InspectServer.Call(ctx, svc.Agent, ServerInput{Server: ref}, agent.CallOptions{Owner: srv.ID})
+		if err != nil {
+			return nil, err
+		}
+		return &compatibilityOutput{Body: compatibility(ref.Engine, ref.Version, in.Engine, in.Version, facts)}, nil
+	})
+
+	op = huma.Operation{
+		OperationID: "rotateDatabasesUserPassword", Method: http.MethodPost, Path: api.Prefix + "/databases/users/{id}/rotate-password", Tags: tags, Security: api.Protected,
+		Summary: "Rotate a database user's password",
+		Description: "Gives a database user a new password, the one sent or a strong one made for it, as a change of the user you can preview and undo. " +
+			"The server takes it over its own protocol; apps the user was made for pick it up, and databases.user.password_rotated says it changed.",
+		Responses: api.ChangeSetResponses(a, "The change set, applied to the settings; its job sets the password on the server"),
+	}
+	api.Describe(&op, api.Info{Kind: User.Name(), Operation: "rotate_password", Permission: string(auth.KindPermission(User.Name(), "update")), Risk: store.RiskMedium, DryRun: true, Reversible: true})
+	huma.Register(a, op, func(ctx context.Context, in *rotateInput) (*api.ChangeSetOutput, error) {
+		return api.SubmitFunc(ctx, svc.Pipeline, in.ChangeParams, func() (changeset.Request, error) {
+			u, err := User.Get(ctx, svc.Store, in.ID)
+			if err != nil {
+				return changeset.Request{}, err
+			}
+			pw := ""
+			if in.Body != nil {
+				pw = in.Body.Password
+			}
+			if pw == "" {
+				if pw, err = newPassword(); err != nil {
+					return changeset.Request{}, err
+				}
+			}
+			spec := u.Spec
+			spec.PasswordHash = ""
+			raw, err := json.Marshal(spec)
+			if err != nil {
+				return changeset.Request{}, err
+			}
+			return changeset.Request{
+				Title: "Rotate the password of " + u.Spec.Username,
+				Changes: []changeset.Change{{
+					Op: changeset.OpUpdate, Kind: User.Name(), ID: u.ID, Revision: u.Revision, Spec: raw, Labels: maps.Clone(u.Labels),
+					Secrets: map[string]string{"password": pw},
+				}},
+			}, nil
+		})
+	})
+
+	op = huma.Operation{
+		OperationID: "cloneDatabasesDatabase", Method: http.MethodPost, Path: api.Prefix + "/databases/databases/{id}/clone", Tags: tags, Security: api.Protected,
+		Summary: "Copy a database for staging",
+		Description: "Makes a new database that starts as a copy of another, on the same server or another of the same family, as a clone for staging. " +
+			"Its users can get the same access to the copy. The copy is a change you can preview and undo.",
+		Responses: api.ChangeSetResponses(a, "The change set, applied to the settings; its job makes the copy"),
+	}
+	api.Describe(&op, api.Info{Kind: Database.Name(), Operation: "clone", Permission: string(auth.KindPermission(Database.Name(), "create")), Risk: store.RiskLow, DryRun: true, Reversible: true})
+	huma.Register(a, op, func(ctx context.Context, in *cloneInput) (*api.ChangeSetOutput, error) {
+		return api.SubmitFunc(ctx, svc.Pipeline, in.ChangeParams, func() (changeset.Request, error) {
+			return cloneRequest(ctx, svc, in.ID, in.Body.Name, in.Body.Server, in.Body.CopyGrants)
+		})
+	})
+
+	op = huma.Operation{
+		OperationID: "openDatabasesDatabaseInAdminer", Method: http.MethodPost, Path: api.Prefix + "/databases/databases/{id}/adminer", Tags: tags, Security: api.Protected,
+		Summary: "Open a database in Adminer",
+		Description: "Answers with a one-time link that opens a database in Adminer, signed in as one of its users with all access to it, or the one named. " +
+			"The link works once, within two minutes; Adminer takes no passwords of its own. Opening is recorded in the audit log.",
+	}
+	api.Describe(&op, api.Info{Kind: Database.Name(), Operation: "adminer", Permission: string(PermAdminer), Risk: store.RiskMedium, DryRun: true})
+	huma.Register(a, op, func(ctx context.Context, in *adminerInput) (*adminerOutput, error) {
+		return api.Keyed(ctx, "openDatabasesDatabaseInAdminer", in.KeyedParams, func() (*adminerOutput, error) {
+			var user store.ID
+			if in.Body != nil {
+				user = in.Body.User
+			}
+			link, err := m.openAdminer(ctx, svc, in.ID, user, in.DryRun)
+			if err != nil {
+				return nil, err
+			}
+			return &adminerOutput{Body: link}, nil
+		})
+	})
+}
+
+// cloneRequest builds the change set that copies a database.
+func cloneRequest(ctx context.Context, svc *modules.Services, id store.ID, name string, server store.ID, copyGrants bool) (changeset.Request, error) {
+	src, err := Database.Get(ctx, svc.Store, id)
+	if err != nil {
+		return changeset.Request{}, err
+	}
+	if server == "" {
+		server = src.Spec.Server
+	}
+	copyID := store.NewID(Database.Info().Prefix)
+	spec := DatabaseSpec{
+		Server: server, Name: name, Charset: src.Spec.Charset, Collation: src.Spec.Collation, QuotaBytes: src.Spec.QuotaBytes,
+		KeepWritable: src.Spec.KeepWritable, Source: &DatabaseSource{Database: src.ID}, Description: "Copy of " + src.Spec.Name,
+	}
+	if target, err := Server.Get(ctx, svc.Store, server); err == nil && !mysqlLike(target.Spec.Engine) {
+		spec.Charset, spec.Collation = "", ""
+	}
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		return changeset.Request{}, err
+	}
+	changes := []changeset.Change{{Op: changeset.OpCreate, Kind: Database.Name(), ID: copyID, Scope: src.Scope, Server: src.Server, Spec: raw}}
+	if copyGrants {
+		users, err := usersOf(ctx, svc.Store, src.ID)
+		if err != nil {
+			return changeset.Request{}, err
+		}
+		for _, u := range users {
+			if u.Spec.Server != server {
+				continue
+			}
+			i := slices.IndexFunc(u.Spec.Grants, func(g Grant) bool { return g.Database == src.ID })
+			us := u.Spec
+			us.Grants = append(slices.Clone(us.Grants), Grant{Database: copyID, Access: us.Grants[i].Access})
+			raw, err := json.Marshal(us)
+			if err != nil {
+				return changeset.Request{}, err
+			}
+			changes = append(changes, changeset.Change{Op: changeset.OpUpdate, Kind: User.Name(), ID: u.ID, Revision: u.Revision, Spec: raw, Labels: maps.Clone(u.Labels)})
+		}
+	}
+	return changeset.Request{Title: "Copy " + src.Spec.Name + " as " + name, Changes: changes}, nil
+}
+
+// openAdminer checks that someone may open a database in Adminer and
+// leaves Adminer a ticket for it.
+func (m *Module) openAdminer(ctx context.Context, svc *modules.Services, id, userID store.ID, dryRun bool) (AdminerLink, error) {
+	db, err := Database.Get(ctx, svc.Store, id)
+	if err != nil {
+		return AdminerLink{}, err
+	}
+	if err := api.AuthorizeRead(ctx, svc.Authorizer, db.Meta); err != nil {
+		return AdminerLink{}, err
+	}
+	if err := api.Authorize(ctx, svc.Authorizer, PermAdminer, auth.Target{Scope: db.Scope, Object: db.ID}); err != nil {
+		return AdminerLink{}, err
+	}
+	actor, err := api.Actor(ctx)
+	if err != nil {
+		return AdminerLink{}, err
+	}
+	if !capabilities.Edge.Available(svc.Capabilities) {
+		return AdminerLink{}, ErrAdminerNoEdge.New()
+	}
+	adminers, _, err := Adminer.List(ctx, svc.Store, store.Query{Limit: 1})
+	if err != nil {
+		return AdminerLink{}, err
+	}
+	if len(adminers) == 0 || adminers[0].Deleted() || adminers[0].Status.Phase != store.PhaseReady {
+		return AdminerLink{}, ErrAdminerNotReady.New()
+	}
+	base, _ := m.adminerURL(ctx, adminers[0].ID)
+	if base == "" {
+		return AdminerLink{}, ErrAdminerNotReady.New()
+	}
+	_, ref, err := serverOf(ctx, svc.Store, db.Spec.Server)
+	if err != nil {
+		return AdminerLink{}, err
+	}
+	user, password, err := adminerUser(ctx, svc, db, userID)
+	if err != nil {
+		return AdminerLink{}, err
+	}
+	link := AdminerLink{Username: user.Spec.Username}
+	if dryRun {
+		return link, nil
+	}
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return AdminerLink{}, err
+	}
+	ticket := base64.RawURLEncoding.EncodeToString(raw)
+	expires := time.Now().Add(ticketLifetime).UTC()
+	driver, server := adminerServer(ref)
+	if _, err := IssueAdminerTicket.Call(ctx, svc.Agent, TicketInput{
+		ID: ticket, Driver: driver, Server: server, Username: user.Spec.Username, Password: password,
+		Database: db.Spec.Name, Expires: expires.Unix(),
+	}, agent.CallOptions{Owner: db.ID}); err != nil {
+		return AdminerLink{}, err
+	}
+	audit(ctx, svc, actor, string(PermAdminer), db, "Opened "+db.Spec.Name+" in Adminer as "+user.Spec.Username)
+	publish(ctx, svc, events.Event{
+		Type: EventAdminerOpened, Severity: events.SeverityInfo, Subject: db.ID, Kind: Database.Name(), Scope: db.Scope, Actor: actor,
+		Message: actor.Name + " opened " + db.Spec.Name + " in Adminer.",
+	}, AdminerOpened{Database: db.Spec.Name, Username: user.Spec.Username})
+	link.URL, link.ExpiresAt = base+"?racksail-ticket="+ticket, expires
+	return link, nil
+}
+
+// adminerUser picks the user Adminer signs in as: the one asked for, or
+// one with all access to the database, whose password the panel keeps.
+func adminerUser(ctx context.Context, svc *modules.Services, db *store.Object[DatabaseSpec, DatabaseStatus], want store.ID) (*store.Object[UserSpec, UserStatus], string, error) {
+	users, err := usersOf(ctx, svc.Store, db.ID)
+	if err != nil {
+		return nil, "", err
+	}
+	for _, u := range users {
+		if u.Spec.Password == "" || (want != "" && u.ID != want) {
+			continue
+		}
+		if want == "" && !slices.ContainsFunc(u.Spec.Grants, func(g Grant) bool { return g.Database == db.ID && g.Access == accessAll }) {
+			continue
+		}
+		pw, err := svc.Secrets.Get(ctx, secrets.Ref(u.Spec.Password))
+		if err != nil {
+			return nil, "", err
+		}
+		return u, string(pw), nil
+	}
+	return nil, "", ErrNoUserForAdminer.New("database", db.Spec.Name)
+}

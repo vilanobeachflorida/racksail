@@ -1,0 +1,145 @@
+package databases
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// TestMariaDBServerFlow runs a shared MariaDB server through what people
+// do with it: a database and a user, a dump, an export, an import, a
+// restore, and deleting it all again.
+func TestMariaDBServerFlow(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	scope, slug := te.account(t)
+
+	srv := te.server(t, "main", engineMariaDB, "")
+	s := te.serverObj(t, srv)
+	if s.Spec.Version != "11.8" || s.Spec.Port != 3306 || s.Spec.SlowQueries.ThresholdMS != 1000 {
+		t.Fatalf("the server's defaults: %+v", s.Spec)
+	}
+	te.RequireUnit(t, "racksail-db-main.service", "active")
+	if st, _ := te.Machine.Backend().Units.Status(ctx, "mariadb.service"); st.Active() {
+		t.Error("the package's own server still runs")
+	}
+	if got := te.readFile(t, "/etc/racksail/databases/main/my.cnf"); !strings.Contains(got, "socket = /run/racksail-db/main/mysqld.sock") {
+		t.Errorf("my.cnf:\n%s", got)
+	}
+	if s.Status.Engine != engineMariaDB || s.Status.Socket != "/run/racksail-db/main/mysqld.sock" {
+		t.Errorf("the server's status: %+v", s.Status)
+	}
+
+	db, user := store.NewID("db"), store.NewID("dbuser")
+	te.apply(t, "Create a database with its user",
+		create(t, Database.Name(), db, scope, DatabaseSpec{Server: srv, Name: slug + "_shop", QuotaBytes: 1 << 30}, nil),
+		create(t, User.Name(), user, scope, UserSpec{Server: srv, Username: slug + "_shop", Grants: []Grant{{Database: db, Access: accessAll}}, MaxConnections: 20}, map[string]string{"password": "correct horse battery staple"}),
+	)
+	st := te.state(t, "main")
+	if d := st.Databases[slug+"_shop"]; d == nil || d.Charset != "utf8mb4" {
+		t.Fatalf("the database: %+v", st.Databases)
+	}
+	for _, host := range []string{"localhost", "127.0.0.1", "::1"} {
+		u := st.Users[slug+"_shop@"+host]
+		if u == nil || u.Password != "correct horse battery staple" || u.MaxConnections != 20 {
+			t.Errorf("user at %s: %+v", host, u)
+		}
+		if privs := st.Grants[slug+"_shop@"+host][slug+"_shop"]; len(privs) != len(mysqlPrivileges) {
+			t.Errorf("grants at %s: %v", host, privs)
+		}
+	}
+	if u := te.userObj(t, user); u.Status.PasswordApplied == "" || u.Status.Phase != store.PhaseReady {
+		t.Errorf("the user's status: %+v", u.Status)
+	}
+
+	// An SQL file in the account's directory loads into the database.
+	te.writeFile(t, system.AccountDir(slug)+"/shop.sql", sqlFile(map[string]int{"orders": 3, "customers": 2}), system.Owner{User: slug, Group: slug})
+	te.apply(t, "Import", action(db, Database.Name(), "import", ImportInput{Path: "shop.sql"}))
+	if tables := te.state(t, "main").Databases[slug+"_shop"].Tables; tables["orders"] == nil || tables["orders"].Rows != 3 {
+		t.Fatalf("the import's tables: %+v", tables)
+	}
+	if d := te.dbObj(t, db); d.Status.Tables != 2 || d.Status.SizeBytes == 0 {
+		t.Errorf("the import didn't measure the database: %+v", d.Status)
+	}
+
+	// A dump is kept as a restore point, and a restore puts it back.
+	cs := te.apply(t, "Dump", action(db, Database.Name(), "dump", DumpInput{Label: "before the change"}))
+	var out DumpOutput
+	if err := json.Unmarshal(cs.Changes[0].Output, &out); err != nil || out.Name == "" || !te.exists(out.Path) {
+		t.Fatalf("the dump's output: %s (%v)", cs.Changes[0].Output, err)
+	}
+	if d := te.dbObj(t, db); len(d.Status.Dumps) != 1 || d.Status.Dumps[0].Name != out.Name {
+		t.Fatalf("the database's dumps: %+v", d.Status.Dumps)
+	}
+	te.writeFile(t, system.AccountDir(slug)+"/more.sql", sqlFile(map[string]int{"extra": 1}), system.Owner{User: slug, Group: slug})
+	te.apply(t, "Import more, replacing", action(db, Database.Name(), "import", ImportInput{Path: "more.sql", Replace: true}))
+	if tables := te.state(t, "main").Databases[slug+"_shop"].Tables; len(tables) != 1 || tables["extra"] == nil {
+		t.Fatalf("replacing left %v", tables)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	te.apply(t, "Restore", action(db, Database.Name(), "restore", RestoreInput{Dump: out.Name}))
+	if tables := te.state(t, "main").Databases[slug+"_shop"].Tables; len(tables) != 2 || tables["orders"] == nil {
+		t.Fatalf("restoring left %v", tables)
+	}
+	if d := te.dbObj(t, db); len(d.Status.Dumps) < 2 {
+		t.Errorf("restoring didn't keep a dump of the database first: %+v", d.Status.Dumps)
+	}
+
+	// An export goes into the account's directory, as the account's.
+	cs = te.apply(t, "Export", action(db, Database.Name(), "export", ExportInput{Path: "exports/shop.sql.gz"}))
+	info, err := te.Machine.Backend().Files.Stat(ctx, system.AccountDir(slug)+"/exports/shop.sql.gz")
+	if err != nil || info.Owner != slug || info.Size == 0 {
+		t.Fatalf("the export: %+v %v", info, err)
+	}
+	if err := json.Unmarshal(cs.Changes[0].Output, &out); err != nil || out.Path != system.AccountDir(slug)+"/exports/shop.sql.gz" {
+		t.Errorf("the export's output: %s", cs.Changes[0].Output)
+	}
+	if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{action(db, Database.Name(), "import", ImportInput{Path: "../../etc/shadow"})}}); err == nil {
+		t.Error("an import left the account's directory")
+	}
+
+	cs = te.apply(t, "Measure", action(db, Database.Name(), "measure", nil))
+	var measured MeasureOutput
+	if err := json.Unmarshal(cs.Changes[0].Output, &measured); err != nil || measured.Tables != 2 {
+		t.Errorf("measuring: %s", cs.Changes[0].Output)
+	}
+	te.apply(t, "Optimize", action(db, Database.Name(), "optimize", nil))
+
+	// Deleting the database takes it out of its users' grants.
+	te.apply(t, "Delete the database", changeset.Change{Op: changeset.OpDelete, Kind: Database.Name(), ID: db})
+	if u := te.userObj(t, user); len(u.Spec.Grants) != 0 {
+		t.Errorf("the user keeps a grant to a deleted database: %+v", u.Spec.Grants)
+	}
+	st = te.state(t, "main")
+	if _, ok := st.Databases[slug+"_shop"]; ok {
+		t.Error("the database is still on the server")
+	}
+	if privs := st.Grants[slug+"_shop@localhost"]; len(privs) != 0 {
+		t.Errorf("the user keeps privileges: %v", privs)
+	}
+
+	// The server can't go while a user is on it.
+	if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Server.Name(), ID: srv}}}); !refused(err, ErrServerInUse) {
+		t.Errorf("deleting a server with a user: %v", err)
+	}
+	te.apply(t, "Delete the user and the server",
+		changeset.Change{Op: changeset.OpDelete, Kind: User.Name(), ID: user},
+		changeset.Change{Op: changeset.OpDelete, Kind: Server.Name(), ID: srv},
+	)
+	te.Settle(t)
+	if te.exists("/var/lib/racksail-db/main") || te.exists("/etc/racksail/databases/main") {
+		t.Error("the server's files are left")
+	}
+	if st, _ := te.Machine.Backend().Units.Status(ctx, "racksail-db-main.service"); st.LoadState != "not-found" {
+		t.Errorf("the server's unit is left: %+v", st)
+	}
+	if _, err := te.Machine.Backend().Users.LookupUser(ctx, "racksail-db-main"); err == nil {
+		t.Error("the server's user is left")
+	}
+}
