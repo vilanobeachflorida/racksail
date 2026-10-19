@@ -117,6 +117,30 @@ func TestInstallationsAreWhatTheirSourceOffers(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+	// A recipe the recipe schema refuses is said to be so in the catalog's
+	// words, at the fields of the recipe, never the validator's own.
+	broken := inst.Spec
+	broken.Resources = nil
+	broken.Recipe = "check: true\nformat: 1\n"
+	broken.RecipeSHA256 = hashOf([]byte(broken.Recipe))
+	err = p.write(t, InstallationKind, changeset.OpCreate, "", theirs, broken)
+	fields := i18n.From(err).Fields
+	if !errors.Is(err, i18n.ErrInvalid) || len(fields) == 0 {
+		t.Fatalf("a recipe the schema refuses: %v", err)
+	}
+	found := map[string]bool{}
+	for _, f := range fields {
+		found[f.Path+" "+string(f.Code)] = true
+		if strings.Contains(f.Message, "jsonschema") || strings.Contains(f.Message, "doesn't match the") || strings.Contains(f.Message, "\n") {
+			t.Errorf("the validator's own words reached the field %s: %q", f.Path, f.Message)
+		}
+	}
+	for _, want := range []string{"spec.recipe.kind core.required", "spec.recipe.check core.unknown_name"} {
+		if !found[want] {
+			t.Errorf("the fields of a broken recipe = %v, want %s among them", fields, want)
+		}
+	}
+
 	// Nor anything the recipe it carries doesn't say.
 	for name, change := range map[string]func(*InstallationSpec){
 		"another version": func(s *InstallationSpec) { s.Version = "9.9.9" },
