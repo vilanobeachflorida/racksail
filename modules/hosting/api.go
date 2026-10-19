@@ -474,6 +474,10 @@ func (m *Module) provision(ctx context.Context, in *provisionInput) (*provisionO
 	if contact.Name == "" && b.Owner != nil {
 		contact.Name = b.Owner.Name
 	}
+	// The customer is called what the account is until it says otherwise.
+	if contact.Name == "" {
+		contact.Name = b.Name
+	}
 	subSpec, err := json.Marshal(CustomerSpec{Plan: plan.ID, Contact: contact, Billing: b.Billing, Overrides: b.Overrides})
 	if err != nil {
 		return nil, err

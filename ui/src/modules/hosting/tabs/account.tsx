@@ -23,7 +23,15 @@ import { CustomerLink, Section, StateBadge, UsageList, useHostingKind } from "..
 import { m } from "../ids";
 
 /** Puts an account that has no plan on one. */
-function PutOnPlan({ account, reseller }: { account: string; reseller: string | undefined }) {
+function PutOnPlan({
+  account,
+  name,
+  reseller,
+}: {
+  account: string;
+  name: string | undefined;
+  reseller: string | undefined;
+}) {
   const intl = useIntl();
   const t = intl.formatMessage;
   const api = useApi();
@@ -47,7 +55,13 @@ function PutOnPlan({ account, reseller }: { account: string; reseller: string | 
             kind,
             {
               scope: { level: "account", id: account },
-              spec: { plan, ...(email.trim() ? { contact: { email: email.trim() } } : {}) },
+              spec: {
+                plan,
+                contact: {
+                  ...(name ? { name } : {}),
+                  ...(email.trim() ? { email: email.trim() } : {}),
+                },
+              },
             },
             options,
           ),
@@ -100,7 +114,7 @@ export default function AccountTab({ resource }: ResourceContext) {
   const can = usePermission();
   const customer = useCustomerOf(resource.id);
   const usage = useUsage(resource.id, 30, Boolean(customer.data));
-  const spec = resource.spec as { reseller?: string };
+  const spec = resource.spec as { name?: string; reseller?: string };
   if (customer.isPending) {
     return <Skeleton className="h-32" />;
   }
@@ -110,7 +124,7 @@ export default function AccountTab({ resource }: ResourceContext) {
   const c = customer.data;
   if (!c) {
     return can("hosting.customer.create") ? (
-      <PutOnPlan account={resource.id} reseller={spec.reseller} />
+      <PutOnPlan account={resource.id} name={spec.name} reseller={spec.reseller} />
     ) : (
       <p className="text-muted-foreground text-sm">{t(m("hosting.tab.noPlanReadOnly"))}</p>
     );

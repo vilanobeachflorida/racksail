@@ -299,7 +299,7 @@ var Customer = store.Define[CustomerSpec, CustomerStatus](store.KindInfo{
 	},
 	Risks: store.Risks{Create: store.RiskLow, Update: store.RiskMedium, Delete: store.RiskMedium},
 	UI: store.UIHints{
-		Icon: "id-card", TitleField: "plan", SubtitleField: "state",
+		Icon: "id-card", TitleField: "contact.name", SubtitleField: "contact.email",
 		Columns: []store.Column{
 			{Field: "scope.id", Format: "link"}, {Field: "status.plan.name"}, {Field: "spec.state", Format: "badge"}, {Field: "status.phase", Format: "status"},
 		},
