@@ -4,11 +4,18 @@ import { useIntl } from "react-intl";
 import { type Kind, useKinds } from "@/app/screens/resources/kinds";
 import { Sparkline } from "@/design/components/charts/sparkline";
 import { Checkbox, Switch } from "@/design/components/ui/choice";
-import { Progress } from "@/design/components/ui/display";
+import { Badge, Progress } from "@/design/components/ui/display";
 import { Label } from "@/design/components/ui/field";
 import { type Status, StatusDot } from "@/design/components/ui/states";
 import { type Formatters, useFormat } from "@/lib/format";
-import type { CustomerState, DayValue, Unit, UsageLine } from "./api";
+import {
+  type Customer,
+  type CustomerState,
+  customerState,
+  type DayValue,
+  type Unit,
+  type UsageLine,
+} from "./api";
 import { m } from "./ids";
 
 const stateStatus: Record<CustomerState, Status> = {
@@ -25,6 +32,19 @@ export function StateBadge({ state }: { state: CustomerState }) {
       status={stateStatus[state] ?? "unknown"}
       label={intl.formatMessage(m("hosting.state"), { state })}
     />
+  );
+}
+
+/** Where an account is as a customer, and whether it is slowed down. */
+export function CustomerStateBadges({ customer }: { customer: Customer }) {
+  const intl = useIntl();
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <StateBadge state={customerState(customer)} />
+      {customer.spec.throttle ? (
+        <Badge variant="outline">{intl.formatMessage(m("hosting.customer.throttledBadge"))}</Badge>
+      ) : null}
+    </span>
   );
 }
 

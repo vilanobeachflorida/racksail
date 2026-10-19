@@ -214,6 +214,8 @@ describe("the module's helpers", () => {
     expect(worstLine(customers[0]?.status?.usage)?.meter).toBe("hosting.disk");
     expect(worstLine([])).toBeUndefined();
     expect(worstLine(null)).toBeUndefined();
+    // An account that uses nothing yet is close to no limit.
+    expect(worstLine([line("hosting.disk", "Disk space", 0, 10 * gib, "bytes")])).toBeUndefined();
   });
 
   it("take sizes in GiB and leave empty limits out", () => {
@@ -275,6 +277,8 @@ describe("the customers screen", () => {
     expect(within(acme).getByText("Disk space at 92%")).toBeInTheDocument();
     const bolt = within(table).getByRole("row", { name: /Bolt/ });
     expect(within(bolt).getByText("Suspended")).toBeInTheDocument();
+    const core = within(table).getByRole("row", { name: /Core/ });
+    expect(within(core).getByText("Slowed down")).toBeInTheDocument();
   });
 
   it("shows only the accounts of a state", async () => {

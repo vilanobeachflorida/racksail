@@ -17,7 +17,7 @@ import {
 } from "@/design/components/ui/table";
 import { useFormat } from "@/lib/format";
 import { type Customer, customerState, useAccounts, useCustomers } from "../api";
-import { CustomerLink, StateBadge, useHostingKind } from "../components";
+import { CustomerLink, CustomerStateBadges, useHostingKind } from "../components";
 import { m } from "../ids";
 
 /** Why an account is held back: its suspension, its termination or its throttle. */
@@ -113,7 +113,7 @@ export default function Suspensions() {
                   </CustomerLink>
                 </TableCell>
                 <TableCell>
-                  <StateBadge state={customerState(c)} />
+                  <CustomerStateBadges customer={c} />
                 </TableCell>
                 <TableCell className="max-w-xs">{why(c, t)}</TableCell>
                 <TableCell>

@@ -25,17 +25,17 @@ import {
   useOverview,
   usePlans,
 } from "../api";
-import { CustomerLink, StateBadge } from "../components";
+import { CustomerLink, CustomerStateBadges } from "../components";
 import { m } from "../ids";
 import { OpenAccount } from "../open-account";
 
 type Filter = "all" | "active" | "suspended" | "terminated" | "limits";
 
-/** The line of an account's usage closest to its limit. */
+/** The line of an account's usage closest to its limit, when it uses any of one. */
 export function worstLine(lines: readonly UsageLine[] | null | undefined): UsageLine | undefined {
   let worst: UsageLine | undefined;
   for (const l of lines ?? []) {
-    if (l.limit === undefined) {
+    if (l.limit === undefined || ((l.percent ?? 0) === 0 && l.level === "ok")) {
       continue;
     }
     if (!worst || (l.percent ?? 0) > (worst.percent ?? 0)) {
@@ -206,7 +206,7 @@ export function CustomersScreen({ opening: openAtStart = false }: { opening?: bo
                     {c.status?.plan?.name ?? planNames.get(c.spec.plan) ?? c.spec.plan}
                   </TableCell>
                   <TableCell>
-                    <StateBadge state={customerState(c)} />
+                    <CustomerStateBadges customer={c} />
                   </TableCell>
                   <TableCell>
                     {worst
