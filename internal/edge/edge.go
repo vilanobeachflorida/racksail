@@ -164,6 +164,10 @@ type Edge struct {
 	// IdleExit.
 	adminBusy atomic.Int64
 	lastUse   atomic.Int64
+
+	// traffic counts what the edge served for each owner since it
+	// started, for bandwidth.
+	traffic *traffic
 }
 
 // used notes that the edge is in use now.
@@ -207,6 +211,7 @@ func New(opts Options) (*Edge, error) {
 	}
 	e.keeper = newKeeper(e)
 	e.purgeDelay = 2 * time.Minute
+	e.traffic = newTraffic(time.Now())
 	e.used()
 	opts.Table.checkWith(e.checkRoute)
 	return e, nil

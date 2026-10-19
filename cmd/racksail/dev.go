@@ -191,6 +191,11 @@ type devRouter struct {
 	edge *edge.Edge
 }
 
+// Traffic says what the edge served for each owner since it started.
+func (r devRouter) Traffic(context.Context) (edge.Traffic, error) {
+	return r.edge.Traffic(), nil
+}
+
 // Certificates lists the certificates the edge serves.
 func (r devRouter) Certificates(ctx context.Context) ([]edge.Certificate, error) {
 	return r.edge.Certificates(ctx), nil

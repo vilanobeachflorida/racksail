@@ -20,6 +20,7 @@ import (
 // panel's group can reach:
 //
 //	GET    /health                         the edge's state
+//	GET    /traffic                        what each owner's routes served
 //	GET    /routes                         the routing table
 //	PUT    /routes/{owner}                 replace an owner's routes
 //	DELETE /routes/{owner}                 remove an owner's routes
@@ -54,6 +55,9 @@ func (e *Edge) adminMux() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, e.Health())
+	})
+	mux.HandleFunc("GET /traffic", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, e.Traffic())
 	})
 	mux.HandleFunc("GET /routes", func(w http.ResponseWriter, r *http.Request) {
 		routes, _ := e.table.Routes(r.Context())
@@ -271,6 +275,13 @@ func (c *AdminClient) Health(ctx context.Context) (Health, error) {
 	var h Health
 	err := c.do(ctx, http.MethodGet, "/health", nil, &h)
 	return h, err
+}
+
+// Traffic implements TrafficReader.
+func (c *AdminClient) Traffic(ctx context.Context) (Traffic, error) {
+	var t Traffic
+	err := c.do(ctx, http.MethodGet, "/traffic", nil, &t)
+	return t, err
 }
 
 // Settings returns the edge's settings.
