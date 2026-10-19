@@ -765,12 +765,12 @@ const (
 
 // ImportItems are the items chosen for import.
 type ImportItems struct {
-	Items []capabilities.ArchiveItem `json:"items"`
+	Items []capabilities.ArchiveItem `json:"items" doc:"The items chosen for import, as the scan answered them"`
 }
 
 // ImportTransferList is how the chosen items' data comes over.
 type ImportTransferList struct {
-	Transfers []ImportTransfer `json:"transfers"`
+	Transfers []ImportTransfer `json:"transfers" doc:"How each piece of the items' data comes over, once each"`
 }
 
 // RemoteImporter returns a Caller, as an add-on's provider opens to, as an
