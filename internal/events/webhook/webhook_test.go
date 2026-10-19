@@ -252,7 +252,10 @@ func (w *world) createWebhook(t *testing.T, url, secret string, patterns ...stri
 	return cs.Changes[0].ID
 }
 
+// run starts the dispatcher and waits until it knows where it starts, so
+// what the test publishes next is delivered.
 func (w *world) run(t *testing.T) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -263,6 +266,7 @@ func (w *world) run(t *testing.T) {
 		cancel()
 		<-done
 	})
+	waitFor(t, "started the dispatcher", func() bool { return w.dispatcher.Check(ctx) == nil })
 }
 
 func waitFor(t *testing.T, what string, ok func() bool) {
