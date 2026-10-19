@@ -12,6 +12,7 @@ import (
 	"path"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -1032,44 +1033,74 @@ func (s simContainers) Exec(ctx context.Context, e system.EngineRef, name string
 }
 
 // simShell is the shell a simulated container runs for exec: it echoes
-// what is typed, as a terminal does, and answers a few commands.
+// what is typed, as a terminal does, and answers a few commands. What it
+// writes waits in a buffer for the reader, as a terminal's does, so typing
+// never waits for the output of the line before to be read.
 type simShell struct {
 	info system.ContainerInfo
 	spec system.ExecSpec
 
 	mu     sync.Mutex
+	cond   *sync.Cond
 	line   []byte
-	out    *io.PipeReader
-	w      *io.PipeWriter
+	out    bytes.Buffer
 	done   chan struct{}
 	exit   int
-	closed bool
+	ended  bool // the command ended; what it wrote can still be read
+	closed bool // the reader closed the session
 }
 
+// maxShellOutput is how much unread output the simulated terminal holds
+// before the shell waits for the reader, as a real one's buffer would.
+const maxShellOutput = 1 << 20
+
 func newSimShell(info system.ContainerInfo, spec system.ExecSpec) *simShell {
-	r, w := io.Pipe()
-	s := &simShell{info: info, spec: spec, out: r, w: w, done: make(chan struct{})}
+	s := &simShell{info: info, spec: spec, done: make(chan struct{})}
+	s.cond = sync.NewCond(&s.mu)
 	shell := slices.Contains([]string{"/bin/sh", "/bin/bash", "sh", "bash", "/bin/ash", "ash"}, spec.Cmd[0])
-	go func() {
-		if shell && len(spec.Cmd) == 1 {
-			_, _ = io.WriteString(w, s.prompt())
-			return
-		}
-		// A command, or a shell given one with -c, runs once and ends.
-		line := strings.Join(spec.Cmd, " ")
-		if shell && len(spec.Cmd) == 3 && spec.Cmd[1] == "-c" {
-			line = spec.Cmd[2]
-		}
-		s.mu.Lock()
-		out, code := "", 0
-		if strings.TrimSpace(line) != "" {
-			out, code = s.run(line)
-		}
-		s.mu.Unlock()
-		_, _ = io.WriteString(w, out)
-		s.finish(code)
-	}()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if shell && len(spec.Cmd) == 1 {
+		s.emit(s.prompt())
+		return s
+	}
+	// A command, or a shell given one with -c, runs once and ends.
+	line := strings.Join(spec.Cmd, " ")
+	if shell && len(spec.Cmd) == 3 && spec.Cmd[1] == "-c" {
+		line = spec.Cmd[2]
+	}
+	out, code := "", 0
+	if strings.TrimSpace(line) != "" {
+		out, code = s.run(line)
+	}
+	if spec.Tty {
+		out = strings.ReplaceAll(out, "\n", "\r\n")
+	}
+	s.emit(out)
+	s.end(code)
 	return s
+}
+
+// emit adds output for the reader. The caller holds s.mu.
+func (s *simShell) emit(text string) {
+	for s.out.Len() >= maxShellOutput && !s.closed {
+		s.cond.Wait()
+	}
+	if s.closed || text == "" {
+		return
+	}
+	s.out.WriteString(text)
+	s.cond.Broadcast()
+}
+
+// end marks the command ended. The caller holds s.mu.
+func (s *simShell) end(code int) {
+	if s.ended {
+		return
+	}
+	s.ended, s.exit = true, code
+	close(s.done)
+	s.cond.Broadcast()
 }
 
 func (s *simShell) prompt() string {
@@ -1079,60 +1110,97 @@ func (s *simShell) prompt() string {
 	return "/ # "
 }
 
-func (s *simShell) Read(p []byte) (int, error) { return s.out.Read(p) }
+func (s *simShell) Read(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for s.out.Len() == 0 && !s.ended && !s.closed {
+		s.cond.Wait()
+	}
+	if s.out.Len() == 0 {
+		if s.closed {
+			return 0, io.ErrClosedPipe
+		}
+		return 0, io.EOF
+	}
+	n, _ := s.out.Read(p)
+	s.cond.Broadcast()
+	return n, nil
+}
 
 func (s *simShell) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
+	if s.closed || s.ended {
 		return 0, io.ErrClosedPipe
 	}
-	var echo bytes.Buffer
+	// A terminal echoes what is typed and ends lines with CR LF; without
+	// one, only what commands write comes back.
+	tty := s.spec.Tty
+	var buf bytes.Buffer
+	newline := "\n"
+	if tty {
+		newline = "\r\n"
+	}
 	for _, b := range p {
 		switch b {
 		case '\r', '\n':
-			echo.WriteString("\r\n")
+			if tty {
+				buf.WriteString(newline)
+			}
 			cmd := strings.TrimSpace(string(s.line))
 			s.line = s.line[:0]
-			if cmd == "exit" {
-				_, _ = s.w.Write(echo.Bytes())
-				go s.finish(0)
+			if fields := strings.Fields(cmd); len(fields) > 0 && fields[0] == "exit" {
+				code := s.exit
+				if len(fields) > 1 {
+					if n, err := strconv.Atoi(fields[1]); err == nil {
+						code = n & 0xff
+					}
+				}
+				s.emit(buf.String())
+				s.end(code)
 				return len(p), nil
 			}
 			if cmd != "" {
 				out, code := s.run(cmd)
-				echo.WriteString(out)
+				buf.WriteString(strings.ReplaceAll(out, "\n", newline))
 				s.exit = code
 			}
-			echo.WriteString(s.prompt())
+			if tty {
+				buf.WriteString(s.prompt())
+			}
 		case 0x7f, 0x08:
 			if len(s.line) > 0 {
 				s.line = s.line[:len(s.line)-1]
-				echo.WriteString("\b \b")
+				if tty {
+					buf.WriteString("\b \b")
+				}
 			}
 		case 0x03:
 			s.line = s.line[:0]
-			echo.WriteString("^C\r\n" + s.prompt())
+			if tty {
+				buf.WriteString("^C\r\n" + s.prompt())
+			}
 		case 0x04:
-			_, _ = s.w.Write(echo.Bytes())
-			go s.finish(0)
-			return len(p), nil
+			if len(s.line) == 0 {
+				s.emit(buf.String())
+				s.end(s.exit)
+				return len(p), nil
+			}
 		default:
 			if b >= 0x20 {
 				s.line = append(s.line, b)
-				echo.WriteByte(b)
+				if tty {
+					buf.WriteByte(b)
+				}
 			}
 		}
 	}
-	if s.spec.Tty || echo.Len() > 0 {
-		if _, err := s.w.Write(echo.Bytes()); err != nil {
-			return 0, err
-		}
-	}
+	s.emit(buf.String())
 	return len(p), nil
 }
 
-// run answers one command line. The caller holds s.mu.
+// run answers one command line, its lines ending in LF. The caller holds
+// s.mu.
 func (s *simShell) run(line string) (string, int) {
 	fields := strings.Fields(line)
 	user := s.spec.User
@@ -1141,41 +1209,39 @@ func (s *simShell) run(line string) (string, int) {
 	}
 	switch fields[0] {
 	case "echo":
-		return strings.Join(fields[1:], " ") + "\r\n", 0
+		return strings.Join(fields[1:], " ") + "\n", 0
 	case "pwd":
-		return "/\r\n", 0
+		return "/\n", 0
 	case "whoami", "id":
-		return user + "\r\n", 0
+		return user + "\n", 0
 	case "hostname":
-		return s.info.ID[:12] + "\r\n", 0
+		return s.info.ID[:12] + "\n", 0
 	case "ls":
-		return "bin    config  dev    etc    home   lib    proc   root   run    srv    sys    tmp    usr    var\r\n", 0
+		return "bin    config  dev    etc    home   lib    proc   root   run    srv    sys    tmp    usr    var\n", 0
 	case "uname":
-		return "Linux " + s.info.ID[:12] + " 6.12.48+deb13-amd64 #1 SMP x86_64 GNU/Linux\r\n", 0
+		return "Linux " + s.info.ID[:12] + " 6.12.48+deb13-amd64 #1 SMP x86_64 GNU/Linux\n", 0
 	case "true":
 		return "", 0
 	case "false":
 		return "", 1
 	case "env":
-		return "HOSTNAME=" + s.info.ID[:12] + "\r\nHOME=/root\r\nPATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\r\n", 0
+		return "HOSTNAME=" + s.info.ID[:12] + "\nHOME=/root\nPATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n", 0
 	}
-	return "sh: " + fields[0] + ": not found\r\n", 127
+	return "sh: " + fields[0] + ": not found\n", 127
 }
 
-func (s *simShell) finish(code int) {
+// Close ends the command, as hanging up a terminal does, and drops what
+// wasn't read.
+func (s *simShell) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed {
-		return
+	if !s.ended {
+		s.end(129)
 	}
-	s.closed, s.exit = true, code
-	_ = s.w.Close()
-	close(s.done)
-}
-
-func (s *simShell) Close() error {
-	s.finish(s.exit)
-	return s.out.Close()
+	s.closed = true
+	s.out.Reset()
+	s.cond.Broadcast()
+	return nil
 }
 
 func (s *simShell) Resize(ctx context.Context, cols, rows uint16) error {
