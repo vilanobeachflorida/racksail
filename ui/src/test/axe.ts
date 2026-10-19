@@ -1,4 +1,5 @@
 import axe from "axe-core";
+import { TestRunner } from "vitest";
 
 const wcag = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 
@@ -22,12 +23,20 @@ export function axeTimeout(runs = 1): number {
  * layout or styles, so color contrast is left to the theme checks, which
  * test every pairing the tokens make. Frames are checked as elements, such
  * as for their titles; what they load, like an add-on's page, isn't the
- * panel's and jsdom doesn't load it.
+ * panel's and jsdom doesn't load it. The test that runs it needs a time
+ * limit of at least axeTimeout(), or it fails at once rather than now and
+ * then on CI.
  */
 export async function axeViolations(
   context: Element | Document = document,
   { page = false }: { page?: boolean } = {},
 ): Promise<string[]> {
+  const test = TestRunner.getCurrentTest();
+  if (test && test.timeout < axeTimeout()) {
+    throw new Error(
+      `"${test.name}" runs axe with ${test.timeout} ms for the whole test; give it { timeout: axeTimeout(runs) }`,
+    );
+  }
   const results = await axe.run(context, {
     runOnly: { type: "tag", values: page ? [...wcag, "best-practice"] : wcag },
     rules: { "color-contrast": { enabled: false } },
