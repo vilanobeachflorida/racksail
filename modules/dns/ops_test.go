@@ -319,3 +319,51 @@ func TestSimulatedKnotKeepsItsKeys(t *testing.T) {
 		t.Error("a purged Knot DNS kept its keys")
 	}
 }
+
+// A restart of Knot DNS, as a change of where it answers takes, loads every
+// zone's file again; the challenge records the agent added come back.
+func TestChallengesOutliveARestart(t *testing.T) {
+	ctx := context.Background()
+	m, a := installed(t)
+	if _, err := PublishZone.Call(ctx, a, PublishZoneInput{Zone: "example.com", Content: string(smallZone())}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ApplyServerConfig.Call(ctx, a, ServerConfigInput{Config: simpleConfig("example.com")}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	challenge := ChallengeInput{Zone: "example.com", Name: "_acme-challenge", Value: "digest-1"}
+	if _, err := PresentChallenge.Call(ctx, a, challenge, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	served := func() bool {
+		out, err := m.Backend().Exec.Run(ctx, knotcCommand("zone-read", "example.com", "_acme-challenge.example.com.", "TXT"))
+		return err == nil && strings.Contains(string(out.Stdout), `"digest-1"`)
+	}
+	if !served() {
+		t.Fatal("the challenge isn't served")
+	}
+	moved := simpleConfig("example.com")
+	moved.Listen = []string{"203.0.113.11@53"}
+	res, err := ApplyServerConfig.Call(ctx, a, ServerConfigInput{Config: moved}, agent.CallOptions{})
+	if err != nil || !slices.ContainsFunc(res.Effects, func(e system.Effect) bool { return e.Action == "restart" }) {
+		t.Fatalf("moving Knot DNS: %+v %v", res, err)
+	}
+	if !served() {
+		t.Error("the restart dropped the challenge")
+	}
+
+	// Once taken away it stays away, and nothing is kept for it.
+	challenge.Remove = true
+	if _, err := PresentChallenge.Call(ctx, a, challenge, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ApplyServerConfig.Call(ctx, a, ServerConfigInput{Config: simpleConfig("example.com")}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if served() {
+		t.Error("a challenge taken away came back")
+	}
+	if _, err := m.Backend().Files.Stat(ctx, challengesDir); err == nil {
+		t.Error("the kept challenges stay behind")
+	}
+}

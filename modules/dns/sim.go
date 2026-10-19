@@ -56,6 +56,9 @@ type knotSim struct {
 	Zones   map[string]*simZone  `json:"zones"`
 	Keys    map[string][]*simKey `json:"keys"`
 	Queries float64              `json:"queries"`
+	// PID is the process that loaded the zones; one that started again
+	// loads them from their files again.
+	PID int `json:"pid,omitempty"`
 }
 
 type simZone struct {
@@ -195,11 +198,6 @@ func readSimConfig(text string) simConfig {
 	return c
 }
 
-func simRunning(ctx context.Context, m *sim.Machine) bool {
-	st, err := m.Backend().Units.Status(ctx, knotUnit)
-	return err == nil && st.Active()
-}
-
 func today() uint32 {
 	y, mo, d := time.Now().UTC().Date()
 	return uint32((y*10000+int(mo)*100+d)*100 + 1)
@@ -292,10 +290,19 @@ func simKnotc(ctx context.Context, m *sim.Machine, cmd system.Command) (system.O
 		}
 		return simOut("Configuration is valid\n")
 	}
-	if !simRunning(ctx, m) {
+	st, err := m.Backend().Units.Status(ctx, knotUnit)
+	if err != nil || !st.Active() {
 		return simFail("failed to connect to socket '/run/knot/knot.sock' (not exists)")
 	}
 	return withKnot(ctx, m, func(k *knotSim) (system.Output, error) {
+		if k.PID != st.MainPID {
+			// A Knot DNS that started again loads every zone from its file,
+			// which drops what transactions changed in them.
+			for _, z := range k.Zones {
+				z.Loaded = false
+			}
+			k.PID = st.MainPID
+		}
 		k.sync(ctx, m)
 		return k.control(ctx, m, args)
 	})

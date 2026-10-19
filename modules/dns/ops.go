@@ -241,6 +241,10 @@ var ApplyServerConfig = agent.Register(agent.Def[ServerConfigInput, agent.Result
 				}
 				return agent.Result{}, ErrConfigRefused.New("service", "Knot DNS", "reason", i18n.From(err).Message)
 			}
+			// A restart loads every zone's file again.
+			if restart {
+				restoreAllChallenges(ctx, env)
+			}
 		}
 		return agent.Changed(effects...), nil
 	},
@@ -849,6 +853,21 @@ func restoreChallenges(ctx context.Context, env *agent.Env, zone string) {
 	if out, err := runProgram(ctx, env, knotcPath, "zone-commit", zone); err != nil {
 		_, _ = runProgram(ctx, env, knotcPath, "zone-abort", zone)
 		warn(errors.New(reason(out, err)))
+	}
+}
+
+// restoreAllChallenges puts back the challenge records of every zone that
+// has some kept.
+func restoreAllChallenges(ctx context.Context, env *agent.Env) {
+	entries, err := env.System.Files.Beneath(system.AgentStateDir).ReadDir(ctx, challengesDir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		zone, ok := strings.CutSuffix(path.Base(e.Path), ".json")
+		if ok && validZoneName(zone) {
+			restoreChallenges(ctx, env, zone)
+		}
 	}
 }
 
