@@ -345,6 +345,11 @@ describe("the app form's draft", () => {
       network: "cnet_01jq0000000000000000000001",
       dns: ["192.168.1.1"],
     });
+    // An emptied description goes too.
+    const described = draftFromSpec({ ...spec, description: "Lights and sensors" });
+    expect(specFromDraft({ ...described, description: " " }).spec).not.toHaveProperty(
+      "description",
+    );
     expect(specFromDraft({ ...draft, networkMode: "bridge" }).spec.network).toEqual({
       mode: "bridge",
       dns: ["192.168.1.1"],

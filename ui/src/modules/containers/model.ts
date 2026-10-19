@@ -603,6 +603,9 @@ export function specFromDraft(
   if (!draft.restart) {
     delete spec.restart;
   }
+  if (!draft.description.trim()) {
+    delete spec.description;
+  }
   const health = healthOf(draft.health, kept.healthCheck);
   if (health) {
     spec.healthCheck = health;
