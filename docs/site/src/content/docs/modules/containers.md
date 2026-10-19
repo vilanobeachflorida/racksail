@@ -3,4 +3,125 @@ title: "Containers"
 description: "Container apps, compose stacks, images, networks, volumes and app updates."
 ---
 
-Container apps, compose stacks, images, networks, volumes and app updates.
+The containers module runs software that ships as container images: media servers such as Jellyfin or Plex, Home Assistant, Nextcloud, Paperless and anything else on Docker Hub, GitHub's registry or your own. It runs single-image **apps** and **compose stacks** made from any `docker-compose.yml`, keeps their data where backups find it, publishes their web interfaces with HTTPS, and checks their images for updates, with a snapshot of the data before each update and a way back after.
+
+Find it under **Containers** in the panel. The screen lists the apps and stacks, what each is doing, whether an update is waiting and where its web interface is. Every change, installing an app as much as stopping one, is previewed before it applies and can be undone like any other.
+
+## Engines
+
+The server's own apps run in **Docker Engine**, or in **Podman** when you choose it in **Settings → Containers → Container engine**. The engine can only change while the server has no apps or stacks. Nothing is installed when the module is turned on: the engine's packages come with the server's first app, stack or container network.
+
+An account's apps always run in the account's own **rootless Podman**, as the account's user, inside the account's slice, so they share the account's CPU and memory limits and never see other accounts' containers. It is set up the first time the account runs a container. An account's apps can't have the server's graphics, its devices, every privilege or the server's own network, and they mount directories of the account only.
+
+## Installing an app
+
+**Install an app** offers three ways in. In each, **Owner** says whose app it is: the server's, or one of the accounts you can manage.
+
+### From an image
+
+Name the image and its tag, such as `jellyfin/jellyfin:10.10` or `ghcr.io/home-assistant/home-assistant:stable`; the app's name is suggested from it. The name names the container and the app's data directory, so it can't change later. Then add what the app needs:
+
+- **Ports** it publishes on the server. **Open in the firewall** lets other devices reach a port; the API also takes the networks to let in, such as `192.168.1.0/24`.
+- **Volumes**. **App data** is a directory kept in the app's data directory and backed up with it, unless it is left out of backups, as for caches. A **server directory** mounts a path below `/srv/racksail` or on a data disk under `/mnt/racksail`, such as a media library, read-only if you like. **Memory** is a tmpfs that is gone when the app stops. File shares of the Shares module can be mounted too.
+- **Environment variables**, one `NAME=value` per line, and **secret variables** for passwords and API keys, which are kept as secrets, never shown again and left out of change previews.
+- Its **web interface**: the port it listens on inside the container, and whether to publish it, as below.
+- **Updates**: when to look for a newer image, and **when to start it again** if it stops.
+- **Let it use the server's Intel or AMD graphics**, for hardware video transcoding through `/dev/dri`.
+
+**More settings** has the network, devices such as `/dev/ttyUSB0` for a Zigbee stick, and the settings that need care. The API takes everything else an app can have: the command and entrypoint, the user it runs as, CPU and memory limits, a health check of its own, extra capabilities, labels and the login of a private registry.
+
+### From an Unraid template
+
+Paste a template from `/boot/config/plugins/dockerMan/templates-user` on an Unraid server, or choose its file, and **Read the template**. Its appdata paths become the app's data volumes, its masked variables secret variables, its ports and paths the app's, and its extra parameters the settings they stand for. What the template asks for that the app does differently, such as a share path that needs a directory of this server, is listed above the settings, which you check and change before reviewing the change.
+
+### From a compose file
+
+**From a compose file** makes a compose stack: paste the file, add the values for the `${NAME}` variables it refers to, and **Check the file**. The panel reads it as the stack would run it and lists its services, their images, ports and mounts, and what the stack does without, such as `build:`, which needs images that already exist. Named volumes and relative paths become directories in the stack's data directory, so backups cover them. Choose which services' web interfaces to publish and which published ports to open in the firewall.
+
+A stack's **Compose file** tab edits the file later: change it, check it and review what the change does to the running services.
+
+## Settings that need care
+
+Three settings give a container more than a container should have, and each shows a warning to accept before the change goes ahead:
+
+- **Run with every privilege of the server** gives the app every device and privilege, as if it ran outside a container.
+- **Let it control the container engine through its socket** mounts the engine's socket, through which the app could start containers with any privilege and read any file of the server.
+- **The server's own network** makes every port the app listens on the server's own.
+
+Accepting a warning records it with the app, in `acceptRisks`, so the panel, the API and the assistant all refuse these settings until someone accepts them. A compose file that asks for them, with `privileged: true`, `network_mode: host` or a mounted engine socket, needs the same.
+
+## Where data lives
+
+The server's apps and stacks keep their data in `/srv/racksail/apps/<name>`, on the system disk, until you choose a storage pool in the engine's settings: app data then gets a volume of its own on that pool, with a quota if you set one. The location can't move while apps keep data in it. An account's apps keep theirs in the account's directory, under `/srv/racksail/accounts/<account>/apps/<name>`.
+
+Backups cover the app data volumes and a stack's directories, and the settings of every app and stack. While a backup snapshots an app's data, its container is paused for a moment so the files are consistent. Moving an account to another server carries its apps and their data with it.
+
+## Networks
+
+Apps join the default network the server's apps share unless you choose otherwise. **Container networks**, under **Containers → Container networks**, add others:
+
+- A **bridge** of its own behind the server, to keep a group of apps apart from the rest.
+- **macvlan** or **ipvlan** networks, which give apps addresses of their own on the LAN, for apps other devices must find there, such as Home Assistant or Pi-hole. They sit on the server's LAN bridge when it has one, or on its main interface. Give the network the part of the LAN's range its containers take addresses from, kept apart from what the router's DHCP server hands out, and apps can have fixed addresses in it.
+
+Networks can have IPv6 ranges too, and the default network gets IPv6 when the engine's settings turn it on. An account's networks are bridges in its own Podman.
+
+## Web interfaces
+
+A published web interface is served by the server's web edge with HTTPS and a certificate of its own, at the host name you give, such as `media.example.com`, or at a temporary name under the server's while you have none. **Who can reach it** chooses between everyone, for interfaces with a sign-in of their own, and only people signed in to the panel who may use the app: the edge asks the panel about every request first, and passes on who the person is. The edge reaches the interface on a port of the server's loopback address, so the app's own port needn't be published at all.
+
+Apps with an address of their own on the LAN are reached at that address, and their interfaces aren't published through the edge.
+
+## Updates
+
+Images are checked against their registries every 12 hours by default: the panel asks for the digest the image's tag points to now, and compares it with the one the app runs. Each app and stack has its own policy:
+
+| Policy | What happens |
+|---|---|
+| Only when I ask | Nothing, until someone checks on the app's **Updates** tab. |
+| On a schedule, and tell me | Checked on the schedule; a newer image shows in the attention inbox, where **Update now** applies it. This is the default. |
+| On a schedule, and update in the update window | Also updated by itself in the engine's update window, 03:00 to 05:00 UTC unless you change it. |
+
+**Update** pulls the newest image of the tag, takes a snapshot of the app's data first when the Backups module is on, and starts the app on the new image. The images it ran before are kept, two by default, and **Roll back** pins the app to the one before, or to a digest you name, optionally putting its data back as the snapshot before the update had it. A pinned app stays on that image until it is updated again. Images nothing uses or keeps are removed after updates unless the engine's settings keep them, and **Remove unused images** clears them at once.
+
+## Logs, console and usage
+
+An app's or a stack's screen has, beside its settings, status and history:
+
+- **Logs**: the output of its containers as they write it, the last 200 lines first. Pause it to read, filter it, or follow one service of a stack.
+- **Console**: a shell in the running container, `sh`, `bash` or `ash`, as the container's user or one you name. It needs the `containers.app.exec` permission and that you have confirmed it's you recently, and each shell opened is recorded in the audit log.
+- **Usage**: the CPU, memory, network, disk and processes of each running container, measured again every few seconds.
+- **Updates**: what the last check found, a check on demand, update and roll back.
+
+Crashes and failing health checks are events, so notification rules and automations can act on them, and the Monitoring module watches each app's containers and checks its web interface, at its health path when it has one.
+
+## The engine's settings
+
+**Settings → Containers → Container engine** shows the engines, the server's and each account's rootless Podman, with their versions and what they hold, and the images the server's engine keeps with the apps that use them. Its settings choose:
+
+- Docker Engine or Podman for the server's apps.
+- How much of each container's output is kept: three files of up to 10 MB by default.
+- The default network's IPv4 range, and IPv6 with its range.
+- Registry mirrors that Docker Hub images are pulled through.
+- The storage pool app data goes in, and its quota.
+- How often images are checked, or only when someone asks, and the update window.
+
+## From the API
+
+```sh
+api=https://panel.example.com:8443/api/v1
+auth="Authorization: Bearer $RACKSAIL_TOKEN"
+curl -H "$auth" "$api/containers/apps"                                        # the apps you can see
+curl -H "$auth" -X POST "$api/containers/apps?dryRun=true" -d '{
+  "scope": {"level": "server"},
+  "spec": {"name": "jellyfin", "image": "jellyfin/jellyfin:10.10", "gpu": true,
+           "volumes": [{"name": "config", "path": "/config"}, {"type": "host", "source": "/mnt/racksail/tank/media", "path": "/media", "readOnly": true}],
+           "web": {"port": 8096, "publish": true, "host": "media.example.com", "access": "panel"}}
+}'                                                                            # preview installing it
+curl -H "$auth" "$api/containers/apps/{id}/logs?tail=100"                     # its last lines of output
+curl -H "$auth" "$api/containers/apps/{id}/updates?check=true"                # ask the registry now
+curl -H "$auth" -X POST "$api/containers/apps/{id}/actions/apply_update?dryRun=true"
+curl -H "$auth" -X POST "$api/containers/compose/parse" -d '{"scope": {"level": "server"}, "compose": "services:\n  web:\n    image: nginx:1.27\n"}'
+curl -H "$auth" -X POST "$api/containers/templates/unraid" -d "{\"scope\": {\"level\": \"server\"}, \"template\": $(jq -Rs . < plex.xml)}"
+```
+
+Secret variables go in the change's `secrets`, as `{"secretEnv": "NAME=value\n..."}`, beside the app's settings, which name them in `secretEnvNames`. `GET .../logs/stream` follows an app's output as Server-Sent Events, and `GET .../exec` opens a shell over a WebSocket, as the console does. Stacks have the same operations under `/containers/stacks`.

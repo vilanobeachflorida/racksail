@@ -222,7 +222,7 @@ function VolumeRows({
                 className="min-w-40 flex-1 font-mono"
                 spellCheck={false}
                 translate="no"
-                placeholder={row.type === "data" ? "config" : "/mnt/media"}
+                placeholder={row.type === "data" ? "config" : "/mnt/racksail/tank/media"}
                 aria-label={label(intl.formatMessage(m.volumeSource), i + 1)}
                 {...(bad.includes(i) ? { "aria-invalid": true } : {})}
               />
