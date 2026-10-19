@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"maps"
-	"net/netip"
 	"regexp"
 	"slices"
 	"strconv"
@@ -634,14 +633,3 @@ const clusterConfigPath = "/etc/postgresql-common/createcluster.d/50-racksail.co
 // readyTimeout is how long operations wait for a server that was just
 // started to answer.
 const readyTimeout = 2 * time.Minute
-
-// networksOf is the networks a server's users connect from, as the firewall
-// lets them in.
-func networksOf(rules []RemoteRule) []netip.Prefix {
-	var networks []string
-	for _, r := range rules {
-		networks = append(networks, r.Network)
-	}
-	out, _ := remotePrefixes(networks)
-	return out
-}
