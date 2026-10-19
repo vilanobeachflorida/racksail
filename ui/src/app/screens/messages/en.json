@@ -124,7 +124,6 @@
   "app.form.owner": "{level, select, account {Account} reseller {Reseller} other {Owner}}",
   "app.form.ownerHelp": "{level, select, account {The account this belongs to. Its owner can see and change it.} reseller {The reseller this belongs to. They can see and change it.} other {Who this belongs to.}}",
   "app.form.ownerMissing": "Choose who this belongs to.",
-  "app.form.required": "Required",
   "app.form.choose": "Choose one",
   "app.form.problem": "These settings can't be used yet",
   "app.form.review": "Review the change",

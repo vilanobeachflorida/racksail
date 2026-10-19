@@ -146,7 +146,6 @@ export const formMessages = {
   owner: m("app.form.owner"),
   ownerHelp: m("app.form.ownerHelp"),
   ownerMissing: m("app.form.ownerMissing"),
-  required: m("app.form.required"),
   choose: m("app.form.choose"),
   problem: m("app.form.problem"),
   review: m("app.form.review"),
