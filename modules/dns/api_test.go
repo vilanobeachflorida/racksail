@@ -16,6 +16,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
@@ -282,4 +283,29 @@ func mustRR(t *testing.T, s string) mdns.RR {
 		t.Fatal(err)
 	}
 	return rr
+}
+
+// A retry of an import with the first request's key answers with the same
+// change set and doesn't announce the import again.
+func TestImportRetriesAnswerAsTheFirst(t *testing.T) {
+	e, _, a := apiEnv(t, newFakeNet())
+	scope := e.Account(t)
+	body := map[string]any{
+		"scope": scope, "name": "example.net", "source": "file",
+		"records": []ImportedRecord{{Name: "@", Type: TypeA, Value: "203.0.113.10"}},
+	}
+	first := a.Post("/api/v1/dns/zones/import", "Idempotency-Key: import-example-net", body)
+	if first.Code != http.StatusAccepted {
+		t.Fatalf("import: %d %s", first.Code, first.Body)
+	}
+	cs := applied(t, e, first.Body.Bytes())
+	again := a.Post("/api/v1/dns/zones/import", "Idempotency-Key: import-example-net", body)
+	var replay changeset.ChangeSet
+	if err := json.Unmarshal(again.Body.Bytes(), &replay); err != nil || again.Code != http.StatusAccepted || replay.ID != cs.ID {
+		t.Fatalf("the retry: %d %s", again.Code, again.Body)
+	}
+	evs, _, err := e.Events.QueryEvents(context.Background(), events.Query{Types: []string{EventImported.Name}, Limit: 10})
+	if err != nil || len(evs) != 1 {
+		t.Errorf("the import was announced %d times: %v", len(evs), err)
+	}
 }

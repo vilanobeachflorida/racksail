@@ -286,20 +286,29 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 	huma.Register(a, *op, func(ctx context.Context, in *importZoneInput) (*api.ChangeSetOutput, error) {
 		b := in.Body
 		name := cleanName(b.Name)
-		if len(b.Records) == 0 {
-			return nil, ErrNothingToImport.New()
-		}
 		zoneID := store.NewID(Zone.Info().Prefix)
-		spec, _ := json.Marshal(ZoneSpec{Name: name, Mode: ModePrimary, TTL: b.TTL, Empty: true})
-		changes := []changeset.Change{{Op: changeset.OpCreate, Kind: Zone.Name(), ID: zoneID, Scope: b.Scope, Spec: spec}}
-		recs, err := recordChanges(zoneID, b.Scope, b.Records)
-		if err != nil {
-			return nil, err
-		}
-		out, err := api.Submit(ctx, svc.Pipeline, in.ChangeParams, changeset.Request{Title: "Import " + name, Changes: append(changes, recs...)})
-		if err == nil && !in.DryRun {
+		imported := -1
+		// A retry with the first request's key answers as it did, and
+		// doesn't say the records were imported again.
+		out, err := api.SubmitFunc(ctx, svc.Pipeline, in.ChangeParams, func() (changeset.Request, error) {
+			if len(b.Records) == 0 {
+				return changeset.Request{}, ErrNothingToImport.New()
+			}
+			spec, err := json.Marshal(ZoneSpec{Name: name, Mode: ModePrimary, TTL: b.TTL, Empty: true})
+			if err != nil {
+				return changeset.Request{}, err
+			}
+			changes := []changeset.Change{{Op: changeset.OpCreate, Kind: Zone.Name(), ID: zoneID, Scope: b.Scope, Spec: spec}}
+			recs, err := recordChanges(zoneID, b.Scope, b.Records)
+			if err != nil {
+				return changeset.Request{}, err
+			}
+			imported = len(recs)
+			return changeset.Request{Title: "Import " + name, Changes: append(changes, recs...)}, nil
+		})
+		if err == nil && !in.DryRun && imported >= 0 {
 			m.publish(ctx, store.Meta{ID: zoneID, Kind: Zone.Name(), Scope: b.Scope}, EventImported, events.SeverityInfo,
-				fmt.Sprintf("%d records were imported into %s.", len(recs), name), ImportEvent{Zone: name, Source: b.Source, Records: len(recs), Change: out.Body.ID})
+				fmt.Sprintf("%d records were imported into %s.", imported, name), ImportEvent{Zone: name, Source: b.Source, Records: imported, Change: out.Body.ID})
 		}
 		return out, err
 	})
