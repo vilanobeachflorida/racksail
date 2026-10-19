@@ -12,6 +12,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
 
 // siteConfig is a site as rendering needs it: its settings with its
@@ -129,6 +130,10 @@ type siteInputs struct {
 	// Missing are the runtimes and tools the site needs that aren't
 	// installed yet, as when they come in the same change as the site.
 	Missing []RuntimeSpec
+	// Theme and Brand are whoever hosts the site's, for the pages its
+	// visitors see instead of it.
+	Theme *theme.Theme
+	Brand string
 }
 
 // idleDefault is how long a sleeping site waits after its last request.
@@ -213,7 +218,7 @@ func resolveSite(id store.ID, spec SiteSpec, st SiteStatus, in siteInputs) (*sit
 	}
 	rules, err := edgeRules(spec.Rules, ruleContext{
 		SiteName: siteTitle(spec), Preset: c.Preset, Legacy: c.Legacy, Credentials: in.Credentials, Tokens: tokens,
-		Suspended: spec.Suspended, Now: in.Now,
+		Suspended: spec.Suspended, Now: in.Now, Theme: in.Theme, Brand: in.Brand,
 	})
 	if err != nil {
 		return nil, err

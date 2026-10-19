@@ -22,6 +22,8 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/theme"
+	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
 )
 
 // siteReconciler keeps sites running as their specs say. It implements the
@@ -48,6 +50,7 @@ func (r *siteReconciler) gather(ctx context.Context, obj *store.Object[SiteSpec,
 		return in, fmt.Errorf("the site's account: %w", err)
 	}
 	in.Account = acct.Spec.Slug
+	in.Theme, in.Brand = hostTheme(ctx, req.Read, acct.Spec.Reseller)
 	refs := []string{}
 	if name := runtimeNameOf(obj.Spec); name != "" {
 		refs = append(refs, runtimeRef(name, obj.Spec.Runtime.Version, obj.Spec.Runtime.Build))
@@ -103,6 +106,29 @@ func (r *siteReconciler) gather(ctx context.Context, obj *store.Object[SiteSpec,
 	}
 	in.Address = r.address(ctx, req.Read, capabilities.OwnerOf(&store.Resource{ID: obj.ID, Kind: Site.Name(), Scope: obj.Scope}))
 	return in, nil
+}
+
+// hostTheme is the theme of whoever hosts an account's sites: its
+// reseller's, else the server's, else none. Packages' own template files
+// stay with the panel, so pages take the theme's colors and name with the
+// default templates.
+func hostTheme(ctx context.Context, rd store.Reader, reseller store.ID) (*theme.Theme, string) {
+	scopes := []store.Scope{store.ServerScope()}
+	if reseller != "" {
+		scopes = append([]store.Scope{store.ResellerScope(reseller)}, scopes...)
+	}
+	for _, scope := range scopes {
+		obj, err := themes.Of(ctx, rd, scope)
+		if err != nil || obj == nil {
+			continue
+		}
+		t, err := theme.Parse(obj.Spec.Theme)
+		if err != nil {
+			continue
+		}
+		return t, obj.Spec.BrandName
+	}
+	return nil, ""
 }
 
 // findRuntime finds the runtime of a ref, if it is there.

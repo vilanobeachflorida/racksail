@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"fmt"
+	"html"
 	"slices"
 	"strconv"
 	"strings"
@@ -113,14 +114,23 @@ func robotsTxt(r *RobotsRule) string {
 	return ""
 }
 
-// pageVars are the words of the pages the edge shows for a site.
-func renderPage(kind, siteName, title, message, extra string) string {
+// renderPage renders a page the edge shows a site's visitors instead of
+// the site, in the theme of whoever hosts it: the account's reseller, the
+// server, or Racksail's own.
+func renderPage(c ruleContext, kind, title, message, extra string) string {
 	t := theme.Default()
+	if c.Theme != nil {
+		t = *c.Theme
+	}
+	brand := c.Brand
+	if brand == "" {
+		brand = "Racksail"
+	}
 	src, err := theme.DefaultTemplate(kind)
 	if err != nil {
-		return "<!doctype html><title>" + title + "</title><h1>" + title + "</h1><p>" + message + "</p>"
+		return "<!doctype html><title>" + html.EscapeString(title) + "</title><h1>" + html.EscapeString(title) + "</h1><p>" + html.EscapeString(message) + "</p>"
 	}
-	vars := map[string]string{"brandName": "Racksail", "siteName": siteName, "title": title, "message": message}
+	vars := map[string]string{"brandName": brand, "siteName": c.SiteName, "title": title, "message": message}
 	switch kind {
 	case theme.TemplateMaintenance:
 		vars["until"] = extra
@@ -129,7 +139,7 @@ func renderPage(kind, siteName, title, message, extra string) string {
 	}
 	page, err := t.RenderTemplate(kind, src, vars, nil)
 	if err != nil {
-		return "<!doctype html><title>" + title + "</title><h1>" + title + "</h1><p>" + message + "</p>"
+		return "<!doctype html><title>" + html.EscapeString(title) + "</title><h1>" + html.EscapeString(title) + "</h1><p>" + html.EscapeString(message) + "</p>"
 	}
 	return page
 }
@@ -138,8 +148,12 @@ func renderPage(kind, siteName, title, message, extra string) string {
 // the rules.
 type ruleContext struct {
 	SiteName string
-	Preset   *Preset
-	Legacy   bool
+	// Theme and Brand dress the pages visitors see instead of the site;
+	// Racksail's own theme and name when nil and empty.
+	Theme  *theme.Theme
+	Brand  string
+	Preset *Preset
+	Legacy bool
 	// Credentials are the protected paths' password hashes.
 	Credentials credentials
 	// Tokens are the domains' verification tokens.
@@ -156,7 +170,7 @@ func edgeRules(r SiteRules, c ruleContext) (*edge.Rules, error) {
 		if msg == "" {
 			msg = "This site is suspended. If it's yours, get in touch with whoever hosts it."
 		}
-		out.Maintenance = &edge.MaintenanceRule{Body: renderPage(theme.TemplateSuspended, c.SiteName, "This site is suspended", msg, "")}
+		out.Maintenance = &edge.MaintenanceRule{Body: renderPage(c, theme.TemplateSuspended, "This site is suspended", msg, "")}
 		return out, nil
 	}
 	if b := r.Bots; b != nil {
@@ -184,7 +198,7 @@ func edgeRules(r SiteRules, c ruleContext) (*edge.Rules, error) {
 			retry = int(m.Until.Sub(c.Now).Seconds())
 		}
 		out.Maintenance = &edge.MaintenanceRule{
-			Body: renderPage(theme.TemplateMaintenance, c.SiteName, "Back soon", msg, until), AllowFrom: m.AllowFrom, RetryAfter: min(retry, 7*24*3600),
+			Body: renderPage(c, theme.TemplateMaintenance, "Back soon", msg, until), AllowFrom: m.AllowFrom, RetryAfter: min(retry, 7*24*3600),
 		}
 	}
 	if robots := robotsTxt(r.Robots); robots != "" {

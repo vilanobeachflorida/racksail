@@ -47,6 +47,21 @@ func newTestEnv(t *testing.T, extra ...modules.Module) *testEnv {
 // newTestEnvZones builds the panel with the DNS fake serving some zones.
 func newTestEnvZones(t *testing.T, zones []string, extra ...modules.Module) *testEnv {
 	t.Helper()
+	return newTestEnvWith(t, testEnvOptions{Zones: zones}, extra...)
+}
+
+// testEnvOptions adjust the test panel.
+type testEnvOptions struct {
+	// Zones are served by the DNS fake.
+	Zones []string
+	// Kinds are core kinds the panel has besides accounts and modules.
+	Kinds []store.Kind
+}
+
+// newTestEnvWith builds the panel as the options say.
+func newTestEnvWith(t *testing.T, opts testEnvOptions, extra ...modules.Module) *testEnv {
+	t.Helper()
+	zones := opts.Zones
 	mod := New()
 	mod.checker = fakeChecker{}
 	fe := newFakeEdge()
@@ -55,7 +70,7 @@ func newTestEnvZones(t *testing.T, zones []string, extra ...modules.Module) *tes
 	mods := append([]modules.Module{
 		modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall()), capabilities.Addresses.Provide(addrs)),
 	}, extra...)
-	e := modulestest.New(t, modulestest.Options{Capabilities: map[string][]capabilities.Provision{"dns": {capabilities.DNS.Provide(dns)}}}, append(mods, mod)...)
+	e := modulestest.New(t, modulestest.Options{Kinds: opts.Kinds, Capabilities: map[string][]capabilities.Provision{"dns": {capabilities.DNS.Provide(dns)}}}, append(mods, mod)...)
 	e.Services.Edge = fe
 	te := &testEnv{Env: e, mod: mod, edge: fe, dns: dns}
 	te.scope, te.slug = te.account(t)

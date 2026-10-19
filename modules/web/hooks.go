@@ -12,6 +12,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
 )
 
 // The module's hooks keep what sites need in the same change set as the
@@ -37,7 +38,7 @@ func (m *Module) Hooks(svc *servicesT) []hooks.Registration {
 			Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Web hosting", OnModify: fn,
 		}
 	}
-	return []hooks.Registration{
+	regs := []hooks.Registration{
 		modify("create", m.siteNeeds),
 		modify("update", m.siteNeeds),
 		modify("delete", m.siteGone),
@@ -45,6 +46,38 @@ func (m *Module) Hooks(svc *servicesT) []hooks.Registration {
 			Point: hooks.KindPoint(Site.Name(), "*", changeset.StageValidate), Kind: hooks.Validate, Owner: hookOwner,
 			Security: true, Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Web hosting", OnValidate: m.checkZones,
 		},
+	}
+	// The pages visitors see instead of a site wear the host's theme, so
+	// sites showing one follow a change of it, where the panel keeps themes.
+	if svc.Kinds == nil {
+		return regs
+	}
+	if _, ok := svc.Kinds.Get(themes.Kind.Name()); !ok {
+		return regs
+	}
+	for _, op := range []string{"create", "update", "delete"} {
+		regs = append(regs, hooks.Registration{
+			Point: hooks.KindPoint(themes.Kind.Name(), op, changeset.StageApplied), Kind: hooks.Observe, Owner: hookOwner,
+			Label: "Web hosting", OnObserve: m.themeChanged,
+		})
+	}
+	return regs
+}
+
+// themeChanged has the sites that show visitors a page instead of
+// themselves reconciled again, so the page wears the theme as it is now.
+func (m *Module) themeChanged(ctx context.Context, _ *hooks.Context) {
+	svc := m.svc()
+	if svc == nil || svc.Store == nil || svc.Modules == nil {
+		return
+	}
+	err := eachSite(ctx, svc.Store, store.Query{}, func(s *store.Object[SiteSpec, SiteStatus]) {
+		if s.Spec.Suspended != nil || s.Spec.Rules.Maintenance != nil && s.Spec.Rules.Maintenance.Enabled {
+			svc.Modules.Enqueue(s.ID, "the theme of its pages changed")
+		}
+	})
+	if err != nil {
+		m.log().Warn("finding the sites whose pages wear a theme", "error", err)
 	}
 }
 
