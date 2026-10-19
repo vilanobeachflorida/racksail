@@ -1,0 +1,94 @@
+import { Link } from "@tanstack/react-router";
+import { useIntl } from "react-intl";
+import { usePermission } from "@/app/modules";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/design/components/ui/card";
+import { Skeleton } from "@/design/components/ui/skeleton";
+import { StatusDot } from "@/design/components/ui/states";
+import { useBans, useInventory, useNetworkUpdates } from "./hooks";
+import { PendingChange } from "./pending";
+import { m } from "./text";
+
+/** How many bans are in force, for people who may see them. */
+function Bans() {
+  const intl = useIntl();
+  const bans = useBans();
+  return (
+    <>
+      <dt className="text-muted-foreground">{intl.formatMessage(m("network.card.bans"))}</dt>
+      <dd className="tabular-nums">
+        {bans.data ? intl.formatNumber(bans.data.length) : <Skeleton className="h-4 w-8" />}
+      </dd>
+    </>
+  );
+}
+
+/** The home screen's network card: the server's name, its links and addresses, and a change waiting to be kept. */
+export default function NetworkCard() {
+  const intl = useIntl();
+  const allowed = usePermission();
+  useNetworkUpdates();
+  const inventory = useInventory();
+  const interfaces = (inventory.data?.interfaces ?? []).filter(
+    (i) => i.type !== "loopback" && i.name !== "lo",
+  );
+  const up = interfaces.filter((i) => i.up && i.carrier).length;
+  const addresses = interfaces.reduce(
+    (n, i) => n + (i.addresses ?? []).filter((a) => a.scope !== "link").length,
+    0,
+  );
+  return (
+    <Card aria-labelledby="network-card-title" className="h-full">
+      <CardHeader>
+        <CardTitle id="network-card-title">{intl.formatMessage(m("network.name"))}</CardTitle>
+        {inventory.data ? (
+          <CardDescription translate="no">
+            {inventory.data.fqdn || inventory.data.hostname}
+          </CardDescription>
+        ) : null}
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <PendingChange />
+        {inventory.isPending ? (
+          <Skeleton className="h-12 w-full" />
+        ) : inventory.isError ? (
+          <p className="text-muted-foreground text-sm">
+            {intl.formatMessage(m("network.load_failed"))}
+          </p>
+        ) : (
+          <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
+            <dt className="text-muted-foreground">{intl.formatMessage(m("network.card.links"))}</dt>
+            <dd>
+              <StatusDot
+                status={up === interfaces.length ? "ok" : "warning"}
+                label={intl.formatMessage(m("network.card.links_up"), {
+                  up,
+                  total: interfaces.length,
+                })}
+              />
+            </dd>
+            <dt className="text-muted-foreground">
+              {intl.formatMessage(m("network.card.addresses"))}
+            </dt>
+            <dd className="tabular-nums">{intl.formatNumber(addresses)}</dd>
+            {allowed("network.firewall.read") ? <Bans /> : null}
+          </dl>
+        )}
+      </CardContent>
+      <CardFooter>
+        <Link
+          to="/network"
+          className="text-primary text-sm underline-offset-4 hover:underline focus-visible:focus-ring"
+        >
+          {intl.formatMessage(m("network.card.open"))}
+        </Link>
+      </CardFooter>
+    </Card>
+  );
+}
