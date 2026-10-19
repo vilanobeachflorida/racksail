@@ -51,6 +51,7 @@ const policies = ["notify", "manual", "auto"] as const;
 const restarts = ["default", "unless-stopped", "always", "on-failure", "no"] as const;
 const modes = ["bridge", "network", "host", "none"] as const;
 const volumeTypes = ["data", "host", "tmpfs"] as const;
+const healthModes = ["image", "shell", "off"] as const;
 
 /** A group of fields with a heading and help. */
 function Group({
@@ -665,6 +666,80 @@ export function AppForm({
             ) : (
               <p className="text-muted-foreground text-sm">{intl.formatMessage(m.networkNone)}</p>
             )
+          ) : null}
+          <div className="flex flex-wrap gap-4">
+            <Field
+              label={intl.formatMessage(m.cpus)}
+              description={intl.formatMessage(m.cpusHelp)}
+              error={problems.cpus ? intl.formatMessage(m.cpusBad) : undefined}
+              className="max-w-xs flex-1"
+            >
+              <Input
+                value={draft.cpus}
+                onChange={(e) => set({ cpus: e.target.value })}
+                inputMode="decimal"
+                className="w-32"
+              />
+            </Field>
+            <Field
+              label={intl.formatMessage(m.memory)}
+              description={intl.formatMessage(m.memoryHelp)}
+              error={problems.memoryMB ? intl.formatMessage(m.memoryBad) : undefined}
+              className="max-w-xs flex-1"
+            >
+              <Input
+                value={draft.memoryMB}
+                onChange={(e) => set({ memoryMB: e.target.value })}
+                inputMode="numeric"
+                className="w-32"
+              />
+            </Field>
+          </div>
+          <ChoiceField
+            label={intl.formatMessage(m.healthCheck)}
+            value={draft.health.mode}
+            values={healthModes}
+            onChange={(mode) => set({ health: { ...draft.health, mode } })}
+            name={(mode) => intl.formatMessage(m.healthName, { mode })}
+          />
+          {draft.health.mode === "shell" ? (
+            <div className="flex flex-col gap-4 ps-1">
+              <Field
+                label={intl.formatMessage(m.healthShell)}
+                description={intl.formatMessage(m.healthShellHelp)}
+                error={
+                  tried && problems.health === "missing"
+                    ? intl.formatMessage(m.healthShellMissing)
+                    : undefined
+                }
+              >
+                <Input
+                  value={draft.health.shell}
+                  onChange={(e) => set({ health: { ...draft.health, shell: e.target.value } })}
+                  spellCheck={false}
+                  translate="no"
+                  className="font-mono"
+                  placeholder="curl -f http://localhost:8096/health"
+                />
+              </Field>
+              <Field
+                label={intl.formatMessage(m.healthInterval)}
+                description={intl.formatMessage(m.healthIntervalHelp)}
+                error={
+                  problems.health === "interval"
+                    ? intl.formatMessage(m.healthIntervalBad)
+                    : undefined
+                }
+              >
+                <Input
+                  value={draft.health.interval}
+                  onChange={(e) => set({ health: { ...draft.health, interval: e.target.value } })}
+                  inputMode="numeric"
+                  className="w-32"
+                  placeholder="30"
+                />
+              </Field>
+            </div>
           ) : null}
           {account ? null : (
             <>

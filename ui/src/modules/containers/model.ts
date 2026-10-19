@@ -191,6 +191,18 @@ export interface VolumeRow {
   exclude: boolean;
 }
 
+/**
+ * How the engine checks an app works: with the image's own check, with a
+ * shell line, or not at all. A check given as a command rather than a
+ * shell line shows as one, and stays a command while its line is kept.
+ */
+export interface HealthDraft {
+  mode: "image" | "shell" | "off";
+  shell: string;
+  /** How often it runs, in seconds, as typed; the engine's default when empty. */
+  interval: string;
+}
+
 /** An app as the install form edits it. */
 export interface AppDraft {
   name: string;
@@ -216,6 +228,12 @@ export interface AppDraft {
   privileged: boolean;
   dockerSocket: boolean;
   devices: string;
+  /** How many CPUs' worth of time it may use, as typed; no limit when empty. */
+  cpus: string;
+  /** The memory it may use in MB, as typed; no limit when empty. */
+  memoryMB: string;
+  /** How the engine checks the app works. */
+  health: HealthDraft;
   /** The warnings accepted. */
   accepted: Risk[];
   /** Settings the form doesn't show, as a template set them, kept as they are. */
@@ -249,7 +267,25 @@ export function emptyDraft(): AppDraft {
     privileged: false,
     dockerSocket: false,
     devices: "",
+    cpus: "",
+    memoryMB: "",
+    health: { mode: "image", shell: "", interval: "" },
     accepted: [],
+  };
+}
+
+/** A health check as the form edits it. */
+function healthDraft(h: AppSpec["healthCheck"]): HealthDraft {
+  if (!h) {
+    return { mode: "image", shell: "", interval: "" };
+  }
+  if (h.disabled) {
+    return { mode: "off", shell: "", interval: "" };
+  }
+  return {
+    mode: "shell",
+    shell: h.shell || (h.command ?? []).join(" "),
+    interval: h.intervalSeconds ? String(h.intervalSeconds) : "",
   };
 }
 
@@ -305,6 +341,9 @@ export function draftFromSpec(spec: AppSpec, secrets: Record<string, string> = {
     privileged: Boolean(spec.privileged),
     dockerSocket: Boolean(spec.dockerSocket),
     devices: (spec.devices ?? []).join("\n"),
+    cpus: spec.resources?.cpus ? String(spec.resources.cpus) : "",
+    memoryMB: spec.resources?.memoryMB ? String(spec.resources.memoryMB) : "",
+    health: healthDraft(spec.healthCheck),
     accepted: (spec.acceptRisks ?? []).filter((r): r is Risk => risks.includes(r as Risk)),
     base: spec,
   };
@@ -316,6 +355,68 @@ export function portNumber(text: string): number | undefined {
   return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : undefined;
 }
 
+/** A count of CPUs from what was typed, such as 1.5, or undefined when it isn't one. */
+export function cpuCount(text: string): number | undefined {
+  const n = Number(text.trim().replace(",", "."));
+  return Number.isFinite(n) && n > 0 && n <= 1024 ? n : undefined;
+}
+
+/** A whole number above zero from what was typed, or undefined when it isn't one. */
+export function wholeNumber(text: string): number | undefined {
+  const n = Number(text.trim());
+  return Number.isInteger(n) && n > 0 && n <= 1 << 30 ? n : undefined;
+}
+
+/**
+ * The resources an app may use, from the form's limits, keeping what the
+ * form doesn't show.
+ */
+function resourcesOf(draft: AppDraft, kept: AppSpec["resources"]): AppSpec["resources"] {
+  const out = { ...(kept ?? {}) };
+  const cpus = cpuCount(draft.cpus);
+  const memory = wholeNumber(draft.memoryMB);
+  if (cpus === undefined) {
+    delete out.cpus;
+  } else {
+    out.cpus = cpus;
+  }
+  if (memory === undefined) {
+    delete out.memoryMB;
+  } else {
+    out.memoryMB = memory;
+  }
+  return out;
+}
+
+/**
+ * The health check from the form's, keeping a check given as a command
+ * while its line is as the form showed it, and the timings the form
+ * doesn't show.
+ */
+function healthOf(draft: HealthDraft, kept: AppSpec["healthCheck"]): AppSpec["healthCheck"] {
+  switch (draft.mode) {
+    case "image":
+      return undefined;
+    case "off":
+      return { disabled: true };
+  }
+  const interval = wholeNumber(draft.interval);
+  const {
+    disabled: _off,
+    shell: _shell,
+    command: _command,
+    intervalSeconds: _every,
+    ...timings
+  } = kept ?? {};
+  const line = draft.shell.trim();
+  const command = kept?.command?.length && !kept.shell && kept.command.join(" ") === line;
+  return {
+    ...timings,
+    ...(command ? { command: kept?.command ?? [] } : { shell: line }),
+    ...(interval !== undefined ? { intervalSeconds: interval } : {}),
+  };
+}
+
 /** What is wrong with a draft before the panel looks at it, by field. */
 export interface DraftProblems {
   name?: "missing" | "invalid";
@@ -325,6 +426,9 @@ export interface DraftProblems {
   env: number[];
   secretEnv: number[];
   webPort?: boolean;
+  cpus?: boolean;
+  memoryMB?: boolean;
+  health?: "missing" | "interval";
   risks: Risk[];
 }
 
@@ -338,6 +442,9 @@ export function draftOK(p: DraftProblems): boolean {
     p.env.length === 0 &&
     p.secretEnv.length === 0 &&
     !p.webPort &&
+    !p.cpus &&
+    !p.memoryMB &&
+    !p.health &&
     p.risks.length === 0
   );
 }
@@ -370,6 +477,17 @@ export function checkDraft(draft: AppDraft): DraftProblems {
     env: parseVars(draft.env).bad,
     secretEnv: parseVars(draft.secretEnv).bad,
     ...(draft.web.enabled && portNumber(draft.web.port) === undefined ? { webPort: true } : {}),
+    ...(draft.cpus.trim() !== "" && cpuCount(draft.cpus) === undefined ? { cpus: true } : {}),
+    ...(draft.memoryMB.trim() !== "" && wholeNumber(draft.memoryMB) === undefined
+      ? { memoryMB: true }
+      : {}),
+    ...(draft.health.mode === "shell" && draft.health.shell.trim() === ""
+      ? { health: "missing" as const }
+      : draft.health.mode === "shell" &&
+          draft.health.interval.trim() !== "" &&
+          wholeNumber(draft.health.interval) === undefined
+        ? { health: "interval" as const }
+        : {}),
     risks: appRisks(spec).filter((r) => !draft.accepted.includes(r)),
   };
 }
@@ -469,10 +587,17 @@ export function specFromDraft(
     dockerSocket,
     ...(accepted.length > 0 ? { acceptRisks: accepted } : {}),
     updates: { ...(kept.updates ?? {}), policy: draft.policy },
+    resources: resourcesOf(draft, kept.resources),
     ...(draft.restart ? { restart: draft.restart } : {}),
   };
   if (!draft.restart) {
     delete spec.restart;
+  }
+  const health = healthOf(draft.health, kept.healthCheck);
+  if (health) {
+    spec.healthCheck = health;
+  } else {
+    delete spec.healthCheck;
   }
   if (draft.web.enabled && webPort !== undefined) {
     spec.web = {

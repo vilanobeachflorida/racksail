@@ -311,6 +311,33 @@ describe("installing an app from an image", () => {
     });
   });
 
+  it("limits it and checks its health as More settings say", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel({
+      "POST /api/v1/containers/apps": () => preview("chg_install"),
+    });
+    render("/containers/install", api);
+    await user.type(await screen.findByRole("textbox", { name: /^Image/ }), "nginx:1.27");
+    await user.click(screen.getByRole("button", { name: "More settings" }));
+    await user.type(screen.getByRole("textbox", { name: /^CPU limit/ }), "1.5");
+    await user.type(screen.getByRole("textbox", { name: /^Memory limit/ }), "512");
+    await user.click(screen.getByRole("combobox", { name: "Health check" }));
+    await user.click(await screen.findByRole("option", { name: "A shell line" }));
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    expect(screen.getByText("Give the line that checks the app.")).toBeInTheDocument();
+    expect(bodies(sent, "POST", "/api/v1/containers/apps")).toEqual([]);
+    await user.type(screen.getByRole("textbox", { name: /^Check/ }), "curl -f http://localhost/");
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    await waitFor(() => expect(bodies(sent, "POST", "/api/v1/containers/apps")).toHaveLength(1));
+    expect(bodies(sent, "POST", "/api/v1/containers/apps")[0]?.body).toMatchObject({
+      spec: {
+        name: "nginx",
+        resources: { cpus: 1.5, memoryMB: 512 },
+        healthCheck: { shell: "curl -f http://localhost/" },
+      },
+    });
+  });
+
   it("asks for a name and an image before anything is sent", async () => {
     const user = userEvent.setup();
     const { api, sent } = panel();

@@ -28,7 +28,7 @@ Name the image and its tag, such as `jellyfin/jellyfin:10.10` or `ghcr.io/home-a
 - **Updates**: when to look for a newer image, and **when to start it again** if it stops.
 - **Let it use the server's Intel or AMD graphics**, for hardware video transcoding through `/dev/dri`.
 
-**More settings** has the network, devices such as `/dev/ttyUSB0` for a Zigbee stick, and the settings that need care. The API takes everything else an app can have: the command and entrypoint, the user it runs as, CPU and memory limits, a health check of its own, extra capabilities, labels and the login of a private registry.
+**More settings** has the network, the CPU and memory the app may use, its **health check**, devices such as `/dev/ttyUSB0` for a Zigbee stick, and the settings that need care. The health check is the image's own unless you give a shell line that succeeds while the app works, such as `curl -f http://localhost:8096/health`, or turn it off; an app whose check fails shows as unhealthy and is an event. The API takes everything else an app can have: the command and entrypoint, the user it runs as, the check's timings, extra capabilities, labels and the login of a private registry.
 
 ### From an Unraid template
 

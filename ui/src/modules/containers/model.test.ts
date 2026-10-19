@@ -281,6 +281,77 @@ describe("the app form's draft", () => {
     });
   });
 
+  it("limits the app and checks its health as asked", () => {
+    const draft = {
+      ...emptyDraft(),
+      name: "web",
+      image: "nginx",
+      cpus: "1,5",
+      memoryMB: "2048",
+      health: { mode: "shell" as const, shell: " curl -f http://localhost/ ", interval: "60" },
+    };
+    expect(draftOK(checkDraft(draft))).toBe(true);
+    expect(specFromDraft(draft).spec).toMatchObject({
+      resources: { cpus: 1.5, memoryMB: 2048 },
+      healthCheck: { shell: "curl -f http://localhost/", intervalSeconds: 60 },
+    });
+    expect(
+      checkDraft({
+        ...draft,
+        cpus: "0",
+        memoryMB: "lots",
+        health: { mode: "shell", shell: "", interval: "" },
+      }),
+    ).toMatchObject({ cpus: true, memoryMB: true, health: "missing" });
+    expect(
+      checkDraft({ ...draft, health: { mode: "shell", shell: "true", interval: "often" } }).health,
+    ).toBe("interval");
+    // None turns the image's own check off; the image's own leaves it be.
+    expect(
+      specFromDraft({ ...draft, health: { mode: "off", shell: "", interval: "" } }).spec
+        .healthCheck,
+    ).toEqual({ disabled: true });
+    expect(
+      specFromDraft({
+        ...draft,
+        cpus: "",
+        memoryMB: "",
+        health: { mode: "image", shell: "", interval: "" },
+      }).spec,
+    ).not.toHaveProperty("healthCheck");
+  });
+
+  it("keeps a check given as a command while its line stays as it was", () => {
+    const spec = {
+      name: "db",
+      image: "postgres:16",
+      resources: { cpus: 2, pids: 200 },
+      healthCheck: { command: ["pg_isready", "-U", "app"], retries: 5, timeoutSeconds: 3 },
+    };
+    const draft = draftFromSpec(spec);
+    expect(draft).toMatchObject({
+      cpus: "2",
+      memoryMB: "",
+      health: { mode: "shell", shell: "pg_isready -U app", interval: "" },
+    });
+    expect(specFromDraft(draft).spec).toMatchObject({
+      resources: { cpus: 2, pids: 200 },
+      healthCheck: { command: ["pg_isready", "-U", "app"], retries: 5, timeoutSeconds: 3 },
+    });
+    // Once the line changes, it is a shell line, with the timings kept.
+    const changed = specFromDraft({
+      ...draft,
+      cpus: "",
+      health: { ...draft.health, shell: "pg_isready -U app -d app" },
+    }).spec;
+    expect(changed.healthCheck).toEqual({
+      shell: "pg_isready -U app -d app",
+      retries: 5,
+      timeoutSeconds: 3,
+    });
+    expect(changed.resources).toEqual({ pids: 200 });
+  });
+
   it("keeps what a template set that the form doesn't show", () => {
     const draft = draftFromSpec(
       {
