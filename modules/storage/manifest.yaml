@@ -11,14 +11,19 @@ dependencies: {}
 profiles: [all-in-one, home-server, virtualization-host]
 hardware:
   arch: [amd64, arm64]
+  notes: >-
+    Pools need disks besides the one the system runs from. ZFS builds its kernel module with DKMS, which on
+    a server with Secure Boot needs its signing key enrolled once, at the server's console.
 cost:
   idleMemoryMB: 5
   activeMemoryMB: 20
   diskMB: 30
-  notes: Tools only; ZFS adds a kernel module built with DKMS when chosen.
+  notes: >-
+    Tools only, besides smartd and hd-idle, a few MB each. ZFS adds a kernel module built with DKMS and its
+    ARC cache, which uses free memory, when chosen.
 services:
-  - {unit: smartmontools.service, description: Watches the disks' health.}
-  - {unit: hd-idle.service, description: Spins idle disks down.}
+  - {unit: smartmontools.service, description: Watches the disks' health and runs their self-tests.}
+  - {unit: racksail-hd-idle.service, description: Spins idle disks down.}
 upstream:
   - id: btrfs-progs
     name: Btrfs tools
@@ -35,7 +40,7 @@ upstream:
     source:
       type: debian
       packages: [mdadm]
-    install: When the first mdadm pool is created or imported.
+    install: When the first mdadm pool is created or taken in.
   - id: snapraid
     name: SnapRAID
     license: GPL-3.0-or-later
@@ -43,7 +48,7 @@ upstream:
     source:
       type: debian
       packages: [snapraid]
-    install: When the first parity array is created.
+    install: When the first parity pool gets a parity disk.
   - id: mergerfs
     name: mergerfs
     license: ISC
@@ -51,7 +56,7 @@ upstream:
     source:
       type: debian
       packages: [mergerfs]
-    install: "When the first parity array is created, to pool its disks."
+    install: "When the first parity pool is created or taken in, to join its disks."
   - id: smartmontools
     name: smartmontools
     license: GPL-2.0-or-later
@@ -59,7 +64,7 @@ upstream:
     source:
       type: debian
       packages: [smartmontools]
-    install: The first time disk health is read.
+    install: The first time Racksail watches a disk or reads its health.
   - id: hd-idle
     name: hd-idle
     license: GPL-3.0-or-later
@@ -67,18 +72,33 @@ upstream:
     source:
       type: debian
       packages: [hd-idle]
-    install: When spin-down is turned on for a disk.
+    install: When spin-down is turned on for a disk, or a disk is spun down by hand.
+  - id: rsync
+    name: rsync
+    license: GPL-3.0-or-later
+    homepage: https://rsync.samba.org/
+    source:
+      type: debian
+      packages: [rsync]
+    install: When a parity pool gets a cache, whose mover copies files onto the pool's disks.
   - id: zfs
     name: OpenZFS
     license: CDDL-1.0
     homepage: https://openzfs.org/
     source:
       type: debian
-      packages: [zfs-dkms, zfsutils-linux]
+      packages: [zfs-dkms, zfsutils-linux, mokutil]
       verification: >-
-        Debian contrib; the DKMS module is signed with a key enrolled in the firmware for Secure
-        Boot.
-    install: Only when an admin chooses ZFS for a pool. The setup explains the Secure Boot key step first.
+        Debian contrib; DKMS builds the kernel module on the server and signs it with the server's own
+        key, which a server with Secure Boot enrolls once with mokutil and a confirmation at its console.
+    install: >-
+      Only when an admin allows ZFS in the storage settings, which explain the Secure Boot key step first,
+      and a ZFS pool is created or taken in.
     optIn: true
+hooks:
+  - point: system.snapraid.config
+    description: >-
+      Patches a parity pool's SnapRAID settings before they are written: the patterns of files parity
+      leaves out, its block size and how often a sync saves its state.
 capabilities:
   provides: [storage.pools, storage.disks, storage.snapshots, monitoring.targets]

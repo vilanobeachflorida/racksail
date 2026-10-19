@@ -198,6 +198,15 @@ func (m *Manager) Failed() map[string]error {
 	return maps.Clone(m.failed)
 }
 
+// Enqueue asks for a resource to be reconciled again soon, as when a
+// module's action or job changed what the resource's status shows, such as
+// a disk's health read on request.
+func (m *Manager) Enqueue(id store.ID, reason string) {
+	if m.opts.Enqueue != nil {
+		m.opts.Enqueue(id, reason)
+	}
+}
+
 // Resource returns the ID of a module's core.module resource.
 func (m *Manager) Resource(id string) (store.ID, bool) {
 	m.mu.Lock()

@@ -1,0 +1,1082 @@
+package storage
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+type poolReconciler struct{ m *Module }
+
+// member is one of a pool's disks as the server has it now.
+type member struct {
+	PoolDisk
+	// Device is the disk, or its partition, by its link under /dev/disk;
+	// empty while the disk isn't in the server.
+	Device string
+	Fact   system.DiskFact
+}
+
+// members finds a pool's disks in the server. A pool that was never set up
+// needs all of them; one that runs carries on without the missing ones.
+func members(obj *store.Object[PoolSpec, PoolStatus], facts system.MachineFacts) ([]member, error) {
+	out := make([]member, 0, len(obj.Spec.Disks))
+	for _, d := range obj.Spec.Disks {
+		mb := member{PoolDisk: d}
+		if f, ok := diskFacts(facts, d.Serial); ok && f.ByID != "" {
+			mb.Fact, mb.Device = f, memberDevice(f.ByID, d.Partition)
+		} else if obj.Status.ObservedGeneration == 0 {
+			return nil, ErrDiskMissing.New("serial", d.Serial)
+		}
+		out = append(out, mb)
+	}
+	return out, nil
+}
+
+// made reports whether a pool was set up on its disks once. From then on a
+// disk that goes leaves the pool degraded; nothing is made again from the
+// disks that are left.
+func made(obj *store.Object[PoolSpec, PoolStatus]) bool {
+	switch obj.Spec.Type {
+	case TypeBtrfs:
+		return obj.Status.FSUUID != ""
+	case TypeMD:
+		return obj.Status.ArrayUUID != ""
+	case TypeZFS:
+		return obj.Status.SizeBytes > 0
+	}
+	return obj.Status.ObservedGeneration > 0
+}
+
+func devicesOf(ms []member, roles ...string) []string {
+	var out []string
+	for _, m := range ms {
+		if m.Device != "" && slices.Contains(roles, m.Role) {
+			out = append(out, m.Device)
+		}
+	}
+	return out
+}
+
+func (r *poolReconciler) Plan(ctx context.Context, obj *store.Object[PoolSpec, PoolStatus], req reconcile.Request) (reconcile.Plan, error) {
+	if obj.Deleted() {
+		return r.planDelete(ctx, obj)
+	}
+	ms, err := members(obj, req.Facts)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	var steps []agent.Step
+	switch obj.Spec.Type {
+	case TypeBtrfs:
+		steps, err = r.planBtrfs(obj, ms)
+	case TypeMD:
+		steps, err = r.planMD(ctx, req.Read, obj, ms)
+	case TypeZFS:
+		steps, err = r.planZFS(ctx, req.Read, obj, ms)
+	case TypeParity:
+		steps, err = r.planParity(ctx, req.Read, obj, ms)
+	}
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	steps = append(steps, agent.ListDisks.Titled("List the disks", agent.Empty{}),
+		agent.ReadPool.Titled("Read the state of the pool "+obj.Spec.Name, readPoolInput(obj, ms)))
+	return reconcile.Plan{Steps: steps}, nil
+}
+
+// readPoolInput says what to read of a pool.
+func readPoolInput(obj *store.Object[PoolSpec, PoolStatus], ms []member) agent.ReadPoolInput {
+	in := agent.ReadPoolInput{Name: obj.Spec.Name, Type: obj.Spec.Type}
+	for _, m := range ms {
+		if m.Device != "" {
+			in.Members = append(in.Members, m.Device)
+		}
+		if obj.Spec.Type == TypeParity {
+			in.MemberMounts = append(in.MemberMounts, poolMount(memberMountName(obj.Spec.Name, m.Slot)))
+		}
+	}
+	in.Parity = obj.Spec.Type == TypeParity && !obj.Spec.ReadOnly && slices.ContainsFunc(ms, func(m member) bool { return m.Role == RoleParity })
+	return in
+}
+
+func (r *poolReconciler) planBtrfs(obj *store.Object[PoolSpec, PoolStatus], ms []member) ([]agent.Step, error) {
+	s := obj.Spec
+	devices := devicesOf(ms, RoleData)
+	var steps []agent.Step
+	if s.Import == nil && !made(obj) {
+		steps = append(steps, agent.EnsureFilesystem.Titled("Make the Btrfs filesystem of the pool "+s.Name, agent.FilesystemInput{
+			Devices: devices, Type: "btrfs", Label: fsLabel(obj.ID, "pool"), Profiles: btrfsProfiles(s.Layout, len(devices)),
+		}))
+	}
+	source := ""
+	if obj.Status.FSUUID != "" {
+		source = system.DiskByUUIDDir + "/" + obj.Status.FSUUID
+	} else if len(devices) > 0 {
+		source = devices[0]
+	}
+	if source == "" {
+		return nil, ErrDiskMissing.New("serial", s.Disks[0].Serial)
+	}
+	opts := []string{"noatime"}
+	switch s.Compression {
+	case "zstd":
+		opts = append(opts, "compress=zstd:1")
+	case "lzo":
+		opts = append(opts, "compress=lzo")
+	}
+	steps = append(steps,
+		agent.EnsurePoolMount.Titled("Mount the pool "+s.Name, agent.PoolMountInput{Name: s.Name, Description: "Racksail pool " + s.Name, Source: source, FSType: "btrfs", Options: opts, ReadOnly: s.ReadOnly}),
+		agent.EnsurePoolScrub.Titled("Schedule the scrub of "+s.Name, agent.PoolScrubInput{Pool: s.Name, Type: TypeBtrfs, Schedule: s.Scrub, Off: s.ReadOnly}))
+	return steps, nil
+}
+
+func (r *poolReconciler) planMD(ctx context.Context, rd store.Reader, obj *store.Object[PoolSpec, PoolStatus], ms []member) ([]agent.Step, error) {
+	s := obj.Spec
+	steps, err := r.m.install(ctx, rd, "mdadm")
+	if err != nil {
+		return nil, err
+	}
+	uuid := mdUUID(obj.ID)
+	switch {
+	case s.Import != nil:
+		uuid = s.Import.ArrayUUID
+		steps = append(steps, agent.AssembleArray.Titled("Start the array of the pool "+s.Name, agent.AssembleArrayInput{UUID: uuid, Name: s.Name, ReadOnly: s.ReadOnly}))
+	case made(obj):
+		// The array runs, perhaps without a disk; it is started again if it
+		// stopped, and keeps its spares.
+		uuid = obj.Status.ArrayUUID
+		steps = append(steps, agent.AssembleArray.Titled("Start the array of the pool "+s.Name, agent.AssembleArrayInput{UUID: uuid, Name: s.Name}))
+		for _, d := range devicesOf(ms, RoleSpare) {
+			steps = append(steps, agent.ChangeArray.Titled("Keep a spare for the array of "+s.Name, agent.ChangeArrayInput{Name: s.Name, Action: "add", Device: d}))
+		}
+	default:
+		steps = append(steps, agent.CreateArray.Titled("Create the array of the pool "+s.Name, agent.CreateArrayInput{Array: system.MDCreate{
+			Name: s.Name, UUID: uuid, Level: s.Layout, Devices: devicesOf(ms, RoleData),
+		}}))
+		for _, d := range devicesOf(ms, RoleSpare) {
+			steps = append(steps, agent.ChangeArray.Titled("Keep a spare for the array of "+s.Name, agent.ChangeArrayInput{Name: s.Name, Action: "add", Device: d}))
+		}
+		steps = append(steps, agent.EnsureFilesystem.Titled("Make the filesystem of the pool "+s.Name, agent.FilesystemInput{
+			Devices: []string{system.MDByID(uuid)}, Type: s.FileSystem, Label: fsLabel(obj.ID, "pool"),
+		}))
+	}
+	steps = append(steps,
+		agent.EnsurePoolMount.Titled("Mount the pool "+s.Name, agent.PoolMountInput{Name: s.Name, Description: "Racksail pool " + s.Name, Source: system.MDByID(uuid), FSType: s.FileSystem, Options: []string{"noatime"}, ReadOnly: s.ReadOnly}),
+		agent.EnsurePoolScrub.Titled("Schedule the check of "+s.Name, agent.PoolScrubInput{Pool: s.Name, Type: TypeMD, Schedule: s.Scrub, Off: s.ReadOnly}))
+	return steps, nil
+}
+
+func (r *poolReconciler) planZFS(ctx context.Context, rd store.Reader, obj *store.Object[PoolSpec, PoolStatus], ms []member) ([]agent.Step, error) {
+	s := obj.Spec
+	steps, err := r.m.install(ctx, rd, "zfs")
+	if err != nil {
+		return nil, ErrZFSOptIn.Wrap(err)
+	}
+	if s.Import != nil || made(obj) {
+		steps = append(steps, agent.ImportZpool.Titled("Import the ZFS pool "+s.Name, agent.ImportZpoolInput{Name: s.Name, Mountpoint: poolMount(s.Name), ReadOnly: s.ReadOnly}))
+	} else {
+		steps = append(steps, agent.CreateZpool.Titled("Create the ZFS pool "+s.Name, agent.CreateZpoolInput{Pool: system.ZPoolCreate{
+			Name: s.Name, Mountpoint: poolMount(s.Name), Vdevs: zfsVdevs(s.Layout, devicesOf(ms, RoleData)), Compression: zfsCompression(s.Compression),
+		}}))
+	}
+	if !s.ReadOnly {
+		steps = append(steps, agent.EnsureDataset.Titled("Set the compression of "+s.Name, agent.DatasetInput{Name: s.Name, Properties: map[string]string{"compression": zfsCompression(s.Compression)}}))
+	}
+	steps = append(steps, agent.EnsurePoolScrub.Titled("Schedule the scrub of "+s.Name, agent.PoolScrubInput{Pool: s.Name, Type: TypeZFS, Schedule: s.Scrub, Off: s.ReadOnly}))
+	return steps, nil
+}
+
+func zfsCompression(c string) string {
+	switch c {
+	case "", "lz4":
+		return "lz4"
+	case "none":
+		return "off"
+	}
+	return c
+}
+
+func (r *poolReconciler) planParity(ctx context.Context, rd store.Reader, obj *store.Object[PoolSpec, PoolStatus], ms []member) ([]agent.Step, error) {
+	s := obj.Spec
+	steps, err := r.m.install(ctx, rd, "mergerfs")
+	if err != nil {
+		return nil, err
+	}
+	hasParity := slices.ContainsFunc(ms, func(m member) bool { return m.Role == RoleParity })
+	if hasParity && !s.ReadOnly {
+		install, err := r.m.install(ctx, rd, "snapraid")
+		if err != nil {
+			return nil, err
+		}
+		steps = append(steps, install...)
+	}
+	var branches []system.UnionBranch
+	var parityFiles, content []string
+	var data []system.SnapraidData
+	for _, m := range ms {
+		mount := memberMountName(s.Name, m.Slot)
+		if m.Device == "" {
+			// A disk that went keeps its place in the parity, which is how
+			// its files are rebuilt onto the disk that replaces it.
+			switch {
+			case s.ReadOnly:
+			case m.Role == RoleData:
+				data = append(data, system.SnapraidData{Name: m.Slot, Dir: poolMount(mount)})
+			case m.Role == RoleParity:
+				parityFiles = append(parityFiles, poolMount(mount)+"/snapraid.parity")
+			}
+			continue
+		}
+		fsType := s.FileSystem
+		if m.FileSystem != "" {
+			fsType = m.FileSystem
+		}
+		switch {
+		case m.Role == RoleParity && s.ReadOnly:
+			// What an imported array's parity disks hold is the old
+			// server's parity; they stay as they are until the pool is
+			// made writable, which builds parity anew.
+			continue
+		case m.Role == RoleParity:
+			fsType = s.FileSystem
+			steps = append(steps, agent.EnsureFilesystem.Titled("Format the parity disk "+m.Slot+" of "+s.Name, agent.FilesystemInput{
+				Devices: []string{m.Device}, Type: fsType, Label: fsLabel(obj.ID, m.Slot),
+			}))
+		case s.Import == nil:
+			steps = append(steps, agent.EnsureFilesystem.Titled("Format the disk "+m.Slot+" of "+s.Name, agent.FilesystemInput{
+				Devices: []string{m.Device}, Type: fsType, Label: fsLabel(obj.ID, m.Slot),
+			}))
+		}
+		steps = append(steps, agent.EnsurePoolMount.Titled("Mount the disk "+m.Slot+" of "+s.Name, agent.PoolMountInput{
+			Name: mount, Description: "Disk " + m.Slot + " of the Racksail pool " + s.Name, Source: m.Device, FSType: fsType,
+			Options: []string{"noatime"}, ReadOnly: s.ReadOnly,
+		}))
+		dir := poolMount(mount)
+		switch m.Role {
+		case RoleData:
+			branches = append(branches, system.UnionBranch{Path: dir})
+			data = append(data, system.SnapraidData{Name: m.Slot, Dir: dir})
+			content = append(content, dir+"/.snapraid.content")
+		case RoleParity:
+			parityFiles = append(parityFiles, dir+"/snapraid.parity")
+			content = append(content, dir+"/.snapraid.content")
+		}
+	}
+	// Disks the pool no longer has are unmounted.
+	for _, d := range obj.Status.Devices {
+		if d.Slot != "" && !slices.ContainsFunc(s.Disks, func(pd PoolDisk) bool { return pd.Slot == d.Slot }) {
+			steps = append(steps, agent.RemovePoolMount.Titled("Unmount the disk "+d.Slot+" the pool "+s.Name+" no longer has", agent.MountNameInput{Name: memberMountName(s.Name, d.Slot)}))
+		}
+	}
+	create := "epmfs"
+	if c := s.Cache; c != nil {
+		cache, err := Pool.Get(ctx, rd, c.Pool)
+		if err != nil {
+			return nil, ErrPoolMissing.New("pool", string(c.Pool))
+		}
+		dir := cacheDir(cache.Spec.Name, s.Name)
+		rsync, err := r.m.install(ctx, rd, "rsync")
+		if err != nil {
+			return nil, err
+		}
+		steps = append(steps, rsync...)
+		steps = append(steps,
+			agent.EnsureDir.Titled("Make the cache's directory on "+cache.Spec.Name, agent.EnsureDirInput{Path: dir, Mode: 0o755, Parents: true}),
+			agent.EnsureUnionMount.Titled("Join the disks of "+s.Name+" without the cache", agent.UnionMountInput{
+				Name: arrayMountName(s.Name), Description: "The disks of the Racksail pool " + s.Name, Branches: branches, Create: "epmfs", ReadOnly: s.ReadOnly,
+			}),
+			agent.EnsureMover.Titled("Schedule the mover of "+s.Name, agent.MoverInput{Pool: s.Name, From: dir, To: poolMount(arrayMountName(s.Name)), Schedule: c.Move}))
+		branches = append([]system.UnionBranch{{Path: dir, MinFreeGB: c.MinFreeGB}}, branches...)
+		create = "ff"
+	} else {
+		steps = append(steps,
+			agent.RemoveMover.Titled("Remove the mover of "+s.Name, agent.PoolNameInput{Pool: s.Name}),
+			agent.RemovePoolMount.Titled("Unmount the cache-less view of "+s.Name, agent.MountNameInput{Name: arrayMountName(s.Name)}))
+	}
+	if len(branches) == 0 {
+		return nil, ErrDiskMissing.New("serial", s.Disks[0].Serial)
+	}
+	steps = append(steps, agent.EnsureUnionMount.Titled("Join the disks of "+s.Name, agent.UnionMountInput{
+		Name: s.Name, Description: "Racksail pool " + s.Name, Branches: branches, Create: create, ReadOnly: s.ReadOnly,
+	}))
+	if hasParity && !s.ReadOnly {
+		in := agent.ParityInput{
+			Pool: s.Name, Parity: parityFiles, Content: content, Data: data, Exclude: s.Exclude, Sync: s.Sync, Scrub: s.Scrub,
+			ScrubPct: s.ScrubPercent, ScrubAge: s.ScrubOlderThanDays, Timers: true,
+		}
+		if err := r.m.patchSnapraid(ctx, &in); err != nil {
+			return nil, err
+		}
+		steps = append(steps, agent.EnsureParity.Titled("Set up the parity of "+s.Name, in))
+		if !obj.Status.ParityBuilt {
+			steps = append(steps, agent.StartPoolRun.Titled("Build the parity of "+s.Name, agent.PoolRunInput{Pool: s.Name, Run: "sync", Parity: true}))
+		}
+	} else {
+		steps = append(steps, agent.RemoveParity.Titled("Remove the parity of "+s.Name, agent.PoolNameInput{Pool: s.Name}))
+	}
+	return steps, nil
+}
+
+func (r *poolReconciler) planDelete(ctx context.Context, obj *store.Object[PoolSpec, PoolStatus]) (reconcile.Plan, error) {
+	s := obj.Spec
+	steps := []agent.Step{agent.RemovePoolServices.Titled("Remove the services of "+s.Name, agent.PoolNameInput{Pool: s.Name})}
+	switch s.Type {
+	case TypeBtrfs:
+		steps = append(steps, agent.RemovePoolMount.Titled("Unmount the pool "+s.Name, agent.MountNameInput{Name: s.Name}))
+	case TypeMD:
+		steps = append(steps,
+			agent.RemovePoolMount.Titled("Unmount the pool "+s.Name, agent.MountNameInput{Name: s.Name}),
+			agent.StopArray.Titled("Stop the array of "+s.Name, agent.ArrayNameInput{Name: s.Name}))
+	case TypeZFS:
+		steps = append(steps, agent.ExportZpool.Titled("Export the ZFS pool "+s.Name, agent.ZpoolNameInput{Name: s.Name}))
+	case TypeParity:
+		steps = append(steps,
+			agent.RemovePoolMount.Titled("Unmount the pool "+s.Name, agent.MountNameInput{Name: s.Name}),
+			agent.RemovePoolMount.Titled("Unmount the cache-less view of "+s.Name, agent.MountNameInput{Name: arrayMountName(s.Name)}))
+		slots := map[string]bool{}
+		for _, d := range s.Disks {
+			slots[d.Slot] = true
+		}
+		for _, d := range obj.Status.Devices {
+			if d.Slot != "" {
+				slots[d.Slot] = true
+			}
+		}
+		for _, slot := range sortedKeys(slots) {
+			steps = append(steps, agent.RemovePoolMount.Titled("Unmount the disk "+slot+" of "+s.Name, agent.MountNameInput{Name: memberMountName(s.Name, slot)}))
+		}
+	}
+	return reconcile.Plan{Steps: steps}, nil
+}
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		if k != "" {
+			out = append(out, k)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (r *poolReconciler) Apply(ctx context.Context, obj *store.Object[PoolSpec, PoolStatus], plan reconcile.Plan, ex reconcile.Executor) (PoolStatus, error) {
+	st := obj.Status
+	before := st.Health
+	results, runErr := ex.Run(ctx, plan.Steps)
+	if obj.Deleted() {
+		return st, runErr
+	}
+	now := time.Now().UTC()
+	disks, _ := output[agent.DiskList](results, agent.ListDisks.Name())
+	if state, ok := output[agent.PoolState](results, agent.ReadPool.Name()); ok {
+		observePool(&st, obj.Spec, state, disks.Disks, now, r.thresholds(ctx))
+	}
+	outcome(&st.Status, obj.Generation, runErr, now)
+	if runErr == nil && (st.Health == HealthDegraded || st.Health == HealthFailing) {
+		st.Phase = store.PhaseDegraded
+		st.Message = poolProblemMessage(st)
+	}
+	if before != st.Health {
+		r.m.poolHealthChanged(ctx, obj, before, st)
+	}
+	return st, runErr
+}
+
+func (r *poolReconciler) thresholds(ctx context.Context) SettingsSpec {
+	if svc := r.m.services(); svc != nil {
+		if s, err := settings(ctx, svc.Store); err == nil {
+			return s
+		}
+	}
+	return defaultSettingsSpec
+}
+
+// observePool fills a pool's status from what ReadPool found.
+func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []system.Disk, now time.Time, set SettingsSpec) {
+	st.Mount, st.Mounted = poolMount(s.Name), state.Mounted
+	if s.Type == TypeZFS {
+		st.Mounted = state.Zpool != nil
+	}
+	if u := state.Usage; u != nil {
+		st.SizeBytes, st.UsedBytes, st.FreeBytes = u.SizeBytes, u.UsedBytes, u.FreeBytes
+	}
+	if z := state.Zpool; z != nil {
+		st.SizeBytes, st.UsedBytes, st.FreeBytes = z.AllocBytes+z.FreeBytes, z.AllocBytes, z.FreeBytes
+		if state.Usage != nil {
+			st.UsedBytes, st.FreeBytes = state.Usage.UsedBytes, state.Usage.FreeBytes
+			st.SizeBytes = st.UsedBytes + st.FreeBytes
+		}
+	}
+	bySerial := map[string]system.Disk{}
+	for _, d := range disks {
+		bySerial[d.Serial] = d
+	}
+	var problems []string
+	missing, parity, data := 0, 0, 0
+	st.Devices = st.Devices[:0]
+	for _, d := range s.Disks {
+		ds := PoolDeviceStatus{Serial: d.Serial, Role: d.Role, Slot: d.Slot, State: "pending"}
+		if disk, ok := bySerial[d.Serial]; ok {
+			ds.Present, ds.Device = true, memberDevice(disk.ByID, d.Partition)
+		}
+		switch d.Role {
+		case RoleParity:
+			parity++
+		case RoleData:
+			data++
+		}
+		ds.State = deviceState(s, state, ds, disks)
+		if ds.State == "missing" || ds.State == "faulty" {
+			missing++
+		}
+		if s.Type == TypeParity {
+			mount := poolMount(memberMountName(s.Name, d.Slot))
+			for _, u := range state.MemberUsage {
+				if u.Mount == mount {
+					ds.SizeBytes, ds.UsedBytes = u.SizeBytes, u.UsedBytes
+				}
+			}
+		}
+		if s.Type == TypeZFS {
+			ds.PoolPath = zfsPath(state.Zpool, ds.Device)
+		}
+		if s.Type == TypeBtrfs && ds.Present {
+			for _, m := range state.Members {
+				if m.Device == ds.Device && m.FSType == "btrfs" && m.UUID != "" {
+					st.FSUUID = m.UUID
+				}
+			}
+		}
+		st.Devices = append(st.Devices, ds)
+	}
+	st.Redundancy = redundancy(s.Type, s.Layout, data, parity)
+	st.Rebuild = nil
+	switch {
+	case state.Btrfs != nil:
+		p := state.Btrfs.Profiles
+		st.Profiles = &p
+		sc := state.Btrfs.Scrub
+		st.Scrub = ScrubState{Running: sc.Running, Errors: sc.Errors}
+		if !sc.StartedAt.IsZero() && !sc.Running {
+			st.Scrub.Finished = sc.StartedAt
+		}
+	case state.Array != nil:
+		a := state.Array
+		st.ArrayUUID = a.UUID
+		switch a.SyncAction {
+		case "resync", "recover", "reshape":
+			st.Rebuild = &RebuildState{Action: a.SyncAction, Percent: a.SyncPercent}
+		case "check", "repair":
+			st.Scrub = ScrubState{Running: true, Percent: a.SyncPercent}
+		default:
+			if st.Scrub.Running {
+				st.Scrub = ScrubState{Finished: now, Errors: a.MismatchSectors}
+			}
+		}
+		if a.Degraded {
+			problems = append(problems, "degraded")
+		}
+	case state.Zpool != nil:
+		z := state.Zpool
+		switch {
+		case z.Scan.Function == "resilver" && z.Scan.State == "scanning":
+			st.Rebuild = &RebuildState{Action: "resilver", Percent: z.Scan.Percent}
+		case z.Scan.Function == "scrub":
+			st.Scrub = ScrubState{Running: z.Scan.State == "scanning", Percent: z.Scan.Percent, Errors: z.Scan.Errors, Finished: z.Scan.Finished}
+		}
+		switch z.State {
+		case "DEGRADED":
+			problems = append(problems, "degraded")
+		case "FAULTED", "UNAVAIL", "SUSPENDED":
+			problems = append(problems, "faulted")
+		}
+		if z.Errors > 0 {
+			problems = append(problems, "data_errors")
+		}
+	}
+	if p := state.Parity; p != nil {
+		r := *p
+		st.Parity = &r
+		if r.Synced && r.Sync != "running" {
+			st.ParityBuilt = true
+		}
+		if r.Sync == "failed" {
+			problems = append(problems, "sync_failed")
+		}
+		if r.Errors > 0 {
+			problems = append(problems, "parity_errors")
+		}
+		st.Scrub = ScrubState{Running: r.Scrub == "running", Errors: r.Errors}
+	}
+	st.Mover = ""
+	for _, u := range state.Units {
+		switch {
+		case u.Name == system.MoverUnitName(s.Name, "service"):
+			st.Mover = unitRun(u)
+		case u.Name == system.PoolTaskUnit(s.Name, "balance", "") && u.Active():
+			st.Rebuild = &RebuildState{Action: "balance"}
+		case u.Name == system.PoolTaskUnit(s.Name, "remove", "") && u.Active():
+			st.Rebuild = &RebuildState{Action: "remove"}
+		case strings.HasPrefix(u.Name, "racksail-snapraid-"+s.Name+"-fix-") && u.Active():
+			st.Rebuild = &RebuildState{Action: "fix"}
+		case u.Name == system.PoolTaskUnit(s.Name, "scrub", "") && u.Failed():
+			problems = append(problems, "scrub_failed")
+		}
+	}
+	if st.Scrub.Errors > 0 && !slices.Contains(problems, "parity_errors") {
+		problems = append(problems, "scrub_errors")
+	}
+	if missing > 0 {
+		problems = append(problems, "disks_missing")
+	}
+	if !st.Mounted {
+		problems = append(problems, "not_mounted")
+	}
+	if s.ReadOnly {
+		problems = append(problems, "read_only")
+	}
+	if st.SizeBytes > 0 && st.UsedBytes*100 >= int64(set.CapacityWarnPercent)*st.SizeBytes {
+		problems = append(problems, "nearly_full")
+	}
+	st.Problems = problems
+	switch {
+	case !st.Mounted || slices.Contains(problems, "faulted") || missing > st.Redundancy:
+		st.Health = HealthFailing
+	case missing > 0 || slices.Contains(problems, "degraded") || slices.Contains(problems, "data_errors") ||
+		slices.Contains(problems, "sync_failed") || slices.Contains(problems, "parity_errors") || slices.Contains(problems, "scrub_errors"):
+		st.Health = HealthDegraded
+	default:
+		st.Health = HealthHealthy
+	}
+	if st.SizeBytes > 0 {
+		st.Usage = addSample(st.Usage, UsageSample{Time: now, UsedBytes: st.UsedBytes, SizeBytes: st.SizeBytes})
+		st.Forecast = forecast(st.Usage, now)
+	}
+}
+
+// deviceState says how a pool has one of its disks now.
+func deviceState(s PoolSpec, state agent.PoolState, ds PoolDeviceStatus, disks []system.Disk) string {
+	if !ds.Present {
+		return "missing"
+	}
+	kernel := ""
+	if d, ok := system.FindDevice(disks, ds.Device); ok {
+		kernel = d.Path()
+	}
+	switch s.Type {
+	case TypeBtrfs:
+		if state.Btrfs != nil && slices.Contains(state.Btrfs.Devices, kernel) {
+			return "online"
+		}
+	case TypeMD:
+		if state.Array != nil {
+			for _, m := range state.Array.Members {
+				if m.Device == kernel {
+					switch m.State {
+					case "active":
+						return "online"
+					case "spare", "rebuilding", "faulty":
+						return m.State
+					}
+				}
+			}
+		}
+	case TypeZFS:
+		if state.Zpool != nil {
+			for _, v := range state.Zpool.Vdevs {
+				for _, d := range v.Devices {
+					if d.Path == ds.Device || strings.HasPrefix(d.Path, ds.Device+"-part") {
+						switch d.State {
+						case "ONLINE", "DEGRADED":
+							return "online"
+						case "UNAVAIL", "REMOVED":
+							return "missing"
+						}
+						return "faulty"
+					}
+				}
+			}
+		}
+	case TypeParity:
+		mount := poolMount(memberMountName(s.Name, ds.Slot))
+		if slices.ContainsFunc(state.MemberUsage, func(u system.FSUsage) bool { return u.Mount == mount }) {
+			return "online"
+		}
+		if ds.Role == RoleParity && s.ReadOnly {
+			return "pending"
+		}
+	}
+	return "pending"
+}
+
+// zfsPath is how a ZFS pool names a device.
+func zfsPath(z *system.ZPool, device string) string {
+	if z == nil || device == "" {
+		return device
+	}
+	for _, v := range z.Vdevs {
+		for _, d := range v.Devices {
+			if d.Path == device || strings.HasPrefix(d.Path, device+"-part") {
+				return d.Path
+			}
+		}
+	}
+	return device
+}
+
+func unitRun(u system.UnitState) string {
+	switch {
+	case u.Active() || u.ActiveState == "activating":
+		return "running"
+	case u.Failed():
+		return "failed"
+	}
+	return "idle"
+}
+
+// poolProblems say what a pool's problems are, in English.
+var poolProblems = map[string]string{
+	"not_mounted":   "The pool isn't mounted.",
+	"faulted":       "The pool has lost its data's redundancy and can't keep it.",
+	"degraded":      "The pool runs without all its redundancy.",
+	"disks_missing": "Disks of the pool are missing or failed.",
+	"data_errors":   "The pool found errors in its data.",
+	"sync_failed":   "The last parity sync failed.",
+	"parity_errors": "The parity found errors in the data.",
+	"scrub_errors":  "The last scrub found errors.",
+	"scrub_failed":  "The last scrub failed.",
+	"nearly_full":   "The pool is nearly full.",
+	"read_only":     "The pool is read-only until you make it writable.",
+}
+
+func poolProblemMessage(st PoolStatus) string {
+	for _, p := range st.Problems {
+		if p == "read_only" || p == "nearly_full" {
+			continue
+		}
+		if msg, ok := poolProblems[p]; ok {
+			return msg
+		}
+	}
+	return "The pool needs attention."
+}
+
+// poolHealthChanged publishes what changed of a pool's health.
+func (m *Module) poolHealthChanged(ctx context.Context, obj *store.Object[PoolSpec, PoolStatus], before string, st PoolStatus) {
+	svc := m.services()
+	if svc == nil || svc.Events == nil || before == "" {
+		return
+	}
+	data, _ := json.Marshal(PoolHealthEvent{Name: obj.Spec.Name, Type: obj.Spec.Type, Health: st.Health, Was: before, Problems: st.Problems})
+	ev := events.Event{Subject: obj.ID, Kind: Pool.Name(), Scope: store.ServerScope(), Data: data}
+	switch st.Health {
+	case HealthFailing:
+		ev.Type, ev.Severity, ev.Message = EventPoolFailing, events.SeverityCritical, "The pool "+obj.Spec.Name+" is failing: "+poolProblemMessage(st)
+	case HealthDegraded:
+		ev.Type, ev.Severity, ev.Message = EventPoolDegraded, events.SeverityError, "The pool "+obj.Spec.Name+" is degraded: "+poolProblemMessage(st)
+	case HealthHealthy:
+		if before != HealthDegraded && before != HealthFailing {
+			return
+		}
+		ev.Type, ev.Severity, ev.Message = EventPoolHealthy, events.SeverityInfo, "The pool "+obj.Spec.Name+" is healthy again."
+	default:
+		return
+	}
+	if err := svc.Events.Publish(ctx, ev); err != nil && svc.Log != nil {
+		svc.Log.Warn("publishing a pool's health", "pool", obj.ID, "error", err)
+	}
+}
+
+// PlanAction implements reconcile.ActionPlanner.
+func (r *poolReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
+	obj, err := Pool.Decode(req.Resource)
+	if err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	s := obj.Spec
+	ms, err := members(obj, req.Facts)
+	if err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	notFor := func(reason string) error { return ErrNotForType.New("type", s.Type, "reason", reason) }
+	switch req.Action {
+	case "scrub":
+		if s.ReadOnly {
+			return reconcile.ActionPlan{}, ErrPoolReadOnly.New("pool", s.Name)
+		}
+		return steps(agent.StartPoolRun.Titled("Scrub "+s.Name, agent.PoolRunInput{Pool: s.Name, Run: "scrub", Parity: s.Type == TypeParity}))
+	case "sync":
+		if s.Type != TypeParity || !slices.ContainsFunc(ms, func(m member) bool { return m.Role == RoleParity }) {
+			return reconcile.ActionPlan{}, notFor("only a parity pool with parity disks syncs")
+		}
+		if s.ReadOnly {
+			return reconcile.ActionPlan{}, ErrPoolReadOnly.New("pool", s.Name)
+		}
+		return steps(agent.StartPoolRun.Titled("Sync the parity of "+s.Name, agent.PoolRunInput{Pool: s.Name, Run: "sync", Parity: true}))
+	case "run_mover":
+		if s.Cache == nil {
+			return reconcile.ActionPlan{}, notFor("the pool has no cache")
+		}
+		return steps(agent.StartPoolRun.Titled("Run the mover of "+s.Name, agent.PoolRunInput{Pool: s.Name, Run: "move"}))
+	case "balance":
+		var in BalanceInput
+		if err := decodeInput(req.Input, &in); err != nil {
+			return reconcile.ActionPlan{}, err
+		}
+		if s.Type != TypeBtrfs {
+			return reconcile.ActionPlan{}, notFor("only a Btrfs pool changes its layout in place")
+		}
+		if s.ReadOnly {
+			return reconcile.ActionPlan{}, ErrPoolReadOnly.New("pool", s.Name)
+		}
+		data := len(devicesOf(ms, RoleData))
+		if minimum, ok := minDisks(TypeBtrfs, in.Layout); !ok || data < minimum {
+			return reconcile.ActionPlan{}, notFor(fmt.Sprintf("the %s layout needs at least %d disks", in.Layout, minimum))
+		}
+		s.Layout = in.Layout
+		return withSpec(s, agent.StartPoolTask.Titled("Convert "+s.Name+" to "+in.Layout, agent.PoolTaskInput{Pool: s.Name, Task: "balance", Profiles: btrfsProfiles(in.Layout, data)}))
+	case "add_disk":
+		return r.planAddDisk(ctx, req, obj, ms)
+	case "remove_disk":
+		return r.planRemoveDisk(req, obj, ms)
+	case "replace_disk":
+		return r.planReplaceDisk(ctx, req, obj, ms)
+	case "make_writable":
+		var in ConfirmInput
+		if err := decodeInput(req.Input, &in); err != nil {
+			return reconcile.ActionPlan{}, err
+		}
+		if in.Confirm != s.Name {
+			return reconcile.ActionPlan{}, ErrConfirm.New("expected", s.Name)
+		}
+		if !s.ReadOnly {
+			return reconcile.ActionPlan{}, ErrPoolWritable.New("pool", s.Name)
+		}
+		s.ReadOnly = false
+		return withSpec(s)
+	}
+	return reconcile.ActionPlan{}, notFor("there is no action " + req.Action)
+}
+
+func steps(s ...agent.Step) (reconcile.ActionPlan, error) {
+	return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: s}}, nil
+}
+
+func withSpec(spec PoolSpec, s ...agent.Step) (reconcile.ActionPlan, error) {
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	return reconcile.ActionPlan{Spec: raw, Plan: reconcile.Plan{Steps: s}}, nil
+}
+
+// newDisk checks a disk joining a pool: in the server, and in no pool.
+func newDisk(ctx context.Context, rd store.Reader, facts system.MachineFacts, serial string) (system.DiskFact, error) {
+	f, ok := diskFacts(facts, serial)
+	if !ok || f.ByID == "" {
+		return system.DiskFact{}, ErrDiskMissing.New("serial", serial)
+	}
+	p, err := poolOfDisk(ctx, rd, serial)
+	if err != nil {
+		return system.DiskFact{}, err
+	}
+	if p != nil {
+		return system.DiskFact{}, ErrDiskInPool.New("serial", serial, "pool", p.Spec.Name)
+	}
+	return f, nil
+}
+
+func (r *poolReconciler) planAddDisk(ctx context.Context, req reconcile.ActionRequest, obj *store.Object[PoolSpec, PoolStatus], ms []member) (reconcile.ActionPlan, error) {
+	var in AddDiskInput
+	if err := decodeInput(req.Input, &in); err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	s := obj.Spec
+	if in.Confirm != in.Serial {
+		return reconcile.ActionPlan{}, ErrConfirm.New("expected", in.Serial)
+	}
+	if s.ReadOnly {
+		return reconcile.ActionPlan{}, ErrPoolReadOnly.New("pool", s.Name)
+	}
+	if in.Role == "" {
+		in.Role = RoleData
+	}
+	f, err := newDisk(ctx, req.Read, req.Facts, in.Serial)
+	if err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	notFor := func(reason string) error { return ErrNotForType.New("type", s.Type, "reason", reason) }
+	if in.Role == RoleParity && s.Type != TypeParity || in.Role == RoleSpare && s.Type != TypeMD {
+		return reconcile.ActionPlan{}, notFor("the disk's role isn't one this pool has")
+	}
+	s.Disks = append(s.Disks, PoolDisk{Serial: in.Serial, Role: in.Role})
+	if s.Type == TypeParity {
+		s.Disks = defaultSlots(s.Disks)
+	}
+	dev := f.ByID
+	data := len(devicesOf(ms, RoleData))
+	var st []agent.Step
+	switch s.Type {
+	case TypeBtrfs:
+		st = append(st, agent.ReplaceBtrfsDevice.Titled("Add the disk "+in.Serial+" to "+s.Name, agent.BtrfsReplaceInput{Mount: poolMount(s.Name), Device: dev}))
+	case TypeMD:
+		st = append(st, agent.ChangeArray.Titled("Add the disk "+in.Serial+" to "+s.Name, agent.ChangeArrayInput{Name: s.Name, Action: "add", Device: dev}))
+		if in.Role == RoleData {
+			st = append(st, agent.ChangeArray.Titled("Grow the array of "+s.Name, agent.ChangeArrayInput{Name: s.Name, Action: "grow", Devices: data + 1}))
+		}
+	case TypeZFS:
+		switch s.Layout {
+		case "single":
+			st = append(st, agent.ChangeZpool.Titled("Add the disk "+in.Serial+" to "+s.Name, agent.ChangeZpoolInput{Name: s.Name, Action: "add", Vdev: system.ZVdevSpec{Type: "disk", Devices: []string{dev}}}))
+		case "mirror":
+			first := ""
+			for _, d := range obj.Status.Devices {
+				if d.PoolPath != "" && d.State == "online" {
+					first = d.PoolPath
+					break
+				}
+			}
+			if first == "" {
+				return reconcile.ActionPlan{}, notFor("the mirror has no working disk to copy onto the new one")
+			}
+			st = append(st, agent.ChangeZpool.Titled("Mirror "+s.Name+" onto the disk "+in.Serial, agent.ChangeZpoolInput{Name: s.Name, Action: "attach", Device: first, With: dev}))
+		default:
+			st = append(st, agent.ChangeZpool.Titled("Widen the "+s.Layout+" group of "+s.Name, agent.ChangeZpoolInput{Name: s.Name, Action: "attach", Device: s.Layout + "-0", With: dev}))
+		}
+	}
+	return withSpec(s, st...)
+}
+
+func (r *poolReconciler) planRemoveDisk(req reconcile.ActionRequest, obj *store.Object[PoolSpec, PoolStatus], ms []member) (reconcile.ActionPlan, error) {
+	var in RemoveDiskInput
+	if err := decodeInput(req.Input, &in); err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	s := obj.Spec
+	if in.Confirm != s.Name {
+		return reconcile.ActionPlan{}, ErrConfirm.New("expected", s.Name)
+	}
+	if s.ReadOnly {
+		return reconcile.ActionPlan{}, ErrPoolReadOnly.New("pool", s.Name)
+	}
+	i := slices.IndexFunc(ms, func(m member) bool { return m.Serial == in.Serial })
+	if i < 0 {
+		return reconcile.ActionPlan{}, ErrDiskMissing.New("serial", in.Serial)
+	}
+	gone := ms[i]
+	s.Disks = slices.DeleteFunc(slices.Clone(s.Disks), func(d PoolDisk) bool { return d.Serial == in.Serial })
+	notFor := func(reason string) error { return ErrNotForType.New("type", s.Type, "reason", reason) }
+	left := 0
+	for _, d := range s.Disks {
+		if d.Role == RoleData {
+			left++
+		}
+	}
+	if gone.Role == RoleData {
+		if minimum, ok := minDisks(s.Type, s.Layout); left == 0 || ok && left < minimum {
+			return reconcile.ActionPlan{}, notFor("the pool would have too few disks for its layout")
+		}
+	}
+	dev := gone.Device
+	if dev == "" {
+		dev = "missing"
+	}
+	var st []agent.Step
+	switch s.Type {
+	case TypeBtrfs:
+		st = append(st, agent.StartPoolTask.Titled("Move the data off "+in.Serial+" and take it out of "+s.Name, agent.PoolTaskInput{Pool: s.Name, Task: "remove", Device: dev}))
+	case TypeMD:
+		switch {
+		case gone.Role == RoleSpare && gone.Device != "":
+			st = append(st, agent.ChangeArray.Titled("Take the spare "+in.Serial+" out of "+s.Name, agent.ChangeArrayInput{Name: s.Name, Action: "remove", Device: gone.Device}))
+		case gone.Role == RoleData && s.Layout == "raid1" && gone.Device != "":
+			st = append(st, agent.ChangeArray.Titled("Take "+in.Serial+" out of the mirror "+s.Name, agent.ChangeArrayInput{Name: s.Name, Action: "remove", Device: gone.Device}))
+		default:
+			return reconcile.ActionPlan{}, notFor("an mdadm array only gives up a spare or a disk of a mirror with more than two; replace a member instead")
+		}
+	case TypeZFS:
+		return reconcile.ActionPlan{}, notFor("a ZFS pool keeps its disks; replace a disk instead")
+	}
+	return withSpec(s, st...)
+}
+
+func (r *poolReconciler) planReplaceDisk(ctx context.Context, req reconcile.ActionRequest, obj *store.Object[PoolSpec, PoolStatus], ms []member) (reconcile.ActionPlan, error) {
+	var in ReplaceDiskInput
+	if err := decodeInput(req.Input, &in); err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	s := obj.Spec
+	if in.Confirm != in.With {
+		return reconcile.ActionPlan{}, ErrConfirm.New("expected", in.With)
+	}
+	if s.ReadOnly {
+		return reconcile.ActionPlan{}, ErrPoolReadOnly.New("pool", s.Name)
+	}
+	i := slices.IndexFunc(ms, func(m member) bool { return m.Serial == in.Serial })
+	if i < 0 {
+		return reconcile.ActionPlan{}, ErrDiskMissing.New("serial", in.Serial)
+	}
+	old := ms[i]
+	f, err := newDisk(ctx, req.Read, req.Facts, in.With)
+	if err != nil {
+		return reconcile.ActionPlan{}, err
+	}
+	s.Disks = slices.Clone(s.Disks)
+	for j := range s.Disks {
+		if s.Disks[j].Serial == in.Serial {
+			s.Disks[j].Serial, s.Disks[j].Partition, s.Disks[j].FileSystem = in.With, 0, ""
+		}
+	}
+	dev := f.ByID
+	var st []agent.Step
+	switch s.Type {
+	case TypeBtrfs:
+		oldDev := old.Device
+		if oldDev == "" {
+			oldDev = "missing"
+		}
+		st = append(st,
+			agent.ReplaceBtrfsDevice.Titled("Add the disk "+in.With+" to "+s.Name, agent.BtrfsReplaceInput{Mount: poolMount(s.Name), Device: dev}),
+			agent.StartPoolTask.Titled("Move the data off "+in.Serial, agent.PoolTaskInput{Pool: s.Name, Task: "remove", Device: oldDev}))
+	case TypeMD:
+		if old.Device != "" && slices.ContainsFunc(obj.Status.Devices, func(d PoolDeviceStatus) bool { return d.Serial == in.Serial && d.State == "online" }) {
+			st = append(st, agent.ChangeArray.Titled("Copy "+in.Serial+" onto "+in.With, agent.ChangeArrayInput{Name: s.Name, Action: "replace", Device: old.Device, With: dev}))
+		} else {
+			if old.Device != "" {
+				st = append(st, agent.ChangeArray.Titled("Take "+in.Serial+" out of "+s.Name, agent.ChangeArrayInput{Name: s.Name, Action: "remove", Device: old.Device}))
+			}
+			st = append(st, agent.ChangeArray.Titled("Rebuild "+s.Name+" onto "+in.With, agent.ChangeArrayInput{Name: s.Name, Action: "add", Device: dev}))
+		}
+	case TypeZFS:
+		path := ""
+		for _, d := range obj.Status.Devices {
+			if d.Serial == in.Serial {
+				path = d.PoolPath
+			}
+		}
+		if path == "" {
+			path = old.Device
+		}
+		if path == "" {
+			return reconcile.ActionPlan{}, ErrNotForType.New("type", s.Type, "reason", "the pool's name for the old disk isn't known yet")
+		}
+		st = append(st, agent.ChangeZpool.Titled("Resilver "+s.Name+" onto "+in.With, agent.ChangeZpoolInput{Name: s.Name, Action: "replace", Device: path, With: dev}))
+	case TypeParity:
+		// The pool's reconcile formats and mounts the new disk in the old
+		// one's place; the job then rebuilds it from parity.
+	}
+	return withSpec(s, st...)
+}
+
+// ApplyAction implements reconcile.ActionApplier.
+func (r *poolReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
+	r.m.enqueue(req.Resource.ID, req.Action)
+	if req.Action != "replace_disk" {
+		return nil, nil
+	}
+	var in ReplaceDiskInput
+	if err := decodeInput(req.Input, &in); err != nil {
+		return nil, err
+	}
+	obj, err := Pool.Decode(req.Resource)
+	if err != nil {
+		return nil, err
+	}
+	job, err := r.m.startReplaceJob(ctx, obj, in.Serial, in.With)
+	if err != nil {
+		return nil, err
+	}
+	return ReplaceOutput{Job: job}, nil
+}
+
+// snapraidPoint is where hooks patch a parity pool's SnapRAID configuration.
+const snapraidPoint = "system.snapraid.config"
+
+// snapraidDoc is the part of SnapRAID's configuration hooks may patch.
+func snapraidDoc(in agent.ParityInput) map[string]any {
+	exclude := make([]any, len(in.Exclude))
+	for i, e := range in.Exclude {
+		exclude[i] = e
+	}
+	block, autosave := in.BlockSizeKiB, in.AutosaveGB
+	if block == 0 {
+		block = 256
+	}
+	if autosave == 0 {
+		autosave = 500
+	}
+	return map[string]any{"pool": in.Pool, "exclude": exclude, "blocksize": block, "autosave": autosave}
+}
+
+// fromSnapraidDoc takes back what hooks may patch.
+func fromSnapraidDoc(doc map[string]any, in *agent.ParityInput) error {
+	in.Exclude = nil
+	if list, ok := doc["exclude"].([]any); ok {
+		for _, e := range list {
+			s, ok := e.(string)
+			if !ok {
+				return fmt.Errorf("exclude holds %v, which isn't a pattern", e)
+			}
+			in.Exclude = append(in.Exclude, s)
+		}
+	}
+	number := func(key string) (int, error) {
+		switch v := doc[key].(type) {
+		case int:
+			return v, nil
+		case float64:
+			return int(v), nil
+		case json.Number:
+			n, err := v.Int64()
+			return int(n), err
+		}
+		return 0, fmt.Errorf("%s isn't a number", key)
+	}
+	var err error
+	if in.BlockSizeKiB, err = number("blocksize"); err != nil {
+		return err
+	}
+	in.AutosaveGB, err = number("autosave")
+	return err
+}
+
+// patchSnapraid offers a parity pool's SnapRAID settings to the hooks at
+// system.snapraid.config, such as an add-on that leaves more files out of
+// parity, and takes back what they patched.
+func (m *Module) patchSnapraid(ctx context.Context, in *agent.ParityInput) error {
+	svc := m.services()
+	if svc == nil || svc.Hooks == nil {
+		return nil
+	}
+	res, err := svc.Hooks.PatchConfig(ctx, "snapraid", "config", snapraidDoc(*in))
+	if err != nil {
+		return err
+	}
+	return fromSnapraidDoc(res.Config, in)
+}
+
+// checkSnapraidDoc is the check every patch of the configuration passes:
+// SnapRAID could read it.
+func checkSnapraidDoc(ctx context.Context, doc map[string]any) error {
+	in := agent.ParityInput{
+		Pool: "check", Parity: []string{system.DataDisksDir + "/check.parity1/snapraid.parity"},
+		Content: []string{system.DataDisksDir + "/check.disk1/.snapraid.content"},
+		Data:    []system.SnapraidData{{Name: "disk1", Dir: system.DataDisksDir + "/check.disk1"}},
+	}
+	if err := fromSnapraidDoc(doc, &in); err != nil {
+		return err
+	}
+	_, err := system.SnapraidConfig{Pool: in.Pool, Parity: in.Parity, Content: in.Content, Data: in.Data, Exclude: in.Exclude, BlockSizeKiB: in.BlockSizeKiB, AutosaveGB: in.AutosaveGB}.Render()
+	return err
+}
