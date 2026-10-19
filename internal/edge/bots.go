@@ -28,8 +28,7 @@ const (
 // come first: several of them also say "bot" or name a search company.
 var (
 	aiAgents = []string{
-		"gptbot", "chatgpt-user", "oai-searchbot", "claudebot", "claude-web", "claude-user", "claude-searchbot",
-		"anthropic-ai", "ccbot", "perplexitybot", "perplexity-user", "bytespider", "amazonbot", "meta-externalagent",
+		"gptbot", "oai-searchbot", "ccbot", "perplexitybot", "perplexity-user", "bytespider", "amazonbot", "meta-externalagent",
 		"meta-externalfetcher", "facebookbot", "cohere-ai", "cohere-training-data-crawler", "diffbot", "youbot",
 		"imagesiftbot", "omgilibot", "omgili", "timpibot", "ai2bot", "kangaroo bot", "mistralai-user",
 		"duckassistbot", "webzio-extended", "iaskspider", "icc-crawler", "img2dataset", "sidetrade",
