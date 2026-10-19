@@ -47,6 +47,13 @@ type BuildEvent struct {
 	Reason  string   `json:"reason,omitempty" doc:"Why it failed"`
 }
 
+// BuildUser is the step that adds the user builds run as.
+func BuildUser() agent.Step {
+	return agent.EnsureUser.Titled("Add the user builds run as", agent.EnsureUserInput{
+		Name: builderUser, System: true, Locked: true, Home: "/nonexistent", Comment: "Racksail builds",
+	})
+}
+
 // queueBuild starts a build job for a recipe, as whoever the recipe's
 // last change was made by, so they can follow it.
 func (m *Module) queueBuild(ctx context.Context, obj *store.Object[RecipeSpec, RecipeStatus], hash string, replace bool) (*jobs.Job, error) {
@@ -131,11 +138,7 @@ func (m *Module) runBuildJob(ctx context.Context, job *jobs.Job, raw json.RawMes
 	if err != nil {
 		return fail(err)
 	}
-	steps = append(steps,
-		agent.EnsureUser.Titled("Add the user builds run as", agent.EnsureUserInput{
-			Name: builderUser, System: true, Locked: true, Home: "/nonexistent", Comment: "Racksail builds",
-		}),
-	)
+	steps = append(steps, BuildUser())
 	if _, err := agent.Execute(ctx, svc.Agent, steps, opts, func(_ int, s agent.Step) { r.Log(slog.LevelInfo, s.Title) }); err != nil {
 		return fail(err)
 	}
@@ -150,7 +153,8 @@ func (m *Module) runBuildJob(ctx context.Context, job *jobs.Job, raw json.RawMes
 	}
 
 	r.Progress(2, 4, "Building "+recipeTitle(c))
-	result, err := m.followBuild(ctx, svc.Agent, BuildInput{Recipe: c, Arch: arch, Jobs: jobsN, MemoryMB: memoryMB, Minutes: minutes, Replace: args.Replace}, opts, r)
+	in := BuildInput{Recipe: c, Arch: arch, Jobs: jobsN, MemoryMB: memoryMB, Minutes: minutes, Replace: args.Replace}
+	result, err := FollowBuild(ctx, svc.Agent, in, opts, m.followEvery(), func(level slog.Level, msg string) { r.Log(level, msg) })
 	if err != nil {
 		return fail(err)
 	}
@@ -171,9 +175,10 @@ func (m *Module) runBuildJob(ctx context.Context, job *jobs.Job, raw json.RawMes
 	return BuildResult{Hash: args.Hash, Size: result.Size, Seconds: result.Seconds}, nil
 }
 
-// followBuild runs a build and copies the journal of its unit into the
-// job's log while it runs.
-func (m *Module) followBuild(ctx context.Context, client agent.Client, in BuildInput, opts agent.CallOptions, r jobs.Reporter) (BuildOutput, error) {
+// FollowBuild runs a build and hands each line its unit writes to the
+// journal to log while it runs: a build job's log, or the output of
+// Racksail's builds workflow.
+func FollowBuild(ctx context.Context, client agent.Client, in BuildInput, opts agent.CallOptions, every time.Duration, log func(slog.Level, string)) (BuildOutput, error) {
 	p, _ := planBuild(in.Recipe, in.Arch)
 	unit := buildUnit(p.Hash)
 	type outcome struct {
@@ -206,7 +211,7 @@ func (m *Module) followBuild(ctx context.Context, client agent.Client, in BuildI
 				} else if e.Priority == 4 {
 					level = slog.LevelWarn
 				}
-				r.Log(level, e.Message)
+				log(level, e.Message)
 			}
 			if page.Cursor == "" || page.Cursor == cursor {
 				return
@@ -217,7 +222,7 @@ func (m *Module) followBuild(ctx context.Context, client agent.Client, in BuildI
 			}
 		}
 	}
-	tick := time.NewTicker(m.followEvery())
+	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
 		select {

@@ -358,6 +358,9 @@ func (s RecipeSpec) Content() RecipeContent {
 	return RecipeContent{Runtime: n.Runtime, Version: n.Version, Extensions: n.Extensions, Flags: n.Flags, Ini: n.Ini}
 }
 
+// Title names what the recipe builds, such as PHP 8.4.26.
+func (c RecipeContent) Title() string { return recipeTitle(c) }
+
 // Spec returns the content as a recipe's spec, for rollbacks.
 func (c RecipeContent) Spec() RecipeSpec {
 	return RecipeSpec{Runtime: c.Runtime, Version: c.Version, Extensions: slices.Clone(c.Extensions), Flags: slices.Clone(c.Flags), Ini: c.Ini}

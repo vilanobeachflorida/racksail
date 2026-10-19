@@ -79,7 +79,9 @@ func ArtifactIndex(hash string, manifests []oci.Descriptor) ([]byte, error) {
 
 // PackBundle packs a bundle's directory as the layer of its artifact: a
 // tar.gz whose entries are sorted, owned by root and dated at the epoch,
-// so packing the same bundle twice gives the same digest.
+// so packing the same bundle twice gives the same digest. The description
+// of an installed bundle is left out, since the server that unpacks it
+// writes its own.
 func PackBundle(fsys fs.FS) ([]byte, error) {
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
@@ -89,7 +91,7 @@ func PackBundle(fsys fs.FS) ([]byte, error) {
 		if err != nil {
 			return err
 		}
-		if p != "." {
+		if p != "." && p != bundleFile {
 			names = append(names, p)
 		}
 		return nil
