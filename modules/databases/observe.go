@@ -284,7 +284,7 @@ func (m *Module) collectSlow(ctx context.Context, now time.Time) error {
 		if threshold == 0 {
 			threshold = defaultSlowQueryMS
 		}
-		digests := mergeDigests(srv.Status.SlowQueries, read.Entries, read.Cumulative, threshold, now)
+		digests := mergeDigests(srv.Status.SlowQueries, read.Entries, ref.Engine == enginePostgreSQL, threshold, now)
 		fresh := 0
 		for j := range digests {
 			if !slices.ContainsFunc(srv.Status.SlowQueries, func(d SlowQueryDigest) bool { return d.ID == digests[j].ID }) {

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // SlowEntry is one slow query a server recorded, or for PostgreSQL the
@@ -43,6 +44,9 @@ var (
 	slowSchema      = regexp.MustCompile(`Schema: ([A-Za-z0-9_$]+)`)
 	slowStats       = regexp.MustCompile(`Query_time: ([0-9.]+)\s+Lock_time: [0-9.]+\s+Rows_sent: (\d+)\s+Rows_examined: (\d+)`)
 	useStatement    = regexp.MustCompile("(?i)^use `?([A-Za-z0-9_$]+)`?;$")
+	// slowLogHeader starts the lines a server writes when it opens a log,
+	// wherever its binary is.
+	slowLogHeader = regexp.MustCompile(`^/\S+, Version: .*started with:$|^Tcp port: |^Time  `)
 )
 
 // parseSlowLog reads entries of a MySQL or MariaDB slow query log.
@@ -57,10 +61,7 @@ func parseSlowLog(data []byte) []SlowEntry {
 		}
 		q := strings.TrimSpace(query.String())
 		if q != "" && len(entries) < maxSlowEntries {
-			if len(q) > maxQueryLength {
-				q = q[:maxQueryLength]
-			}
-			cur.Query = q
+			cur.Query = clip(q, maxQueryLength)
 			if cur.Database == "" {
 				cur.Database = database
 			}
@@ -118,7 +119,7 @@ func parseSlowLog(data []byte) []SlowEntry {
 		case useStatement.MatchString(trimmed):
 			database = useStatement.FindStringSubmatch(trimmed)[1]
 			cur.Database = database
-		case strings.HasPrefix(line, "/usr/") || strings.HasPrefix(line, "Tcp port:") || strings.HasPrefix(line, "Time  "):
+		case slowLogHeader.MatchString(line):
 			// The header a server writes when it opens a new log.
 		default:
 			if query.Len() < maxQueryLength {
@@ -132,44 +133,66 @@ func parseSlowLog(data []byte) []SlowEntry {
 }
 
 var (
-	fpComments   = regexp.MustCompile(`(?s)/\*.*?\*/|--[^\n]*|#[^\n]*`)
-	fpStrings    = regexp.MustCompile(`'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*"`)
-	fpNumbers    = regexp.MustCompile(`\b-?\d+(?:\.\d+)?(?:e[+-]?\d+)?\b|\b0x[0-9a-f]+\b`)
-	fpParams     = regexp.MustCompile(`\$\d+`)
-	fpLists      = regexp.MustCompile(`\(\s*\?(?:\s*,\s*\?)*\s*\)`)
-	fpValues     = regexp.MustCompile(`(?i)values\s*\(\?\+?\)(?:\s*,\s*\(\?\+?\))*`)
-	fpWhitespace = regexp.MustCompile(`\s+`)
+	// Strings and comments are found in one pass, so a quote in a comment
+	// or a comment marker in a string is read for what it is. MySQL quotes
+	// strings in double quotes too and starts comments with #; PostgreSQL
+	// names things in double quotes, and its strings take no backslashes.
+	fpTokensMySQL    = regexp.MustCompile(`(?s)'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*"|/\*.*?\*/|--[^\n]*|#[^\n]*`)
+	fpTokensPostgres = regexp.MustCompile(`(?s)'(?:[^']|'')*'|"(?:[^"]|"")*"|/\*.*?\*/|--[^\n]*`)
+	fpNumbers        = regexp.MustCompile(`-?\b\d+(?:\.\d+)?(?:e[+-]?\d+)?\b|\b0x[0-9a-f]+\b`)
+	fpParams         = regexp.MustCompile(`\$\d+`)
+	fpLists          = regexp.MustCompile(`\(\s*\?(?:\s*,\s*\?)*\s*\)`)
+	fpValues         = regexp.MustCompile(`(?i)values\s*\(\?\+?\)(?:\s*,\s*\(\?\+?\))*`)
+	fpWhitespace     = regexp.MustCompile(`\s+`)
 )
+
+// withoutValues replaces a query's strings with question marks and its
+// comments with spaces. PostgreSQL's quoted names keep what they quote.
+func withoutValues(query string, postgres bool) string {
+	tokens := fpTokensMySQL
+	if postgres {
+		tokens = fpTokensPostgres
+	}
+	return tokens.ReplaceAllStringFunc(query, func(t string) string {
+		switch {
+		case t[0] == '"' && postgres:
+			return strings.ReplaceAll(t[1:len(t)-1], `""`, `"`)
+		case t[0] == '\'' || t[0] == '"':
+			return "?"
+		}
+		return " "
+	})
+}
 
 // fingerprint reduces a query to its kind: comments go, values become
 // question marks, lists of them one, and spacing and case are made even,
 // so queries that differ only in their values read the same.
-func fingerprint(query string) string {
-	q := fpComments.ReplaceAllString(query, " ")
-	q = strings.ToLower(q)
-	q = fpStrings.ReplaceAllString(q, "?")
+func fingerprint(query string, postgres bool) string {
+	q := strings.ToLower(withoutValues(query, postgres))
 	q = fpParams.ReplaceAllString(q, "?")
 	q = fpNumbers.ReplaceAllString(q, "?")
 	q = fpWhitespace.ReplaceAllString(q, " ")
 	q = fpLists.ReplaceAllString(q, "(?+)")
 	q = fpValues.ReplaceAllString(q, "values (?+)")
-	q = strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(q), ";"))
-	if len(q) > 2000 {
-		q = q[:2000]
-	}
-	return q
+	return clip(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(q), ";")), 2000)
 }
 
 // redact replaces a query's values, for an example that shows no data.
-func redact(query string) string {
-	q := fpComments.ReplaceAllString(query, " ")
-	q = fpStrings.ReplaceAllString(q, "?")
+func redact(query string, postgres bool) string {
+	q := withoutValues(query, postgres)
 	q = fpNumbers.ReplaceAllString(q, "?")
-	q = strings.TrimSpace(fpWhitespace.ReplaceAllString(q, " "))
-	if len(q) > 1000 {
-		q = q[:1000]
+	return clip(strings.TrimSpace(fpWhitespace.ReplaceAllString(q, " ")), 1000)
+}
+
+// clip shortens s to at most n bytes, without cutting a character in two.
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
 	}
-	return q
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // digestID names a kind of query.
@@ -185,10 +208,9 @@ const (
 )
 
 // mergeDigests adds what a read found to a server's digests, keeps the
-// last week's and returns the slowest, slowest in all first. Totals, as
-// PostgreSQL keeps them, replace a digest's figures rather than add to
-// them.
-func mergeDigests(current []SlowQueryDigest, entries []SlowEntry, cumulative bool, thresholdMS int, now time.Time) []SlowQueryDigest {
+// last week's and returns the slowest, slowest in all first. PostgreSQL
+// keeps totals, which replace a digest's figures rather than add to them.
+func mergeDigests(current []SlowQueryDigest, entries []SlowEntry, postgres bool, thresholdMS int, now time.Time) []SlowQueryDigest {
 	by := map[string]*SlowQueryDigest{}
 	for i := range current {
 		d := current[i]
@@ -198,10 +220,10 @@ func mergeDigests(current []SlowQueryDigest, entries []SlowEntry, cumulative boo
 		if strings.HasPrefix(strings.TrimSpace(strings.ToLower(e.Query)), "set ") || e.Query == "" {
 			continue
 		}
-		if cumulative && e.Count > 0 && e.MaxMS < float64(thresholdMS) && e.QueryMS/float64(e.Count) < float64(thresholdMS) {
+		if postgres && e.Count > 0 && e.MaxMS < float64(thresholdMS) && e.QueryMS/float64(e.Count) < float64(thresholdMS) {
 			continue
 		}
-		fp := fingerprint(e.Query)
+		fp := fingerprint(e.Query, postgres)
 		id := digestID(e.Database, fp)
 		when := e.Time
 		if when.IsZero() {
@@ -209,14 +231,14 @@ func mergeDigests(current []SlowQueryDigest, entries []SlowEntry, cumulative boo
 		}
 		d, ok := by[id]
 		if !ok {
-			d = &SlowQueryDigest{ID: id, Fingerprint: fp, Example: redact(e.Query), Database: e.Database, User: e.User, FirstSeen: when}
+			d = &SlowQueryDigest{ID: id, Fingerprint: fp, Example: redact(e.Query, postgres), Database: e.Database, User: e.User, FirstSeen: when}
 			by[id] = d
 		}
 		count := e.Count
 		if count == 0 {
 			count = 1
 		}
-		if cumulative {
+		if postgres {
 			if count == d.Count && e.QueryMS == d.TotalMS {
 				continue
 			}
@@ -319,14 +341,11 @@ func shapeOf(fp string) (queryShape, bool) {
 // sort columns when there is no range. Columns the table doesn't have
 // mean the shape was misread, and no index is suggested.
 func suggestIndex(engineID string, shape queryShape, table TableSchema) (string, bool) {
-	var cols []string
-	cols = append(cols, shape.Equal...)
-	switch {
-	case len(shape.Range) > 0:
-		cols = append(cols, shape.Range[0])
-	default:
-		cols = append(cols, shape.Order...)
+	rest := shape.Order
+	if len(shape.Range) > 0 {
+		rest = shape.Range[:1]
 	}
+	cols := append(slices.Clone(shape.Equal), rest...)
 	if len(cols) > 4 {
 		cols = cols[:4]
 	}
@@ -338,9 +357,9 @@ func suggestIndex(engineID string, shape queryShape, table TableSchema) (string,
 			return "", false
 		}
 	}
-	lead := cols[0]
+	equal := min(len(shape.Equal), len(cols))
 	for _, ix := range table.Indexes {
-		if len(ix) > 0 && ix[0] == lead && coveredPrefix(ix, cols) {
+		if covers(ix, cols[:equal], cols[equal:]) {
 			return "", false
 		}
 	}
@@ -359,17 +378,18 @@ func suggestIndex(engineID string, shape queryShape, table TableSchema) (string,
 	return "CREATE INDEX " + quote(name) + " ON " + quote(table.Name) + " (" + strings.Join(quoted, ", ") + ");", true
 }
 
-// coveredPrefix reports whether an index starts with the columns, in any
-// order among the equality ones, which serves the query as well.
-func coveredPrefix(index, cols []string) bool {
-	if len(index) < len(cols) {
+// covers reports whether an index starts with the equality columns, in any
+// order, and goes on with the others in theirs, which serves the query as
+// well as the index suggestIndex would make.
+func covers(index, equal, rest []string) bool {
+	if len(index) < len(equal)+len(rest) {
 		return false
 	}
-	have := slices.Clone(index[:len(cols)])
-	want := slices.Clone(cols)
+	have := slices.Clone(index[:len(equal)])
+	want := slices.Clone(equal)
 	slices.Sort(have)
 	slices.Sort(want)
-	return slices.Equal(have, want)
+	return slices.Equal(have, want) && slices.Equal(index[len(equal):len(equal)+len(rest)], rest)
 }
 
 // worthIndexing reports whether a digest read enough rows for what it
