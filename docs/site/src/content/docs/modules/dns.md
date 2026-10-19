@@ -165,6 +165,10 @@ A zone can also be served by an outside DNS service, such as a cloud provider's,
 
 Unbound answers the server's own questions about other domains, checking DNSSEC as it goes, and knows the zones this server serves without asking the internet. The server's own resolver settings point at it while the module runs, and the ones it had before come back when the module is turned off. In **Settings → DNS** you can forward its questions to resolvers of your choice instead of asking the internet's name servers directly, keep the server's own resolver settings, or turn it off.
 
+Unbound takes port 53 on the loopback addresses, so it runs once Knot DNS knows which addresses to answer on: the server's own, from the network settings, or those listed under **Listening**. Until then Knot DNS answers on every address and the server keeps its own resolver.
+
+Knot DNS also asks for the DS records of zones whose key-signing key waits for one: through the local resolver while it runs, otherwise through the resolvers it forwards to, or else a public validating resolver.
+
 ## Settings
 
 **Settings → DNS** holds what the server's zones share:
