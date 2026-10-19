@@ -88,7 +88,7 @@ func (m *Maps) Lookup(name, key string) (string, bool, error) {
 	case MapSenders:
 		return m.senders(srv, key)
 	case MapTransport:
-		return m.transport(key)
+		return m.transport(srv, key)
 	case MapRelay:
 		return m.relay(srv, key)
 	case MapRelayAuth:
@@ -233,7 +233,11 @@ func (m *Maps) senders(srv *Server, key string) (string, bool, error) {
 	return strings.Join(owners, ","), true, nil
 }
 
-func (m *Maps) transport(key string) (string, bool, error) {
+// transport answers the transport mail from a sender leaves by: its
+// domain's own address, or the server's address for outgoing mail, which
+// mail of senders without a domain here, such as the panel's and
+// forwarded mail, leaves from too.
+func (m *Maps) transport(srv *Server, key string) (string, bool, error) {
 	domain := strings.TrimPrefix(key, "@")
 	if _, d, ok := SplitAddress(key); ok {
 		domain = d
@@ -244,6 +248,9 @@ func (m *Maps) transport(key string) (string, bool, error) {
 	}
 	if ok && d.Transport != "" {
 		return d.Transport, true, nil
+	}
+	if srv.Transport != "" {
+		return srv.Transport, true, nil
 	}
 	return "", false, nil
 }

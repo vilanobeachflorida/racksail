@@ -3,6 +3,7 @@ package render
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -75,7 +76,7 @@ func RspamdDoc(s Server) Patched {
 	}
 	return Patched{
 		"options.inc": Patched{"local_addrs": []any{"127.0.0.0/8", "::1"}},
-		"redis.conf":  Patched{"servers": s.Valkey, "db": strconv.Itoa(s.ValkeyDB)},
+		"redis.conf":  Patched{"servers": s.Valkey, "timeout": "5s"},
 		"worker-proxy.inc": Patched{
 			"bind_socket": strings.TrimPrefix(RspamdMilter, "inet:"), "milter": true, "timeout": "120s", "count": 2,
 			"discard_on_reject": false, "quarantine_on_reject": false, "reject_message": "Spam message rejected",
@@ -128,8 +129,34 @@ func CheckRspamd(doc Patched) error {
 	if p, ok := doc["worker-proxy.inc"].(map[string]any); !ok || scalar(p["bind_socket"]) != strings.TrimPrefix(RspamdMilter, "inet:") {
 		errs = append(errs, errors.New("the milter has to listen where Postfix asks it"))
 	}
+	// Rspamd signs in to its Valkey with a password the plan adds after
+	// the hooks, which must not send it anywhere else.
+	if r, ok := doc["redis.conf"].(map[string]any); ok {
+		if scalar(r["servers"]) != ValkeySocket {
+			errs = append(errs, errors.New("Rspamd has to keep its statistics in the mail server's own Valkey"))
+		}
+		if _, set := r["password"]; set {
+			errs = append(errs, errors.New("the password of Rspamd's Valkey isn't a setting to patch"))
+		}
+	}
 	return errors.Join(errs...)
 }
+
+// WithValkeyPassword adds the password of Rspamd's Valkey to its
+// settings once the system hooks have patched them, so no hook sees it.
+func WithValkeyPassword(doc Patched, password string) Patched {
+	out := maps.Clone(doc)
+	redis, _ := doc["redis.conf"].(map[string]any)
+	withPassword := Patched{"password": password}
+	maps.Copy(withPassword, redis)
+	withPassword["password"] = password
+	out["redis.conf"] = withPassword
+	return out
+}
+
+// RspamdSecretFile is the local.d file that holds a secret, which only
+// Rspamd reads.
+const RspamdSecretFile = "redis.conf"
 
 func checkUCL(where string, obj map[string]any) error {
 	for k, v := range obj {

@@ -107,8 +107,10 @@ type domainInput struct {
 }
 
 type domainTraceInput struct {
-	ID store.ID `path:"id" doc:"The mail domain's ID"`
-	traceInput
+	ID    store.ID  `path:"id" doc:"The mail domain's ID"`
+	Q     string    `query:"q" maxLength:"320" doc:"A queue ID, a Message-ID or an address; every message from or to the domain when left out"`
+	Since time.Time `query:"since" doc:"Messages since this time; the last day when left out"`
+	Limit int       `query:"limit" minimum:"0" maximum:"500" doc:"Most messages to return; 100 when left out"`
 }
 
 type reportsInput struct {
@@ -157,13 +159,81 @@ type quarantinedInput struct {
 }
 
 type webmailOutput struct {
-	Body webmailSession
+	Body WebmailSession
 }
 
 type profileOutput struct {
 	ContentType string `header:"Content-Type"`
 	Disposition string `header:"Content-Disposition"`
 	Body        []byte
+}
+
+// ClientServer is a server mail apps connect to.
+type ClientServer struct {
+	Protocol string `json:"protocol" enum:"imap,pop3,smtp,sieve" doc:"What the app speaks to it"`
+	Host     string `json:"host" doc:"The server's name" example:"mail.example.com"`
+	Port     int    `json:"port" doc:"Its port" example:"993"`
+	Security string `json:"security" enum:"tls,starttls" doc:"tls for a connection encrypted from the start, starttls for one encrypted once it opens"`
+}
+
+// ClientSetup is how mail apps reach a mailbox, for those that don't set
+// themselves up from the address alone.
+type ClientSetup struct {
+	Address  string         `json:"address" doc:"The mailbox"`
+	Username string         `json:"username" doc:"What mail apps sign in with: the mailbox's address"`
+	Incoming []ClientServer `json:"incoming" doc:"Where apps read the mail, the most secure first"`
+	Outgoing []ClientServer `json:"outgoing" doc:"Where apps send mail, the most secure first"`
+	Sieve    ClientServer   `json:"sieve" doc:"Where mail apps keep the mailbox's filters, over ManageSieve"`
+	// Autoconfig and Autodiscover are where apps find these settings by
+	// themselves.
+	Autoconfig   string `json:"autoconfig,omitempty" doc:"Where Thunderbird and other apps find these settings by themselves, when the domain publishes them"`
+	Autodiscover string `json:"autodiscover,omitempty" doc:"Where Outlook finds them, when the domain publishes them"`
+	JMAP         string `json:"jmap,omitempty" doc:"Where JMAP clients connect, when the server offers JMAP"`
+	Webmail      string `json:"webmail,omitempty" doc:"Where the mailbox is read in a browser, once webmail is set up"`
+}
+
+type clientSetupOutput struct {
+	Body ClientSetup
+}
+
+// clientSetup works out how mail apps reach a mailbox.
+func (m *Module) clientSetup(ctx context.Context, rd store.Reader, mb *store.Object[MailboxSpec, MailboxStatus]) ClientSetup {
+	host := m.hostname(ctx, rd)
+	out := ClientSetup{
+		Address: mb.Spec.Address, Username: mb.Spec.Address,
+		Incoming: []ClientServer{
+			{Protocol: "imap", Host: host, Port: render.PortIMAPS, Security: "tls"},
+			{Protocol: "imap", Host: host, Port: render.PortIMAP, Security: "starttls"},
+		},
+		Outgoing: []ClientServer{
+			{Protocol: "smtp", Host: host, Port: render.PortSubmissions, Security: "tls"},
+			{Protocol: "smtp", Host: host, Port: render.PortSubmission, Security: "starttls"},
+		},
+		Sieve: ClientServer{Protocol: "sieve", Host: host, Port: render.PortSieve, Security: "starttls"},
+	}
+	if srv, err := serverOf(ctx, rd); err == nil && srv != nil {
+		if srv.Spec.Protocols.POP3 {
+			out.Incoming = append(out.Incoming,
+				ClientServer{Protocol: "pop3", Host: host, Port: render.PortPOP3S, Security: "tls"},
+				ClientServer{Protocol: "pop3", Host: host, Port: render.PortPOP3, Security: "starttls"})
+		}
+		if srv.Spec.Protocols.JMAP {
+			out.JMAP = "https://" + host + "/.well-known/jmap"
+		}
+	}
+	d, err := domainOf(ctx, rd, mb.Scope, mb.Spec.Address)
+	if err == nil && d != nil && d.Spec.ClientSetup != "off" {
+		out.Autoconfig = "https://autoconfig." + d.Spec.Name + "/mail/config-v1.1.xml"
+		out.Autodiscover = "https://autodiscover." + d.Spec.Name + "/autodiscover/autodiscover.xml"
+	}
+	if w, err := webmailOf(ctx, rd); err == nil && w != nil {
+		if d != nil && d.Spec.Webmail != "off" {
+			out.Webmail = "https://webmail." + d.Spec.Name + "/"
+		} else {
+			out.Webmail = "https://" + webmailHost(w.Spec, host) + "/"
+		}
+	}
+	return out
 }
 
 // SieveView is a mailbox's Sieve scripts as the server has them.
@@ -263,7 +333,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			if err != nil {
 				return nil, err
 			}
-			t, err := m.trace(ctx, svc, in.traceInput, d.Spec.Name)
+			t, err := m.trace(ctx, svc, traceInput{Q: in.Q, Since: in.Since, Limit: in.Limit}, d.Spec.Name)
 			return &traceOutput{Body: t}, err
 		})
 
@@ -419,6 +489,19 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			})
 			name := strings.NewReplacer("@", "-at-", "/", "-").Replace(mb.Spec.Address) + ".mobileconfig"
 			return &profileOutput{ContentType: "application/x-apple-aspen-config", Disposition: mime.FormatMediaType("attachment", map[string]string{"filename": name}), Body: body}, nil
+		})
+
+	huma.Register(a, reg(huma.Operation{
+		OperationID: "getMailClientSetup", Method: http.MethodGet, Path: api.Prefix + "/mail/mailboxes/{id}/setup",
+		Summary:     "Read how mail apps reach a mailbox",
+		Description: "The servers, ports and security mail apps use to read and send the mailbox's mail, where apps find them by themselves, and where webmail and JMAP answer.",
+	}, api.Info{Kind: kindMailbox, Operation: "setup", Permission: string(api.ReadPermission(kindMailbox)), Risk: store.RiskRead}),
+		func(ctx context.Context, in *mailboxInput) (*clientSetupOutput, error) {
+			mb, err := readableMailbox(ctx, svc, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			return &clientSetupOutput{Body: m.clientSetup(ctx, svc.Store, mb)}, nil
 		})
 
 	huma.Register(a, reg(huma.Operation{

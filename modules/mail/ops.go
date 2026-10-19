@@ -28,7 +28,7 @@ func init() {
 	for _, root := range []string{
 		render.PostfixDir, path.Dir(render.RspamdLocal), render.IMAPDConf, render.CyrusConf,
 		mailauth.StateDir, render.SpoolDir, path.Dir(render.RoundcubeConfig), path.Dir(path.Dir(render.RoundcubePlugin)), render.WebmailState,
-		render.CyrusSpool + "/domain", render.SieveDir + "/domain",
+		render.CyrusSpool + "/domain", render.SieveDir + "/domain", render.ValkeyState,
 	} {
 		agent.AllowWrite(root)
 	}
@@ -151,6 +151,118 @@ var WriteConfig = agent.Register(agent.Def[WriteConfigInput, agent.Result]{
 		return res, nil
 	},
 })
+
+// quietUnits are the services packages the mail server installs start on
+// their own that it doesn't run, by the package that ships each: Rspamd
+// keeps its statistics in a Valkey of its own rather than Debian's.
+var quietUnits = map[string]string{"valkey-server.service": "valkey-server"}
+
+// InstallQuietlyInput installs packages and keeps the services they start
+// that nothing asked for stopped.
+type InstallQuietlyInput struct {
+	agent.InstallPackagesInput
+	// Quiet are services the packages start on their own that the mail
+	// server doesn't run.
+	Quiet []string `json:"quiet,omitempty" doc:"Services the packages start that the mail server doesn't run, stopped and disabled when this install brought them"`
+}
+
+// Validate implements agent.Input.
+func (in InstallQuietlyInput) Validate() error {
+	if err := in.InstallPackagesInput.Validate(); err != nil {
+		return err
+	}
+	for _, u := range in.Quiet {
+		pkg, ok := quietUnits[u]
+		if !ok {
+			return fmt.Errorf("%s isn't a service the mail server keeps stopped", u)
+		}
+		if !slices.ContainsFunc(in.Packages, func(p system.PackageRequest) bool { return p.Name == pkg }) {
+			return fmt.Errorf("%s comes with %s, which isn't being installed", u, pkg)
+		}
+	}
+	return nil
+}
+
+// InstallQuietly installs packages as InstallPackages does, then stops and
+// disables the services among them that the install brought and nothing
+// asked for. A package that was installed before, as by another module that
+// runs its service, keeps it as it is.
+var InstallQuietly = agent.Register(agent.Def[InstallQuietlyInput, agent.Result]{
+	Name:    "mail.InstallQuietly",
+	Summary: "Install packages without the services nobody uses",
+	Description: "Installs Debian packages as InstallPackages does, then stops and disables the services named that the " +
+		"packages started on their own, unless the package was installed before.",
+	Effects: func(in InstallQuietlyInput) []system.Effect {
+		var out []system.Effect
+		for _, p := range in.Packages {
+			out = append(out, system.Effect{Type: system.EffectPackage, Action: "install", Target: p.Name, Detail: p.Version})
+		}
+		for _, u := range in.Quiet {
+			out = append(out, system.Effect{Type: system.EffectService, Action: "stop", Target: u})
+		}
+		return out
+	},
+	Run: func(ctx context.Context, env *agent.Env, in InstallQuietlyInput) (agent.Result, error) {
+		names := make([]string, len(in.Packages))
+		for i, p := range in.Packages {
+			names[i] = p.Name
+		}
+		had, err := env.System.Packages.Installed(ctx, names...)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		before := map[string]bool{}
+		for _, p := range had {
+			before[p.Name] = true
+		}
+		res, err := invoke[agent.Result](ctx, env, agent.InstallPackages, in.InstallPackagesInput)
+		if err != nil {
+			return res, err
+		}
+		for _, u := range in.Quiet {
+			if before[quietUnits[u]] {
+				continue
+			}
+			if env.Check {
+				res.Effects = append(res.Effects, system.Effect{Type: system.EffectService, Action: "stop", Target: u, Detail: "started by its package; the mail server doesn't use it"})
+				continue
+			}
+			st, err := env.System.Units.Status(ctx, u)
+			if err != nil {
+				return res, err
+			}
+			if st.Active() {
+				r, err := invoke[agent.Result](ctx, env, agent.StopUnit, agent.UnitInput{Name: u})
+				if err != nil {
+					return res, err
+				}
+				res.Changed = res.Changed || r.Changed
+				res.Effects = append(res.Effects, r.Effects...)
+			}
+			if st.UnitFileState == "enabled" {
+				r, err := invoke[agent.Result](ctx, env, agent.DisableUnits, agent.UnitsInput{Names: []string{u}})
+				if err != nil {
+					return res, err
+				}
+				res.Changed = res.Changed || r.Changed
+				res.Effects = append(res.Effects, r.Effects...)
+			}
+		}
+		return res, nil
+	},
+})
+
+// quietly installs software's packages with InstallQuietly, keeping the
+// services named stopped.
+func quietly(steps []agent.Step, units ...string) []agent.Step {
+	out := slices.Clone(steps)
+	for i, s := range out {
+		if in, ok := s.Input.(agent.InstallPackagesInput); ok && s.Op == agent.InstallPackages.Name() {
+			out[i] = InstallQuietly.Titled(s.Title, InstallQuietlyInput{InstallPackagesInput: in, Quiet: units})
+		}
+	}
+	return out
+}
 
 // generatedPath reports whether p is in the mail module's generated
 // configuration.

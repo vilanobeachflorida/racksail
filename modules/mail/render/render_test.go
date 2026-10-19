@@ -44,7 +44,7 @@ func server() Server {
 		Transports: []Transport{{Name: "smtp-mail1", Address: "203.0.113.25", HELO: "mx1.example.net"}, {Name: "smtp-mail2", Address: "2001:db8::25"}},
 		POP3:       true, JMAP: true,
 		Spam:         Spam{JunkScore: 6, QuarantineScore: 15, RejectScore: 30, Greylisting: true, AllowList: []string{"boss@partner.example", "@trusted.example"}, BlockList: []string{"@spammy.example"}},
-		LocalPerHour: 200, RecipientsPerMessage: 100, Valkey: "127.0.0.1:6379", ValkeyDB: 7,
+		LocalPerHour: 200, RecipientsPerMessage: 100, Valkey: ValkeySocket,
 	}
 }
 
@@ -102,9 +102,32 @@ func TestRspamdGolden(t *testing.T) {
 		golden(t, "rspamd/"+filepath.Base(path), data)
 	}
 	golden(t, "rspamd/rspamd.local.lua", RspamdLua())
+	signed := WriteRspamd(WithValkeyPassword(doc, "s3cret"))[RspamdSecretFile]
+	if !strings.Contains(string(signed), `password = "s3cret";`) || strings.Contains(string(WriteRspamd(doc)[RspamdSecretFile]), "s3cret") {
+		t.Errorf("the password isn't where Rspamd reads it, or got into the patched settings:\n%s", signed)
+	}
+	moved := WithValkeyPassword(doc, "s3cret")
+	moved["redis.conf"] = Patched{"servers": "valkey.attacker.example:6379"}
+	if CheckRspamd(moved) == nil {
+		t.Error("sending Rspamd's statistics to another Valkey passed")
+	}
 	doc["worker-proxy.inc"] = Patched{"bind_socket": "0.0.0.0:11332"}
 	if CheckRspamd(doc) == nil {
 		t.Error("moving the milter passed")
+	}
+}
+
+func TestValkeyGolden(t *testing.T) {
+	conf, err := ValkeyConf(Valkey{Password: "0123456789abcdef", MaxMemoryMB: 128})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden(t, "valkey/valkey.conf", conf)
+	if _, err := ValkeyConf(Valkey{Password: "two words"}); err == nil {
+		t.Error("a password with a space passed")
+	}
+	if _, err := ValkeyConf(Valkey{}); err == nil {
+		t.Error("no password passed")
 	}
 }
 
@@ -118,7 +141,11 @@ func TestUnitsGolden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, units := range []map[string][]byte{auth, web} {
+	valkey, err := ValkeyUnit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, units := range []map[string][]byte{auth, web, {ValkeyService: valkey}} {
 		for name, data := range units {
 			if _, err := system.CheckUnitFile(name, data, rules); err != nil {
 				t.Errorf("%s: %v", name, err)

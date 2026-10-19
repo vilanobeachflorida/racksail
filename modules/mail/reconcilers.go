@@ -113,6 +113,18 @@ func (r *serverReconciler) Apply(ctx context.Context, obj *store.Object[ServerSp
 func (r *serverReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
 	effect := system.Effect{Type: system.EffectService, Action: req.Action, Target: "postfix.service", Detail: "the mail queue"}
 	switch req.Action {
+	case "learn_messages":
+		var in LearnInput
+		if err := json.Unmarshal(req.Input, &in); err != nil {
+			return reconcile.ActionPlan{}, err
+		}
+		for _, id := range in.IDs {
+			if !queueIDPattern.MatchString(id) {
+				return reconcile.ActionPlan{}, ErrNotQuarantine.New("id", id)
+			}
+		}
+		effect := system.Effect{Type: system.EffectService, Action: "learn", Target: "rspamd.service", Detail: fmt.Sprintf("%d held messages as %s", len(in.IDs), in.As)}
+		return reconcile.ActionPlan{Plan: reconcile.Plan{Effects: []system.Effect{effect}}}, nil
 	case "flush_queue", "hold_messages", "release_messages", "delete_messages", "send_test":
 		if req.Action == "send_test" {
 			var in SendTestInput
@@ -131,6 +143,26 @@ func (r *serverReconciler) ApplyAction(ctx context.Context, req reconcile.Action
 	svc := r.m.services()
 	if svc == nil {
 		return nil, ErrNoSeed.New()
+	}
+	if req.Action == "learn_messages" {
+		var in LearnInput
+		if err := json.Unmarshal(req.Input, &in); err != nil {
+			return nil, err
+		}
+		held, err := r.m.quarantined(ctx, "")
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range in.IDs {
+			if !slices.ContainsFunc(held, func(m QueuedMessage) bool { return m.ID == id }) {
+				return nil, ErrNotHeld.New("id", id)
+			}
+		}
+		res, err := Learn.Call(ctx, svc.Agent, LearnFromInput{IDs: in.IDs, As: in.As}, agent.CallOptions{Owner: req.Resource.ID})
+		if err != nil {
+			return nil, err
+		}
+		return QueueOutput{Messages: res.Messages}, nil
 	}
 	if req.Action == "send_test" {
 		var in SendTestInput
@@ -280,12 +312,11 @@ func (r *domainReconciler) Plan(ctx context.Context, obj *store.Object[DomainSpe
 		return reconcile.Plan{}, err
 	}
 	entry := mailauth.Domain{Name: name, ID: string(obj.ID), Account: string(obj.Scope.ID), Suspended: d.Suspended, CatchAll: d.CatchAll, PerHour: d.SendPerHour}
-	if d.OutboundAddress != "" {
-		known := slices.ContainsFunc(p.transports(), func(t render.Transport) bool { return t.Address == d.OutboundAddress })
-		if !known {
-			return reconcile.Plan{}, ErrAddressInUse.New("address", d.OutboundAddress)
-		}
-		entry.Transport = transportName(d.OutboundAddress) + ":"
+	switch a, ok, named := ownOutbound(r.m.mailAddresses(ctx, req.Read), d, obj.Scope); {
+	case ok:
+		entry.Transport = transportName(a.IP.String()) + ":"
+	case named:
+		return reconcile.Plan{}, ErrAddressInUse.New("address", d.OutboundAddress)
 	}
 	if entry.Relay, err = p.relay(d.Relay); err != nil {
 		return reconcile.Plan{}, err

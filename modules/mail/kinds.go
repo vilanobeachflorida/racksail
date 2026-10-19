@@ -177,6 +177,8 @@ type ExpectedRecord struct {
 	// Managed says this server's DNS keeps it; otherwise it has to be
 	// made where the domain's DNS is hosted.
 	Managed bool `json:"managed,omitempty" doc:"Whether this server's DNS keeps the record; otherwise make it where the domain's DNS is hosted"`
+	// Conflict says why the zone can't have the record beside what it has.
+	Conflict string `json:"conflict,omitempty" doc:"Why this server's DNS can't keep the record beside records already in the zone, which stay"`
 }
 
 // DomainStatus is what the reconciler last saw of a mail domain.

@@ -36,9 +36,11 @@ const (
 	secretToken       = "token-key"
 	secretFingerprint = "fingerprint-key"
 	secretDESKey      = "webmail-des-key"
+	// secretValkey is what Rspamd signs in to its Valkey with.
+	secretValkey = "valkey-password"
 )
 
-var moduleSecrets = []string{secretDKIM, secretAdmin, secretPlatform, secretSRS, secretToken, secretFingerprint, secretDESKey}
+var moduleSecrets = []string{secretDKIM, secretAdmin, secretPlatform, secretSRS, secretToken, secretFingerprint, secretDESKey, secretValkey}
 
 // randomSecret makes a secret of n random bytes, written in hex, or for
 // webmail's DES key the 24 characters Roundcube wants.

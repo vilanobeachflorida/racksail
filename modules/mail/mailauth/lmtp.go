@@ -178,7 +178,7 @@ func serveLMTP(ctx context.Context, rp *Reports, conn net.Conn) {
 			_ = s.reply("221 2.0.0 Bye")
 			return
 		default:
-			if s.reply("502 5.5.2 Not implemented") != nil {
+			if s.reply("500 5.5.1 Command unrecognized") != nil {
 				return
 			}
 		}

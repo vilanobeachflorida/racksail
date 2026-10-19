@@ -93,7 +93,7 @@ func (mo *monitoring) Targets(ctx context.Context, rd store.Reader) ([]capabilit
 		{Name: "Postfix", Scope: server, Units: []string{"postfix.service"}, Checks: []reconcile.HealthCheck{unitCheck("Postfix runs", "postfix.service"),
 			{Name: "SMTP answers", Type: "tcp", Target: "127.0.0.1:25"}}},
 		{Name: "Rspamd", Scope: server, Units: []string{"rspamd.service"}, Checks: []reconcile.HealthCheck{unitCheck("Rspamd runs", "rspamd.service")}},
-		{Name: "Valkey for Rspamd", Scope: server, Units: []string{"valkey-server.service"}, Checks: []reconcile.HealthCheck{unitCheck("Valkey runs", "valkey-server.service")}},
+		{Name: "Valkey for Rspamd", Scope: server, Units: []string{render.ValkeyService}, Checks: []reconcile.HealthCheck{unitCheck("Valkey runs", render.ValkeyService)}},
 		{Name: "Mail service", Scope: server, Units: render.AuthUnitNames(), Checks: []reconcile.HealthCheck{unitCheck("The mail service runs", render.AuthService)}},
 	}
 	if ok, _ := exists(ctx, rd, kindMailbox); ok {

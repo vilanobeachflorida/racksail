@@ -158,9 +158,9 @@ func (r *webmailReconciler) Apply(ctx context.Context, obj *store.Object[Webmail
 	return st, nil
 }
 
-// webmailSession is how the panel opens a mailbox in webmail: a form
+// WebmailSession is how the panel opens a mailbox in webmail: a form
 // posted to webmail with a sign-in token.
-type webmailSession struct {
+type WebmailSession struct {
 	URL     string    `json:"url" doc:"Where to post the token, webmail's sign-in"`
 	Field   string    `json:"field" doc:"The form field the token goes in"`
 	Token   string    `json:"token" doc:"The sign-in token, which webmail passes to the mail server as the mailbox's password"`
@@ -169,7 +169,7 @@ type webmailSession struct {
 
 // openWebmail makes a sign-in token for a mailbox, valid for webmail's
 // session length.
-func (m *Module) openWebmail(ctx context.Context, rd store.Reader, mb *store.Object[MailboxSpec, MailboxStatus]) (*webmailSession, error) {
+func (m *Module) openWebmail(ctx context.Context, rd store.Reader, mb *store.Object[MailboxSpec, MailboxStatus]) (*WebmailSession, error) {
 	w, err := webmailOf(ctx, rd)
 	if err != nil {
 		return nil, err
@@ -192,5 +192,5 @@ func (m *Module) openWebmail(ctx context.Context, rd store.Reader, mb *store.Obj
 	if d, err := domainOf(ctx, rd, mb.Scope, mb.Spec.Address); err == nil && d != nil && d.Spec.Webmail != "off" {
 		host = "webmail." + domain
 	}
-	return &webmailSession{URL: "https://" + host + "/?_task=login", Field: render.SSOField, Token: token, Expires: expires.UTC()}, nil
+	return &WebmailSession{URL: "https://" + host + "/?_task=login", Field: render.SSOField, Token: token, Expires: expires.UTC()}, nil
 }

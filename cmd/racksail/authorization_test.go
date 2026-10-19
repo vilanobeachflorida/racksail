@@ -291,6 +291,23 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"getNotificationPreferences": {open: true},
 		"setNotificationPreferences": {open: true, body: map[string]any{"email": false}},
 		"sendTestNotification":       {open: true},
+
+		// Mail: the queue and the trace are the server's; the rest are a
+		// domain's or a mailbox's.
+		"listMailQueue":           {},
+		"getMailQueueMessage":     {path: map[string]string{"queueId": "4bQxYk2rLzz9vQ"}},
+		"traceMail":               {},
+		"traceMailDomain":         {path: map[string]string{"id": string(store.NewID("mdom"))}},
+		"listMailDmarcReports":    {path: map[string]string{"id": string(store.NewID("mdom"))}},
+		"listMailTlsReports":      {path: map[string]string{"id": string(store.NewID("mdom"))}},
+		"checkMailDeliverability": {path: map[string]string{"id": string(store.NewID("mdom"))}},
+		"fixMailDeliverability":   {path: map[string]string{"id": string(store.NewID("mdom"))}, body: map[string]any{"fix": "dkim_on"}},
+		"listMailQuarantine":      {path: map[string]string{"id": string(store.NewID("mbox"))}},
+		"getMailQuarantined":      {path: map[string]string{"id": string(store.NewID("mbox")), "queueId": "4bQxYk2rLzz9vQ"}},
+		"openMailWebmail":         {path: map[string]string{"id": string(store.NewID("mbox"))}},
+		"getMailAppleProfile":     {path: map[string]string{"id": string(store.NewID("mbox"))}},
+		"getMailSieve":            {path: map[string]string{"id": string(store.NewID("mbox"))}},
+		"getMailClientSetup":      {path: map[string]string{"id": string(store.NewID("mbox"))}},
 	}
 
 	do := func(who, method, path string, body any) *http.Response {

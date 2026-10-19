@@ -19,8 +19,10 @@ const (
 	PortIMAPS       = 993
 	PortIMAP        = 143
 	PortPOP3S       = 995
+	PortPOP3        = 110
 	PortSubmission  = 587
 	PortSubmissions = 465
+	PortSieve       = 4190
 )
 
 // ClientSetup is what a mail client needs to know of a domain.

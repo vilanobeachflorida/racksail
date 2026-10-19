@@ -3,6 +3,7 @@ package mail
 import (
 	"context"
 	"encoding/json"
+	"net/netip"
 	"path"
 	"slices"
 	"strings"
@@ -26,9 +27,6 @@ const (
 	webmailConf = render.Generated + "/webmail"
 	// platformUser is how the panel signs in to send its own mail.
 	platformUser = "racksail-platform"
-	// valkeyDB is the database of Valkey Rspamd keeps its statistics in,
-	// apart from what sites keep in the same Valkey.
-	valkeyDB = 7
 	// certName is the certificate the edge keeps for the mail hostname.
 	certName = "mail"
 )
@@ -173,10 +171,12 @@ func transportName(ip string) string {
 	return "smtp-" + strings.NewReplacer(".", "-", ":", "-").Replace(ip)
 }
 
-// transports are the server's addresses for outgoing mail, each a Postfix
-// transport some domains' mail leaves by.
-func (p *planEnv) transports() []render.Transport {
-	svc := p.m.services()
+// mailAddresses are the server's addresses for outgoing mail, as the
+// network module keeps them: the server's own, and those dedicated to an
+// account. Without the network's addresses there are none, and mail leaves
+// from the default route's address.
+func (m *Module) mailAddresses(ctx context.Context, rd store.Reader) []capabilities.NetworkAddress {
+	svc := m.services()
 	if svc == nil {
 		return nil
 	}
@@ -184,12 +184,75 @@ func (p *planEnv) transports() []render.Transport {
 	if err != nil {
 		return nil
 	}
-	list, err := addrs.Addresses(p.ctx, p.rd, capabilities.AddressFilter{Role: capabilities.AddressMail})
+	list, err := addrs.Addresses(ctx, rd, capabilities.AddressFilter{Role: capabilities.AddressMail})
 	if err != nil {
 		return nil
 	}
+	slices.SortStableFunc(list, func(a, b capabilities.NetworkAddress) int {
+		switch {
+		case a.IP.Is4() && !b.IP.Is4():
+			return -1
+		case !a.IP.Is4() && b.IP.Is4():
+			return 1
+		}
+		return a.IP.Compare(b.IP)
+	})
+	return list
+}
+
+// ownOutbound is the address a domain's mail leaves from when it has one
+// of its own: the address its settings name, or else its account's own
+// address for outgoing mail. named says the settings name an address,
+// whether or not it is among those for outgoing mail.
+func ownOutbound(addrs []capabilities.NetworkAddress, spec DomainSpec, scope store.Scope) (a capabilities.NetworkAddress, ok, named bool) {
+	if spec.OutboundAddress != "" {
+		want, err := netip.ParseAddr(spec.OutboundAddress)
+		if err != nil {
+			return a, false, true
+		}
+		for _, x := range addrs {
+			if x.IP == want {
+				return x, true, true
+			}
+		}
+		return a, false, true
+	}
+	if scope.Level == store.ScopeAccount {
+		for _, x := range addrs {
+			if x.Owner == scope.ID {
+				return x, true, false
+			}
+		}
+	}
+	return a, false, false
+}
+
+// serverOutbound is the server's own address for outgoing mail, which
+// mail without an address of its own leaves from.
+func serverOutbound(addrs []capabilities.NetworkAddress) (capabilities.NetworkAddress, bool) {
+	for _, x := range addrs {
+		if x.Owner == "" {
+			return x, true
+		}
+	}
+	return capabilities.NetworkAddress{}, false
+}
+
+// outboundOf is the address a domain's mail leaves from: its own, or the
+// server's for outgoing mail; ok is false when mail leaves from the
+// default route's address.
+func outboundOf(addrs []capabilities.NetworkAddress, spec DomainSpec, scope store.Scope) (capabilities.NetworkAddress, bool) {
+	if a, ok, named := ownOutbound(addrs, spec, scope); ok || named {
+		return a, ok
+	}
+	return serverOutbound(addrs)
+}
+
+// transports are the server's addresses for outgoing mail, each a Postfix
+// transport some domains' mail leaves by.
+func (p *planEnv) transports() []render.Transport {
 	var out []render.Transport
-	for _, a := range list {
+	for _, a := range p.m.mailAddresses(p.ctx, p.rd) {
 		helo := a.ReverseName
 		if helo == "" {
 			helo = p.hostname
@@ -212,7 +275,7 @@ func (p *planEnv) renderServer() render.Server {
 			Greylisting: p.spec.Spam.Greylisting, AllowList: p.spec.Spam.AllowList, BlockList: p.spec.Spam.BlockList,
 		},
 		LocalPerHour: p.spec.Limits.LocalPerHour, RecipientsPerMessage: p.spec.Limits.RecipientsPerMessage,
-		Valkey: "127.0.0.1:6379", ValkeyDB: valkeyDB,
+		Valkey: render.ValkeySocket,
 	}
 	if r := p.spec.Relay; r.Host != "" {
 		port := r.Port
@@ -310,6 +373,9 @@ func (p *planEnv) serverJSON() ([]byte, error) {
 		}
 		s.Relay = relay
 	}
+	if a, ok := serverOutbound(p.m.mailAddresses(p.ctx, p.rd)); ok {
+		s.Transport = transportName(a.IP.String()) + ":"
+	}
 	return json.MarshalIndent(s, "", "  ")
 }
 
@@ -350,9 +416,14 @@ func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
 		return nil
 	}
 	if need.postfix || need.rspamd {
-		if err := add("postfix", "rspamd", "valkey"); err != nil {
+		if err := add("postfix", "rspamd"); err != nil {
 			return nil, err
 		}
+		valkey, err := p.install("valkey")
+		if err != nil {
+			return nil, err
+		}
+		steps = append(steps, quietly(valkey, "valkey-server.service")...)
 	}
 	if need.cyrus {
 		if err := add("cyrus-imapd"); err != nil {
@@ -413,13 +484,22 @@ func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
 				file(render.SASLDir+"/smtpd.conf", render.SASLConfig(), 0o644, system.Owner{}),
 			}, []string{"postfix.service"}, nil))
 
+		valkeySteps, password, err := p.valkeySteps()
+		if err != nil {
+			return nil, err
+		}
+		steps = append(steps, valkeySteps...)
 		rspamdDoc, err := p.patch("rspamd", "config", render.RspamdLocal, render.RspamdDoc(in))
 		if err != nil {
 			return nil, err
 		}
 		var files []ConfigFile
-		written := render.WriteRspamd(rspamdDoc)
+		written := render.WriteRspamd(render.WithValkeyPassword(rspamdDoc, password))
 		for _, name := range sortedNames(written) {
+			if name == render.RspamdSecretFile {
+				files = append(files, file(render.RspamdLocal+"/"+name, written[name], 0o640, ownerRspamd))
+				continue
+			}
 			files = append(files, file(render.RspamdLocal+"/"+name, written[name], 0o644, system.Owner{}))
 		}
 		files = append(files, file(render.RspamdLocalLua, render.RspamdLua(), 0o644, system.Owner{}))
@@ -460,7 +540,7 @@ func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
 	}
 	var units []string
 	if need.postfix || need.rspamd {
-		units = append(units, "valkey-server.service", "rspamd.service", "postfix.service")
+		units = append(units, render.ValkeyService, "rspamd.service", "postfix.service")
 	}
 	if need.cyrus {
 		units = append(units, "cyrus-imapd.service")
@@ -474,13 +554,41 @@ func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
 	return steps, nil
 }
 
+// valkeySteps put Rspamd's own Valkey in place, and return the password
+// Rspamd signs in to it with.
+func (p *planEnv) valkeySteps() ([]agent.Step, string, error) {
+	password, err := p.secret(secretValkey)
+	if err != nil {
+		return nil, "", err
+	}
+	conf, err := render.ValkeyConf(render.Valkey{Password: password})
+	if err != nil {
+		return nil, "", err
+	}
+	unit, err := render.ValkeyUnit()
+	if err != nil {
+		return nil, "", err
+	}
+	owner := system.Owner{User: render.ValkeyUser, Group: render.ValkeyUser}
+	return []agent.Step{
+		agent.EnsureUser.Titled("Add the user Rspamd's Valkey runs as", agent.EnsureUserInput{
+			Name: render.ValkeyUser, System: true, Home: "/nonexistent", Locked: true, Comment: "Racksail mail: Rspamd's Valkey",
+		}),
+		dir(render.ValkeyState, 0o750, owner),
+		writeConfig("Configure Rspamd's Valkey", []ConfigFile{file(render.ValkeyConfig, conf, 0o640, system.Owner{Group: render.ValkeyUser})},
+			nil, []string{render.ValkeyService}),
+		agent.EnsureUnit.Titled("Install Rspamd's Valkey", agent.EnsureUnitInput{Name: render.ValkeyService, Content: unit}),
+	}, password, nil
+}
+
 // baseChecks confirm the mail server's services run.
 func baseChecks(need parts) []reconcile.HealthCheck {
 	checks := []reconcile.HealthCheck{{Name: "the mail service", Type: "unit", Target: render.AuthService}}
 	if need.postfix || need.rspamd {
 		checks = append(checks,
 			reconcile.HealthCheck{Name: "Postfix", Type: "unit", Target: "postfix.service"},
-			reconcile.HealthCheck{Name: "Rspamd", Type: "unit", Target: "rspamd.service"})
+			reconcile.HealthCheck{Name: "Rspamd", Type: "unit", Target: "rspamd.service"},
+			reconcile.HealthCheck{Name: "Rspamd's Valkey", Type: "unit", Target: render.ValkeyService})
 	}
 	if need.cyrus {
 		checks = append(checks, reconcile.HealthCheck{Name: "Cyrus IMAP", Type: "unit", Target: "cyrus-imapd.service"})

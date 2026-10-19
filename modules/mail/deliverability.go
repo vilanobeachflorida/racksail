@@ -47,7 +47,7 @@ var ErrNoFix = i18n.Define("mail.no_fix", http.StatusConflict, "There is nothing
 
 // DeliverabilityCheck is one thing that decides whether mail arrives.
 type DeliverabilityCheck struct {
-	ID      string        `json:"id" enum:"records,dkim,spf,dmarc,mta_sts,tls_reports,hostname,reverse_dns,port25,blocklists,certificate" doc:"What is checked"`
+	ID      string        `json:"id" enum:"records,dkim,spf,dmarc,alignment,mta_sts,tls_reports,hostname,reverse_dns,port25,blocklists,certificate" doc:"What is checked"`
 	Title   string        `json:"title" doc:"What is checked, in a few words"`
 	State   string        `json:"state" enum:"pass,warn,fail,unknown" doc:"pass, warn when it could be better, fail when mail suffers, or unknown when it couldn't be checked"`
 	Detail  string        `json:"detail" doc:"What was found, and what to do about it"`
@@ -93,8 +93,13 @@ func reverseName(ip netip.Addr, zone string) string {
 	return strings.Join(parts, ".") + "." + zone
 }
 
-// outboundAddress is the address a domain's mail leaves from.
+// outboundAddress is the address a domain's mail leaves from, as the world
+// sees it: its own or the server's for outgoing mail, or else the shared
+// address the default route has.
 func (m *Module) outboundAddress(ctx context.Context, rd store.Reader, d *store.Object[DomainSpec, DomainStatus]) netip.Addr {
+	if a, ok := outboundOf(m.mailAddresses(ctx, rd), d.Spec, d.Scope); ok {
+		return a.Reached()
+	}
 	if ip, err := netip.ParseAddr(d.Spec.OutboundAddress); err == nil {
 		return ip
 	}
@@ -106,11 +111,9 @@ func (m *Module) outboundAddress(ctx context.Context, rd store.Reader, d *store.
 	if err != nil {
 		return netip.Addr{}
 	}
-	for _, role := range []capabilities.AddressRole{capabilities.AddressMail, capabilities.AddressShared} {
-		list, err := addrs.Addresses(ctx, rd, capabilities.AddressFilter{Role: role, Family: 4})
-		if err == nil && len(list) > 0 {
-			return list[0].Reached()
-		}
+	list, err := addrs.Addresses(ctx, rd, capabilities.AddressFilter{Role: capabilities.AddressShared, Family: 4})
+	if err == nil && len(list) > 0 {
+		return list[0].Reached()
 	}
 	return netip.Addr{}
 }
@@ -145,7 +148,7 @@ func (m *Module) deliverability(ctx context.Context, rd store.Reader, d *store.O
 	answers := ask(recordsToCheck(expected))
 	found := map[string]bool{}
 	rc := DeliverabilityCheck{ID: "records", Title: "DNS records"}
-	missing, missingHere := 0, 0
+	missing, missingHere, conflicts := 0, 0, 0
 	for i, r := range expected {
 		c := RecordCheck{ExpectedRecord: r}
 		if i < len(answers) {
@@ -157,6 +160,9 @@ func (m *Module) deliverability(ctx context.Context, rd store.Reader, d *store.O
 			if r.Managed {
 				missingHere++
 			}
+			if r.Conflict != "" {
+				conflicts++
+			}
 		}
 		rc.Records = append(rc.Records, c)
 	}
@@ -165,6 +171,10 @@ func (m *Module) deliverability(ctx context.Context, rd store.Reader, d *store.O
 		rc.State, rc.Detail = stateUnknown, "The records couldn't be checked: this server's DNS isn't on, or the world's name servers didn't answer."
 	case missing == 0:
 		rc.State, rc.Detail = statePass, "The world sees every record the domain's mail needs."
+	case conflicts > 0:
+		rc.State = stateFail
+		rc.Detail = fmt.Sprintf("%d of the records clash with records already in the zone, which stay as they are. Remove or change those, as listed, and publish the records again.", conflicts)
+		rc.Fix = FixPublishRecords
 	case missingHere > 0 || d.Spec.DNS == "manual":
 		rc.State, rc.Fix = stateFail, FixPublishRecords
 		rc.Detail = fmt.Sprintf("%d of the records aren't there yet. This server's DNS can keep them; records it just made take a few minutes to show.", missing)
@@ -239,7 +249,7 @@ func (m *Module) deliverability(ctx context.Context, rd store.Reader, d *store.O
 		host.State = stateFail
 		host.Detail = fmt.Sprintf("The server greets others as %s, which isn't a name on the internet. Set the mail hostname in the mail server's settings.", hostname)
 	} else {
-		host.State, host.Detail = statePass, "The server greets others as "+hostname+"."
+		host.State, host.Detail = m.hostnameCheck(ctx, rd, hostname, ask)
 	}
 
 	ip := m.outboundAddress(ctx, rd, d)
@@ -317,7 +327,9 @@ func (m *Module) deliverability(ctx context.Context, rd store.Reader, d *store.O
 		cert.State, cert.Detail = stateWarn, "The server uses its own certificate until a trusted one for "+hostname+" comes; mail clients warn about it."
 	}
 
-	out.Checks = []DeliverabilityCheck{rc, ptr, host, port, lists, dkim, spf, dmarc, cert, sts, tlsrpt}
+	align := m.alignmentCheck(ctx, d.Spec.Name)
+
+	out.Checks = []DeliverabilityCheck{rc, ptr, host, port, lists, dkim, spf, dmarc, align, cert, sts, tlsrpt}
 	pass, total := 0, 0
 	for _, c := range out.Checks {
 		if c.State == stateUnknown {
@@ -332,6 +344,119 @@ func (m *Module) deliverability(ctx context.Context, rd store.Reader, d *store.O
 		out.Score = pass * 100 / total
 	}
 	return out
+}
+
+// hostnameCheck says whether the mail hostname, which the domains' MX
+// records name, leads to this server.
+func (m *Module) hostnameCheck(ctx context.Context, rd store.Reader, hostname string, ask func([]capabilities.DNSRecord) []capabilities.DNSRecordCheck) (string, string) {
+	ours := m.serverAddresses(ctx, rd)
+	if len(ours) == 0 {
+		return stateUnknown, "The server greets others as " + hostname + "; whether the name leads here couldn't be checked without the server's addresses."
+	}
+	var want netip.Addr
+	for _, a := range ours {
+		if a.Is4() {
+			want = a
+			break
+		}
+	}
+	if !want.IsValid() {
+		want = ours[0]
+	}
+	typ := capabilities.DNSA
+	if want.Is6() {
+		typ = capabilities.DNSAAAA
+	}
+	res := ask([]capabilities.DNSRecord{{Name: hostname, Type: typ, Value: want.String()}})
+	switch {
+	case len(res) == 0:
+		return stateUnknown, "The server greets others as " + hostname + "; whether the name leads here couldn't be checked."
+	case len(res[0].Answers) == 0:
+		return stateFail, fmt.Sprintf("%s has no address, so mail sent to the domains' MX can't arrive. Give it the server's address, %s.", hostname, want)
+	}
+	for _, answer := range res[0].Answers {
+		if a, err := netip.ParseAddr(answer); err == nil && slices.Contains(ours, a) {
+			return statePass, fmt.Sprintf("The server greets others as %s, which leads to %s.", hostname, a)
+		}
+	}
+	return stateFail, fmt.Sprintf("%s leads to %s, not to this server. Point it at %s.", hostname, strings.Join(res[0].Answers, ", "), want)
+}
+
+// serverAddresses are every address of the server's, as the world
+// reaches them.
+func (m *Module) serverAddresses(ctx context.Context, rd store.Reader) []netip.Addr {
+	svc := m.services()
+	if svc == nil {
+		return nil
+	}
+	addrs, err := capabilities.Addresses.Get(svc.Capabilities)
+	if err != nil {
+		return nil
+	}
+	list, err := addrs.Addresses(ctx, rd, capabilities.AddressFilter{})
+	if err != nil {
+		return nil
+	}
+	var out []netip.Addr
+	for _, a := range list {
+		if r := a.Reached(); r.IsValid() && !slices.Contains(out, r) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// alignmentWindow is how far back the alignment check reads DMARC reports.
+const alignmentWindow = 30 * 24 * time.Hour
+
+// alignmentCheck reads what receivers reported in DMARC reports: how much
+// of the mail bearing the domain passed neither DKIM nor SPF aligned with
+// it, and where that mail came from.
+func (m *Module) alignmentCheck(ctx context.Context, domain string) DeliverabilityCheck {
+	c := DeliverabilityCheck{ID: "alignment", Title: "DMARC alignment", State: stateUnknown,
+		Detail: "No DMARC reports came in the last 30 days. Receivers send them daily once the domain's DMARC record asks for them."}
+	kept := m.reportStore()
+	if kept == nil {
+		return c
+	}
+	reports, err := kept.DMARC(ctx, ReportFilter{Domains: []string{domain}, Since: time.Now().Add(-alignmentWindow), Limit: 500})
+	if err != nil || len(reports) == 0 {
+		return c
+	}
+	var total, failed int64
+	bySource := map[string]int64{}
+	for _, r := range reports {
+		total += r.Messages
+		failed += r.Failed
+		for _, row := range r.Rows {
+			if row.DKIM != "pass" && row.SPF != "pass" {
+				bySource[row.SourceIP] += row.Count
+			}
+		}
+	}
+	if total == 0 {
+		return c
+	}
+	if failed == 0 {
+		c.State = statePass
+		c.Detail = fmt.Sprintf("Receivers reported %d messages in the last 30 days, and every one passed DKIM or SPF aligned with %s.", total, domain)
+		return c
+	}
+	sources := sortedNames(bySource)
+	slices.SortStableFunc(sources, func(a, b string) int { return int(bySource[b] - bySource[a]) })
+	if len(sources) > 3 {
+		sources = sources[:3]
+	}
+	c.State = stateWarn
+	if failed*10 >= total {
+		c.State = stateFail
+	}
+	c.Detail = fmt.Sprintf("%d of the %d messages receivers reported in the last 30 days passed neither DKIM nor SPF aligned with %s", failed, total, domain)
+	if len(sources) > 0 {
+		c.Detail += ", most of them from " + strings.Join(sources, ", ")
+	}
+	c.Detail += ". If those are services that send for you, add them to the SPF record or have them sign with DKIM; otherwise someone is sending as you, which a stricter DMARC policy stops."
+	return c
 }
 
 // fixChange is the change that makes a fix.

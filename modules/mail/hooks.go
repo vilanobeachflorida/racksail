@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -240,12 +241,21 @@ func (m *Module) serverContributions(ctx context.Context, rd store.Reader, cs *c
 			return err
 		}
 	}
+	if dns, err := capabilities.DNS.Get(svc.Capabilities); err == nil {
+		plan, err := dns.Ensure(ctx, rd, capabilities.DNSRecordsRequest{Owner: owner, Records: m.hostRecords(ctx, rd, srv.Spec)})
+		if err != nil {
+			return err
+		}
+		if err := capabilities.Contribute(cs, plan.Changes); err != nil {
+			return err
+		}
+	}
 	if fw, err := capabilities.Firewall.Get(svc.Capabilities); err == nil {
 		var openings []capabilities.FirewallOpening
 		if srv.Spec.Protocols.POP3 {
 			openings = append(openings,
-				capabilities.FirewallOpening{Name: "pop3", Protocol: "tcp", Port: 110, Description: "POP3, for mail clients"},
-				capabilities.FirewallOpening{Name: "pop3s", Protocol: "tcp", Port: 995, Description: "POP3 over TLS, for mail clients"})
+				capabilities.FirewallOpening{Name: "pop3", Protocol: "tcp", Port: render.PortPOP3, Description: "POP3, for mail clients"},
+				capabilities.FirewallOpening{Name: "pop3s", Protocol: "tcp", Port: render.PortPOP3S, Description: "POP3 over TLS, for mail clients"})
 		}
 		changes, err := fw.Open(ctx, rd, capabilities.OpeningsRequest{Owner: owner, Openings: openings})
 		if err != nil {
@@ -256,6 +266,58 @@ func (m *Module) serverContributions(ctx context.Context, rd store.Reader, cs *c
 		}
 	}
 	return nil
+}
+
+// hostRecords are the address records of a mail hostname of its own,
+// which the domains' MX records name: the server's shared addresses, as
+// the world reaches them. The machine's own name has its records already.
+func (m *Module) hostRecords(ctx context.Context, rd store.Reader, spec ServerSpec) []capabilities.DNSRecord {
+	facts := m.cachedFacts(ctx)
+	if spec.Hostname == "" || strings.EqualFold(spec.Hostname, facts.FQDN) || strings.EqualFold(spec.Hostname, facts.Hostname) {
+		return nil
+	}
+	var out []capabilities.DNSRecord
+	for _, a := range m.sharedAddresses(ctx, rd) {
+		typ := capabilities.DNSA
+		if a.Is6() {
+			typ = capabilities.DNSAAAA
+		}
+		out = append(out, capabilities.DNSRecord{Name: spec.Hostname, Type: typ, Value: a.String()})
+	}
+	return out
+}
+
+// sharedAddresses are the server's shared addresses, as the world reaches
+// them, IPv4 first.
+func (m *Module) sharedAddresses(ctx context.Context, rd store.Reader) []netip.Addr {
+	svc := m.services()
+	if svc == nil {
+		return nil
+	}
+	addrs, err := capabilities.Addresses.Get(svc.Capabilities)
+	if err != nil {
+		return nil
+	}
+	list, err := addrs.Addresses(ctx, rd, capabilities.AddressFilter{Role: capabilities.AddressShared})
+	if err != nil {
+		return nil
+	}
+	var out []netip.Addr
+	for _, a := range list {
+		if r := a.Reached(); r.IsValid() && !slices.Contains(out, r) {
+			out = append(out, r)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b netip.Addr) int {
+		switch {
+		case a.Is4() && !b.Is4():
+			return -1
+		case !a.Is4() && b.Is4():
+			return 1
+		}
+		return 0
+	})
+	return out
 }
 
 // serverDeleted gives back what the server's settings took.
@@ -269,6 +331,15 @@ func (m *Module) serverDeleted(ctx context.Context, c *hooks.Context) error {
 		id := c.ChangeSet.Changes[i].ID
 		if certs, err := capabilities.Certificates.Get(svc.Capabilities); err == nil {
 			changes, err := certs.Release(ctx, rd, id)
+			if err != nil {
+				return err
+			}
+			if err := capabilities.Contribute(c.ChangeSet, changes); err != nil {
+				return err
+			}
+		}
+		if dns, err := capabilities.DNS.Get(svc.Capabilities); err == nil {
+			changes, err := dns.Release(ctx, rd, id)
 			if err != nil {
 				return err
 			}

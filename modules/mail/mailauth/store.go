@@ -78,6 +78,10 @@ type Server struct {
 	Limits     Limits   `json:"limits"`
 	// Relay is the provider all outgoing mail goes through, when set.
 	Relay *Relay `json:"relay,omitempty"`
+	// Transport is the Postfix transport of the server's address for
+	// outgoing mail, which mail of senders whose domain has none of its
+	// own leaves by; the default route's address when empty.
+	Transport string `json:"transport,omitempty"`
 }
 
 // PlatformSender is the panel's own sign-in for sending its mail.

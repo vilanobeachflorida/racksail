@@ -67,7 +67,7 @@ func (m *Module) serviceStates(ctx context.Context) []ServiceState {
 		return nil
 	}
 	var out []ServiceState
-	for _, u := range []string{render.AuthService, "postfix.service", "rspamd.service", "valkey-server.service", "cyrus-imapd.service"} {
+	for _, u := range []string{render.AuthService, "postfix.service", "rspamd.service", render.ValkeyService, "cyrus-imapd.service"} {
 		st, err := agent.UnitStatus.Call(ctx, svc.Agent, agent.UnitStatusInput{Name: u}, agent.CallOptions{})
 		if err != nil || st.LoadState == "not-found" {
 			continue
@@ -249,9 +249,14 @@ func (m *Module) domainDNS(ctx context.Context, rd store.Reader, sr secrets.Read
 	var info domainInfo
 	in := render.DomainDNS{
 		Domain: spec.Name, Hostname: hostname, SPFPolicy: orDefault(spec.SPF.Policy, "softfail"), SPFInclude: spec.SPF.Include,
-		SPFIPs: spec.SPF.IPs, Outbound: spec.OutboundAddress,
+		SPFIPs:      spec.SPF.IPs,
 		DMARCPolicy: orDefault(spec.DMARC.Policy, "none"), DMARCPercent: orDefaultInt(spec.DMARC.Percent, 100), DMARCAlignment: orDefault(spec.DMARC.Alignment, "relaxed"),
 		ClientSetup: spec.ClientSetup != "off", Webmail: spec.Webmail != "off",
+	}
+	// The address the domain's mail leaves from, as the world reaches it,
+	// may be none the MX's name points at.
+	if a, ok := outboundOf(m.mailAddresses(ctx, rd), spec, d.Scope); ok {
+		in.Outbound = a.Reached().String()
 	}
 	if spec.DMARC.Reports != "off" {
 		in.DMARCReports = append([]string{"reports@" + hostname}, spec.DMARC.ReportsTo...)

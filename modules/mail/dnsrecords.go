@@ -17,7 +17,8 @@ func (m *Module) expectedRecords(ctx context.Context, rd store.Reader, d *store.
 		dns, _ = capabilities.DNS.Get(svc.Capabilities)
 	}
 	var out []ExpectedRecord
-	for _, r := range render.Records(in) {
+	records := render.Records(in)
+	for _, r := range records {
 		rec := ExpectedRecord{Name: r.Name, Type: r.Type, Value: r.Value, Purpose: r.Purpose}
 		if dns != nil {
 			if _, ok, err := dns.Zone(ctx, rd, r.Name); err == nil && ok {
@@ -25,6 +26,24 @@ func (m *Module) expectedRecords(ctx context.Context, rd store.Reader, d *store.
 			}
 		}
 		out = append(out, rec)
+	}
+	if dns == nil {
+		return out
+	}
+	// What the zones can't hold beside what they have: planning the records
+	// again changes nothing, and says which clash.
+	plan, err := dns.Ensure(ctx, rd, capabilities.DNSRecordsRequest{
+		Owner: capabilities.Owner{ID: d.ID, Kind: kindDomain, Scope: d.Scope}, Records: recordsToCheck(out),
+	})
+	if err != nil {
+		return out
+	}
+	for _, c := range plan.Conflicts {
+		for i, r := range out {
+			if r.Name == c.Record.Name && r.Type == string(c.Record.Type) && r.Value == c.Record.Value {
+				out[i].Conflict, out[i].Managed = c.Reason, false
+			}
+		}
 	}
 	return out
 }

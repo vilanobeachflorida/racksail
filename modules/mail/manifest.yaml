@@ -30,7 +30,8 @@ services:
   - {unit: postfix.service, description: Sends and receives mail.}
   - {unit: cyrus-imapd.service, description: Keeps the mailboxes and serves them over IMAP.}
   - {unit: rspamd.service, description: Filters spam and signs outgoing mail.}
-  - {unit: valkey-server.service, description: "Keeps Rspamd's statistics and caches."}
+  - {unit: racksail-mail-valkey.service, description: "Keeps Rspamd's statistics, rate limits and caches, apart from any other Valkey."}
+  - {unit: racksail-mail-webmail.socket, description: "Wakes webmail on the first request once webmail is set up."}
 upstream:
   - id: postfix
     name: Postfix
@@ -39,6 +40,7 @@ upstream:
     source:
       type: debian
       packages: [postfix]
+      verification: Debian's archive signatures, checked by apt.
     install: When the first mail domain is created.
   - id: cyrus-imapd
     name: Cyrus IMAP
@@ -47,6 +49,7 @@ upstream:
     source:
       type: debian
       packages: [cyrus-imapd]
+      verification: Debian's archive signatures, checked by apt.
     install: When the first mailbox is created.
   - id: rspamd
     name: Rspamd
@@ -55,6 +58,7 @@ upstream:
     source:
       type: debian
       packages: [rspamd]
+      verification: Debian's archive signatures, checked by apt.
     install: When the first mail domain is created.
   - id: valkey
     name: Valkey
@@ -63,7 +67,8 @@ upstream:
     source:
       type: debian
       packages: [valkey-server]
-    install: "With Rspamd, for its statistics and caches."
+      verification: Debian's archive signatures, checked by apt.
+    install: "With Rspamd, as an instance of its own for Rspamd's statistics, rate limits and caches; Debian's default instance stays stopped."
   - id: roundcube
     name: Roundcube
     license: GPL-3.0-or-later
@@ -71,6 +76,7 @@ upstream:
     source:
       type: debian
       packages: [roundcube-core, roundcube-sqlite3, roundcube-plugins, php8.4-cgi, sqlite3]
+      verification: Debian's archive signatures, checked by apt.
     install: "When webmail is set up; it runs on Debian's own PHP behind the edge, with single sign-on from the panel."
 capabilities:
   provides: [mail.domains, mail.mailboxes, mail.sending, monitoring.targets, hosting.usage, accounts.archive]

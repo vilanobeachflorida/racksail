@@ -1,0 +1,360 @@
+package mail
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/modules/mail/mailauth"
+	"github.com/vilanobeachflorida/racksail/modules/mail/render"
+)
+
+// mailEnv is a panel with mail on and the use of mailUse applied.
+type mailEnv struct {
+	*modulestest.Env
+	mod *Module
+	dns *capabilitiestest.DNS
+	u   *mailUse
+}
+
+func newMailEnv(t *testing.T) *mailEnv {
+	t.Helper()
+	dns := capabilitiestest.NewDNS("example.com")
+	mod := New()
+	e := modulestest.New(t, modulestest.Options{}, append(standIns(dns), mod)...)
+	e.TurnOn(t, "dns")
+	e.TurnOn(t, "mail")
+	u := &mailUse{}
+	e.MustApply(t, changeset.Request{Title: "Set up mail", Changes: u.changes(t, e)})
+	return &mailEnv{Env: e, mod: mod, dns: dns, u: u}
+}
+
+func (e *mailEnv) server(t *testing.T) *store.Object[ServerSpec, ServerStatus] {
+	t.Helper()
+	srv, err := serverOf(context.Background(), e.Store)
+	if err != nil || srv == nil {
+		t.Fatalf("no mail server: %v", err)
+	}
+	return srv
+}
+
+// simBox reads a mailbox as the simulated Cyrus keeps it.
+func (e *mailEnv) simBox(t *testing.T, address string) *simMailbox {
+	t.Helper()
+	b, ok, err := readJSON[*simMailbox](context.Background(), e.Machine.Backend().Files, simMailboxFile(address))
+	if err != nil || !ok {
+		t.Fatalf("%s has no mailbox in Cyrus: %v", address, err)
+	}
+	return b
+}
+
+func (e *mailEnv) action(t *testing.T, kind string, id store.ID, action string, input any) *changeset.ChangeSet {
+	t.Helper()
+	var raw json.RawMessage
+	if input != nil {
+		raw = modulestest.JSON(t, input)
+	}
+	return e.MustApply(t, changeset.Request{Title: action, Changes: []changeset.Change{{Op: changeset.OpAction, Kind: kind, ID: id, Action: action, Input: raw}}})
+}
+
+func TestMailFlows(t *testing.T) {
+	e := newMailEnv(t)
+	ctx := context.Background()
+
+	t.Run("domain", func(t *testing.T) {
+		d, err := Domain.Get(ctx, e.Store, e.u.domain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(d.Status.DKIM) != 1 || !strings.HasPrefix(d.Status.DKIM[0].Record, "v=DKIM1; k=rsa; p=") {
+			t.Errorf("DKIM keys: %+v", d.Status.DKIM)
+		}
+		purposes := map[string]bool{}
+		for _, r := range d.Status.Records {
+			purposes[r.Purpose] = true
+			// The record that lets the hostname take the domain's reports
+			// is in the hostname's zone, which this DNS doesn't serve.
+			if !r.Managed && strings.HasSuffix(r.Name, "example.com") {
+				t.Errorf("%s %s isn't kept by this server's DNS, which serves example.com", r.Name, r.Type)
+			}
+		}
+		for _, p := range []string{"mx", "spf", "dkim", "dmarc", "mta-sts", "tls-rpt", "client-setup"} {
+			if !purposes[p] {
+				t.Errorf("no %s record among %+v", p, d.Status.Records)
+			}
+		}
+		if len(e.dns.Requests()) == 0 {
+			t.Error("the domain's records weren't asked of the DNS")
+		}
+		var f mailauth.Domain
+		if err := json.Unmarshal(readFile(t, e.Env, mailauth.DomainFile(mailauth.DataDir, "example.com")), &f); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("mailbox and scripts", func(t *testing.T) {
+		mb, err := Mailbox.Get(ctx, e.Store, e.u.mailbox)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mb.Status.QuotaBytes != 500<<20 {
+			t.Errorf("quota %d", mb.Status.QuotaBytes)
+		}
+		b := e.simBox(t, "jo@example.com")
+		script := b.Scripts[render.SieveMain]
+		if b.Active != render.SieveMain || !strings.Contains(script, `"Newsletters"`) || !strings.Contains(script, "vacation") {
+			t.Errorf("the mailbox runs %q:\n%s", b.Active, script)
+		}
+		if _, ok := b.Folders["Junk"]; !ok {
+			t.Errorf("no Junk folder: %v", b.Folders)
+		}
+		al, _, err := Alias.List(ctx, e.Store, store.Query{Limit: 10})
+		if err != nil || len(al) != 1 || !al[0].Status.Forwarder {
+			t.Errorf("the alias is %+v, %v", al, err)
+		}
+	})
+
+	t.Run("send and trace", func(t *testing.T) {
+		srv := e.server(t)
+		e.action(t, kindServer, srv.ID, "send_test", SendTestInput{To: "jo@example.com"})
+		if n := len(e.simBox(t, "jo@example.com").Folders["INBOX"].Messages); n != 1 {
+			t.Fatalf("the inbox has %d messages", n)
+		}
+		trace, err := e.mod.trace(ctx, e.Services, traceInput{Q: "jo@example.com"}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(trace.Messages) != 1 || trace.Messages[0].Status != "delivered" || trace.Messages[0].Spam == nil {
+			t.Fatalf("the trace found %+v", trace.Messages)
+		}
+		other, err := e.mod.trace(ctx, e.Services, traceInput{}, "example.org")
+		if err != nil || len(other.Messages) != 0 {
+			t.Errorf("a trace of another domain found %+v, %v", other.Messages, err)
+		}
+	})
+
+	t.Run("quarantine", func(t *testing.T) {
+		msg := "From: <spammer@example.net>\r\nTo: <jo@example.com>\r\nSubject: Win\r\nMessage-ID: <q1@example.net>\r\nX-Racksail-Test: quarantine\r\n\r\nWin big.\r\n"
+		if _, err := e.Machine.Backend().Exec.Run(ctx, system.Command{Path: sendmail, Args: []string{"-i", "-f", "spammer@example.net", "--", "jo@example.com"}, Stdin: []byte(msg)}); err != nil {
+			t.Fatal(err)
+		}
+		held, err := e.mod.quarantined(ctx, "jo@example.com")
+		if err != nil || len(held) != 1 {
+			t.Fatalf("held: %+v, %v", held, err)
+		}
+		view, err := e.mod.message(ctx, e.Services, held[0].ID, nil)
+		if err != nil || view.Subject != "Win" || !slices.Contains(view.To, "jo@example.com") {
+			t.Fatalf("the message reads %+v, %v", view, err)
+		}
+		e.action(t, kindMailbox, e.u.mailbox, "release_quarantined", QuarantineInput{IDs: []string{held[0].ID}})
+		if held, _ := e.mod.quarantined(ctx, "jo@example.com"); len(held) != 0 {
+			t.Errorf("still held: %+v", held)
+		}
+		if n := len(e.simBox(t, "jo@example.com").Folders["INBOX"].Messages); n != 2 {
+			t.Errorf("the inbox has %d messages", n)
+		}
+	})
+
+	t.Run("import", func(t *testing.T) {
+		id := store.NewID(Import.Info().Prefix)
+		e.MustApply(t, changeset.Request{Title: "Copy mail", Changes: []changeset.Change{{
+			Op: changeset.OpCreate, Kind: kindImport, ID: id, Scope: e.u.scope,
+			Spec:    modulestest.JSON(t, ImportSpec{Mailbox: e.u.mailbox, Source: "imap", IMAP: IMAPSourceSettings{Host: "imap.old-host.example", Username: "jo"}}),
+			Secrets: map[string]string{"imap.password": "old password"},
+		}}})
+		imp, err := Import.Get(ctx, e.Store, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if imp.Status.Copied != 4 || imp.Status.Runs != 1 {
+			t.Fatalf("the first copy: %+v", imp.Status)
+		}
+		e.action(t, kindImport, id, "run", nil)
+		if imp, _ = Import.Get(ctx, e.Store, id); imp.Status.Copied != 0 || imp.Status.Skipped != 4 || imp.Status.Runs != 2 {
+			t.Errorf("copying again: %+v", imp.Status)
+		}
+		if n := len(e.simBox(t, "jo@example.com").Folders["Sent"].Messages); n != 1 {
+			t.Errorf("Sent has %d messages", n)
+		}
+	})
+
+	t.Run("dkim rotation", func(t *testing.T) {
+		e.action(t, kindDomain, e.u.domain, "rotate_dkim", nil)
+		d, _ := Domain.Get(ctx, e.Store, e.u.domain)
+		if d.Spec.DKIM.Next == "" || len(d.Status.DKIM) != 2 {
+			t.Fatalf("after publishing: %+v, %+v", d.Spec.DKIM, d.Status.DKIM)
+		}
+		next := d.Spec.DKIM.Next
+		e.action(t, kindDomain, e.u.domain, "rotate_dkim", nil)
+		if d, _ = Domain.Get(ctx, e.Store, e.u.domain); d.Spec.DKIM.Selector != next || d.Spec.DKIM.Previous == "" {
+			t.Errorf("after signing with %s: %+v", next, d.Spec.DKIM)
+		}
+	})
+
+	t.Run("deliverability", func(t *testing.T) {
+		d, _ := Domain.Get(ctx, e.Store, e.u.domain)
+		report := e.mod.deliverability(ctx, e.Store, d)
+		checks := map[string]DeliverabilityCheck{}
+		for _, c := range report.Checks {
+			checks[c.ID] = c
+		}
+		if c := checks["dmarc"]; c.Fix != FixDMARC {
+			t.Errorf("dmarc: %+v", c)
+		}
+		if c := checks["port25"]; c.State != statePass {
+			t.Errorf("port 25: %+v", c)
+		}
+		if report.Address != "203.0.113.10" {
+			t.Errorf("mail leaves from %q", report.Address)
+		}
+		c, err := fixChange(d, FixDMARC)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.MustApply(t, changeset.Request{Title: fixTitle(FixDMARC, "example.com"), Changes: []changeset.Change{c}})
+		if d, _ = Domain.Get(ctx, e.Store, e.u.domain); d.Spec.DMARC.Policy != "quarantine" {
+			t.Errorf("the policy is %q", d.Spec.DMARC.Policy)
+		}
+		if _, err := fixChange(d, FixDMARC); !ErrNoFix.Is(err) {
+			t.Errorf("fixing again: %v", err)
+		}
+	})
+
+	t.Run("webmail", func(t *testing.T) {
+		e.MustApply(t, changeset.Request{Title: "Set up webmail", Changes: []changeset.Change{{
+			Op: changeset.OpCreate, Kind: kindWebmail, Scope: store.ServerScope(), Spec: modulestest.JSON(t, WebmailSpec{}),
+		}}})
+		e.RequireUnit(t, render.WebmailBase+".socket", "active")
+		if !strings.Contains(string(readFile(t, e.Env, render.RoundcubeConfig)), "racksail") {
+			t.Error("Roundcube's settings don't name the panel's plugin")
+		}
+		mb, _ := Mailbox.Get(ctx, e.Store, e.u.mailbox)
+		s, err := e.mod.openWebmail(ctx, e.Store, mb)
+		if err != nil {
+			t.Fatal(err)
+		}
+		key, err := e.mod.secret(ctx, nil, secretToken)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := mailauth.VerifyToken([]string{key}, s.Token, "jo@example.com", time.Now()); err != nil {
+			t.Errorf("the token doesn't open the mailbox: %v", err)
+		}
+		if s.URL != "https://webmail.example.com/?_task=login" {
+			t.Errorf("webmail opens at %s", s.URL)
+		}
+	})
+
+	t.Run("capabilities", func(t *testing.T) {
+		sending, err := capabilities.Mail.Get(e.Capabilities)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sub, err := sending.Submission(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sub.Host != "127.0.0.1" || sub.Port != 10587 || sub.Username != platformUser || sub.Password == "" {
+			t.Errorf("the panel submits mail as %+v", sub)
+		}
+		u := &usage{m: e.mod}
+		got := map[string]int64{}
+		list, err := u.Usage(ctx, e.Store, e.u.scope.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range list {
+			got[m.Meter] = m.Value
+		}
+		if got["mail.domains"] != 1 || got["mail.mailboxes"] != 1 || got["mail.aliases"] != 1 {
+			t.Errorf("usage %v", got)
+		}
+		targets, err := (&monitoring{m: e.mod}).Targets(ctx, e.Store)
+		if err != nil || len(targets) < 5 {
+			t.Errorf("monitoring targets %+v, %v", targets, err)
+		}
+	})
+
+	t.Run("archive", func(t *testing.T) {
+		a := &archive{m: e.mod}
+		var items []capabilities.ArchiveItem
+		var secrets []capabilities.ArchiveSecret
+		resources := map[store.ID]capabilities.ArchivedResource{}
+		for _, kind := range a.Kinds() {
+			page, err := e.Store.List(ctx, store.Query{Kind: kind, Limit: 100})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range page.Items {
+				out, err := a.Export(ctx, e.Store, r, "/srv/racksail/archive")
+				if err != nil {
+					t.Fatal(err)
+				}
+				items = append(items, out.Items...)
+				secrets = append(secrets, out.Secrets...)
+				resources[r.ID] = capabilities.ArchivedResource{Kind: r.Kind, ID: r.ID, Spec: r.Spec}
+				if kind == kindMailbox && (len(out.Contents) != 1 || len(out.Steps) == 0) {
+					t.Errorf("the mailbox's mail isn't exported: %+v", out)
+				}
+			}
+		}
+		if len(items) != 4 || len(secrets) != 1 || !strings.HasPrefix(secrets[0].Value, "{ARGON2ID}$argon2id$") {
+			t.Fatalf("exported %+v with secrets %+v", items, secrets)
+		}
+		other := e.Account(t)
+		plan, err := a.Import(ctx, e.Store, capabilities.ArchiveImport{
+			Scope: other, Items: items, Resources: resources, Secrets: secrets, IDs: map[string]store.ID{},
+			Domains: map[string]string{"example.com": "example.net"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(plan.Changes) != 4 || len(plan.Skipped) != 0 {
+			t.Fatalf("the import plans %+v, skipping %+v", plan.Changes, plan.Skipped)
+		}
+		e.MustApply(t, changeset.Request{Title: "Import", Changes: plan.Changes})
+		mb, _, err := Mailbox.List(ctx, e.Store, store.Query{Scope: &other, Limit: 10})
+		if err != nil || len(mb) != 1 || mb[0].Spec.Address != "jo@example.net" {
+			t.Fatalf("imported %+v, %v", mb, err)
+		}
+		var f mailauth.Mailbox
+		if err := json.Unmarshal(readFile(t, e.Env, mailauth.MailboxFile(mailauth.DataDir, "jo@example.net")), &f); err != nil {
+			t.Fatal(err)
+		}
+		if ok, _ := mailauth.Verify(ctx, f.Hash, "correct horse battery staple"); !ok {
+			t.Error("the imported mailbox doesn't take its old password")
+		}
+	})
+
+	t.Run("delete mailbox", func(t *testing.T) {
+		mb, _ := Mailbox.Get(ctx, e.Store, e.u.mailbox)
+		var deletes []changeset.Change
+		for _, kind := range []string{kindFilter, kindAutoresponder, kindAppPassword, kindImport} {
+			page, _ := e.Store.List(ctx, store.Query{Kind: kind, Scope: &e.u.scope, Limit: 100})
+			for _, r := range page.Items {
+				deletes = append(deletes, changeset.Change{Op: changeset.OpDelete, Kind: kind, ID: r.ID})
+			}
+		}
+		deletes = append(deletes, changeset.Change{Op: changeset.OpDelete, Kind: kindMailbox, ID: mb.ID})
+		e.MustApply(t, changeset.Request{Title: "Delete jo", Changes: deletes})
+		if _, ok, _ := readJSON[*simMailbox](ctx, e.Machine.Backend().Files, simMailboxFile("jo@example.com")); ok {
+			t.Error("Cyrus still has the mailbox")
+		}
+		if _, err := e.Machine.Backend().Files.Stat(ctx, mailauth.MailboxFile(mailauth.DataDir, "jo@example.com")); err == nil {
+			t.Error("the mail service still knows the mailbox")
+		}
+		if _, err := agent.UnitStatus.Call(ctx, e.Agent, agent.UnitStatusInput{Name: "cyrus-imapd.service"}, agent.CallOptions{}); err != nil {
+			t.Error(err)
+		}
+	})
+}

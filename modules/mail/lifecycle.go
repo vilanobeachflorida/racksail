@@ -21,7 +21,7 @@ import (
 )
 
 // The software's own units, in the order they start.
-var stackUnits = []string{"valkey-server.service", "rspamd.service", "cyrus-imapd.service", "postfix.service"}
+var stackUnits = []string{"rspamd.service", "cyrus-imapd.service", "postfix.service"}
 
 // PlanTransition implements modules.TransitionPlanner: turning mail off
 // stops its services and keeps the mail; turning it on again starts them;
@@ -29,7 +29,7 @@ var stackUnits = []string{"valkey-server.service", "rspamd.service", "cyrus-imap
 // and the mail too unless it is kept.
 func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionRequest) (reconcile.Plan, error) {
 	var plan reconcile.Plan
-	ours := append(render.AuthUnitNames(), render.WebmailUnitNames()...)
+	ours := append(append(render.AuthUnitNames(), render.WebmailUnitNames()...), render.ValkeyService)
 	var stack []string
 	for _, u := range stackUnits {
 		if by, ok := req.Shared.Unit(u); !ok || by == req.Module.ID {
@@ -38,7 +38,7 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 	}
 	switch {
 	case req.To == modules.StateOn:
-		var start []string
+		start := []string{render.ValkeyService}
 		start = append(start, stackUnits...)
 		for _, s := range mailauth.Sockets {
 			start = append(start, render.AuthSocketUnit(s))
@@ -62,10 +62,12 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 			plan.Steps = append(plan.Steps, agent.RemovePath.Titled("Remove Racksail's "+name+" for Rspamd", agent.RemovePathInput{Path: render.RspamdLocal + "/" + name}))
 		}
 	default:
-		stop := slices.Clone(ours)
+		// Valkey stops last, once Rspamd no longer writes to it.
+		stop := slices.DeleteFunc(slices.Clone(ours), func(u string) bool { return u == render.ValkeyService })
 		for i := len(stack) - 1; i >= 0; i-- {
 			stop = append(stop, stack[i])
 		}
+		stop = append(stop, render.ValkeyService)
 		plan.Steps = append(plan.Steps, ControlUnits.Titled("Stop the mail server", ControlUnitsInput{Names: stop}))
 	}
 	return plan, nil
@@ -133,11 +135,11 @@ var ControlUnits = agent.Register(agent.Def[ControlUnitsInput, agent.Result]{
 // ownRoots are the directories the module writes outside Racksail's,
 // which the agent keeps as roots of what it may write, so they stay,
 // empty, when the module is removed.
-var ownRoots = []string{mailauth.StateDir, render.SpoolDir, render.WebmailState}
+var ownRoots = []string{mailauth.StateDir, render.SpoolDir, render.WebmailState, render.ValkeyState}
 
 // EmptyDirInput names one of the module's own directories.
 type EmptyDirInput struct {
-	Dir string `json:"dir" enum:"/var/lib/racksail-mail,/var/spool/racksail-mail,/var/lib/racksail-webmail" doc:"The directory"`
+	Dir string `json:"dir" enum:"/var/lib/racksail-mail,/var/spool/racksail-mail,/var/lib/racksail-webmail,/var/lib/racksail-mail-valkey" doc:"The directory"`
 }
 
 // Validate implements agent.Input.
@@ -186,7 +188,7 @@ func removeSteps(units []string) []agent.Step {
 	for _, u := range units {
 		steps = append(steps, agent.RemoveUnit.Titled("Remove "+u, agent.UnitInput{Name: u}))
 	}
-	for _, user := range []string{render.WebmailUser, mailauth.ServiceUser} {
+	for _, user := range []string{render.WebmailUser, render.ValkeyUser, mailauth.ServiceUser} {
 		steps = append(steps,
 			agent.DeleteUser.Titled("Remove the "+user+" user", agent.DeleteUserInput{Name: user}),
 			agent.DeleteGroup.Titled("Remove the "+user+" group", agent.NameInput{Name: user}),
@@ -263,6 +265,7 @@ func (m *Module) HealthChecks() []modules.HealthCheck {
 		{Name: "postfix", Check: check("postfix.service")},
 		{Name: "cyrus", Check: check("cyrus-imapd.service")},
 		{Name: "rspamd", Check: check("rspamd.service")},
+		{Name: "valkey", Check: check(render.ValkeyService)},
 		{Name: "service", Check: check(render.AuthService)},
 	}
 }
@@ -311,7 +314,7 @@ func (m *Module) InboxSources(svc *modules.Services) []inbox.Registration {
 			var items []inbox.Item
 			if data.Deferred >= backlog {
 				items = append(items, inbox.Item{
-					ID: "mail.queue_backlog", Category: inbox.CategoryAlert, Severity: events.SeverityWarning, Code: "mail.queue_backlog",
+					ID: "mail.queue_backlog", Category: inbox.CategoryAlert, Severity: events.SeverityWarning, Code: "queue_backlog",
 					Params: map[string]string{"count": fmt.Sprint(data.Deferred)}, Title: "Mail is waiting to be sent",
 					Message: fmt.Sprintf("%d messages failed to go out and wait to be tried again. The message trace says why.", data.Deferred),
 					Time:    checked, Kind: kindServer, Scope: store.ServerScope(), Actions: []inbox.Action{docs}, Source: "mail",
@@ -320,7 +323,7 @@ func (m *Module) InboxSources(svc *modules.Services) []inbox.Registration {
 			}
 			if data.Held > 0 {
 				items = append(items, inbox.Item{
-					ID: "mail.quarantine_held", Category: inbox.CategoryAlert, Severity: events.SeverityNotice, Code: "mail.quarantine_held",
+					ID: "mail.quarantine_held", Category: inbox.CategoryAlert, Severity: events.SeverityNotice, Code: "quarantine_held",
 					Params: map[string]string{"count": fmt.Sprint(data.Held)}, Title: "Mail is held in quarantine",
 					Message: fmt.Sprintf("The spam filter held %d messages. Release those that aren't spam, or delete them.", data.Held),
 					Time:    checked, Kind: kindServer, Scope: store.ServerScope(), Actions: []inbox.Action{docs}, Source: "mail",

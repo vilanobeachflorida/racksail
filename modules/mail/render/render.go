@@ -101,9 +101,8 @@ type Server struct {
 	LocalPerHour int
 	// RecipientsPerMessage caps a message's recipients.
 	RecipientsPerMessage int
-	// Valkey is where Rspamd keeps its statistics; database DB of it.
-	Valkey   string
-	ValkeyDB int
+	// Valkey is the socket of the Valkey Rspamd keeps its statistics in.
+	Valkey string
 }
 
 // Patched is configuration as a structured document: what system hooks

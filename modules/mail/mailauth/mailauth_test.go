@@ -44,8 +44,9 @@ func fixture(t *testing.T) (string, *Store) {
 		TokenKeys: []string{"token-key"}, FingerprintKey: "fp-key", AdminHash: HashPassword("admin pass", []byte("admin-salt-12345")),
 		Platform:       PlatformSender{Username: "racksail-platform", Hash: HashPassword("platform pass", []byte("platform-salt-123")), From: []string{"racksail@mail.example.net"}},
 		ReportsAddress: "reports@mail.example.net", Postmaster: []string{"admin@example.org"},
-		Limits: Limits{MailboxPerHour: 3, AccountPerHour: 5, RecipientsPerMessage: 10},
-		Relay:  &Relay{Host: "smtp.relay.example", Port: 587, Username: "relayuser", Password: "relaypass"},
+		Limits:    Limits{MailboxPerHour: 3, AccountPerHour: 5, RecipientsPerMessage: 10},
+		Relay:     &Relay{Host: "smtp.relay.example", Port: 587, Username: "relayuser", Password: "relaypass"},
+		Transport: "smtp-mail0:",
 	})
 	writeJSON(t, DomainFile(dir, "example.com"), Domain{Name: "example.com", ID: "mdom_01jaaaaaaaaaaaaaaaaaaaaaaa", Account: "acct_01jaaaaaaaaaaaaaaaaaaaaaaa", CatchAll: "jo@example.com", Transport: "smtp-mail1:"})
 	writeJSON(t, DomainFile(dir, "suspended.example"), Domain{Name: "suspended.example", Suspended: true})
@@ -212,6 +213,8 @@ func TestMaps(t *testing.T) {
 		{MapSenders, "racksail@mail.example.net", "racksail-platform", true},
 		{MapTransport, "jo@example.com", "smtp-mail1:", true},
 		{MapTransport, "@example.com", "smtp-mail1:", true},
+		{MapTransport, "ann@suspended.example", "smtp-mail0:", true},
+		{MapTransport, "racksail@mail.example.net", "smtp-mail0:", true},
 		{MapRelayAuth, "[smtp.relay.example]:587", "relayuser:relaypass", true},
 		{MapRecipient, "reports@mail.example.net", "lmtp:unix:/run/racksail-mail/reports.sock", true},
 		{MapSRSOut, "jo@example.com", "", false},

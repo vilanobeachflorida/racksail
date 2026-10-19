@@ -17,6 +17,7 @@ var (
 	ErrNoSeed        = i18n.Define("mail.not_ready", http.StatusConflict, "The mail module is still starting; try again in a moment.")
 	ErrAddressInUse  = i18n.Define("mail.outbound_address", http.StatusUnprocessableEntity, "{address} isn't one of the server's addresses for outgoing mail. Give it that role in the network settings first.")
 	ErrNotQuarantine = i18n.Define("mail.not_quarantined", http.StatusNotFound, "{id} isn't held in quarantine for this mailbox.")
+	ErrNotHeld       = i18n.Define("mail.not_held", http.StatusNotFound, "{id} isn't held in quarantine.")
 	ErrToolFailed    = i18n.Define("mail.tool_failed", http.StatusBadGateway, "Cyrus IMAP didn't do what was asked: {reason}.")
 	ErrNoWebmail     = i18n.Define("mail.no_webmail", http.StatusConflict, "Webmail isn't set up on this server. Set it up in the mail settings first.")
 	ErrImportRunning = i18n.Define("mail.import_running", http.StatusConflict, "Mail is being copied into this mailbox already.")
@@ -65,6 +66,12 @@ var Server = store.Define[ServerSpec, ServerStatus](store.KindInfo{
 			Risk:        store.RiskHigh, Destructive: true, Input: QueueInput{}, Output: QueueOutput{}, Past: "messages_deleted",
 		},
 		{
+			Name: "learn_messages", Title: "Train the spam filter", Summary: "Teach the spam filter from messages it holds",
+			Description: "Teaches the spam filter that messages it holds in quarantine are spam, deleting them, or that they aren't, " +
+				"releasing them, whoever they are for, so it judges the next ones better.",
+			Risk: store.RiskMedium, Input: LearnInput{}, Output: QueueOutput{}, Past: "messages_learned",
+		},
+		{
 			Name: "send_test", Title: "Send a test message", Summary: "Send a test message through the mail server",
 			Description: "Hands a short message to Postfix for the address given, signed and sent as any other, so the message trace and the recipient show how delivery went.",
 			Risk:        store.RiskLow, Input: SendTestInput{}, Output: SendTestOutput{}, Past: "test_sent",
@@ -72,7 +79,7 @@ var Server = store.Define[ServerSpec, ServerStatus](store.KindInfo{
 	},
 	Risks: store.Risks{Create: store.RiskMedium, Update: store.RiskMedium, Delete: store.RiskHigh},
 	UI: store.UIHints{
-		Icon: "server", TitleField: "hostname", Hidden: true,
+		Icon: "server", TitleField: "hostname",
 		Fields: map[string]store.FieldHint{
 			"hostname": {Order: 0}, "postmaster": {Order: 1}, "platformSender": {Order: 2}, "messageSizeMB": {Order: 3},
 			"relay.password": {Sensitive: true, Widget: "password"},
@@ -120,7 +127,7 @@ var Domain = store.Define[DomainSpec, DomainStatus](store.KindInfo{
 	Indexes: []store.Index{{Name: "name", Path: "name", Unique: true, Fold: true, Conflict: ErrDomainTaken}},
 	Risks:   store.Risks{Create: store.RiskLow, Update: store.RiskMedium, Delete: store.RiskHigh},
 	UI: store.UIHints{
-		Icon: "at-sign", TitleField: "name", Hidden: true,
+		Icon: "at-sign", TitleField: "name",
 		Columns: []store.Column{{Field: "spec.name"}, {Field: "spec.dmarc.policy", Format: "badge"}, {Field: "status.phase", Format: "status"}},
 		Fields: map[string]store.FieldHint{
 			"name": {Order: 0, CreateOnly: true, Placeholder: "example.com"}, "catchAll": {Order: 1},
@@ -164,7 +171,7 @@ var Mailbox = store.Define[MailboxSpec, MailboxStatus](store.KindInfo{
 	Indexes: []store.Index{{Name: "address", Path: "address", Unique: true, Fold: true, Conflict: ErrAddressTaken}},
 	Risks:   store.Risks{Create: store.RiskLow, Update: store.RiskLow, Delete: store.RiskHigh},
 	UI: store.UIHints{
-		Icon: "inbox", TitleField: "address", SubtitleField: "name", Hidden: true,
+		Icon: "inbox", TitleField: "address", SubtitleField: "name",
 		Columns: []store.Column{{Field: "spec.address"}, {Field: "spec.name"}, {Field: "status.usedBytes", Format: "bytes"}, {Field: "status.phase", Format: "status"}},
 		Fields: map[string]store.FieldHint{
 			"address": {Order: 0, Placeholder: "jo@example.com"}, "name": {Order: 1},
@@ -183,7 +190,7 @@ var Alias = store.Define[AliasSpec, AliasStatus](store.KindInfo{
 		"whose mail leaves with its sender rewritten (SRS) so it passes the receiving server's SPF checks.",
 	Indexes: []store.Index{{Name: "address", Path: "address", Unique: true, Fold: true, Conflict: ErrAddressTaken}},
 	UI: store.UIHints{
-		Icon: "forward", TitleField: "address", SubtitleField: "description", Hidden: true,
+		Icon: "forward", TitleField: "address", SubtitleField: "description",
 		Columns: []store.Column{{Field: "spec.address"}, {Field: "spec.destinations", Format: "badge"}, {Field: "status.forwarder", Format: "badge"}},
 	},
 }).WithDefaults(defaultAlias).WithValidator(validateAlias)
@@ -197,7 +204,7 @@ var Autoresponder = store.Define[AutoresponderSpec, ScriptStatus](store.KindInfo
 	Indexes: []store.Index{{Name: "mailbox", Path: "mailbox", Unique: true}},
 	Risks:   store.Risks{Delete: store.RiskLow},
 	UI: store.UIHints{
-		Icon: "reply", TitleField: "subject", Hidden: true,
+		Icon: "reply", TitleField: "subject",
 		Fields: map[string]store.FieldHint{
 			"mailbox": {Order: 0, Widget: "resource", Kind: "mail.mailbox", CreateOnly: true}, "subject": {Order: 1},
 			"body": {Order: 2, Widget: "textarea"}, "script": {Widget: "code"},
@@ -214,7 +221,7 @@ var Filter = store.Define[FilterSpec, ScriptStatus](store.KindInfo{
 	Indexes: []store.Index{{Name: "mailbox", Path: "mailbox"}},
 	Risks:   store.Risks{Delete: store.RiskLow},
 	UI: store.UIHints{
-		Icon: "filter", TitleField: "name", Hidden: true,
+		Icon: "funnel", TitleField: "name",
 		Fields: map[string]store.FieldHint{
 			"mailbox": {Order: 0, Widget: "resource", Kind: "mail.mailbox", CreateOnly: true}, "name": {Order: 1},
 			"script": {Widget: "code", Advanced: true},
@@ -231,7 +238,7 @@ var AppPassword = store.Define[AppPasswordSpec, AppPasswordStatus](store.KindInf
 	Indexes: []store.Index{{Name: "mailbox", Path: "mailbox"}},
 	Risks:   store.Risks{Delete: store.RiskMedium},
 	UI: store.UIHints{
-		Icon: "key-round", TitleField: "name", Hidden: true,
+		Icon: "key-round", TitleField: "name",
 		Fields: map[string]store.FieldHint{
 			"mailbox":  {Order: 0, Widget: "resource", Kind: "mail.mailbox", CreateOnly: true},
 			"name":     {Order: 1},
@@ -254,7 +261,7 @@ var Import = store.Define[ImportSpec, ImportStatus](store.KindInfo{
 	Indexes: []store.Index{{Name: "mailbox", Path: "mailbox"}},
 	Risks:   store.Risks{Create: store.RiskLow, Update: store.RiskLow, Delete: store.RiskLow},
 	UI: store.UIHints{
-		Icon: "download", Hidden: true,
+		Icon: "download",
 		Fields: map[string]store.FieldHint{
 			"mailbox":       {Order: 0, Widget: "resource", Kind: "mail.mailbox"},
 			"imap.password": {Sensitive: true, Widget: "password"},
@@ -271,7 +278,7 @@ var Webmail = store.Define[WebmailSpec, WebmailStatus](store.KindInfo{
 		"installed when webmail is set up and sleeps while nobody uses it.",
 	Risks: store.Risks{Create: store.RiskLow, Update: store.RiskLow, Delete: store.RiskMedium},
 	UI: store.UIHints{
-		Icon: "globe", TitleField: "host", Hidden: true,
+		Icon: "globe", TitleField: "host",
 	},
 }).WithDefaults(defaultWebmail).WithValidator(validateWebmail)
 
