@@ -28,12 +28,11 @@ import (
 // fakeEngine answers the Docker Engine API from handlers by method and
 // path, without the API version, and records what it was sent.
 type fakeEngine struct {
-	mu       sync.Mutex
-	routes   map[string]http.HandlerFunc
-	calls    []string
-	bodies   map[string][]byte
-	sockets  []string
-	registry map[string]string
+	mu      sync.Mutex
+	routes  map[string]http.HandlerFunc
+	calls   []string
+	bodies  map[string][]byte
+	sockets []string
 }
 
 func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
