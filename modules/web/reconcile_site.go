@@ -1,0 +1,793 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"net/netip"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/secrets"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// siteReconciler keeps sites running as their specs say. It implements the
+// untyped interface, since applying a site needs the store and the secrets
+// again to work out its routes once it knows what the machine said.
+type siteReconciler struct{ m *Module }
+
+func (r *siteReconciler) Kind() string { return Site.Name() }
+
+// Sites reconcile a few at a time: deploys and measuring take a while.
+func (r *siteReconciler) Concurrency() int { return 4 }
+
+// measureEvery is how often a site's files are added up.
+const measureEvery = 6 * time.Hour
+
+// gather reads what resolving a site needs besides its spec.
+func (r *siteReconciler) gather(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], req reconcile.Request) (siteInputs, error) {
+	in := siteInputs{Runtimes: map[string]*resolvedRuntime{}, Now: time.Now(), FQDN: req.Facts.FQDN}
+	if in.FQDN == "" {
+		in.FQDN = req.Facts.Hostname
+	}
+	acct, err := account.Kind.Get(ctx, req.Read, obj.Scope.ID)
+	if err != nil {
+		return in, fmt.Errorf("the site's account: %w", err)
+	}
+	in.Account = acct.Spec.Slug
+	refs := []string{}
+	if name := runtimeNameOf(obj.Spec); name != "" {
+		refs = append(refs, runtimeRef(name, obj.Spec.Runtime.Version, obj.Spec.Runtime.Build))
+	}
+	p, _ := presetByID(obj.Spec.Framework)
+	for _, t := range siteTools(obj.Spec, &p) {
+		refs = append(refs, runtimeRef(t.Name, t.Version, ""))
+	}
+	for _, ref := range refs {
+		rt, err := findRuntime(ctx, req.Read, ref)
+		if err != nil {
+			return in, err
+		}
+		if rt == nil {
+			continue
+		}
+		resolved := stockRuntime(rt.Spec.Name, rt.Spec.Version, rt.Spec.Build, in.Now)
+		resolved.Patch = rt.Status.Patch
+		in.Runtimes[ref] = resolved
+	}
+	if req.Secrets != nil {
+		if ref := obj.Spec.Secrets; ref != "" {
+			data, err := req.Secrets.Get(ctx, secrets.Ref(ref))
+			if err != nil {
+				return in, fmt.Errorf("the site's encrypted variables: %w", err)
+			}
+			if err := json.Unmarshal(data, &in.Secrets); err != nil {
+				return in, fmt.Errorf("the site's encrypted variables can't be read: %w", err)
+			}
+		}
+		if ref := obj.Spec.Rules.Credentials; ref != "" {
+			data, err := req.Secrets.Get(ctx, secrets.Ref(ref))
+			if err != nil {
+				return in, fmt.Errorf("the protected paths' passwords: %w", err)
+			}
+			if in.Credentials, err = parseCredentials(data); err != nil {
+				return in, err
+			}
+		}
+	}
+	if obj.Spec.Database != "" {
+		env, _, err := r.databaseEnv(ctx, req, obj.Spec.Database)
+		if err != nil {
+			return in, err
+		}
+		in.Database = env
+	}
+	in.Address = r.address(ctx, req.Read, capabilities.OwnerOf(&store.Resource{ID: obj.ID, Kind: Site.Name(), Scope: obj.Scope}))
+	return in, nil
+}
+
+// findRuntime finds the runtime of a ref, if it is there.
+func findRuntime(ctx context.Context, rd store.Reader, ref string) (*store.Object[RuntimeSpec, RuntimeStatusFull], error) {
+	list, _, err := Runtime.List(ctx, rd, store.Query{Kind: Runtime.Name(), Index: map[string]string{"ref": ref}, Limit: 1})
+	if err != nil {
+		return nil, err
+	}
+	for _, rt := range list {
+		if !rt.Deleted() {
+			return rt, nil
+		}
+	}
+	return nil, nil
+}
+
+// address is where the world reaches a site, for its temporary name when
+// the server has no fully qualified one.
+func (r *siteReconciler) address(ctx context.Context, rd store.Reader, owner capabilities.Owner) string {
+	addrs, err := capabilities.Addresses.Get(r.m.caps())
+	if err != nil {
+		return ""
+	}
+	list, err := addrs.For(ctx, rd, owner)
+	if err != nil {
+		return ""
+	}
+	for _, a := range list {
+		if ip := a.Reached(); ip.Is4() {
+			return ip.String()
+		}
+	}
+	if len(list) > 0 {
+		return list[0].Reached().String()
+	}
+	return ""
+}
+
+// databaseEnv is how a site's processes reach its database, as the usual
+// environment variables, with the password resolved where it's used.
+func (r *siteReconciler) databaseEnv(ctx context.Context, req reconcile.Request, db store.ID) (map[string]string, *DatabaseSummary, error) {
+	provider, err := capabilities.Databases.Get(r.m.caps())
+	if err != nil {
+		// Without the databases module the site runs without its
+		// database's variables.
+		return nil, nil, nil
+	}
+	conn, err := provider.Connection(ctx, req.Read, db)
+	if err != nil {
+		return nil, nil, fmt.Errorf("the site's database: %w", err)
+	}
+	password := ""
+	if conn.Password != "" && req.Secrets != nil {
+		data, err := req.Secrets.Get(ctx, conn.Password)
+		if err != nil {
+			return nil, nil, fmt.Errorf("the site's database password: %w", err)
+		}
+		password = string(data)
+	}
+	return connectionEnv(conn, password), &DatabaseSummary{Engine: conn.Engine, Version: conn.Version, Database: conn.Database, Username: conn.Username}, nil
+}
+
+// connectionEnv names a database's connection the way frameworks look for
+// it: Laravel's and Django's variables and a URL.
+func connectionEnv(c capabilities.DatabaseConnection, password string) map[string]string {
+	scheme, driver := "mysql", "mysql"
+	switch c.Family {
+	case capabilities.DatabasePostgreSQL:
+		scheme, driver = "postgresql", "pgsql"
+	case capabilities.DatabaseKeyValue:
+		scheme, driver = "redis", "redis"
+	}
+	env := map[string]string{"DB_CONNECTION": driver, "DB_DATABASE": c.Database, "DB_USERNAME": c.Username, "DB_PASSWORD": password}
+	host := c.Host
+	if c.Socket != "" {
+		env["DB_SOCKET"] = c.Socket
+		if host == "" {
+			host = "localhost"
+		}
+	}
+	env["DB_HOST"] = host
+	if c.Port > 0 {
+		env["DB_PORT"] = strconv.Itoa(c.Port)
+	}
+	userinfo := c.Username
+	if password != "" {
+		userinfo += ":" + urlEscape(password)
+	}
+	url := scheme + "://" + userinfo + "@" + host
+	if c.Port > 0 {
+		url += ":" + strconv.Itoa(c.Port)
+	}
+	url += "/" + c.Database
+	if c.Socket != "" {
+		url += "?socket=" + c.Socket
+	}
+	env["DATABASE_URL"] = url
+	return env
+}
+
+// urlEscape escapes a password for a URL's user information.
+func urlEscape(s string) string {
+	var b strings.Builder
+	for _, c := range []byte(s) {
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.IndexByte("-._~", c) >= 0 {
+			b.WriteByte(c)
+			continue
+		}
+		fmt.Fprintf(&b, "%%%02X", c)
+	}
+	return b.String()
+}
+
+// config works out a site's configuration from the request.
+func (r *siteReconciler) config(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], req reconcile.Request) (*siteConfig, siteInputs, error) {
+	in, err := r.gather(ctx, obj, req)
+	if err != nil {
+		return nil, in, err
+	}
+	c, err := resolveSite(obj.ID, obj.Spec, obj.Status, in)
+	if err != nil {
+		return nil, in, err
+	}
+	c.IncusAddress = obj.Status.IncusAddress
+	return c, in, nil
+}
+
+// readsFiles reports whether the edge reads a site's files itself.
+func readsFiles(c *siteConfig) bool {
+	return c.Stack == StackStatic || c.Stack == StackPHP || len(c.Static) > 0
+}
+
+// Plan implements reconcile.Reconciler.
+func (r *siteReconciler) Plan(ctx context.Context, req reconcile.Request) (reconcile.Plan, error) {
+	obj, err := Site.Decode(req.Resource)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	if obj.Deleted() {
+		return r.planDelete(ctx, obj, req)
+	}
+	c, _, err := r.config(ctx, obj, req)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	out, hookEffects, err := r.m.render(ctx, c)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	site := c.siteDir()
+	owner := system.Owner{User: c.Account, Group: c.Account}
+	steps := []agent.Step{
+		agent.EnsureDir.Titled("Make the site's directory", agent.EnsureDirInput{Path: c.Dir, Mode: 0o750, Owner: owner, Parents: true}),
+	}
+	for _, d := range []string{"releases", "shared", "logs", "tmp", ".home", ".racksail"} {
+		mode := agent.Mode(0o750)
+		if d == ".racksail" || d == ".home" {
+			mode = 0o700
+		}
+		steps = append(steps, agent.EnsureDir.Step(agent.EnsureDirInput{Path: path.Join(c.Dir, d), Mode: mode, Owner: owner}))
+	}
+	if c.Source == SourceDirect {
+		steps = append(steps, agent.EnsureDir.Titled("Make the site's files' directory", agent.EnsureDirInput{Path: c.Live, Mode: 0o750, Owner: owner}))
+	}
+	steps = append(steps, agent.EnsureDir.Step(agent.EnsureDirInput{Path: c.ConfigDir, Mode: 0o750, Owner: system.Owner{Group: c.Account}, Parents: true}))
+	for _, f := range out.Files {
+		if f.Path == c.envFilePath() {
+			steps = append(steps, WriteSecretFile.Titled("Write the site's environment", SecretFileInput{Path: f.Path, Content: f.Content}))
+			continue
+		}
+		steps = append(steps, agent.WriteFile.Step(agent.WriteFileInput{Path: f.Path, Content: f.Content, Mode: agent.Mode(f.Mode), Owner: system.Owner{Group: f.Group}}))
+	}
+	if key := obj.Spec.Source.Git.DeployKey; key != "" && req.Secrets != nil {
+		data, err := req.Secrets.Get(ctx, secrets.Ref(key))
+		if err != nil {
+			return reconcile.Plan{}, fmt.Errorf("the site's deploy key: %w", err)
+		}
+		steps = append(steps, WriteSecretFile.Titled("Write the site's deploy key", SecretFileInput{Path: path.Join(c.Dir, ".racksail", "deploy_key"), Content: data, Account: c.Account}))
+	}
+	if readsFiles(c) {
+		steps = append(steps, EnsureEdgeAccess.Step(EdgeAccessInput{Site: site}))
+	}
+	if c.Source != SourceDirect && c.Release != "" {
+		steps = append(steps, SwitchRelease.Titled("Make release "+c.Release+" live", SwitchInput{Site: site, Release: c.Release, IfReady: true}))
+	}
+	var container *ContainerUnitInput
+	if c.Stack == StackContainer && !c.Suspended {
+		// The container's own unit takes the place of the sandboxed one
+		// rendered for it, which Podman can't run in.
+		in := containerUnitInput(c, site, 0)
+		container = &in
+		delete(out.Units, in.Unit)
+	}
+	units := slices.Sorted(maps.Keys(out.Units))
+	for _, name := range units {
+		steps = append(steps, agent.EnsureUnit.Step(agent.EnsureUnitInput{Name: name, Content: out.Units[name]}))
+	}
+	wanted := slices.Clone(units)
+	if container != nil {
+		steps = append(steps, EnsureContainerUnit.Step(*container))
+		wanted = append(wanted, container.Unit)
+	}
+	apacheSteps, apacheUnits, err := r.planApache(ctx, obj, req, c)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	steps = append(steps, apacheSteps...)
+	wanted = append(wanted, apacheUnits...)
+	for _, u := range obj.Status.Units {
+		if !slices.Contains(wanted, u) {
+			steps = append(steps, agent.RemoveUnit.Step(agent.UnitInput{Name: u}))
+		}
+	}
+	if len(out.Enable) > 0 {
+		steps = append(steps, agent.EnableUnits.Step(agent.UnitsInput{Names: out.Enable}))
+	}
+	for _, u := range out.Start {
+		steps = append(steps, agent.StartUnit.Step(agent.UnitInput{Name: u}))
+	}
+	if obj.Spec.Staging != nil && !obj.Status.Cloned {
+		clone, err := r.planClone(ctx, obj, req, c, false)
+		if err != nil {
+			return reconcile.Plan{}, err
+		}
+		steps = append(steps, clone...)
+	}
+	steps = append(steps, r.observeSteps(obj, c, site)...)
+	effects := append(routeEffects(out.Routes), hookEffects...)
+	return reconcile.Plan{Steps: steps, Effects: effects}, nil
+}
+
+// observeSteps read what Apply records in the status.
+func (r *siteReconciler) observeSteps(obj *store.Object[SiteSpec, SiteStatus], c *siteConfig, site SiteDir) []agent.Step {
+	var steps []agent.Step
+	if c.Source != SourceDirect {
+		steps = append(steps, ListReleases.Step(ListReleasesInput{Site: site}))
+	}
+	steps = append(steps, Inspect.Step(InspectInput{Site: site}))
+	if obj.Status.MeasuredAt == nil || time.Since(*obj.Status.MeasuredAt) > measureEvery {
+		steps = append(steps, Measure.Step(MeasureInput{Site: site}))
+	}
+	if main := mainUnit(c); main != "" {
+		steps = append(steps, agent.UnitStatus.Step(agent.UnitStatusInput{Name: main}))
+	}
+	if c.Stack == StackIncus && c.Incus.Instance != "" {
+		steps = append(steps, IncusAddress.Step(IncusInput{Instance: c.Incus.Instance}))
+	}
+	return steps
+}
+
+// mainUnit is the unit whose state says whether a site runs: the socket of
+// a sleeping site, which systemd holds while it sleeps, or the service of
+// one that is always on.
+func mainUnit(c *siteConfig) string {
+	switch {
+	case c.Suspended || c.Stack == StackStatic || c.Stack == StackIncus:
+		return ""
+	case c.Stack == StackApache:
+		return apacheBase(c.Account) + ".socket"
+	case c.AlwaysOn:
+		return c.Base + ".service"
+	}
+	return c.Base + ".socket"
+}
+
+// containerUnitInput is the container service of a container site.
+func containerUnitInput(c *siteConfig, site SiteDir, instance int) ContainerUnitInput {
+	var names []string
+	for k := range c.Env {
+		if k != "PATH" && k != "HOME" && k != "TMPDIR" {
+			names = append(names, k)
+		}
+	}
+	slices.Sort(names)
+	var command []string
+	if c.Container.Command != "" {
+		command, _ = checkCommand(c.Container.Command)
+	}
+	inner := c.Container.Port
+	if inner == 0 {
+		inner = 8080
+	}
+	return ContainerUnitInput{
+		Site: site, Unit: c.unitName(procConfig{Type: ProcessWeb}, instance) + ".service", Description: "Site " + c.Name + " of " + c.Account,
+		Image: c.Container.Image, Port: c.portOf(instance), InnerPort: inner, EnvFile: c.envFilePath(), EnvNames: names,
+		Command: command, MemoryMB: int(c.Limits.MemoryMaxBytes >> 20), CPUPercent: c.Limits.CPUQuotaPercent,
+	}
+}
+
+// routeEffects describe a site's routes in its preview.
+func routeEffects(routes []edge.Route) []system.Effect {
+	var out []system.Effect
+	for _, r := range routes {
+		target := strings.Join(r.Hosts, ", ")
+		if r.Path != "" {
+			target += " " + r.Path
+		}
+		out = append(out, system.Effect{Type: system.EffectNetwork, Action: "route", Target: target, Detail: string(r.Handler.Type)})
+	}
+	return out
+}
+
+// planApache plans the account's Apache when the site is an .htaccess
+// site, or was one: its configuration covers every such site of the
+// account, and it goes with the last of them.
+func (r *siteReconciler) planApache(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], req reconcile.Request, self *siteConfig) ([]agent.Step, []string, error) {
+	wasApache := slices.Contains(obj.Status.Units, apacheBase(self.Account)+".socket")
+	if self.Stack != StackApache && !wasApache {
+		return nil, nil, nil
+	}
+	sites, err := r.apacheSites(ctx, req, obj.Scope, self)
+	if err != nil {
+		return nil, nil, err
+	}
+	base := apacheBase(self.Account)
+	names := []string{base + ".socket", base + "-proxy.service", base + ".service"}
+	if len(sites) == 0 {
+		var steps []agent.Step
+		for _, u := range names {
+			steps = append(steps, agent.RemoveUnit.Step(agent.UnitInput{Name: u}))
+		}
+		steps = append(steps, agent.RemovePath.Step(agent.RemovePathInput{Path: path.Dir(apacheConfPath(self.Account)), Recursive: true}))
+		return steps, nil, nil
+	}
+	if self.Stack != StackApache {
+		// Another site keeps the account's Apache; it plans it.
+		return nil, nil, nil
+	}
+	a := apacheConfig{Account: self.Account, Port: apachePort(sites), Sites: sites}
+	units, enable, err := apacheUnits(a)
+	if err != nil {
+		return nil, nil, err
+	}
+	steps := []agent.Step{
+		agent.EnsureDir.Step(agent.EnsureDirInput{Path: path.Dir(apacheConfPath(self.Account)), Mode: 0o750, Owner: system.Owner{Group: self.Account}, Parents: true}),
+		agent.WriteFile.Titled("Write the account's Apache configuration", agent.WriteFileInput{Path: apacheConfPath(self.Account), Content: renderApacheConf(a), Mode: 0o640, Owner: system.Owner{Group: self.Account}}),
+	}
+	for _, name := range slices.Sorted(maps.Keys(units)) {
+		steps = append(steps, agent.EnsureUnit.Step(agent.EnsureUnitInput{Name: name, Content: units[name]}))
+	}
+	steps = append(steps, agent.EnableUnits.Step(agent.UnitsInput{Names: enable}))
+	for _, u := range enable {
+		steps = append(steps, agent.StartUnit.Step(agent.UnitInput{Name: u}))
+	}
+	return steps, names, nil
+}
+
+// apacheSites resolves the account's .htaccess sites that aren't being
+// deleted or suspended, the site being planned as it is now.
+func (r *siteReconciler) apacheSites(ctx context.Context, req reconcile.Request, scope store.Scope, self *siteConfig) ([]*siteConfig, error) {
+	list, _, err := Site.List(ctx, req.Read, store.Query{Kind: Site.Name(), Scope: &scope, Index: map[string]string{"stack": string(StackApache)}, Limit: store.MaxLimit})
+	if err != nil {
+		return nil, err
+	}
+	var out []*siteConfig
+	for _, s := range list {
+		switch {
+		case s.ID == self.ID:
+			if !req.Resource.Deleted() && self.Stack == StackApache && !self.Suspended {
+				out = append(out, self)
+			}
+			continue
+		case s.Deleted() || s.Spec.Suspended != nil:
+			continue
+		}
+		c, err := resolveSite(s.ID, s.Spec, s.Status, siteInputs{Account: self.Account, Runtimes: map[string]*resolvedRuntime{}, Now: time.Now()})
+		if err != nil {
+			continue
+		}
+		out = append(out, c)
+	}
+	sortSites(out)
+	return out, nil
+}
+
+// planDelete removes everything a site put on the server, its files
+// included; the change pipeline snapshots them first where it can.
+func (r *siteReconciler) planDelete(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], req reconcile.Request) (reconcile.Plan, error) {
+	acct, err := account.Kind.Get(ctx, req.Read, obj.Scope.ID)
+	if err != nil {
+		if store.ErrNotFound.Is(err) {
+			return reconcile.Plan{}, nil
+		}
+		return reconcile.Plan{}, err
+	}
+	slug := acct.Spec.Slug
+	var steps []agent.Step
+	for _, u := range obj.Status.Units {
+		if strings.HasPrefix(u, apacheBase(slug)) {
+			continue
+		}
+		steps = append(steps, agent.RemoveUnit.Step(agent.UnitInput{Name: u}))
+	}
+	self := &siteConfig{ID: obj.ID, Account: slug, Name: obj.Spec.Name, Stack: obj.Spec.Stack}
+	apache, _, err := r.planApache(ctx, obj, req, self)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	steps = append(steps, apache...)
+	steps = append(steps,
+		agent.RemovePath.Step(agent.RemovePathInput{Path: configDirOf(obj.ID), Recursive: true}),
+		agent.RemovePath.Titled("Remove the site's files", agent.RemovePathInput{Path: siteDirOf(slug, obj.Spec.Name), Recursive: true}),
+		PruneEmpty.Step(EmptyDirsInput{Paths: []string{generatedDir, path.Dir(siteDirOf(slug, obj.Spec.Name))}}),
+	)
+	return reconcile.Plan{Steps: steps}, nil
+}
+
+// Apply implements reconcile.Reconciler.
+func (r *siteReconciler) Apply(ctx context.Context, req reconcile.Request, plan reconcile.Plan, ex reconcile.Executor) (any, error) {
+	obj, err := Site.Decode(req.Resource)
+	if err != nil {
+		return nil, err
+	}
+	st := obj.Status
+	now := time.Now()
+	results, runErr := ex.Run(ctx, plan.Steps)
+	if obj.Deleted() {
+		if runErr == nil {
+			r.dropRoutes(ctx, obj.ID)
+		}
+		err := reconcile.ApplySteps(ctx, obj.Generation, reconcile.Plan{}, failedRun{runErr}, &st.Status, now)
+		return st, err
+	}
+	if runErr == nil {
+		r.observe(&st, results, now)
+		if err := r.restartIfChanged(ctx, obj, results, ex); err != nil {
+			runErr = err
+		}
+	}
+	if runErr == nil {
+		runErr = r.finish(ctx, obj, req, &st, now)
+	}
+	err = reconcile.ApplySteps(ctx, obj.Generation, reconcile.Plan{}, failedRun{runErr}, &st.Status, now)
+	if err == nil && st.Phase == store.PhaseReady && obj.Spec.Source.Type != SourceDirect && obj.Spec.Source.Type != "" && st.Release == "" && obj.Spec.Stack != StackIncus {
+		st.Phase, st.Message, st.Code = store.PhaseDegraded, "Nothing has been deployed yet. Deploy the site to put it online.", ErrNothingDeployed.Code
+	}
+	return st, err
+}
+
+// ErrNothingDeployed is what a site says before its first deploy.
+var ErrNothingDeployed = i18n.Define("web.nothing_deployed", 409, "Nothing has been deployed yet. Deploy the site to put it online.")
+
+// failedRun is an executor that reports how running the plan ended, so
+// ApplySteps records the outcome of work done before it.
+type failedRun struct{ err error }
+
+func (f failedRun) Run(context.Context, []agent.Step) ([]agent.StepResult, error) { return nil, f.err }
+
+// observe records what the plan's reads found.
+func (r *siteReconciler) observe(st *SiteStatus, results []agent.StepResult, now time.Time) {
+	for _, res := range results {
+		switch res.Step.Op {
+		case ListReleases.Name():
+			var list ReleaseList
+			if json.Unmarshal(res.Output, &list) == nil {
+				st.Releases, st.Release = list.Releases, list.Live
+			}
+		case Inspect.Name():
+			var in Inspection
+			if json.Unmarshal(res.Output, &in) == nil && in.Found {
+				st.Detected = in.Detection.Framework
+				st.EntryPoints = in.Detection.Hints
+			}
+		case Measure.Name():
+			var m Measurement
+			if json.Unmarshal(res.Output, &m) == nil {
+				st.DiskBytes = m.Bytes
+				t := now.UTC()
+				st.MeasuredAt = &t
+			}
+		case agent.UnitStatus.Name():
+			var u system.UnitState
+			if json.Unmarshal(res.Output, &u) == nil {
+				st.Uptime = addUptime(st.Uptime, now, u.Active() || u.ActiveState == "activating")
+			}
+		case IncusAddress.Name():
+			var a IncusAddresses
+			if json.Unmarshal(res.Output, &a) == nil && len(a.Addresses) > 0 {
+				st.IncusAddress = a.Addresses[0]
+			}
+		case SwitchRelease.Name():
+			var s SwitchResult
+			if json.Unmarshal(res.Output, &s) == nil && s.Live != "" {
+				st.Release = s.Live
+			}
+		}
+	}
+}
+
+// uptimeHours is how many hours of uptime a site keeps.
+const uptimeHours = 24 * 30
+
+// addUptime adds a check to the hour it fell in.
+func addUptime(samples []UptimeSample, now time.Time, up bool) []UptimeSample {
+	hour := now.UTC().Truncate(time.Hour)
+	if n := len(samples); n > 0 && samples[n-1].Hour.Equal(hour) {
+		samples[n-1].Total++
+		if up {
+			samples[n-1].Up++
+		}
+	} else {
+		s := UptimeSample{Hour: hour, Total: 1}
+		if up {
+			s.Up = 1
+		}
+		samples = append(samples, s)
+	}
+	cutoff := hour.Add(-uptimeHours * time.Hour)
+	for len(samples) > 0 && samples[0].Hour.Before(cutoff) {
+		samples = samples[1:]
+	}
+	return samples
+}
+
+// restartIfChanged restarts the site's processes when what they run with
+// changed: their units, their environment, PHP's settings or the live
+// release. Copies restart one at a time and PHP reloads, so requests keep
+// being answered.
+func (r *siteReconciler) restartIfChanged(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], results []agent.StepResult, ex reconcile.Executor) error {
+	changed := false
+	var services []string
+	for _, res := range results {
+		if res.Result == nil || !res.Result.Changed {
+			continue
+		}
+		switch res.Step.Op {
+		case agent.EnsureUnit.Name():
+			var in agent.EnsureUnitInput
+			if b, err := json.Marshal(res.Step.Input); err == nil && json.Unmarshal(b, &in) == nil && strings.HasSuffix(in.Name, ".service") {
+				services = append(services, in.Name)
+			}
+		case agent.WriteFile.Name(), WriteSecretFile.Name(), SwitchRelease.Name(), EnsureContainerUnit.Name():
+			changed = true
+		}
+	}
+	if !changed && len(services) == 0 {
+		return nil
+	}
+	var units, reload []string
+	for _, res := range results {
+		if res.Step.Op != agent.EnsureUnit.Name() && res.Step.Op != EnsureContainerUnit.Name() {
+			continue
+		}
+		b, _ := json.Marshal(res.Step.Input)
+		var in struct {
+			Name string `json:"name"`
+			Unit string `json:"unit"`
+		}
+		_ = json.Unmarshal(b, &in)
+		name := in.Name + in.Unit
+		switch {
+		case !strings.HasSuffix(name, ".service"), strings.HasSuffix(name, "-proxy.service"), strings.Contains(name, "-job-"):
+			continue
+		case !changed && !slices.Contains(services, name):
+			continue
+		case (obj.Spec.Stack == StackPHP || obj.Spec.Stack == StackApache) && !strings.Contains(name, "-worker-") && !strings.HasPrefix(name, "racksail-apache-") && !slices.Contains(services, name):
+			// PHP picks up new settings and files by reloading.
+			reload = append(reload, name)
+		default:
+			units = append(units, name)
+		}
+	}
+	if len(units) == 0 && len(reload) == 0 {
+		return nil
+	}
+	_, err := ex.Run(ctx, []agent.Step{RestartRolling.Titled("Restart the site's processes", RestartInput{Units: units, Reload: reload})})
+	return err
+}
+
+// finish records the site's state and gives the edge its routes, after
+// checking its domains.
+func (r *siteReconciler) finish(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], req reconcile.Request, st *SiteStatus, now time.Time) error {
+	if obj.Spec.Staging != nil {
+		st.Cloned = true
+	}
+	if checked, ok := r.m.verifyNow.LoadAndDelete(obj.ID); ok {
+		st.Domains = checked.([]DomainStatus)
+	}
+	st.Domains = r.verifyDomains(ctx, obj, req, st.Domains, now, false)
+	probe := *obj
+	probe.Status = *st
+	c, in, err := r.config(ctx, &probe, req)
+	if err != nil {
+		return err
+	}
+	out, _, err := r.m.render(ctx, c)
+	if err != nil {
+		return err
+	}
+	if err := r.setRoutes(ctx, obj.ID, out.Routes); err != nil {
+		return err
+	}
+	st.URL = "https://" + c.Temp
+	st.Hosts = append(append(slices.Clone(c.Hosts.Serve), c.Hosts.ServeAsk...), append(c.Hosts.Redirect, c.Hosts.RedirectAsk...)...)
+	st.Dir = c.Dir
+	st.Units = r.wantedUnits(c, out)
+	st.Legacy, st.Suspended, st.Framework = c.Legacy, c.Suspended, c.Framework
+	if c.Runtime != nil {
+		st.Runtime = &RuntimeStatus{Name: c.Runtime.Name, Version: c.Runtime.Version, Patch: c.Runtime.Patch, Path: c.Runtime.Dir, EOL: c.Runtime.EOL}
+	} else {
+		st.Runtime = nil
+	}
+	st.Database = nil
+	if obj.Spec.Database != "" {
+		if _, summary, err := r.databaseEnv(ctx, req, obj.Spec.Database); err == nil {
+			st.Database = summary
+		}
+	}
+	_ = in
+	return nil
+}
+
+// wantedUnits lists the units a site has on the server.
+func (r *siteReconciler) wantedUnits(c *siteConfig, out *rendered) []string {
+	units := slices.Sorted(maps.Keys(out.Units))
+	if c.Stack == StackContainer && !c.Suspended {
+		units = append(units, containerUnitInput(c, c.siteDir(), 0).Unit)
+	}
+	if c.Stack == StackApache && !c.Suspended {
+		base := apacheBase(c.Account)
+		units = append(units, base+".socket", base+"-proxy.service", base+".service")
+	}
+	slices.Sort(units)
+	return slices.Compact(units)
+}
+
+// setRoutes gives the edge a site's routes, when the panel runs one.
+func (r *siteReconciler) setRoutes(ctx context.Context, owner store.ID, routes []edge.Route) error {
+	router := r.m.edge()
+	if router == nil {
+		return nil
+	}
+	if err := router.SetRoutes(ctx, owner, routes); err != nil {
+		return fmt.Errorf("giving the edge the site's routes: %w", err)
+	}
+	return nil
+}
+
+// dropRoutes takes a site off the edge.
+func (r *siteReconciler) dropRoutes(ctx context.Context, owner store.ID) {
+	if router := r.m.edge(); router != nil {
+		if err := router.DeleteRoutes(ctx, owner); err != nil {
+			r.m.log().Warn("taking a site off the edge", "site", owner, "error", err)
+		}
+	}
+}
+
+// verifyDomains checks the site's domains that aren't verified yet: a zone
+// of the account's served here, a TXT record or a file proves control, and
+// so does the domain pointing at this server. Checks go out from the panel
+// as anyone's would; force checks verified domains again too.
+func (r *siteReconciler) verifyDomains(ctx context.Context, obj *store.Object[SiteSpec, SiteStatus], req reconcile.Request, prev []DomainStatus, now time.Time, force bool) []DomainStatus {
+	own := r.ownAddresses(ctx, req.Read)
+	var out []DomainStatus
+	for _, d := range obj.Spec.Domains {
+		token := verificationToken(obj.ID, d.Name)
+		ds := DomainStatus{Name: d.Name, Token: token}
+		if i := slices.IndexFunc(prev, func(p DomainStatus) bool { return p.Name == d.Name }); i >= 0 {
+			ds = prev[i]
+			ds.Token = token
+		}
+		recent := ds.CheckedAt != nil && now.Sub(*ds.CheckedAt) < 10*time.Minute
+		if (ds.Verified || recent) && !force {
+			out = append(out, ds)
+			continue
+		}
+		checked := now.UTC()
+		ds.CheckedAt = &checked
+		method := r.m.checker.verify(ctx, r.m, req.Read, obj, d.Name, token, own, &ds)
+		if method != "" && !ds.Verified {
+			ds.Verified, ds.Method = true, method
+			at := now.UTC()
+			ds.VerifiedAt = &at
+		}
+		out = append(out, ds)
+	}
+	return out
+}
+
+// ownAddresses are the server's addresses, as the world reaches them.
+func (r *siteReconciler) ownAddresses(ctx context.Context, rd store.Reader) []netip.Addr {
+	addrs, err := capabilities.Addresses.Get(r.m.caps())
+	if err != nil {
+		return nil
+	}
+	list, err := addrs.Addresses(ctx, rd, capabilities.AddressFilter{})
+	if err != nil {
+		return nil
+	}
+	var out []netip.Addr
+	for _, a := range list {
+		out = append(out, a.Reached(), a.IP)
+	}
+	return out
+}

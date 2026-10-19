@@ -1,0 +1,201 @@
+=== file /etc/racksail/generated/web/site_01k70000000000000000000002/env (600, group "")
+# Managed by Racksail. Changes made here are overwritten.
+HOME="/srv/racksail/accounts/acme/sites/api/.home"
+PATH="/opt/racksail/runtimes/node/24/bin:/usr/local/bin:/usr/bin:/bin"
+RACKSAIL_ACCOUNT="acme"
+RACKSAIL_SITE="api"
+STRIPE_KEY="sk_test_123"
+TMPDIR="/srv/racksail/accounts/acme/sites/api/tmp"
+
+=== unit racksail-site-acme-api-proxy.service
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Site api of acme (wake proxy)
+Requires=racksail-site-acme-api.service racksail-site-acme-api.socket
+After=racksail-site-acme-api.service racksail-site-acme-api.socket
+
+[Service]
+Type=exec
+Slice=racksail-accounts-acme.slice
+ExecStart=/usr/bin/racksail wake-proxy --upstream 127.0.0.1:30000 --idle-timeout 31536000s --start-timeout 90s
+User=acme
+Group=acme
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/run/racksail
+MemoryDenyWriteExecute=yes
+SocketBindDeny=any
+
+=== unit racksail-site-acme-api.service
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Site api of acme
+
+[Service]
+Type=exec
+Slice=racksail-accounts-acme.slice
+ExecStart=/opt/racksail/runtimes/node/24/bin/node server.js
+RuntimeDirectory=racksail-sites/acme-api
+RuntimeDirectoryMode=0750
+WorkingDirectory=/srv/racksail/accounts/acme/sites/api/files
+Environment="PORT=30000"
+EnvironmentFile=/etc/racksail/generated/web/site_01k70000000000000000000002/env
+Restart=always
+RestartSec=2s
+TimeoutStopSec=30s
+LogNamespace=acme
+SyslogIdentifier=acme-api
+User=acme
+Group=acme
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/run/racksail
+BindPaths=/srv/racksail/accounts/acme/sites/api
+BindReadOnlyPaths=/opt/racksail/runtimes/node/24
+SocketBindDeny=any
+SocketBindAllow=tcp:30000
+
+[Install]
+WantedBy=multi-user.target
+
+=== unit racksail-site-acme-api.socket
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Site api of acme (socket)
+
+[Socket]
+ListenStream=/run/racksail/sites/acme-api.sock
+SocketUser=root
+SocketGroup=racksail-edge
+SocketMode=0660
+Service=racksail-site-acme-api-proxy.service
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
+
+=== enable racksail-site-acme-api.service racksail-site-acme-api.socket
+=== start racksail-site-acme-api.service racksail-site-acme-api.socket
+=== routes
+[
+  {
+    "id": "main",
+    "owner": "",
+    "hosts": [
+      "api.example.com"
+    ],
+    "handler": {
+      "type": "proxy",
+      "upstreams": [
+        {
+          "network": "unix",
+          "address": "/run/racksail/sites/acme-api.sock"
+        }
+      ],
+      "wakeTimeout": 90000000000
+    },
+    "tls": {
+      "mode": "auto"
+    },
+    "headers": [
+      {
+        "name": "X-Content-Type-Options",
+        "value": "nosniff"
+      },
+      {
+        "name": "X-Frame-Options",
+        "value": "SAMEORIGIN"
+      },
+      {
+        "name": "Referrer-Policy",
+        "value": "strict-origin-when-cross-origin"
+      }
+    ],
+    "rules": {
+      "answers": [
+        {
+          "path": "/.well-known/racksail-verification/0741983af319aad23c6c50d08c1d8430",
+          "body": "racksail-verification=0741983af319aad23c6c50d08c1d8430"
+        }
+      ]
+    }
+  },
+  {
+    "id": "main-ask",
+    "owner": "",
+    "hosts": [
+      "api-acme.web1.racksail.com"
+    ],
+    "handler": {
+      "type": "proxy",
+      "upstreams": [
+        {
+          "network": "unix",
+          "address": "/run/racksail/sites/acme-api.sock"
+        }
+      ],
+      "wakeTimeout": 90000000000
+    },
+    "tls": {
+      "mode": "on-demand",
+      "ask": true
+    },
+    "headers": [
+      {
+        "name": "X-Content-Type-Options",
+        "value": "nosniff"
+      },
+      {
+        "name": "X-Frame-Options",
+        "value": "SAMEORIGIN"
+      },
+      {
+        "name": "Referrer-Policy",
+        "value": "strict-origin-when-cross-origin"
+      }
+    ],
+    "rules": {
+      "answers": [
+        {
+          "path": "/.well-known/racksail-verification/0741983af319aad23c6c50d08c1d8430",
+          "body": "racksail-verification=0741983af319aad23c6c50d08c1d8430"
+        }
+      ]
+    }
+  }
+]
