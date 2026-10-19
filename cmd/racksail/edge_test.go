@@ -14,8 +14,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // The edge takes the admin socket systemd passes in. The test plays systemd:
@@ -111,6 +113,33 @@ func TestEdgeCreatesItsOwnSocketWithoutSystemd(t *testing.T) {
 	}
 	if fi, err := os.Stat(path); err != nil || fi.Mode()&fs.ModeSocket == 0 || fi.Mode().Perm() != 0o600 {
 		t.Errorf("the socket = %v, %v", fi, err)
+	}
+}
+
+// The edge serves the panel under its hostname through the socket systemd
+// passes the panel when there is one, and through the panel's own port when
+// there isn't, as for a panel started by hand or by units from before the
+// socket, so the hostname keeps working either way.
+func TestThePanelsRouteFollowsItsSocket(t *testing.T) {
+	cfg := config.Default()
+	cfg.Panel.Hostname = "panel.example.com"
+	route, err := panelRoute(cfg, true)
+	if err != nil || route == nil {
+		t.Fatalf("with the socket: %v, %v", route, err)
+	}
+	if up := route.Handler.Upstreams; len(up) != 1 || up[0].Network != "unix" || up[0].Address != system.PanelSocket {
+		t.Errorf("with the socket the edge proxies to %+v", up)
+	}
+	route, err = panelRoute(cfg, false)
+	if err != nil || route == nil {
+		t.Fatalf("without the socket: %v, %v", route, err)
+	}
+	if up := route.Handler.Upstreams; len(up) != 1 || up[0].Network != "tcp" || up[0].Address != "127.0.0.1:8443" || !up[0].TLS {
+		t.Errorf("without the socket the edge proxies to %+v", up)
+	}
+	cfg.Panel.Hostname = "localhost"
+	if route, err := panelRoute(cfg, true); route != nil || err != nil {
+		t.Errorf("a panel without a hostname of its own got a route: %+v, %v", route, err)
 	}
 }
 
