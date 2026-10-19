@@ -20,19 +20,23 @@ A plan is everything an account on it gets. Make one under **Plans → New plan*
 | Processes | How many processes and threads the account may run at once |
 | CPU share and disk share | The account's share when the server is busy, from 1 to 10000, where 100 is everyone's default |
 
-**Limits** cap what an account has and uses, each by the meter that measures it. A limit left empty is no limit, and 0 allows none at all.
+**Limits** cap what an account has and uses, each by the meter that measures it. A limit left empty is no limit, and 0 allows none at all. The API and billing systems name limits by their meters:
 
-| Limit | Measured by |
-|---|---|
-| Disk space | The hosting module, from the account's files on disk, which a Btrfs quota enforces |
-| Bandwidth | The web module, from what the edge served for the account's sites this month |
-| Sites, domains | The web module |
-| Databases | The databases module |
-| Mailboxes, mail storage | The mail module |
-| Sending rate | The mail module, as messages sent in the last hour |
-| Assistant budget | The assistant, as tokens used this month |
+| Limit | Meter | Measured by |
+|---|---|---|
+| Disk space | `hosting.disk` | The hosting module, from the account's files on disk, which a Btrfs quota enforces |
+| Bandwidth | `hosting.bandwidth` | The hosting module, from what the edge sent for the account's sites and apps this month |
+| Domains | `hosting.domains` | The hosting module, from the names the edge serves the account's sites and apps at |
+| Sites | `web.sites` | The web module |
+| Databases | `databases.databases` | The databases module |
+| Mailboxes | `mail.mailboxes` | The mail module |
+| Mail storage | `mail.storage` | The mail module |
+| Sending rate | `mail.sent` | The mail module, as messages sent in the last hour |
+| Assistant budget | `ai.tokens` | The assistant, as tokens used this month |
 
-A plan can limit a module that is off; its limit applies once the module is on. Creating something an account's plan has no room for, such as a sixth site on a plan of five, is refused with `hosting.limit_reached`, which names the limit, so the person can choose a bigger plan or remove something first.
+Modules that are on offer more meters of their own, such as `web.disk` for the space sites' files take or `databases.storage` for what databases take, which the plan screen lists with the rest. A plan can limit a module that is off; its limit applies once the module is on.
+
+**Domains** are registered domains: `www.example.com` and `shop.example.com` are one domain, `example.com`, and `example.co.uk` is another. The temporary addresses sites get under the server's own name don't count. Creating something an account's plan has no room for, such as a sixth site on a plan of five, is refused with `hosting.limit_reached`, which names the limit, so the person can choose a bigger plan or remove something first.
 
 A plan also chooses:
 
@@ -56,7 +60,9 @@ Each customer's screen shows the plan, where the account is in its life as a cus
 
 ## Usage and limits
 
-Every 15 minutes Racksail measures every account: its disk space through the agent, the memory, CPU, processes and disk traffic of its slice, and every module's meters through `hosting.usage`. **Usage** lists every account's usage of each limit, the closest to their limits first. Each account's history is kept a row a day for 400 days, so billing by usage has each month's highest values.
+Every 15 minutes Racksail measures every account: its disk space through the agent, the memory, CPU, processes and disk traffic of its slice, what the edge sent for its sites and apps since the last time and the domains they answer on, and every module's meters through `hosting.usage`. **Usage** lists every account's usage of each limit, the closest to their limits first, and a customer's screen shows how each of its limits went over the last 30 days. Each account's history is kept a row a day for 400 days, so billing by usage has each month's highest values.
+
+Bandwidth is what the edge sends: the bodies of the answers of the account's sites and apps, compressed as they went out. It adds up over the calendar month in UTC and starts again from nothing on the first of the next, so an account slowed down or suspended for its bandwidth is let go then.
 
 What happens as an account nears and passes a limit is up to its plan:
 
@@ -89,7 +95,7 @@ A reseller sells hosting from this server under their own brand. Only the server
 - **Allocation**: how many accounts the reseller may have, and how much of each meter their customers' plans may add up to, such as 100 GiB of disk space across all of them. **Oversell** lets the plans add up to more, as long as what the customers really use fits. The reseller's screen shows what their customers' plans and usage add up to.
 - **Plans and customers of their own**: a reseller signs in to the same panel and sees only their own plans, accounts and customers. Their customers can only be on their plans, and their plans can't give more than the allocation.
 - **Panel host name**: a name of the reseller's, such as `panel.example.net`, pointed at the server. The edge serves the panel there with a certificate of its own, and the reseller's customers sign in there.
-- **Theme**: the reseller sets their own under **Settings → Appearance**, a layer over the server's, as [theme layers](../../themes/layers/) describes. Their panel and the suspension pages of their customers' sites wear it, and their customers' emails are signed with its brand name.
+- **Theme**: the reseller sets their own under **Settings → Appearance**, a layer over the server's, as [theme layers](../../themes/layers/) describes. Their panel, their customers' emails and the suspension pages of their customers' sites wear it, its own email and suspension page templates and logo included, and its brand name signs what their customers get.
 - **Support email and help page**, which their customers' emails and suspension pages show.
 - **Name servers** of their own, such as `ns1.example.net` and `ns2.example.net`, that answer for this server's DNS. When the zone of their names is on this server, the DNS module adds their records to it; otherwise the reseller's screen says which records to make at the domain's DNS host, with glue at its registrar.
 - **Addresses**: IP addresses of the server that the network module dedicates to the reseller, for their customers' sites.
@@ -98,7 +104,7 @@ A reseller with accounts can't be removed; move or remove the accounts first.
 
 ## Customer emails
 
-Customers get an email when an account is opened, comes close to a limit, goes over one, is slowed down or back to full speed, is suspended, unsuspended, terminated or reinstated, and for every notice you send. Each comes in the customer's language when the panel has it, signed with the brand of whoever sells them hosting and where to get help. The emails' own look is the server's, as for every email the panel sends.
+Customers get an email when an account is opened, comes close to a limit, goes over one, is slowed down or back to full speed, is suspended, unsuspended, terminated or reinstated, and for every notice you send. Each comes in the customer's language when the panel has it, from whoever sells them hosting: it wears their theme, comes from their name, is signed with it and says where to get help, and replies go to their support address. A reseller's customers hear from the reseller alone, never from the server, and the server's own customers get the server's theme and brand name, or the module's **brandName** setting when the theme has none.
 
 Under **Settings → Customer emails** you can reword any of them, for every language or for one, such as `de`. The server's admins reword them for the server's own customers, and resellers for theirs. The subject and text take the email's variables in braces, such as `{name}`, `{account}`, `{plan}`, `{what}`, `{used}`, `{limit}` or `{panelUrl}`, and the form lists those each email has; a variable an email doesn't have is refused. **Use Racksail's words** goes back to the panel's own words.
 
@@ -147,6 +153,19 @@ Anything else can follow the module's events through a signed [webhook](../../ap
 | `hosting.usage.warning`, `.exceeded`, `.recovered` | An account came close to a limit, went over it, or is back within it |
 | `hosting.usage.monthly` | A month ended, with each account's highest usage of each meter |
 | `hosting.account.removed` | A terminated account was removed for good |
+
+## Monitoring
+
+With the monitoring module on, every customer's account is one of the services it watches: the CPU, memory, disk traffic and pressure of the account's slice, which everything of the account runs in. The module's own metrics go with it, for the monitoring module to chart and export:
+
+| Metric | What it is |
+|---|---|
+| `racksail_hosting_accounts` | Accounts with hosting, by `state`: active, suspended or terminated |
+| `racksail_hosting_usage`, `racksail_hosting_limit` | What each account uses of a `meter`, and its limit, in the meter's unit |
+| `racksail_hosting_over_limit_accounts`, `racksail_hosting_throttled_accounts` | Accounts over a limit, and slowed down |
+| `racksail_hosting_usage_rounds_total`, `racksail_hosting_usage_round_seconds` | The rounds that measure every account, and how long the last one took |
+
+The panel's health report has `hosting.usage`, which fails when the rounds stop, since limits aren't kept then.
 
 ## Settings
 
