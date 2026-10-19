@@ -46,7 +46,7 @@ func TestPlansAreJudgedByWhatTheyDo(t *testing.T) {
 		{"settings that can't be read", store.RiskLow, profile(user("sam", "sam@example.com"), json.RawMessage(`[]`)), true},
 	} {
 		cs := &changeset.ChangeSet{Risk: c.risk, Changes: []changeset.ResourceChange{c.change}}
-		if got := s.server.planConfirms(cs); got != c.want {
+		if got := s.server.planConfirms(context.Background(), cs); got != c.want {
 			t.Errorf("%s asks for a confirmation = %t, want %t", c.name, got, c.want)
 		}
 	}

@@ -8,6 +8,7 @@ import { Skeleton } from "@/design/components/ui/skeleton";
 import { Toaster } from "@/design/components/ui/toaster";
 import { jobDone } from "@/lib/changes";
 import { useMediaQuery } from "@/lib/media";
+import { AddonEntriesWatch } from "./addons";
 import { AssistantDock } from "./assistant-dock";
 import { BrandMark, useBrandName } from "./brand";
 import { ChangeTrackerProvider } from "./changes/tracker";
@@ -177,7 +178,7 @@ function Frame() {
         <main
           id="content"
           tabIndex={-1}
-          className="min-w-0 flex-1 overflow-y-auto px-4 py-6 outline-none sm:px-6"
+          className="relative min-w-0 flex-1 overflow-y-auto px-4 py-6 outline-none sm:px-6"
         >
           <Outlet />
         </main>
@@ -209,6 +210,7 @@ function Frame() {
         </Suspense>
       ) : null}
       <ShortcutsHelp />
+      <AddonEntriesWatch />
       <RouteAnnouncer text={announcement} />
       <Toaster />
     </div>

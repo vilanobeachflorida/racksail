@@ -557,7 +557,7 @@
             "type": "string"
           },
           "repeats": {
-            "description": "How many more times the same refusal happened within the hour, counted here instead of on records of their own; on a core.refusals record, how many more of the actor's refusals there were beyond the ones recorded one by one",
+            "description": "How many more times the same refusal or failed attempt happened within the hour, counted here instead of on records of their own; on a core.refusals or core.failures record, how many more of the actor's refusals or failed attempts there were beyond the ones recorded one by one",
             "format": "int64",
             "type": "integer"
           },
@@ -4017,6 +4017,177 @@
         ],
         "type": "object"
       },
+      "CoreTheme": {
+        "additionalProperties": false,
+        "description": "Theme: How the panel looks over Racksail's own theme: the server's theme, which an admin sets, or a reseller's, which their customers see over the server's. A theme is a package of design tokens, fonts and images, with no code; upload its package to POST /api/v1/themes/packages first, which answers with the theme and its files for this resource.",
+        "properties": {
+          "createdAt": {
+            "description": "When the resource was created",
+            "format": "date-time",
+            "type": "string"
+          },
+          "deletedAt": {
+            "description": "Set when the resource has been deleted and its system state is being removed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "generation": {
+            "description": "Increases whenever the desired state changes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Immutable TypeID",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Kind name, \u003cmodule\u003e.\u003cname\u003e",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Free-form labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "Increases on every write except status updates; send it back to detect conflicting edits",
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "Who the resource belongs to: the server, a reseller or an account"
+          },
+          "server": {
+            "description": "Cluster server the resource is placed on; empty for the panel's own server",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ThemeSpec",
+            "description": "What the theme should be: its settings"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ThemeStatus",
+            "description": "What Racksail last saw of the theme, as its reconciler reports"
+          },
+          "updatedAt": {
+            "description": "When its settings, labels or placement last changed",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec",
+          "id",
+          "kind",
+          "scope",
+          "generation",
+          "revision",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "CoreThemeCreateRequest": {
+        "additionalProperties": false,
+        "description": "A new theme.",
+        "properties": {
+          "id": {
+            "description": "An ID chosen up front, starting with theme_; one is made when left out",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "scope": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Scope"
+              }
+            ],
+            "description": "Where it belongs: the server or the reseller; the server when left out"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
+            "type": "object"
+          },
+          "server": {
+            "description": "The cluster server to place it on; the panel's own server when left out",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ThemeSpec",
+            "description": "The new theme's settings"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
+      "CoreThemeList": {
+        "additionalProperties": false,
+        "description": "One page of themes.",
+        "properties": {
+          "items": {
+            "description": "The themes on this page",
+            "items": {
+              "$ref": "#/components/schemas/CoreTheme"
+            },
+            "type": "array"
+          },
+          "next": {
+            "description": "The cursor of the next page; empty on the last one",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "CoreThemeUpdateRequest": {
+        "additionalProperties": false,
+        "description": "New settings for a theme.",
+        "properties": {
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "The revision the settings were read at; when someone changed them since, the update fails with a conflict",
+            "format": "int64",
+            "type": "integer"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
+            "type": "object"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ThemeSpec",
+            "description": "The theme's new settings, which replace the old ones whole"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
       "CoreUpdateSettings": {
         "additionalProperties": false,
         "description": "Update settings: How the server updates Racksail and its own packages: the release channel, whether new releases install themselves and when, mirrors, and how Debian's updates are installed. Releases are signed by Racksail's release workflow and checked before anything is installed; the system is snapshotted first, and a release that doesn't come up healthy is rolled back by itself.",
@@ -5061,6 +5232,25 @@
         },
         "required": [
           "reason"
+        ],
+        "type": "object"
+      },
+      "EntriesChange": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "description": "The screen entries add-ons declare",
+            "items": {
+              "$ref": "#/components/schemas/UIEntry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "entries"
         ],
         "type": "object"
       },
@@ -8380,7 +8570,7 @@
           },
           "link": {
             "$ref": "#/components/schemas/IssuedLink",
-            "description": "The owner's sign-in link to choose their password, shown once"
+            "description": "The owner's sign-in link to choose their password, shown once: a retry with the same Idempotency-Key doesn't have it"
           },
           "owner": {
             "$ref": "#/components/schemas/UserView",
@@ -10655,6 +10845,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "theme": {
+            "$ref": "#/components/schemas/SessionTheme",
+            "description": "How the panel looks for the person beyond Racksail's own theme: the server's theme, their reseller's, the brand name and the custom CSS"
+          },
           "token": {
             "$ref": "#/components/schemas/SessionToken",
             "description": "The API token the request came with, when it did"
@@ -10694,6 +10888,44 @@
           "name",
           "slug"
         ],
+        "type": "object"
+      },
+      "SessionTheme": {
+        "additionalProperties": false,
+        "properties": {
+          "brandName": {
+            "description": "The name the logos stand for: the reseller's, or else the server's",
+            "type": "string"
+          },
+          "customCSS": {
+            "description": "Where the server admin's custom CSS is served, when there is some",
+            "type": "string"
+          },
+          "files": {
+            "$ref": "#/components/schemas/SessionThemeFiles",
+            "description": "Where each theme's package files are served from"
+          },
+          "reseller": {
+            "description": "The theme of the reseller whose customer the person is, or who the person works for, over the server's"
+          },
+          "server": {
+            "description": "The server's theme, which an admin set over Racksail's own, as the JSON of its theme.yaml"
+          }
+        },
+        "type": "object"
+      },
+      "SessionThemeFiles": {
+        "additionalProperties": false,
+        "properties": {
+          "reseller": {
+            "description": "Where the reseller's theme's files are served from, ending in a slash",
+            "type": "string"
+          },
+          "server": {
+            "description": "Where the server's theme's files are served from, ending in a slash",
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "SessionToken": {
@@ -11761,6 +11993,97 @@
           "applies",
           "cost",
           "costLimit"
+        ],
+        "type": "object"
+      },
+      "ThemeSpec": {
+        "additionalProperties": false,
+        "description": "The settings: what should exist, which Racksail puts in place",
+        "properties": {
+          "brandName": {
+            "description": "The name the theme's logos stand for, such as the company's, which the panel shows where it would say Racksail",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "customCSS": {
+            "description": "CSS a server admin wrote for their own server, which the panel adds after the theme; only the server's theme has it, and it's off while empty. It can't load anything from the network or restyle safety-critical parts of the panel",
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "files": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The package's files the theme refers to, such as logos and fonts, by their paths in the package, as the SHA-256 of their contents; the panel keeps them once the package is uploaded",
+            "type": "object"
+          },
+          "theme": {
+            "description": "The theme, as the JSON of its package's theme.yaml: its tokens, and the files it refers to by their paths in the package"
+          }
+        },
+        "required": [
+          "theme"
+        ],
+        "type": "object"
+      },
+      "ThemeStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The error code that translates the message, when it has one",
+            "type": "string"
+          },
+          "conditions": {
+            "description": "What the reconciler found about each aspect of the resource, such as whether it is Ready",
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "English summary of the current state",
+            "type": "string"
+          },
+          "observedGeneration": {
+            "description": "The generation the reconciler last acted on",
+            "format": "int64",
+            "type": "integer"
+          },
+          "phase": {
+            "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
+            "enum": [
+              "pending",
+              "applying",
+              "ready",
+              "degraded",
+              "failed",
+              "deleting"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ThemeUpload": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The files the theme refers to, such as logos and fonts, by their paths in the package, as the SHA-256 of their contents",
+            "type": "object"
+          },
+          "theme": {
+            "description": "The package's theme, as the JSON of its theme.yaml"
+          }
+        },
+        "required": [
+          "theme",
+          "files"
         ],
         "type": "object"
       },
@@ -13006,6 +13329,77 @@
           "Extensions"
         ],
         "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/addons/entries/stream": {
+      "get": {
+        "description": "Streams the entries of the add-ons you may use, as Server-Sent Events: all of them once the stream opens, and all of them again whenever they change, as they do when an add-on is installed, turned off, removed or stops by itself, and when safe mode comes on or goes off.",
+        "operationId": "streamAddonEntries",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "description": "Each item is one possible event of the stream.",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/EntriesChange",
+                            "description": "What the event says, as JSON"
+                          },
+                          "event": {
+                            "const": "entries",
+                            "description": "The event's name",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Send it back as Last-Event-ID to resume after this event",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "event",
+                          "data"
+                        ],
+                        "title": "Event entries",
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "title": "Server-Sent Events",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "A stream of Server-Sent Events, one JSON document per event"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Follow add-ons' UI entries",
+        "tags": [
+          "Extensions"
+        ],
+        "x-racksail-risk": "read",
+        "x-racksail-stream": true
       }
     },
     "/api/v1/audit": {
@@ -16271,7 +16665,7 @@
     },
     "/api/v1/core/accounts/open": {
       "post": {
-        "description": "Opens an account, which becomes a Linux user, a home under /srv/racksail/accounts and a systemd slice with its limits, and gives it an owner who gets a sign-in link. The account and its owner are one change set, so both are added or neither is. Admins open accounts for anyone; resellers for themselves. An owner is a new user, so in the panel it takes having confirmed it's you, as adding a user does. With dryRun=true the answer is the preview and nothing is added.",
+        "description": "Opens an account, which becomes a Linux user, a home under /srv/racksail/accounts and a systemd slice with its limits, and gives it an owner who gets a sign-in link. The account and its owner are one change set, so both are added or neither is. Admins open accounts for anyone; resellers for themselves. An owner is a new user, so in the panel it takes having confirmed it's you, as adding a user does. With dryRun=true the answer is the preview and nothing is added. A retry with the first request's Idempotency-Key answers with the same account and owner but no link, which only the first answer shows, so the first link keeps working; if that answer got lost, make another with POST /api/v1/core/users/{id}/link.",
         "operationId": "openCoreAccount",
         "parameters": [
           {
@@ -23696,6 +24090,526 @@
         "x-racksail-risk": "read"
       }
     },
+    "/api/v1/core/themes": {
+      "get": {
+        "description": "How the panel looks over Racksail's own theme: the server's theme, which an admin sets, or a reseller's, which their customers see over the server's. A theme is a package of design tokens, fonts and images, with no code; upload its package to POST /api/v1/themes/packages first, which answers with the theme and its files for this resource. Lists the themes you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "operationId": "listCoreThemes",
+        "parameters": [
+          {
+            "description": "Only those of one owner: server, reseller:\u003cid\u003e or account:\u003cid\u003e",
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those placed on this cluster server",
+            "in": "query",
+            "name": "server",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those with this label, as key=value; repeat it to require several",
+            "explode": true,
+            "in": "query",
+            "name": "label",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those in one of these phases: pending, applying, ready, degraded, failed or deleting",
+            "explode": true,
+            "in": "query",
+            "name": "phase",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those whose ID or indexed fields, title or subtitle contain this text",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also list those being removed",
+            "in": "query",
+            "name": "includeDeleted",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Continues a list where the page before it ended: the next of that page",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many to return, from 1 to 1000; 50 when left out",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreThemeList"
+                }
+              }
+            },
+            "description": "A page of themes"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List themes",
+        "tags": [
+          "Themes"
+        ],
+        "x-racksail-kind": "core.theme",
+        "x-racksail-operation": "list",
+        "x-racksail-permission": "core.theme.read",
+        "x-racksail-risk": "read"
+      },
+      "post": {
+        "description": "How the panel looks over Racksail's own theme: the server's theme, which an admin sets, or a reseller's, which their customers see over the server's. A theme is a package of design tokens, fonts and images, with no code; upload its package to POST /api/v1/themes/packages first, which answers with the theme and its files for this resource. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "operationId": "createCoreTheme",
+        "parameters": [
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoreThemeCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create a theme",
+        "tags": [
+          "Themes"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.theme",
+        "x-racksail-operation": "create",
+        "x-racksail-permission": "core.theme.create",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/core/themes/{id}": {
+      "delete": {
+        "description": "Deletes the theme and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.",
+        "operationId": "deleteCoreTheme",
+        "parameters": [
+          {
+            "description": "The theme's ID, which starts with theme_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The revision you read; when someone changed the theme since, the delete fails with a conflict",
+            "in": "query",
+            "name": "revision",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job removes the theme from the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a theme",
+        "tags": [
+          "Themes"
+        ],
+        "x-racksail-destructive": true,
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.theme",
+        "x-racksail-operation": "delete",
+        "x-racksail-permission": "core.theme.delete",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "low"
+      },
+      "get": {
+        "description": "Returns one theme: its settings (spec), and what Racksail last saw of it (status). How the panel looks over Racksail's own theme: the server's theme, which an admin sets, or a reseller's, which their customers see over the server's. A theme is a package of design tokens, fonts and images, with no code; upload its package to POST /api/v1/themes/packages first, which answers with the theme and its files for this resource.",
+        "operationId": "getCoreTheme",
+        "parameters": [
+          {
+            "description": "The theme's ID, which starts with theme_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreTheme"
+                }
+              }
+            },
+            "description": "The theme"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Get a theme",
+        "tags": [
+          "Themes"
+        ],
+        "x-racksail-kind": "core.theme",
+        "x-racksail-operation": "get",
+        "x-racksail-permission": "core.theme.read",
+        "x-racksail-risk": "read"
+      },
+      "put": {
+        "description": "Replaces the theme's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "operationId": "updateCoreTheme",
+        "parameters": [
+          {
+            "description": "The theme's ID, which starts with theme_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoreThemeUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change a theme",
+        "tags": [
+          "Themes"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.theme",
+        "x-racksail-operation": "update",
+        "x-racksail-permission": "core.theme.update",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/core/themes/{id}/history": {
+      "get": {
+        "description": "Returns every recorded version of the theme's settings, oldest first, with the change set that wrote it and who made the change.",
+        "operationId": "getCoreThemeHistory",
+        "parameters": [
+          {
+            "description": "The theme's ID, which starts with theme_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryBody"
+                }
+              }
+            },
+            "description": "The versions"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show a theme's history",
+        "tags": [
+          "Themes"
+        ],
+        "x-racksail-kind": "core.theme",
+        "x-racksail-operation": "history",
+        "x-racksail-permission": "core.theme.read",
+        "x-racksail-risk": "read"
+      }
+    },
     "/api/v1/core/update-settings": {
       "get": {
         "description": "How the server updates Racksail and its own packages: the release channel, whether new releases install themselves and when, mirrors, and how Debian's updates are installed. Releases are signed by Racksail's release workflow and checked before anything is installed; the system is snapshotted first, and a release that doesn't come up healthy is rolled back by itself. Lists the update settings you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
@@ -25635,6 +26549,26 @@
         "operationId": "setUserPassword",
         "parameters": [
           {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
             "description": "The user's ID, which starts with user_",
             "in": "path",
             "name": "id",
@@ -25919,6 +26853,26 @@
         "description": "Stops one of a user's API tokens working, at once.",
         "operationId": "revokeUserToken",
         "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
           {
             "description": "The user's ID",
             "in": "path",
@@ -27267,8 +28221,30 @@
     },
     "/api/v1/hooks/enable": {
       "post": {
-        "description": "Switches a hook the circuit breaker turned off back on, after it failed too many times in a row. The audit log records who did.",
+        "description": "Switches a hook the circuit breaker turned off back on, after it failed too many times in a row. The audit log records who did. With dryRun=true it only checks that the hook is switched off and that you may switch it on.",
         "operationId": "enableHook",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -27516,11 +28492,11 @@
             }
           },
           {
-            "description": "Any unique string. Bringing an item back again changes nothing, so a repeat is safe with or without it",
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
             "in": "header",
             "name": "Idempotency-Key",
             "schema": {
-              "description": "Any unique string. Bringing an item back again changes nothing, so a repeat is safe with or without it",
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
               "maxLength": 128,
               "type": "string"
             }
@@ -27590,11 +28566,11 @@
             }
           },
           {
-            "description": "Any unique string. Dismissing an item again only replaces its dismissal, so a repeat is safe with or without it",
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day, even once the item is gone",
             "in": "header",
             "name": "Idempotency-Key",
             "schema": {
-              "description": "Any unique string. Dismissing an item again only replaces its dismissal, so a repeat is safe with or without it",
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day, even once the item is gone",
               "maxLength": 128,
               "type": "string"
             }
@@ -27809,7 +28785,7 @@
     },
     "/api/v1/jobs/{id}/cancel": {
       "post": {
-        "description": "Asks a running job to stop, and cancels a queued one before it starts. Canceling a job that already finished, or asking a job to stop again, changes nothing and isn't recorded in the audit log, so sending the request again, with or without the same Idempotency-Key, is safe. What the job did before it stopped stays done; a change set whose job is canceled ends as failed, and the settings it stored are carried out at the next resync unless it is undone. With dryRun=true it only checks that you may cancel the job and answers with the job as it is. You can cancel the jobs you started, and those of the owners you hold core.job.cancel on.",
+        "description": "Asks a running job to stop, and cancels a queued one before it starts. Canceling a job that already finished, or asking a job to stop again, changes nothing and isn't recorded in the audit log, so sending the request again is safe; with the first request's Idempotency-Key it answers as the first did for a day, even once the job is no longer kept. What the job did before it stopped stays done; a change set whose job is canceled ends as failed, and the settings it stored are carried out at the next resync unless it is undone. With dryRun=true it only checks that you may cancel the job and answers with the job as it is. You can cancel the jobs you started, and those of the owners you hold core.job.cancel on.",
         "operationId": "cancelJob",
         "parameters": [
           {
@@ -27833,11 +28809,11 @@
             }
           },
           {
-            "description": "Any unique string. Canceling a job again changes nothing, so a repeat is safe with or without it",
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day, even once the job is no longer kept",
             "in": "header",
             "name": "Idempotency-Key",
             "schema": {
-              "description": "Any unique string. Canceling a job again changes nothing, so a repeat is safe with or without it",
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day, even once the job is no longer kept",
               "maxLength": 128,
               "type": "string"
             }
@@ -29179,6 +30155,28 @@
       "put": {
         "description": "Sends your security alerts to a notification channel, after opening it once to check its settings, or turns them off. The settings are kept encrypted and never shown again.",
         "operationId": "setMyAlerts",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -29225,6 +30223,28 @@
       "post": {
         "description": "Sends a test alert to your channel and says how it went.",
         "operationId": "testMyAlerts",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "204": {
             "description": "No Content"
@@ -29260,6 +30280,28 @@
       "delete": {
         "description": "Stops every browser you trusted skipping the second sign-in step.",
         "operationId": "forgetMyDevices",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "204": {
             "description": "No Content"
@@ -29346,6 +30388,26 @@
         "description": "Stops one browser skipping the second sign-in step.",
         "operationId": "forgetMyDevice",
         "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
           {
             "description": "The ID, as the list it comes from gives it",
             "in": "path",
@@ -29434,6 +30496,26 @@
         "description": "Stops an outside provider signing you in. The last way you have to sign in can't be removed.",
         "operationId": "unlinkMyIdentity",
         "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
           {
             "description": "The sign-in provider's ID",
             "in": "path",
@@ -29649,6 +30731,26 @@
         "description": "Turns off a second sign-in step an add-on provides.",
         "operationId": "disableMfa",
         "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
           {
             "description": "The ID, as the list it comes from gives it",
             "in": "path",
@@ -29942,6 +31044,26 @@
         "operationId": "removePasskey",
         "parameters": [
           {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
             "description": "The ID, as the list it comes from gives it",
             "in": "path",
             "name": "id",
@@ -29987,6 +31109,26 @@
         "description": "Gives one of your passkeys a new name.",
         "operationId": "renamePasskey",
         "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
           {
             "description": "The passkey's ID",
             "in": "path",
@@ -30179,6 +31321,28 @@
       "post": {
         "description": "Ends every session of yours but the one asking.",
         "operationId": "endMyOtherSessions",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -30222,6 +31386,26 @@
         "description": "Ends one of your sessions, signing that browser out.",
         "operationId": "endMySession",
         "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
           {
             "description": "The ID, as the list it comes from gives it",
             "in": "path",
@@ -30575,6 +31759,26 @@
         "operationId": "revokeMyToken",
         "parameters": [
           {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
             "description": "The ID, as the list it comes from gives it",
             "in": "path",
             "name": "id",
@@ -30619,6 +31823,28 @@
       "delete": {
         "description": "Turns the authenticator app off. Without any second step left, your recovery codes and trusted browsers go too.",
         "operationId": "removeTotp",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "204": {
             "description": "No Content"
@@ -31643,8 +32869,30 @@
     },
     "/api/v1/notifications/preferences/test": {
       "post": {
-        "description": "Sends a test notification to your email address, as your preferences send them, quiet hours aside.",
+        "description": "Sends a test notification to your email address, as your preferences send them, quiet hours aside. With dryRun=true the answer is the notification it would send, and nothing is sent.",
         "operationId": "sendTestNotification",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -32115,8 +33363,30 @@
     },
     "/api/v1/safe-mode": {
       "delete": {
-        "description": "Lets add-ons run again, unless the server was started with the racksail.safe_mode boot option, which keeps it on until the next boot without it.",
+        "description": "Lets add-ons run again, unless the server was started with the racksail.safe_mode boot option, which keeps it on until the next boot without it. With dryRun=true it only checks that you may, and answers with safe mode as it is.",
         "operationId": "leaveSafeMode",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -32195,8 +33465,30 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "Stops every add-on and keeps them out of every change until safe mode is turned off.",
+        "description": "Stops every add-on and keeps them out of every change until safe mode is turned off. With dryRun=true it only checks that you may, and answers with safe mode as it is.",
         "operationId": "enterSafeMode",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -32419,6 +33711,28 @@
       "put": {
         "description": "Keeps the person's preferences for the panel with their user, so they follow them to other browsers: light or dark, contrast, density, text size and motion, the time zone and clock times show in, single-key shortcuts and whether the command bar remembers what was opened. They replace the ones kept before.",
         "operationId": "saveSessionPreferences",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -32560,6 +33874,92 @@
         ],
         "x-racksail-risk": "read",
         "x-racksail-session": true
+      }
+    },
+    "/api/v1/themes/packages": {
+      "post": {
+        "description": "Checks a theme package, a zip archive of a theme.yaml and the files it refers to, as the panel checks every theme: its schema, contrast in both palettes, fonts, images and templates. It keeps the files and answers with the theme and the hashes of its files, which are what the core.theme resource of the server, or of a reseller with owner, takes. With dryRun=true it only checks the package.",
+        "operationId": "uploadThemePackage",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Whose theme the package is for: server, the default, or reseller:\u003cid\u003e",
+            "explode": false,
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "description": "Whose theme the package is for: server, the default, or reseller:\u003cid\u003e",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/zip": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThemeUpload"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Upload a theme package",
+        "tags": [
+          "Themes"
+        ],
+        "x-racksail-permission": "core.theme.update",
+        "x-racksail-risk": "low"
       }
     },
     "/api/v1/version": {

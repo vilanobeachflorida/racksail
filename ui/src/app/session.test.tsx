@@ -197,13 +197,6 @@ describe("preferences kept with the account", () => {
     });
     return { api, saved };
   }
-  const display = {
-    mode: "dark",
-    contrast: "system",
-    density: "theme",
-    textSize: "default",
-    motion: "system",
-  };
 
   it("bring the general ones to this browser, and keep changes to them", async () => {
     window.localStorage.setItem(
@@ -233,13 +226,13 @@ describe("preferences kept with the account", () => {
       letterShortcuts: false,
     });
 
-    // A change keeps every preference, the appearance's included, as the
-    // account keeps them as one.
+    // A change keeps every preference the account keeps, the appearance's
+    // included, as it keeps them as one, with what the change changed.
     await userEvent.click(letters);
     await waitFor(() =>
       expect(saved).toEqual([
         {
-          ...display,
+          mode: "dark",
           timeZone: "Europe/Lisbon",
           hourCycle: "h23",
           letterShortcuts: true,
@@ -255,14 +248,43 @@ describe("preferences kept with the account", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Appearance" }));
     await userEvent.click(await screen.findByRole("menuitemradio", { name: "Light" }));
     await waitFor(() =>
-      expect(saved).toEqual([
-        { ...display, mode: "light", letterShortcuts: false, rememberRecent: true },
-      ]),
+      expect(saved).toEqual([{ mode: "light", letterShortcuts: false, rememberRecent: true }]),
     );
     // Following the browser's time zone and the language's clock is the
     // same as not keeping them.
     expect(saved[0]).not.toHaveProperty("timeZone");
     expect(saved[0]).not.toHaveProperty("hourCycle");
+  });
+
+  it("don't put back what another browser changed since this one started", async () => {
+    // Another browser turns dark mode off after this one read the session.
+    let kept: PanelSession["preferences"] = { mode: "dark", timeZone: "Europe/Lisbon" };
+    const saved: unknown[] = [];
+    const api = panel({
+      session: () => {
+        const answer = json({ ...session, preferences: kept });
+        kept = { mode: "light", timeZone: "Europe/Lisbon" };
+        return answer;
+      },
+      preferences: (r) => {
+        void r.json().then((body) => saved.push(body));
+        return new Response(null, { status: 204 });
+      },
+    });
+    renderApp(api, "/settings/general");
+    await userEvent.click(await screen.findByRole("radio", { name: "24-hour (15:45)" }));
+    await waitFor(() =>
+      expect(saved).toEqual([{ mode: "light", timeZone: "Europe/Lisbon", hourCycle: "h23" }]),
+    );
+  });
+
+  it("keep a time zone this browser doesn't know as the account has it", async () => {
+    const { api, saved } = keeping({ timeZone: "Mars/Olympus", letterShortcuts: false });
+    renderApp(api, "/settings/general");
+    await userEvent.click(await screen.findByRole("switch", { name: "Use single-key shortcuts" }));
+    await waitFor(() =>
+      expect(saved).toEqual([{ timeZone: "Mars/Olympus", letterShortcuts: true }]),
+    );
   });
 
   it("leave this browser's general ones alone while the account has none", async () => {

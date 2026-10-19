@@ -141,6 +141,9 @@ func (s *Service) SetPreferences(ctx context.Context, actor *auth.Actor, prefs j
 	if _, err := s.User(ctx, actor.Person()); err != nil {
 		return err
 	}
+	if dryRun(ctx) {
+		return nil
+	}
 	return s.opts.Store.SetPreferences(ctx, actor.Person(), prefs)
 }
 
@@ -311,6 +314,9 @@ func (s *Service) RemoveTOTP(ctx context.Context, actor *auth.Actor) error {
 	}
 	if !u.TOTP {
 		return notFound("The authenticator app")
+	}
+	if dryRun(ctx) {
+		return nil
 	}
 	if err := s.opts.Store.SetTOTP(ctx, u.ID, false, 0); err != nil {
 		return err

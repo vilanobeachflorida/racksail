@@ -261,6 +261,8 @@ describe("the changes screens", () => {
             type: "about:blank",
             status: 409,
             code: "changeset.preview_has_secrets",
+            detail:
+              "Update webhook carried secret values, which previews don't keep. Send the change again to apply it.",
             params: { title: "Update webhook" },
           },
           409,

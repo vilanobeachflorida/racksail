@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -52,16 +53,32 @@ func (p *Problem) ContentType(ct string) string {
 	return ct
 }
 
+// StatusClientClosed is the status of a request whose client went away
+// before it was answered, as access logs know it; nobody receives the
+// answer.
+const StatusClientClosed = 499
+
 // FromError converts any error into a problem. Errors without a code become
-// core.internal; their text is logged, never returned.
-func FromError(err error) *Problem {
+// core.internal; their text is logged, never returned. A request whose
+// client went away, which ends its handler's context, is a client's cancel,
+// not the server's failure.
+func FromError(err error) *Problem { return FromErrorContext(context.Background(), err) }
+
+// FromErrorContext is FromError for a request's context, which the log
+// line of an internal error is written with, so it carries what the
+// context says, such as the request's ID.
+func FromErrorContext(ctx context.Context, err error) *Problem {
 	var p *Problem
 	if errors.As(err, &p) {
 		return p
 	}
+	if clientGone(err) {
+		slog.DebugContext(ctx, "the client went away before the request was answered", "error", err)
+		return &Problem{Title: "Client Closed Request", Status: StatusClientClosed, Code: i18n.ErrCanceled.Code, Detail: i18n.ErrCanceled.Message}
+	}
 	e := i18n.From(err)
 	if e.Code == i18n.ErrInternal.Code && err != nil {
-		slog.Error("request failed", "error", err)
+		slog.ErrorContext(ctx, "request failed", "error", err)
 	}
 	prob := &Problem{
 		Title:  http.StatusText(e.Status),
@@ -96,18 +113,28 @@ var statusCodes = map[int]*i18n.Def{
 // found wrong with a request's fields becomes field errors of the catalog,
 // worded as the panel's own (i18n.SchemaField), never the validator's.
 func NewError(status int, msg string, errs ...error) huma.StatusError {
+	return newError(context.Background(), status, msg, errs...)
+}
+
+// clientGone reports whether an error without a code only says that the
+// request's context ended because its client went away.
+func clientGone(err error) bool {
+	return errors.Is(err, context.Canceled) && i18n.CodeOf(err) == ""
+}
+
+func newError(ctx context.Context, status int, msg string, errs ...error) huma.StatusError {
 	for _, err := range errs {
 		var e *i18n.Error
 		var d *i18n.Def
-		if errors.As(err, &e) || errors.As(err, &d) {
-			return FromError(err)
+		if errors.As(err, &e) || errors.As(err, &d) || clientGone(err) {
+			return FromErrorContext(ctx, err)
 		}
 	}
 	def, ok := statusCodes[status]
 	if status >= 500 || !ok {
 		for _, err := range errs {
 			if err != nil {
-				slog.Error("request failed", "status", status, "error", err)
+				slog.ErrorContext(ctx, "request failed", "status", status, "error", err)
 			}
 		}
 		if status == 0 {
@@ -205,8 +232,11 @@ func init() {
 	// Huma reports its own errors through these hooks; route them through
 	// NewError so every error response has the same shape and a code.
 	huma.NewError = NewError
-	huma.NewErrorWithContext = func(_ huma.Context, status int, msg string, errs ...error) huma.StatusError {
-		return NewError(status, msg, errs...)
+	huma.NewErrorWithContext = func(ctx huma.Context, status int, msg string, errs ...error) huma.StatusError {
+		if ctx == nil {
+			return NewError(status, msg, errs...)
+		}
+		return newError(ctx.Context(), status, msg, errs...)
 	}
 }
 

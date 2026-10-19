@@ -23,12 +23,18 @@ import { TooltipProvider } from "@/design/components/ui/overlay";
 import { toast } from "@/design/components/ui/toaster";
 import type { ThemeFileURL } from "@/design/theme/files";
 import type { ThemeLayers } from "@/design/theme/layers";
-import { loadPreferences, type Preferences } from "@/design/theme/prefs";
+import type { Preferences } from "@/design/theme/prefs";
 import { ThemeProvider, useTheme } from "@/design/theme/provider";
 import { type ApiClient, ApiError } from "@/lib/api/client";
 import { ApiProvider } from "@/lib/api/context";
 import { getSession, savePreferences } from "@/lib/api/operations";
-import { type PanelSession, permits, sessionModuleStates, themeFileURL } from "@/lib/api/session";
+import {
+  type PanelSession,
+  permits,
+  type SessionPreferences,
+  sessionModuleStates,
+  themeFileURL,
+} from "@/lib/api/session";
 import { errorMessage } from "@/lib/errors";
 import {
   applyLocale,
@@ -254,6 +260,32 @@ interface CurrentPreferences {
   general: GeneralPreferences | null;
 }
 
+/**
+ * What a change of preferences changed, as the account keeps them: the
+ * values it sets, and those it clears, which then follow the browser or
+ * the defaults.
+ */
+export function changedPreferences(
+  before: SessionPreferences,
+  after: SessionPreferences,
+): { set: SessionPreferences; unset: (keyof SessionPreferences)[] } {
+  const set: Record<string, unknown> = {};
+  const unset: (keyof SessionPreferences)[] = [];
+  const was = before as Record<string, unknown>;
+  const is = after as Record<string, unknown>;
+  for (const key of new Set([...Object.keys(was), ...Object.keys(is)])) {
+    if (is[key] === was[key]) {
+      continue;
+    }
+    if (is[key] === undefined) {
+      unset.push(key as keyof SessionPreferences);
+    } else {
+      set[key] = is[key];
+    }
+  }
+  return { set: set as SessionPreferences, unset };
+}
+
 /** Notes the preferences in effect, so a change of one kind is kept along with the other. */
 function NotePreferences({ into }: { into: RefObject<CurrentPreferences> }) {
   const { preferences: display } = useTheme();
@@ -293,21 +325,37 @@ function SessionTheme({
     [serverFiles, resellerFiles],
   );
   const signedIn = session !== null;
-  // The account keeps both kinds of preferences as one document, so a
-  // change of one sends the other as it is now.
+  // The account keeps both kinds of preferences as one document, which
+  // other browsers change too. A change sends what the account keeps now,
+  // read again, with only what this change changed: neither what another
+  // browser chose since nor a value this browser can't show, such as a time
+  // zone it doesn't know, goes back. Saves wait for each other, so each
+  // starts from what the one before kept.
   const now = useRef<CurrentPreferences>({ display: null, general: null });
+  const saving = useRef<Promise<void>>(Promise.resolve());
   const keep = useCallback(
     (change: Partial<CurrentPreferences>) => {
       if (!signedIn) {
         return;
       }
-      const display = change.display ?? now.current.display ?? loadPreferences();
-      const general = change.general ?? now.current.general ?? loadGeneral();
-      savePreferences(api, { ...display, ...generalForAccount(general) }).catch(
-        (error: unknown) => {
+      const was = now.current;
+      const { set, unset } = change.display
+        ? changedPreferences(was.display ?? {}, change.display)
+        : changedPreferences(
+            was.general ? generalForAccount(was.general) : {},
+            generalForAccount(change.general ?? loadGeneral()),
+          );
+      saving.current = saving.current
+        .then(async () => {
+          const kept: SessionPreferences = { ...(await getSession(api)).preferences, ...set };
+          for (const key of unset) {
+            delete kept[key];
+          }
+          await savePreferences(api, kept);
+        })
+        .catch((error: unknown) => {
           toast.error(<PreferencesNotKept error={error} />);
-        },
-      );
+        });
     },
     [api, signedIn],
   );

@@ -144,13 +144,13 @@ func TestUsers(t *testing.T) {
 	if su, _ := u.LookupUser(ctx, "racksail-addon"); su.UID < 100 || su.UID > 999 {
 		t.Errorf("system uid = %d", su.UID)
 	}
-	if err := u.DeleteUser(ctx, "blog", false); err != nil {
+	if err := u.DeleteUser(ctx, "blog"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := u.LookupGroup(ctx, "blog"); !errors.Is(err, system.ErrNotFound) {
 		t.Errorf("private group should go with the user: %v", err)
 	}
-	if err := u.DeleteUser(ctx, "root", false); err == nil {
+	if err := u.DeleteUser(ctx, "root"); err == nil {
 		t.Error("deleting root should fail")
 	}
 }

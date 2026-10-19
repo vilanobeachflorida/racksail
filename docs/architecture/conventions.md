@@ -67,7 +67,7 @@ test/                    end-to-end harness and fixtures
 
 - Resource paths are plural nouns: `/api/v1/web/sites`, `/api/v1/dns/zones/{id}/records`.
 - Actions are `POST /api/v1/<module>/<kind>/{id}/actions/<action>`.
-- Every mutating call accepts `?dryRun=true`, which returns the change set without applying it, and an `Idempotency-Key` header.
+- Every mutating call accepts `?dryRun=true`, which returns the change set without applying it, and an `Idempotency-Key` header. A call that changes something outside the change pipeline, such as revoking a token, takes both too: its dry run checks the request without changing anything, and a repeat with the same key answers as the first request did, for a day. The exceptions are the steps of signing in and of confirming it's you, the steps of setting up a way to sign in and changing your own password, which a retry can't repeat; calls whose answer shows a secret once, such as a new API token, recovery codes or a sign-in link, which a retry mustn't show again; and calls that change nothing, such as trying a rule.
 - Lists are cursor-paginated (`?cursor=`, `?limit=`) and filterable.
 - Every operation has a summary and a description written for a person, because the same text documents the API, labels CLI help and describes assistant tools.
 - Long work returns `202 Accepted` with a job id. Jobs stream progress over SSE.
@@ -76,7 +76,7 @@ test/                    end-to-end harness and fixtures
 
 - TypeScript strict. No `any` in new code.
 - Components take colors, spacing, radii and type only from theme tokens. Biome and a custom lint rule reject hard-coded colors.
-- Every user-visible string goes through react-intl. Messages live in `ui/src/modules/<id>/messages/en.json` or `ui/src/app/messages/en.json`, those of the panel's own screens, which load with them, in `ui/src/app/screens/messages/en.json`, those of the attention inbox, which the home screen loads first, in `ui/src/app/screens/inbox/messages/en.json`, and the words of the core's kinds, which the screens and the home screen share, in `ui/src/app/screens/kinds/messages/en.json`.
+- Every user-visible string goes through react-intl. Messages live in `ui/src/modules/<id>/messages/en.json` or `ui/src/app/messages/en.json`, those of the panel's own screens, which load with them, in `ui/src/app/screens/messages/en.json`, those of the attention inbox, which the home screen loads first, in `ui/src/app/screens/inbox/messages/en.json`, the words of the core's kinds, which the screens and the home screen share, in `ui/src/app/screens/kinds/messages/en.json`, and the messages of the panel's error codes in `ui/src/app/messages/errors/en.json`, but for the core's own, `core.*`, which the shell keeps.
 - Use CSS logical properties (`margin-inline-start`, not `margin-left`) so right-to-left works.
 - Keyboard first: every action is reachable by keyboard and from the command bar. Visible focus rings everywhere.
 - WCAG 2.2 AA. axe runs in CI.

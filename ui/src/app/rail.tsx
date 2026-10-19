@@ -67,7 +67,7 @@ export function NavLinks({ wide, onNavigate }: { wide?: boolean; onNavigate?: ()
   const addonNav = useAddonEntries("ui.nav");
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-1">
-      <ul className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
+      <ul className="relative flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
         <li>
           <RailLink
             to="/"

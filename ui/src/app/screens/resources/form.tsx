@@ -30,6 +30,7 @@ import {
   SelectValue,
 } from "@/design/components/ui/select";
 import { Skeleton } from "@/design/components/ui/skeleton";
+import { designMessages } from "@/design/messages";
 import { ApiError, type Problem } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
@@ -202,7 +203,7 @@ function OwnerField({
         description={help}
         error={error}
         required
-        requiredLabel={intl.formatMessage(m.required)}
+        requiredLabel={intl.formatMessage(designMessages.formRequiredMark)}
       >
         {(control) => (
           <Select value={value} onValueChange={onChange}>
@@ -227,7 +228,7 @@ function OwnerField({
       description={help}
       error={error}
       required
-      requiredLabel={intl.formatMessage(m.required)}
+      requiredLabel={intl.formatMessage(designMessages.formRequiredMark)}
     >
       <Input
         value={value}

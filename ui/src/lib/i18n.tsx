@@ -10,12 +10,18 @@ type Loader = () => Promise<Messages>;
 export const defaultLocale = "en";
 
 // English app messages ship with the shell, so it can always explain a
-// problem. Everything else is split per locale and per module, so the panel
-// only downloads messages it can show.
+// problem: those of the core's own errors, which include what the shell
+// makes of answers that aren't the panel's, are among them, and the
+// panel's answers explain the rest in English themselves. Everything else
+// is split per locale and per module, so the panel only downloads messages
+// it can show; the other errors' messages load with every other language.
 const appCatalogs = import.meta.glob<Messages>(
   ["../app/messages/*.json", "!../app/messages/en.json"],
   { import: "default" },
 );
+const errorCatalogs = import.meta.glob<Messages>("../app/messages/errors/*.json", {
+  import: "default",
+});
 const moduleCatalogs = import.meta.glob<Messages>("../modules/*/messages/*.json", {
   import: "default",
 });
@@ -130,20 +136,24 @@ export async function loadMessages(
   moduleIds: readonly string[],
 ): Promise<Messages> {
   if (isPseudoLocale(locale)) {
-    const [{ pseudoMessages }, english] = await Promise.all([
+    const [{ pseudoMessages }, english, errors] = await Promise.all([
       import("./pseudo"),
       loadMessages(defaultLocale, moduleIds),
+      load(errorCatalogs, `../app/messages/errors/${defaultLocale}.json`),
     ]);
-    return pseudoMessages(english, locale);
+    return pseudoMessages({ ...english, ...errors }, locale);
   }
   const layers = locale === defaultLocale ? [defaultLocale] : [defaultLocale, locale];
   const loads: Promise<Messages>[] = [];
   for (const layer of layers) {
-    loads.push(
-      layer === defaultLocale
-        ? Promise.resolve(shellMessages)
-        : load(appCatalogs, `../app/messages/${layer}.json`),
-    );
+    if (layer === defaultLocale) {
+      loads.push(Promise.resolve(shellMessages));
+    } else {
+      loads.push(
+        load(appCatalogs, `../app/messages/${layer}.json`),
+        load(errorCatalogs, `../app/messages/errors/${layer}.json`),
+      );
+    }
     for (const id of moduleIds) {
       loads.push(load(moduleCatalogs, `../modules/${id}/messages/${layer}.json`));
     }

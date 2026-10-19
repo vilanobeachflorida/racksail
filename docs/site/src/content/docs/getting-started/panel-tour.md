@@ -41,7 +41,7 @@ Below are the panel's status, quick actions, which include starting a new resour
 
 Everything Racksail manages is a resource of some kind: a site, a mailbox, a DNS zone, a webhook. Each kind has screens, which a module may replace with its own:
 
-- **The list** shows every resource you can see, with the columns that matter for the kind and its state. Search it, filter it, sort it and save the result as a view. Choose several rows to delete them, or to run one of the kind's actions on all of them at once, with the same input for each when the action asks for some.
+- **The list** shows every resource you can see, with the columns that matter for the kind and its state. Search it, filter it, sort it and save the result as a view, which the browser you saved it in keeps. Choose several rows to delete them, or to run one of the kind's actions on all of them at once, with the same input for each when the action asks for some.
 - **The detail screen** shows the resource's settings and details, its state with the reason for it and the conditions behind it, the **history** of its settings, each version with what it changed and who changed it, and its **events**. Its actions are in the **Actions** menu.
 - **The form** creates a resource or changes it, with help under each field, the fields few people need under **Advanced**, and your own labels. A field that refers to another resource lists the ones you can choose. Secret values, such as a webhook's signing secret, are never shown again; leave them empty when editing to keep them. If someone else changes the resource while you have its form open, the form says what they changed, and the panel won't apply your changes over theirs: choose **Load the latest settings** and make yours again.
 
@@ -65,6 +65,6 @@ Applied changes run as jobs, and a notification follows each one: how far it got
 
 **Settings → General** holds your language, the time zone and clock times show in, whether single-key shortcuts such as <kbd>G</kbd> then <kbd>H</kbd> are on (turn them off if they get in the way of speech input or a screen reader), and whether the command bar remembers what you opened. **Settings → Appearance** holds light, dark or the system's choice, high contrast, density, text size and reduced motion, and shows the themes in effect: Racksail's, the server's and your reseller's when there are any, with your choices on top.
 
-Once you're signed in, these settings are kept with your account as well as in the browser, so they follow you to every browser you sign in on. What the command bar remembers you opened stays in each browser. The panel shows your profile's language, unless you choose another one for a browser in **Settings → General**; saving your profile makes that browser follow the profile again.
+Once you're signed in, these settings are kept with your account as well as in the browser, so they follow you to every browser you sign in on. What the command bar remembers you opened, and the views you save of lists, stay in each browser. The panel shows your profile's language, unless you choose another one for a browser in **Settings → General**; saving your profile makes that browser follow the profile again.
 
 Your profile holds your password, passkeys and two-factor sign-in, your sessions and API tokens, your SSH keys, and which notifications you get and where.

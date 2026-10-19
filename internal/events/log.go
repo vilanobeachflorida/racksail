@@ -191,7 +191,8 @@ func RequestID(ctx context.Context) string {
 // Record implements AuditLog. A record without a request ID gets the one
 // ctx carries. A refusal that repeats one recorded within the window of
 // Options.Denials only counts on that record, and so do an actor's
-// refusals beyond the cap, together, so no caller floods the log.
+// refusals beyond the cap, together, so no caller floods the log; failed
+// attempts are bounded the same way, on their own.
 func (l *Log) Record(ctx context.Context, r AuditRecord) error {
 	if r.ID == "" {
 		r.ID = store.NewID(AuditPrefix)
@@ -207,7 +208,7 @@ func (l *Log) Record(ctx context.Context, r AuditRecord) error {
 		r.Scope = store.ServerScope()
 	}
 	var err error
-	if r.Outcome == OutcomeDenied {
+	if bounded(r.Outcome) {
 		err = l.recordDenial(context.WithoutCancel(ctx), &r)
 	} else {
 		err = l.storage.appendAudit(context.WithoutCancel(ctx), &r)

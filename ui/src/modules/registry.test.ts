@@ -1,8 +1,8 @@
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { trackedFiles } from "../../scripts/tracked.mjs";
 import { isModuleId, loadModules, moduleIds, moduleRegistry } from "./registry";
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -25,12 +25,7 @@ function moduleDirectories(files: readonly string[]): string[] {
 
 /** The files git tracks under modules/, so directories it doesn't track don't count either. */
 function trackedModuleFiles(): string[] {
-  return execFileSync("git", ["ls-files", "-z", "--cached", "--", "modules"], {
-    cwd: repo,
-    encoding: "utf8",
-  })
-    .split("\0")
-    .filter((file) => file !== "");
+  return trackedFiles(join(repo, "modules")).map((file) => `modules/${file}`);
 }
 
 function catalog(id: string): Record<string, string> {

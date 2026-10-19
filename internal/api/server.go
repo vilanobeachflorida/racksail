@@ -31,6 +31,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
 )
 
@@ -118,6 +119,12 @@ type Options struct {
 	// Metrics returns the panel's metrics for GET /api/v1/metrics, besides
 	// those of the API itself; nil means those alone.
 	Metrics func(ctx context.Context) ([]Metric, error)
+	// Answers keeps the answers of keyed requests that don't go through the
+	// change pipeline; in memory when nil.
+	Answers Answers
+	// Themes keeps the files of the themes' packages; without it, packages
+	// can't be uploaded and themes' files aren't served.
+	Themes *themes.Service
 	// UI serves everything outside /api.
 	UI  http.Handler
 	Log *slog.Logger
@@ -157,6 +164,11 @@ type Server struct {
 	close    context.CancelFunc
 	streams  atomic.Int64
 	requests atomic.Int64
+	// rawRoutes are the patterns extensions serve outside the OpenAPI
+	// document, each with its extension's name, and routes what the router
+	// serves while kinds' operations are generated, to check them against.
+	rawRoutes [][2]string
+	routes    *routeProbe
 }
 
 // Close ends the live streams and the waits for actions to finish, at once
@@ -173,6 +185,9 @@ func New(opts Options) *Server {
 	}
 	if opts.Now == nil {
 		opts.Now = time.Now
+	}
+	if opts.Answers == nil {
+		opts.Answers = NewMemoryAnswers()
 	}
 	if opts.Services == nil {
 		opts.Services = &modules.Services{}
@@ -227,6 +242,7 @@ func New(opts Options) *Server {
 	s.registerSearch()
 	s.registerInbox()
 	s.registerMetrics()
+	s.registerThemes()
 	if opts.Modules != nil {
 		for _, m := range opts.Modules.All() {
 			if p, ok := m.(modules.APIProvider); ok {
@@ -423,10 +439,18 @@ type statusRecorder struct {
 	http.ResponseWriter
 	status int
 	bytes  int
+	// started says the status line went out; a status set after it, as
+	// Huma sets 499 when the client goes away while the body is written,
+	// is only kept for the access log.
+	started bool
 }
 
 func (r *statusRecorder) WriteHeader(code int) {
 	r.status = code
+	if r.started {
+		return
+	}
+	r.started = true
 	r.ResponseWriter.WriteHeader(code)
 }
 
@@ -434,6 +458,7 @@ func (r *statusRecorder) Write(b []byte) (int, error) {
 	if r.status == 0 {
 		r.status = http.StatusOK
 	}
+	r.started = true
 	n, err := r.ResponseWriter.Write(b)
 	r.bytes += n
 	return n, err

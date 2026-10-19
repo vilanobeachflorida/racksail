@@ -3,13 +3,13 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { QueryClient } from "@tanstack/react-query";
 import { type AnyRoute, createMemoryHistory } from "@tanstack/react-router";
-import { renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import { shellMessages } from "@/lib/i18n";
 import { axeViolations } from "@/test/axe";
-import { fakeApi, json, Providers, renderShell } from "@/test/render";
+import { fakeApi, fakeLive, json, Providers, renderShell } from "@/test/render";
 import { webhook, webhookKind } from "@/test/resources";
 import { addonIcon, addonIcons } from "./addon-icons";
 import type { AddonEntry } from "./addons";
@@ -174,6 +174,38 @@ describe("what add-ons add to the panel", () => {
     const nav = screen.getByRole("navigation", { name: "Main" });
     expect(within(nav).queryByRole("link", { name: "Site guard" })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { level: 2, name: "Add-ons" })).not.toBeInTheDocument();
+  });
+
+  it("keeps them as the panel streams them, whoever changed the add-ons", async () => {
+    const { live, sources } = fakeLive();
+    renderShell({ modules: [], messages: shellMessages, path: "/", api: panel().api, live });
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    expect(await within(nav).findByRole("link", { name: "Site guard" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Blocked today" })).toBeInTheDocument();
+    const stream = sources.find((s) => s.url === "/api/v1/addons/entries/stream");
+    expect(stream).toBeDefined();
+    act(() => stream?.open());
+    // Turned off elsewhere, the add-on leaves the rail and the home screen.
+    act(() => stream?.emit("entries", { entries: entries.filter((e) => e.point === "ui.tab") }));
+    await waitFor(() =>
+      expect(within(nav).queryByRole("link", { name: "Site guard" })).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByRole("region", { name: "Blocked today" })).not.toBeInTheDocument();
+    // Another one, installed elsewhere, shows up.
+    act(() =>
+      stream?.emit("entries", {
+        entries: [
+          {
+            ...entry("ui.nav", { type: "nav", label: "Backups+", path: "/status" }),
+            addon: "backups",
+          },
+        ],
+      }),
+    );
+    expect(await within(nav).findByRole("link", { name: "Backups+" })).toHaveAttribute(
+      "href",
+      "/addons/backups/status",
+    );
   });
 });
 

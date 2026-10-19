@@ -876,6 +876,18 @@ describe("resources that belong to accounts", () => {
     });
   });
 
+  it("mark the owner as required the way they mark every required field", async () => {
+    const { api } = accountsPanel();
+    render("/web/sites/new", api);
+    await screen.findByRole("combobox", { name: /Account/ });
+    await screen.findByRole("textbox", { name: /Domain/ });
+    const marks = [...document.querySelectorAll("label span")]
+      .map((s) => s.textContent?.trim())
+      .filter((text) => text && /^required$/i.test(text));
+    expect(marks.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(marks)).toEqual(new Set(["required"]));
+  });
+
   it("say what's wrong with the owner the panel was given", async () => {
     const user = userEvent.setup();
     const { api } = accountsPanel({

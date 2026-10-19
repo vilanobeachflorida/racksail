@@ -10,6 +10,7 @@ import { type Preferences, preferenceOptions } from "@/design/theme/prefs";
 import { useTheme } from "@/design/theme/provider";
 import { useSession } from "../identity/session";
 import { messages } from "../messages";
+import { PanelThemes } from "./panel-themes";
 import { ThemeLayers } from "./theme-layers";
 
 type Option<K extends keyof Preferences> = {
@@ -146,6 +147,7 @@ export default function AppearanceSettings() {
         }))}
       />
       <ThemeLayers />
+      <PanelThemes />
       <Card>
         <CardHeader>
           <CardTitle>{t(messages.themeEditorTitle)}</CardTitle>

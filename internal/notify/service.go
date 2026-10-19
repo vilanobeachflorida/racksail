@@ -699,6 +699,20 @@ type Recipient struct {
 // delivery. Quiet hours apply to channels and people; urgent messages go
 // out at once.
 func (s *Service) Send(ctx context.Context, to Recipient, msg Message) (*Notification, error) {
+	dl, err := s.Prepare(ctx, to, msg)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.db.insert(ctx, dl); err != nil {
+		return nil, err
+	}
+	s.signal()
+	return dl, nil
+}
+
+// Prepare returns the delivery Send would queue, checked as Send checks
+// it, without queuing anything.
+func (s *Service) Prepare(ctx context.Context, to Recipient, msg Message) (*Notification, error) {
 	if msg.Severity == "" {
 		msg.Severity = events.SeverityInfo
 	}
@@ -738,12 +752,7 @@ func (s *Service) Send(ctx context.Context, to Recipient, msg Message) (*Notific
 	if msg.Event != nil {
 		e = *msg.Event
 	}
-	dl := s.newDelivery(d, msg, e, quiet)
-	if err := s.db.insert(ctx, dl); err != nil {
-		return nil, err
-	}
-	s.signal()
-	return dl, nil
+	return s.newDelivery(d, msg, e, quiet), nil
 }
 
 // Test sends a channel a test message at once and returns how it went.

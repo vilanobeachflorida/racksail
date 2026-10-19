@@ -131,8 +131,14 @@ func TestInbox(t *testing.T) {
 	if resp := s.call("owner", "DELETE", "/api/v1/inbox/"+siteItem+"/dismiss", nil, &first, "Idempotency-Key", "restore-1"); resp.StatusCode != http.StatusOK || !first.Restored {
 		t.Errorf("restore = %d %s", resp.StatusCode, bodyOf(resp))
 	}
-	// Bringing it back again finds nothing to take back, and changes nothing.
-	if resp := s.call("owner", "DELETE", "/api/v1/inbox/"+siteItem+"/dismiss", nil, &again, "Idempotency-Key", "restore-1"); resp.StatusCode != http.StatusOK || again.Restored {
+	// A repeat with the key answers as the first request did; bringing it
+	// back again without one finds nothing to take back, and changes
+	// nothing.
+	if resp := s.call("owner", "DELETE", "/api/v1/inbox/"+siteItem+"/dismiss", nil, &again, "Idempotency-Key", "restore-1"); resp.StatusCode != http.StatusOK || !again.Restored {
+		t.Errorf("a repeat with the first request's key = %d %s", resp.StatusCode, bodyOf(resp))
+	}
+	again = restored{}
+	if resp := s.call("owner", "DELETE", "/api/v1/inbox/"+siteItem+"/dismiss", nil, &again); resp.StatusCode != http.StatusOK || again.Restored {
 		t.Errorf("restoring again = %d %s", resp.StatusCode, bodyOf(resp))
 	}
 	if got := s.inboxOf("owner", ""); len(got.Items) != 2 || got.Dismissed != 0 {
@@ -160,6 +166,9 @@ func TestInbox(t *testing.T) {
 	if got := s.inboxOf("owner", ""); !slices.Equal(itemIDs(got.Items), []string{siteItem}) {
 		t.Errorf("after snoozing = %v", itemIDs(got.Items))
 	}
+	if resp := s.call("owner", "POST", "/api/v1/inbox/"+siteItem+"/dismiss", nil, nil, "Idempotency-Key", "dismiss-2"); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("dismissing the site's item = %d %s", resp.StatusCode, bodyOf(resp))
+	}
 
 	// Running the work again clears both.
 	var retried struct {
@@ -175,6 +184,14 @@ func TestInbox(t *testing.T) {
 	}
 	if got := s.inboxOf("admin", ""); !slices.Equal(itemIDs(got.Items), []string{"updates:packages"}) {
 		t.Errorf("after the retry = %v", itemIDs(got.Items))
+	}
+	// The item is gone, but a repeat of its dismissal with the first
+	// request's key still answers as that did, without looking for it.
+	if resp := s.call("owner", "POST", "/api/v1/inbox/"+siteItem+"/dismiss", nil, nil, "Idempotency-Key", "dismiss-2"); resp.StatusCode != http.StatusNoContent {
+		t.Errorf("a repeat of the dismissal once the item is gone = %d %s", resp.StatusCode, bodyOf(resp))
+	}
+	if resp := s.call("owner", "POST", "/api/v1/inbox/"+siteItem+"/dismiss", nil, nil); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("dismissing the item that is gone = %d %s", resp.StatusCode, bodyOf(resp))
 	}
 }
 

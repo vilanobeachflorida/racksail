@@ -68,6 +68,28 @@ describe("messages", () => {
     expect(shellMessages["error.core.not_found"]).toBe("{what} doesn't exist or was deleted.");
   });
 
+  it("leave out of the shell the errors the panel's answers explain in English", async () => {
+    const catalogs = import.meta.glob<Record<string, string>>("../app/messages/errors/en.json", {
+      eager: true,
+      import: "default",
+    });
+    const errors = catalogs["../app/messages/errors/en.json"] ?? {};
+    expect(errors["error.auth.bad_code"]).toBe("That code isn't right, or it was used already.");
+    expect(
+      Object.keys(shellMessages).filter(
+        (id) => id.startsWith("error.") && !id.startsWith("error.core."),
+      ),
+    ).toEqual([]);
+    expect(
+      Object.keys(errors).filter((id) => !id.startsWith("error.") || id.startsWith("error.core.")),
+    ).toEqual([]);
+    // A pseudo-locale makes their messages from English, as it does the rest.
+    const pseudo = await loadMessages("en-XA", []);
+    expect(pseudo["error.auth.bad_code"]).toBe(
+      pseudoMessage("That code isn't right, or it was used already.", "en-XA"),
+    );
+  });
+
   it("load the screens' own catalogs apart from the shell's, sharing no ids", async () => {
     const screens = await loadScreenMessages("en");
     const inbox = await loadScreenMessages("en", "inbox");
@@ -79,7 +101,11 @@ describe("messages", () => {
     expect(screens["core.kinds.webhook.title"]).toBe("Webhook");
     expect(kinds["app.resource.create"]).toBeUndefined();
     const files = import.meta.glob<Record<string, string>>(
-      ["../app/screens/messages/en.json", "../app/screens/kinds/messages/en.json"],
+      [
+        "../app/messages/errors/en.json",
+        "../app/screens/messages/en.json",
+        "../app/screens/kinds/messages/en.json",
+      ],
       { eager: true, import: "default" },
     );
     const ids = [shellMessages, inbox, ...Object.values(files)].flatMap((catalog) =>
@@ -95,6 +121,7 @@ describe("messages", () => {
     const catalogs = import.meta.glob<Record<string, string>>(
       [
         "../app/messages/*.json",
+        "../app/messages/errors/*.json",
         "../app/screens/messages/*.json",
         "../app/screens/inbox/messages/*.json",
         "../app/screens/kinds/messages/*.json",
@@ -113,6 +140,7 @@ describe("messages", () => {
       }
     }
     expect(Object.keys(catalogs)).toContain("../app/messages/en.json");
+    expect(Object.keys(catalogs)).toContain("../app/messages/errors/en.json");
     expect(Object.keys(catalogs)).toContain("../app/screens/messages/en.json");
     expect(broken).toEqual([]);
   });

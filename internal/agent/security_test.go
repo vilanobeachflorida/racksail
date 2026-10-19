@@ -122,6 +122,44 @@ func TestPlatformUsersAreNotPanelManageable(t *testing.T) {
 	}
 }
 
+// Only the installer and the self-update code, in the agent's own process,
+// make the platform's users: a panel on the agent's socket can't, even
+// where they're missing.
+func TestOnlyTheAgentsProcessMakesThePlatformsUsers(t *testing.T) {
+	ctx := context.Background()
+	m := sim.New(sim.Options{Hostname: "platform-users"})
+	b := m.Backend()
+	// A server whose edge user went missing.
+	if err := b.Users.DeleteUser(ctx, "racksail-edge"); err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(b, "test", nil)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	socket := NewHTTPClient(ts.URL, ts.Client())
+	edgeUser := EnsureUserInput{Name: "racksail-edge", System: true, Home: "/nonexistent", Comment: "Racksail edge", Locked: true}
+	for _, check := range []bool{true, false} {
+		if _, err := EnsureUser.Call(ctx, socket, edgeUser, CallOptions{Check: check}); !errors.Is(err, ErrNotAllowed) {
+			t.Errorf("racksail-edge on the socket (check %v): %v", check, err)
+		}
+	}
+	if _, err := b.Users.LookupUser(ctx, "racksail-edge"); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the socket made racksail-edge: %v", err)
+	}
+	// Racksail's other service users are still the panel's to make.
+	if _, err := EnsureUser.Call(ctx, socket, EnsureUserInput{Name: "racksail-mail", System: true, Home: "/nonexistent"}, CallOptions{}); err != nil {
+		t.Errorf("a service user on the socket: %v", err)
+	}
+	local := NewLocalRuntime(srv.Runtime())
+	if res, err := EnsureUser.Call(ctx, local, edgeUser, CallOptions{}); err != nil || !res.Changed {
+		t.Errorf("racksail-edge in the agent's process = %+v, %v", res, err)
+	}
+	// What the installer asks again changes nothing, wherever it comes from.
+	if res, err := EnsureUser.Call(ctx, socket, edgeUser, CallOptions{}); err != nil || res.Changed {
+		t.Errorf("racksail-edge as installed, on the socket = %+v, %v", res, err)
+	}
+}
+
 // A new system user or group must take a racksail-* name, and a new account
 // an account-range ID, so a name a distribution package might take later
 // can't be claimed in advance with panel-chosen settings.
@@ -354,6 +392,37 @@ func TestDiskOperationsInstallTheirTools(t *testing.T) {
 	}
 }
 
+// The SMART operations need smartctl, which smartmontools brings and Debian
+// 13 doesn't install: a self-test installs it first, and reading a disk's
+// health, which changes nothing, says that it's missing until then.
+func TestDiskHealthNeedsSmartmontools(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	if _, err := DiskHealth.Call(ctx, c, DiskInput{Name: "sda"}, CallOptions{}); !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "smartmontools") {
+		t.Errorf("health without smartmontools: %v", err)
+	}
+	res, err := StartDiskSelfTest.Call(ctx, c, SelfTestInput{Name: "sda"}, CallOptions{Check: true})
+	if err != nil || !installs(res.Effects, "smartmontools") {
+		t.Errorf("self-test preview = %+v, %v", res, err)
+	}
+	if ins, _ := m.Backend().Packages.Installed(ctx, "smartmontools"); len(ins) != 0 {
+		t.Error("the preview installed smartmontools")
+	}
+	if res, err := StartDiskSelfTest.Call(ctx, c, SelfTestInput{Name: "sda"}, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("self-test = %+v, %v", res, err)
+	}
+	if ins, _ := m.Backend().Packages.Installed(ctx, "smartmontools"); len(ins) == 0 {
+		t.Error("smartmontools wasn't installed")
+	}
+	if report, err := DiskHealth.Call(ctx, c, DiskInput{Name: "sda"}, CallOptions{}); err != nil || !report.Supported {
+		t.Errorf("health = %+v, %v", report, err)
+	}
+	res, err = StartDiskSelfTest.Call(ctx, c, SelfTestInput{Name: "sdb"}, CallOptions{Check: true})
+	if err != nil || len(res.Effects) != 1 || res.Effects[0].Type != system.EffectStorage {
+		t.Errorf("a second self-test installs again: %+v, %v", res, err)
+	}
+}
+
 func installs(effects []system.Effect, pkg string) bool {
 	for _, e := range effects {
 		if e.Type == system.EffectPackage && e.Action == "install" && e.Target == pkg {
@@ -546,10 +615,20 @@ func TestEnsureUserTakesItsRulesFromTheUser(t *testing.T) {
 	if u, _ := b.Users.LookupUser(ctx, "blog"); u.Home != system.AccountDir("blog") {
 		t.Errorf("blog's home moved to %s", u.Home)
 	}
-	// A directory inside its own is still the account's.
-	inside := EnsureUserInput{Name: "blog", Home: system.AccountDir("blog") + "/home"}
-	if res, err := EnsureUser.Call(ctx, c, inside, CallOptions{}); err != nil || !res.Changed {
-		t.Errorf("a home inside the account's own directory = %+v, %v", res, err)
+	// Not even a directory inside its own: the account's workloads decide
+	// what is there, a link to anywhere included.
+	for _, check := range []bool{true, false} {
+		inside := EnsureUserInput{Name: "blog", Home: system.AccountDir("blog") + "/home"}
+		if _, err := EnsureUser.Call(ctx, c, inside, CallOptions{Check: check}); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("a home inside the account's own directory (check %v): %v", check, err)
+		}
+		fresh := EnsureUserInput{Name: "notes", UID: 20003, GID: 20003, Home: system.AccountDir("notes") + "/home"}
+		if _, err := EnsureUser.Call(ctx, c, fresh, CallOptions{Check: check}); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("a new account homed inside its own directory (check %v): %v", check, err)
+		}
+	}
+	if u, _ := b.Users.LookupUser(ctx, "blog"); u.Home != system.AccountDir("blog") {
+		t.Errorf("blog's home moved to %s", u.Home)
 	}
 
 	if _, err := EnsureUser.Call(ctx, c, EnsureUserInput{Name: "racksail-mail", System: true, Home: "/nonexistent"}, CallOptions{}); err != nil {
@@ -817,5 +896,128 @@ func TestDeleteUserRemovesOnlyItsOwnHome(t *testing.T) {
 	}
 	if _, err := b.Files.Stat(ctx, system.AccountDir("shop")); !errors.Is(err, system.ErrNotFound) {
 		t.Errorf("shop's own home stayed: %v", err)
+	}
+}
+
+// What an account's workloads put in its directory never leads the removal
+// of its home anywhere else: a home inside the directory, as an older
+// release allowed, which a link can stand in for, and a home that is a link
+// are refused, and links inside the home go with it without being followed.
+func TestDeleteUserFollowsNoLinkOutOfTheHome(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	b := m.Backend()
+	dir := func(p string) {
+		t.Helper()
+		if _, err := EnsureDir.Call(ctx, c, EnsureDirInput{Path: p, Mode: 0o750, Parents: true}, CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := func(p string) {
+		t.Helper()
+		if err := b.Files.WriteFile(ctx, p, []byte("keep"), 0o640, system.Owner{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := func(target, p string) {
+		t.Helper()
+		if err := b.Files.Symlink(ctx, target, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kept := func(paths ...string) {
+		t.Helper()
+		for _, p := range paths {
+			if _, err := b.Files.Stat(ctx, p); err != nil {
+				t.Errorf("%s went: %v", p, err)
+			}
+		}
+	}
+	newAccount(t, c, "shop", 20002)
+	dir(system.AccountDir("shop"))
+	file(system.AccountDir("shop") + "/orders.db")
+	file(system.StateDir + "/state.db")
+
+	// A home inside the account's directory that a workload made a link to
+	// another account's.
+	dir(system.AccountDir("blog"))
+	link(system.AccountDir("shop"), system.AccountDir("blog")+"/site")
+	if err := b.Users.CreateUser(ctx, system.User{Name: "blog", UID: 20001, Home: system.AccountDir("blog") + "/site"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []bool{true, false} {
+		if _, err := DeleteUser.Call(ctx, c, DeleteUserInput{Name: "blog", RemoveHome: true}, CallOptions{Check: check}); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("deleting blog with a home inside its directory (check %v): %v", check, err)
+		}
+	}
+	if _, err := b.Users.LookupUser(ctx, "blog"); err != nil {
+		t.Errorf("blog went although its home was refused: %v", err)
+	}
+	kept(system.AccountDir("shop")+"/orders.db", system.AccountDir("blog")+"/site")
+	if _, err := DeleteUser.Call(ctx, c, DeleteUserInput{Name: "blog"}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A home that is itself a link, here to the panel's state.
+	if _, err := RemovePath.Call(ctx, c, RemovePathInput{Path: system.AccountDir("blog"), Recursive: true}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	link(system.StateDir, system.AccountDir("blog"))
+	if err := b.Users.CreateUser(ctx, system.User{Name: "blog", UID: 20001, Home: system.AccountDir("blog")}); err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []bool{true, false} {
+		if _, err := DeleteUser.Call(ctx, c, DeleteUserInput{Name: "blog", RemoveHome: true}, CallOptions{Check: check}); !errors.Is(err, ErrInvalidInput) {
+			t.Errorf("deleting blog with a home that is a link (check %v): %v", check, err)
+		}
+	}
+	kept(system.StateDir+"/state.db", system.AccountDir("blog"))
+	if _, err := DeleteUser.Call(ctx, c, DeleteUserInput{Name: "blog"}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Files.Remove(ctx, system.AccountDir("blog")); err != nil {
+		t.Fatal(err)
+	}
+
+	// The account's own directory with links out of it: they go, what they
+	// point at stays.
+	m.ResetCalls()
+	newAccount(t, c, "blog", 20001)
+	dir(system.AccountDir("blog") + "/www")
+	file(system.AccountDir("blog") + "/www/index.html")
+	link(system.AccountDir("shop"), system.AccountDir("blog")+"/www/shop")
+	link(system.StateDir, system.AccountDir("blog")+"/state")
+	if res, err := DeleteUser.Call(ctx, c, DeleteUserInput{Name: "blog", RemoveHome: true}, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("deleting blog with its own home = %+v, %v", res, err)
+	}
+	if _, err := b.Files.Stat(ctx, system.AccountDir("blog")); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("blog's home stayed: %v", err)
+	}
+	kept(system.AccountDir("shop")+"/orders.db", system.StateDir+"/state.db")
+
+	// The user went and its directory came back, as when removing it failed
+	// the first time: a retry removes the directory.
+	dir(system.AccountDir("blog"))
+	if res, err := DeleteUser.Call(ctx, c, DeleteUserInput{Name: "blog", RemoveHome: true}, CallOptions{Check: true}); err != nil || !res.Changed {
+		t.Errorf("previewing the retry = %+v, %v", res, err)
+	}
+	if res, err := DeleteUser.Call(ctx, c, DeleteUserInput{Name: "blog", RemoveHome: true}, CallOptions{}); err != nil || !res.Changed {
+		t.Errorf("retrying = %+v, %v", res, err)
+	}
+	if _, err := b.Files.Stat(ctx, system.AccountDir("blog")); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("blog's directory stayed after the retry: %v", err)
+	}
+	if res, err := DeleteUser.Call(ctx, c, DeleteUserInput{Name: "blog", RemoveHome: true}, CallOptions{}); err != nil || res.Changed {
+		t.Errorf("once all is gone = %+v, %v", res, err)
+	}
+	// Removing a home is the agent's own work, never userdel's.
+	removals := 0
+	for _, call := range m.Calls() {
+		if call.Area == "files" && call.Op == "remove_all" && call.Target == system.AccountDir("blog") {
+			removals++
+		}
+	}
+	if removals != 2 {
+		t.Errorf("blog's home was removed by the agent %d times, not 2", removals)
 	}
 }

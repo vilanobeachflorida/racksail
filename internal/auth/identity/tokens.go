@@ -200,6 +200,9 @@ func (s *Service) revoke(ctx context.Context, actor *auth.Actor, user, id store.
 	if err != nil || t.User != user {
 		return notFound(string(id))
 	}
+	if dryRun(ctx) {
+		return nil
+	}
 	if err := s.opts.Store.DeleteToken(ctx, user, id); err != nil {
 		return err
 	}
@@ -221,10 +224,16 @@ func (s *Service) UserTokens(ctx context.Context, actor *auth.Actor, id store.ID
 	return s.tokensOf(ctx, u.ID)
 }
 
-// RevokeUserToken revokes another user's token.
+// RevokeUserToken revokes another user's token. It is helping them back
+// in, as revoking all of them with ResetUser is, so it needs what helping
+// needs: core.user.reset where the user belongs, every grant they hold, and
+// not to be viewing the panel as someone.
 func (s *Service) RevokeUserToken(ctx context.Context, actor *auth.Actor, user, id store.ID) error {
 	u, err := s.visible(ctx, actor, user, auth.PermUserReset)
 	if err != nil {
+		return err
+	}
+	if err := s.helps(ctx, actor, u, auth.PermUserReset, "Revoke an API token of "+u.Username); err != nil {
 		return err
 	}
 	return s.revoke(ctx, actor, u.ID, id)

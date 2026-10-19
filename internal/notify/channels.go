@@ -437,7 +437,7 @@ type NtfySettings struct {
 	Topic  string `json:"topic" pattern:"^[A-Za-z0-9_-]{1,64}$" doc:"The topic to publish to; on ntfy.sh, anyone who knows it can read it, so make it hard to guess"`
 	// Token or Username and Password sign in to servers that need it.
 	Token    string `json:"token,omitempty" doc:"An access token; send its value in the change's secrets, as settings.token"`
-	Username string `json:"username,omitempty"`
+	Username string `json:"username,omitempty" doc:"The username to sign in to the server with, along with the password"`
 	Password string `json:"password,omitempty" doc:"Send its value in the change's secrets, as settings.password"`
 }
 

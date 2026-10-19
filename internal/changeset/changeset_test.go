@@ -241,6 +241,7 @@ func (f *fakeHooks) Applied(ctx context.Context, point string, cs *ChangeSet, ch
 type env struct {
 	engine  *Engine
 	store   store.Store
+	kinds   *store.KindRegistry
 	sim     *sim.Machine
 	bus     *events.Log
 	jobs    *jobs.Manager
@@ -330,7 +331,7 @@ func buildEnv(t *testing.T, cfg envConfig) *env {
 	q.Start()
 	// The queue stops before the database it may be writing to closes.
 	t.Cleanup(func() { q.Stop(context.Background()) })
-	e := &env{engine: engine, store: st, sim: m, bus: bus, jobs: q, hooks: hooks, secrets: vault}
+	e := &env{engine: engine, store: st, kinds: kinds, sim: m, bus: bus, jobs: q, hooks: hooks, secrets: vault}
 	e.acct = e.account(t)
 	e.owner = &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Source: auth.SourceUI, Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(e.acct)}}}
 	return e
@@ -579,6 +580,30 @@ func TestUndoSaysWhatChangedSince(t *testing.T) {
 	e.submit(t, false, Change{Op: OpUpdate, Kind: "test.page", ID: id, Spec: raw, Labels: map[string]string{"team": "web"}})
 	if preview, _ := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: labelled.ID, DryRun: true}); !slices.Equal(preview.ChangedSince, []store.ID{id}) {
 		t.Errorf("undoing after a change of labels = %+v", preview.ChangedSince)
+	}
+}
+
+// Kinds can go while the panel runs, as an add-on's go with it. Undoing
+// what would put back resources of a kind that is gone is refused, with
+// why, before anything is planned.
+func TestUndoNeedsTheKindsItPutsBack(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, Retention{}, nil)
+	acct := store.AccountScope(e.acct)
+	created := e.submit(t, false, Change{Op: OpCreate, Kind: "test.label", Scope: acct, Spec: json.RawMessage(`{"name":"red"}`)})
+	removed := e.submit(t, false, Change{Op: OpDelete, Kind: "test.label", ID: created.Changes[0].ID})
+	e.kinds.Unregister("test.label")
+	for _, dry := range []bool{true, false} {
+		_, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: removed.ID, DryRun: dry})
+		if !ErrUndoKindGone.Is(err) || !strings.Contains(i18n.From(err).Message, "test.label") {
+			t.Errorf("undoing the removal without the kind (dry run %v): %v", dry, err)
+		}
+	}
+	if err := e.kinds.Register(labelKind); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: removed.ID, DryRun: true}); err != nil {
+		t.Errorf("undoing the removal once the kind is back: %v", err)
 	}
 }
 

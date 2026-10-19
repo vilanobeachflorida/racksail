@@ -78,6 +78,10 @@ type preferencesInput struct {
 	Body notify.NotificationPreferences
 }
 
+type sendTestInput struct {
+	api.KeyedParams
+}
+
 type sendTestOutput struct {
 	Body *notify.Notification
 }
@@ -225,37 +229,38 @@ func register(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
-		req.Actor, req.DryRun, req.IdempotencyKey = notify.PreferencesActor(actor), in.DryRun, in.IdempotencyKey
-		cs, err := svc.Pipeline.Submit(ctx, req)
-		if err != nil {
-			return nil, err
-		}
-		status := http.StatusAccepted
-		if cs.DryRun {
-			status = http.StatusOK
-		}
-		return &api.ChangeSetOutput{Status: status, Body: cs}, nil
+		// Through the API's submit, so the change set is judged as every
+		// change is, what hooks add included, before it's written.
+		return api.SubmitAs(ctx, svc.Pipeline, in.ChangeParams, notify.PreferencesActor(actor), req)
 	})
 
 	op = huma.Operation{
 		OperationID: "sendTestNotification", Method: http.MethodPost, Path: api.Prefix + "/notifications/preferences/test", Tags: tags, Security: api.Protected,
-		Summary:     "Email yourself a test notification",
-		Description: "Sends a test notification to your email address, as your preferences send them, quiet hours aside.",
+		Summary: "Email yourself a test notification",
+		Description: "Sends a test notification to your email address, as your preferences send them, quiet hours aside. " +
+			"With dryRun=true the answer is the notification it would send, and nothing is sent.",
 	}
 	api.Describe(&op, api.Info{Risk: store.RiskLow})
-	huma.Register(a, op, func(ctx context.Context, in *struct{}) (*sendTestOutput, error) {
+	huma.Register(a, op, func(ctx context.Context, in *sendTestInput) (*sendTestOutput, error) {
 		s, person, err := me(ctx, svc)
 		if err != nil {
 			return nil, err
 		}
-		n, err := s.Send(ctx, notify.Recipient{Person: person}, notify.Message{
-			Title: "Test notification", Severity: events.SeverityCritical,
-			Body: "This is a test of your notification preferences. If it arrived, email notifications reach you.",
+		return api.Keyed(ctx, "sendTestNotification", in.KeyedParams, func() (*sendTestOutput, error) {
+			to, msg := notify.Recipient{Person: person}, notify.Message{
+				Title: "Test notification", Severity: events.SeverityCritical,
+				Body: "This is a test of your notification preferences. If it arrived, email notifications reach you.",
+			}
+			send := s.Send
+			if in.DryRun {
+				send = s.Prepare
+			}
+			n, err := send(ctx, to, msg)
+			if err != nil {
+				return nil, err
+			}
+			return &sendTestOutput{Body: n}, nil
 		})
-		if err != nil {
-			return nil, err
-		}
-		return &sendTestOutput{Body: n}, nil
 	})
 }
 

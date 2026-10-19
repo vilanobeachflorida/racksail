@@ -373,6 +373,10 @@ func newEnv(t *testing.T) *env {
 			t.Fatal(err)
 		}
 	}
+	// As in the process-wide registry, which the panel uses.
+	if err := kinds.Reserve(store.PrefixJob, "jobs"); err != nil {
+		t.Fatal(err)
+	}
 	st := store.NewMemory(kinds)
 	reg := hooks.NewRegistry()
 	for _, k := range kinds.All() {
@@ -522,6 +526,68 @@ func (e *env) install(t *testing.T) store.ID {
 		t.Fatalf("installing: %s %s", cs.State, cs.Error)
 	}
 	return cs.Changes[0].ID
+}
+
+// What is wrong with an add-on's spec marks the field it's about with the
+// check's own error, worded once: a manifest that can't be used, an
+// approval that is missing, what an account's add-on may not do.
+func TestAddonValidationSaysWhatIsWrongOnce(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	other := guard(true)
+	other.ID = "other-id"
+	unapproved := guard(true)
+	unapproved.Approved.Write = nil
+	uncataloged := account(t, accountManifest)
+	uncataloged.Catalog, uncataloged.Item = "", ""
+	acct := e.newAccount(t)
+	for _, tc := range []struct {
+		name  string
+		kind  string
+		spec  AddonSpec
+		path  string
+		code  i18n.Code
+		words string
+	}{
+		{"another id", "core.addon", other, "spec.manifest", ErrManifest.Code, "The add-on's manifest can't be used: its id is site-guard, not other-id."},
+		{"an approval missing", "core.addon", unapproved, "spec.approved", ErrNotApproved.Code, "Site guard asks for changing web.site, which wasn't approved."},
+		{"an account's add-on from no catalog", "core.account_addon", uncataloged, "spec.manifest", ErrTenancy.Code,
+			"Site guard can't be installed for an account: an account's add-ons are installed from a catalog, which names them by catalog and item."},
+	} {
+		scope := store.ServerScope()
+		if tc.kind == "core.account_addon" {
+			scope = acct
+		}
+		_, err := e.engine.Submit(ctx, changeset.Request{Actor: e.admin, DryRun: true, Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: tc.kind, Scope: scope, Spec: spec(t, tc.spec)}}})
+		fields := i18n.From(err).Fields
+		if len(fields) != 1 || fields[0].Path != tc.path || fields[0].Code != tc.code || fields[0].Message != tc.words {
+			t.Errorf("%s: %s", tc.name, mustJSON(fields))
+		}
+	}
+}
+
+// What only a server admin may approve is approved by the person: an API
+// token carries its person's grants, a server admin's included, and is
+// still refused, as the assistant or an automation acting for them would
+// be.
+func TestOnlyAPersonApprovesWhatOnlyAdminsMay(t *testing.T) {
+	e := newEnv(t)
+	trusted := guard(true)
+	trusted.Approved.Secrets, trusted.Approved.Override = true, true
+	install := func(actor *auth.Actor) error {
+		t.Helper()
+		_, err := e.engine.Submit(context.Background(), changeset.Request{Actor: actor, DryRun: true, Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Addon.Name(), Scope: store.ServerScope(), Spec: spec(t, trusted)}}})
+		return err
+	}
+	for _, typ := range []auth.ActorType{auth.ActorToken, auth.ActorAssistant, auth.ActorAutomation} {
+		actor := &auth.Actor{Type: typ, ID: store.NewID("tok"), Name: "for the admin", User: e.admin.ID, Source: auth.SourceAPI, Grants: e.admin.Grants}
+		if err := install(actor); !errors.Is(err, ErrAdminApproval) {
+			t.Errorf("%s with a server admin's grants approving secrets.read and core.override: %v", typ, err)
+		}
+	}
+	if err := install(e.admin); err != nil {
+		t.Errorf("the server admin themselves: %v", err)
+	}
 }
 
 func TestChecks(t *testing.T) {
