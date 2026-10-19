@@ -8,15 +8,22 @@ version: 0.1.0
 license: AGPL-3.0-or-later
 category: core
 required: true
-dependencies: {}
+dependencies:
+  uses: [dns]
+  note: >-
+    Keeps the reverse DNS and nameserver records of the server's addresses through the DNS module
+    when it is on; without it, the address screens list the records to make where the zones are hosted.
 profiles: [all-in-one, web-hosting, home-server, virtualization-host, mail-server, dns-server, minimal]
 hardware:
   arch: [amd64, arm64]
 cost:
-  idleMemoryMB: 5
-  activeMemoryMB: 10
-  diskMB: 2
-  notes: nftables runs in the kernel; systemd-networkd is already part of every Debian install.
+  idleMemoryMB: 8
+  activeMemoryMB: 12
+  diskMB: 30
+  notes: >-
+    nftables runs in the kernel and systemd-networkd is part of every Debian install. The brute-force
+    watchers run in the panel. Blocking countries keeps the regional internet registries' address
+    lists, about 25 MB, downloaded once a day while countries are blocked.
 upstream:
   - id: systemd-networkd
     name: systemd-networkd
@@ -26,8 +33,8 @@ upstream:
       type: present
       packages: [systemd]
     install: >-
-      Part of every Debian install. Racksail renders its configuration and applies it with a
-      60-second automatic rollback.
+      Part of every Debian install. Racksail renders its configuration and applies it on probation:
+      unless someone keeps a change from the panel within 60 seconds, the previous configuration comes back.
   - id: nftables
     name: nftables
     license: GPL-2.0-only
@@ -36,10 +43,26 @@ upstream:
       type: debian
       packages: [nftables]
     install: "The first time the firewall is applied, which happens as soon as the network module starts."
+ports:
+  - port: 22
+    protocol: tcp
+    description: SSH, on the port the firewall's settings name, so the server can always be reached
+  - port: 8443
+    protocol: tcp
+    description: The panel, on the port racksail.toml names
+services:
+  - unit: racksail-firewall.service
+    description: Loads the firewall at boot, before any network interface comes up
 capabilities:
-  provides: [network.addresses, network.bridges, network.firewall, network.routing]
+  provides: [network.addresses, network.bridges, network.firewall, network.routing, monitoring.targets]
 hooks:
   - point: system.nftables.ruleset
-    description: Patches to the firewall ruleset before it is checked and applied.
+    description: >-
+      Patches to the firewall before it is checked and applied. Hooks may make it stricter; opening
+      ports, allowing addresses, taking an address off the deny list or dropping a ban set needs core.override.
   - point: system.networkd.config
-    description: Patches to the systemd-networkd files before they are applied.
+    description: Patches to the systemd-networkd files before they are applied on probation.
+  - point: provide.failover-ip
+    description: >-
+      Providers of floating and failover addresses, which list an account's movable addresses and route
+      one to a server. Hetzner Cloud, Hetzner Robot, DigitalOcean, Vultr and Linode are built in.

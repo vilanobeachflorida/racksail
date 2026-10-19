@@ -1,0 +1,314 @@
+package network
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/inbox"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// pending is the network change waiting to be kept, or nil.
+func pending(t *testing.T, e *modulestest.Env) *agent.NetworkChange {
+	t.Helper()
+	st, err := agent.GetNetworkChange.Call(context.Background(), e.Agent, agent.Empty{}, agent.CallOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st.Pending
+}
+
+// keep keeps the change waiting, as the panel's confirm operation does.
+func keep(t *testing.T, e *modulestest.Env, m *Module) {
+	t.Helper()
+	p := pending(t, e)
+	if p == nil {
+		t.Fatal("no network change waits to be kept")
+	}
+	if _, err := agent.ConfirmNetworkConfig.Call(context.Background(), e.Agent, agent.ConfirmNetworkInput{Token: p.Token}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	m.recordOutcome(context.Background(), true)
+	e.Settle(t)
+}
+
+func addressOf(t *testing.T, e *modulestest.Env, ip string) *store.Object[AddressSpec, AddressStatus] {
+	t.Helper()
+	list, err := listAll(context.Background(), e.Store, Address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range list {
+		if a.Spec.Address == ip {
+			return a
+		}
+	}
+	t.Fatalf("no address %s", ip)
+	return nil
+}
+
+func settingsOf(t *testing.T, e *modulestest.Env) *store.Object[SettingsSpec, SettingsStatus] {
+	t.Helper()
+	s, err := singleton(context.Background(), e.Store, Settings)
+	if err != nil || s == nil {
+		t.Fatalf("settings = %v, %v", s, err)
+	}
+	return s
+}
+
+func firewallOf(t *testing.T, e *modulestest.Env) *store.Object[FirewallSpec, FirewallStatus] {
+	t.Helper()
+	fw, err := singleton(context.Background(), e.Store, Firewall)
+	if err != nil || fw == nil {
+		t.Fatalf("firewall = %v, %v", fw, err)
+	}
+	return fw
+}
+
+// takeOver has Racksail configure enp1s0 with the addresses and routes it
+// has, plus another address.
+func takeOver(t *testing.T, e *modulestest.Env) {
+	t.Helper()
+	shared4, shared6 := addressOf(t, e, "203.0.113.10"), addressOf(t, e, "2001:db8::10")
+	update := func(a *store.Object[AddressSpec, AddressStatus]) changeset.Change {
+		s := a.Spec
+		s.External = false
+		return changeset.Change{Op: changeset.OpUpdate, Kind: Address.Name(), ID: a.ID, Spec: spec(t, s)}
+	}
+	e.MustApply(t, changeset.Request{Title: "Configure enp1s0", Changes: []changeset.Change{
+		{Op: changeset.OpCreate, Kind: Interface.Name(), Scope: store.ServerScope(), Spec: spec(t, InterfaceSpec{Name: "enp1s0", Type: TypeEthernet})},
+		update(shared4), update(shared6),
+		{Op: changeset.OpCreate, Kind: Address.Name(), Scope: store.ServerScope(), Spec: spec(t, AddressSpec{Address: "203.0.113.20", Prefix: 24, Interface: "enp1s0", Role: capabilities.AddressDedicated})},
+		{Op: changeset.OpCreate, Kind: Route.Name(), Scope: store.ServerScope(), Spec: spec(t, RouteSpec{Gateway: "203.0.113.1", Interface: "enp1s0"})},
+		{Op: changeset.OpCreate, Kind: Route.Name(), Scope: store.ServerScope(), Spec: spec(t, RouteSpec{Gateway: "fe80::1", Interface: "enp1s0"})},
+	}})
+}
+
+func TestANetworkChangeWaitsToBeKept(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	ctx := context.Background()
+	sub := e.Events.Subscribe(events.Filter{Types: []string{EventChangePending}}, 8)
+	defer sub.Close()
+
+	takeOver(t, e)
+	p := pending(t, e)
+	if p == nil || time.Until(p.Deadline) > ConfirmSeconds*time.Second || time.Until(p.Deadline) < 30*time.Second {
+		t.Fatalf("pending = %+v", p)
+	}
+	select {
+	case ev := <-sub.C:
+		var d PendingData
+		if json.Unmarshal(ev.Data, &d) != nil || !d.Deadline.Equal(p.Deadline) {
+			t.Errorf("event data = %s", ev.Data)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no network.change.pending event")
+	}
+	ifaces, _ := e.Machine.Backend().Network.Interfaces(ctx)
+	var enp system.Interface
+	for _, i := range ifaces {
+		if i.Name == "enp1s0" {
+			enp = i
+		}
+	}
+	if !slices.ContainsFunc(enp.Addresses, func(a system.Address) bool { return a.CIDR == "203.0.113.20/24" }) || !strings.Contains(enp.NetworkFile, "50-racksail-enp1s0") {
+		t.Errorf("enp1s0 = %+v", enp)
+	}
+	if a := addressOf(t, e, "203.0.113.20"); !a.Status.Present || a.Status.Phase != store.PhaseReady {
+		t.Errorf("the new address's status = %+v", a.Status)
+	}
+
+	keep(t, e, m)
+	if pending(t, e) != nil {
+		t.Fatal("still waiting after it was kept")
+	}
+	want, err := m.desiredFingerprint(ctx, e.Store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := settingsOf(t, e).Status; st.Confirmed != want || st.RolledBack != "" {
+		t.Errorf("settings status = %+v, want confirmed %s", st, want)
+	}
+	// Putting the kept configuration back, as the resync does after someone
+	// edited the files, doesn't wait to be kept again.
+	if err := e.Machine.Backend().Network.ApplyConfig(ctx, map[string][]byte{}); err != nil {
+		t.Fatal(err)
+	}
+	e.Runner.Enqueue(addressOf(t, e, "203.0.113.20").ID, "test")
+	waitFor(t, "the files to come back", func() bool {
+		cfg, _ := e.Machine.Backend().Network.Config(ctx)
+		return len(cfg) > 0
+	})
+	e.Settle(t)
+	if p := pending(t, e); p != nil {
+		t.Errorf("putting back a kept configuration waits to be kept: %+v", p)
+	}
+}
+
+func TestARolledBackChangeIsntTriedAgainUntilAskedFor(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	ctx := context.Background()
+	takeOver(t, e)
+	p := pending(t, e)
+	if p == nil {
+		t.Fatal("nothing waits")
+	}
+	// Someone undoes it from the countdown.
+	if _, err := agent.RollBackNetworkConfig.Call(ctx, e.Agent, agent.RollBackNetworkInput{Token: p.Token}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	m.recordOutcome(ctx, false)
+	e.Settle(t)
+	if cfg, _ := e.Machine.Backend().Network.Config(ctx); len(cfg) != 0 {
+		t.Fatalf("the files are still there: %v", cfg)
+	}
+	st := settingsOf(t, e).Status
+	if st.RolledBack == "" || st.RolledBackAt == nil {
+		t.Fatalf("settings status = %+v", st)
+	}
+	// The resources say so, and nothing is applied again on its own.
+	waitFor(t, "the address to say it was rolled back", func() bool {
+		a := addressOf(t, e, "203.0.113.20")
+		return a.Status.Phase == store.PhaseFailed && a.Status.Code == ErrRolledBack.Code
+	})
+	if pending(t, e) != nil {
+		t.Error("the rolled back change was applied again on its own")
+	}
+	items, err := m.attention(ctx, e.Services, time.Now())
+	if err != nil || !slices.ContainsFunc(items, func(i inbox.Item) bool { return i.Code == InboxRolledBack }) {
+		t.Errorf("inbox = %+v, %v", items, err)
+	}
+
+	// Applying it again puts it on probation again.
+	s := settingsOf(t, e)
+	e.MustApply(t, changeset.Request{Title: "Apply again", Changes: []changeset.Change{{Op: changeset.OpAction, Kind: Settings.Name(), ID: s.ID, Action: ActionApplyAgain}}})
+	if pending(t, e) == nil {
+		t.Fatal("applying again doesn't wait to be kept")
+	}
+	if settingsOf(t, e).Status.RolledBack != "" {
+		t.Error("the configuration still counts as rolled back")
+	}
+	keep(t, e, m)
+	waitFor(t, "the address to be ready", func() bool { return addressOf(t, e, "203.0.113.20").Status.Phase == store.PhaseReady })
+}
+
+func TestHostname(t *testing.T) {
+	e, _ := started(t, modulestest.Options{})
+	ctx := context.Background()
+	s := settingsOf(t, e)
+	next := s.Spec
+	next.Hostname, next.Domain = "web1", "example.com"
+	e.MustApply(t, changeset.Request{Title: "Rename", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Settings.Name(), ID: s.ID, Spec: spec(t, next)}}})
+	if name, _ := e.Machine.Backend().Network.Hostname(ctx); name != "web1" {
+		t.Errorf("hostname = %q", name)
+	}
+	hosts, err := e.Machine.Backend().Files.ReadFile(ctx, hostsFile, 1<<20)
+	if err != nil || !strings.Contains(string(hosts), "127.0.1.1\tweb1.example.com web1\t"+hostsMarker) {
+		t.Errorf("/etc/hosts = %q, %v", hosts, err)
+	}
+	if st := settingsOf(t, e).Status; st.FQDN != "web1.example.com" {
+		t.Errorf("status = %+v", st)
+	}
+	bad := next
+	bad.Domain = "not a domain"
+	if _, err := e.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Settings.Name(), ID: s.ID, Spec: spec(t, bad)}}}); err == nil {
+		t.Error("a bad domain was taken")
+	}
+}
+
+func TestRenderHosts(t *testing.T) {
+	debian := "127.0.0.1\tlocalhost\n127.0.1.1\tdebian.lan\tdebian\n\n::1     localhost ip6-localhost ip6-loopback\n"
+	got := string(RenderHosts([]byte(debian), "web1", "web1.example.com"))
+	want := "127.0.0.1\tlocalhost\n127.0.1.1\tweb1.example.com web1\t# racksail\n\n::1     localhost ip6-localhost ip6-loopback\n"
+	if got != want {
+		t.Errorf("hosts = %q, want %q", got, want)
+	}
+	if again := string(RenderHosts([]byte(got), "web1", "web1.example.com")); again != got {
+		t.Errorf("rendering twice changed it: %q", again)
+	}
+	if fresh := string(RenderHosts(nil, "box", "")); fresh != "127.0.1.1\tbox\t# racksail\n" {
+		t.Errorf("an empty file = %q", fresh)
+	}
+	if two := string(RenderHosts([]byte("127.0.1.1 a\n127.0.1.1 b\n10.0.0.1 db\n"), "c", "")); two != "127.0.1.1\tc\t# racksail\n10.0.0.1 db\n" {
+		t.Errorf("two lines for the address = %q", two)
+	}
+}
+
+func TestCountriesAreBlocked(t *testing.T) {
+	e, _ := started(t, modulestest.Options{})
+	ctx := context.Background()
+	fw := firewallOf(t, e)
+	next := fw.Spec
+	next.Countries = []string{"RU", "KP"}
+	e.MustApply(t, changeset.Request{Title: "Block countries", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Firewall.Name(), ID: fw.ID, Spec: spec(t, next)}}})
+	fw = firewallOf(t, e)
+	if !slices.Equal(fw.Spec.Countries, []string{"RU", "KP"}) {
+		t.Errorf("countries = %v", fw.Spec.Countries)
+	}
+	if fw.Status.Countries == nil || !slices.Equal(fw.Status.Countries.Missing, []string{"KP", "RU"}) {
+		t.Errorf("before the lists were downloaded: %+v", fw.Status.Countries)
+	}
+	e.MustApply(t, changeset.Request{Title: "Refresh", Changes: []changeset.Change{{Op: changeset.OpAction, Kind: Firewall.Name(), ID: fw.ID, Action: ActionRefreshCountries}}})
+	v4, err := e.Machine.Backend().Firewall.Elements(ctx, system.FirewallSet("block_countries", false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var values []string
+	for _, el := range v4 {
+		values = append(values, el.Value)
+	}
+	want := []string{"198.19.0.0/22", "198.19.176.0/20", "198.19.192.0/21", "198.19.200.0/22"}
+	if !slices.Equal(values, want) {
+		t.Errorf("blocked IPv4 networks = %v, want %v", values, want)
+	}
+	v6, _ := e.Machine.Backend().Firewall.Elements(ctx, system.FirewallSet("block_countries", true))
+	if len(v6) != 1 || v6[0].Value != "2001:db8:8000::/35" {
+		t.Errorf("blocked IPv6 networks = %+v", v6)
+	}
+	// The firewall applied anew empties the set, and its reconcile fills it.
+	e.Runner.Enqueue(fw.ID, "test")
+	if err := e.Machine.Backend().Firewall.Apply(ctx, []byte("table inet racksail {\n\tset block_countries_v4 {\n\t\ttype ipv4_addr\n\t\tflags interval\n\t}\n\tset block_countries_v6 {\n\t\ttype ipv6_addr\n\t\tflags interval\n\t}\n}\n")); err != nil {
+		t.Fatal(err)
+	}
+	e.Runner.Enqueue(fw.ID, "test")
+	waitFor(t, "the countries to be blocked again", func() bool {
+		v4, _ := e.Machine.Backend().Firewall.Elements(ctx, system.FirewallSet("block_countries", false))
+		return len(v4) == 4
+	})
+	e.Settle(t)
+	saved, err := e.Machine.Backend().Files.ReadFile(ctx, system.FirewallBootFile, 1<<20)
+	if err != nil || !strings.Contains(string(saved), "198.19.176.0/20") {
+		t.Errorf("the boot copy lacks the countries: %v", err)
+	}
+	waitFor(t, "the firewall's status to count them", func() bool {
+		c := firewallOf(t, e).Status.Countries
+		return c != nil && c.Blocked["RU"] == 4 && c.Blocked["KP"] == 1 && len(c.Missing) == 0
+	})
+}
+
+func TestModulePortsOpenWhileTheyreActive(t *testing.T) {
+	e, _ := started(t, modulestest.Options{})
+	ctx := context.Background()
+	fw := firewallOf(t, e)
+	open := map[string]bool{}
+	for _, o := range fw.Status.Open {
+		open[o.Source+" "+o.Protocol+"/"+o.Ports] = true
+	}
+	if !open["core tcp/22"] || !open["core tcp/8443"] {
+		t.Errorf("open = %+v", fw.Status.Open)
+	}
+	ruleset, _ := e.Machine.Backend().Firewall.Ruleset(ctx)
+	if strings.Contains(string(ruleset), "dport 80 ") {
+		t.Errorf("a port no active module needs is open:\n%s", ruleset)
+	}
+}
