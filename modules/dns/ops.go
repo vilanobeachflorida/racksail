@@ -5,12 +5,14 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -346,6 +348,7 @@ var PublishZone = agent.Register(agent.Def[PublishZoneInput, agent.Result]{
 			if out, err := runProgram(ctx, env, knotcPath, "-b", "zone-reload", in.Zone); err != nil {
 				return agent.Result{}, ErrZoneRefused.New("zone", in.Zone, "reason", reason(out, err))
 			}
+			restoreChallenges(ctx, env, in.Zone)
 			return agent.Changed(reload), nil
 		}
 		effects := []system.Effect{write}
@@ -374,6 +377,7 @@ var PublishZone = agent.Register(agent.Def[PublishZoneInput, agent.Result]{
 				if out, err := runProgram(ctx, env, knotcPath, "-b", "zone-reload", in.Zone); err != nil {
 					return agent.Result{}, ErrZoneRefused.New("zone", in.Zone, "reason", reason(out, err))
 				}
+				restoreChallenges(ctx, env, in.Zone)
 			}
 		}
 		return agent.Changed(effects...), nil
@@ -418,6 +422,9 @@ var RemoveZone = agent.Register(agent.Def[ZoneInput, agent.Result]{
 			return agent.Result{}, err
 		}
 		env.Forget(ctx, file)
+		if err := writeChallenges(ctx, env, in.Zone, nil); err != nil {
+			return agent.Result{}, err
+		}
 		return agent.Changed(effect), nil
 	},
 })
@@ -669,7 +676,8 @@ var PresentChallenge = agent.Register(agent.Def[ChallengeInput, agent.Result]{
 	Name:    "dns.PresentChallenge",
 	Summary: "Publish a certificate challenge record",
 	Description: "Adds a TXT record of a DNS-01 challenge to a zone Knot DNS serves, or takes it away, through a zone transaction, so it is signed " +
-		"and served at once. The zone's file doesn't change: the next load of the file takes the record away as well.",
+		"and served at once. The zone's file doesn't change; the agent keeps the record and puts it back when the file is loaded again, " +
+		"until it is taken away or is 15 minutes old.",
 	Effects: func(in ChallengeInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectService, Action: "update", Target: knotUnit, Detail: absoluteName(in.Name, in.Zone) + " TXT"}}
 	},
@@ -708,9 +716,141 @@ var PresentChallenge = agent.Register(agent.Def[ChallengeInput, agent.Result]{
 			_, _ = runProgram(ctx, env, knotcPath, "zone-abort", in.Zone)
 			return agent.Result{}, ErrKnotFailed.New("what", "change "+in.Zone, "reason", reason(out, err))
 		}
+		if err := keepChallenge(ctx, env, in); err != nil && env.Log != nil {
+			env.Log.Warn("keeping a challenge record for when its zone loads again", "zone", in.Zone, "error", err)
+		}
 		return agent.Changed(effect), nil
 	},
 })
+
+// Challenge records live in the zone Knot DNS serves rather than in its
+// file, so loading the file again drops them while a certificate authority
+// may still be about to check one. PresentChallenge keeps those it added in
+// the agent's own state, and PublishZone puts them back after a load, until
+// they are taken away or are older than any check takes.
+
+// challengeLife is how long a challenge record is put back after loads.
+const challengeLife = 15 * time.Minute
+
+// challengesDir keeps each zone's challenge records.
+var challengesDir = path.Join(system.AgentStateDir, "dns", "challenges")
+
+// keptChallenge is a challenge record PresentChallenge added.
+type keptChallenge struct {
+	Name  string    `json:"name"`
+	Value string    `json:"value"`
+	Added time.Time `json:"added"`
+}
+
+func challengesFile(zone string) string { return path.Join(challengesDir, zone+".json") }
+
+// readChallenges reads the challenge records kept for a zone, leaving out
+// those past their life; stale says the file holds some of those, or
+// can't be read.
+func readChallenges(ctx context.Context, env *agent.Env, zone string) (list []keptChallenge, stale bool, err error) {
+	data, ok, err := readOptional(ctx, env.System.Files.Beneath(system.AgentStateDir), challengesFile(zone), 1<<20)
+	if err != nil || !ok {
+		return nil, false, err
+	}
+	if err := json.Unmarshal(data, &list); err != nil {
+		// What can't be read is no challenge anyone waits for.
+		return nil, true, nil
+	}
+	now := time.Now()
+	live := slices.DeleteFunc(slices.Clone(list), func(c keptChallenge) bool { return now.Sub(c.Added) > challengeLife })
+	return live, len(live) != len(list), nil
+}
+
+// writeChallenges keeps a zone's challenge records, removing the file with
+// the last of them.
+func writeChallenges(ctx context.Context, env *agent.Env, zone string, list []keptChallenge) error {
+	state := env.System.Files.Beneath(system.AgentStateDir)
+	file := challengesFile(zone)
+	if len(list) == 0 {
+		if err := state.Remove(ctx, file); err != nil && !errors.Is(err, system.ErrNotFound) {
+			return err
+		}
+		// The directories go too once nothing else is in them.
+		_ = state.Remove(ctx, challengesDir)
+		_ = state.Remove(ctx, path.Dir(challengesDir))
+		return nil
+	}
+	if err := ensureDir(ctx, env.System.Files.Beneath(path.Dir(system.AgentStateDir)), system.AgentStateDir); err != nil {
+		return err
+	}
+	for _, dir := range []string{path.Dir(challengesDir), challengesDir} {
+		if err := ensureDir(ctx, state, dir); err != nil {
+			return err
+		}
+	}
+	data, err := json.Marshal(list)
+	if err != nil {
+		return err
+	}
+	return state.WriteFile(ctx, file, data, 0o600, system.Owner{})
+}
+
+// keepChallenge records a challenge record added to a zone, or forgets one
+// taken away.
+func keepChallenge(ctx context.Context, env *agent.Env, in ChallengeInput) error {
+	list, _, err := readChallenges(ctx, env, in.Zone)
+	if err != nil {
+		return err
+	}
+	list = slices.DeleteFunc(list, func(c keptChallenge) bool { return c.Name == in.Name && c.Value == in.Value })
+	if !in.Remove {
+		list = append(list, keptChallenge{Name: in.Name, Value: in.Value, Added: time.Now().UTC()})
+	}
+	return writeChallenges(ctx, env, in.Zone, list)
+}
+
+// restoreChallenges puts back the challenge records a load of a zone's file
+// dropped. It does its best: a record it can't put back makes that one
+// check fail, which the certificate authority's client tries again.
+func restoreChallenges(ctx context.Context, env *agent.Env, zone string) {
+	warn := func(err error) {
+		if env.Log != nil {
+			env.Log.Warn("putting back the challenge records of a zone", "zone", zone, "error", err)
+		}
+	}
+	list, stale, err := readChallenges(ctx, env, zone)
+	if err != nil {
+		warn(err)
+		return
+	}
+	if stale {
+		if err := writeChallenges(ctx, env, zone, list); err != nil {
+			warn(err)
+		}
+	}
+	var missing []keptChallenge
+	for _, c := range list {
+		owner := absoluteName(c.Name, zone) + "."
+		out, err := runProgram(ctx, env, knotcPath, "zone-read", zone, owner, "TXT")
+		if err != nil || !strings.Contains(string(out.Stdout), `"`+c.Value+`"`) {
+			missing = append(missing, c)
+		}
+	}
+	if len(missing) == 0 {
+		return
+	}
+	if out, err := runProgram(ctx, env, knotcPath, "zone-begin", zone); err != nil {
+		warn(errors.New(reason(out, err)))
+		return
+	}
+	for _, c := range missing {
+		owner := absoluteName(c.Name, zone) + "."
+		if out, err := runProgram(ctx, env, knotcPath, "zone-set", zone, owner, "60", "TXT", `"`+c.Value+`"`); err != nil {
+			_, _ = runProgram(ctx, env, knotcPath, "zone-abort", zone)
+			warn(errors.New(reason(out, err)))
+			return
+		}
+	}
+	if out, err := runProgram(ctx, env, knotcPath, "zone-commit", zone); err != nil {
+		_, _ = runProgram(ctx, env, knotcPath, "zone-abort", zone)
+		warn(errors.New(reason(out, err)))
+	}
+}
 
 // ResolverConfigInput is the local resolver's configuration.
 type ResolverConfigInput struct {

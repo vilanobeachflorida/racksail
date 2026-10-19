@@ -16969,7 +16969,7 @@
     },
     "/v1/ops/dns.PresentChallenge": {
       "post": {
-        "description": "Adds a TXT record of a DNS-01 challenge to a zone Knot DNS serves, or takes it away, through a zone transaction, so it is signed and served at once. The zone's file doesn't change: the next load of the file takes the record away as well.",
+        "description": "Adds a TXT record of a DNS-01 challenge to a zone Knot DNS serves, or takes it away, through a zone transaction, so it is signed and served at once. The zone's file doesn't change; the agent keeps the record and puts it back when the file is loaded again, until it is taken away or is 15 minutes old.",
         "operationId": "dns.PresentChallenge",
         "parameters": [
           {

@@ -227,6 +227,17 @@ func TestChallengesOnPrimaryZones(t *testing.T) {
 	if !strings.Contains(read(), `"token-digest_123"`) {
 		t.Errorf("the challenge isn't served: %s", read())
 	}
+	// A change of the zone's records loads its file again while the
+	// certificate authority may still check: the challenge stays served.
+	e.MustApply(t, changeset.Request{Title: "Add mail", Changes: []changeset.Change{
+		recordChange(t, scope, RecordSpec{Zone: zc.ID, Name: "mail", Type: TypeA, Value: "203.0.113.25"}),
+	}})
+	if !strings.Contains(readFile(t, e, zoneFilePath("example.com")), "mail\t") {
+		t.Fatal("the zone's file wasn't written again")
+	}
+	if !strings.Contains(read(), `"token-digest_123"`) {
+		t.Errorf("loading the zone's file again dropped the challenge: %s", read())
+	}
 	// Presenting it again changes nothing; cleaning it up takes it away.
 	if err := ch.PresentRecord(context.Background(), "example.com", rec); err != nil {
 		t.Fatal(err)
@@ -236,6 +247,9 @@ func TestChallengesOnPrimaryZones(t *testing.T) {
 	}
 	if strings.Contains(read(), "token-digest_123") {
 		t.Errorf("the challenge stays: %s", read())
+	}
+	if _, err := e.Machine.Backend().Files.Stat(context.Background(), challengesFile("example.com")); err == nil {
+		t.Error("the challenge is still kept for the next load")
 	}
 	records, _, err := e.Events.QueryAudit(context.Background(), events.Query{Limit: 50})
 	if err != nil {
