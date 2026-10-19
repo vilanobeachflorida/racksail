@@ -225,16 +225,9 @@ func register(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
-		req.Actor, req.DryRun, req.IdempotencyKey = notify.PreferencesActor(actor), in.DryRun, in.IdempotencyKey
-		cs, err := svc.Pipeline.Submit(ctx, req)
-		if err != nil {
-			return nil, err
-		}
-		status := http.StatusAccepted
-		if cs.DryRun {
-			status = http.StatusOK
-		}
-		return &api.ChangeSetOutput{Status: status, Body: cs}, nil
+		// Through the API's submit, so the change set is judged as every
+		// change is, what hooks add included, before it's written.
+		return api.SubmitAs(ctx, svc.Pipeline, in.ChangeParams, notify.PreferencesActor(actor), req)
 	})
 
 	op = huma.Operation{

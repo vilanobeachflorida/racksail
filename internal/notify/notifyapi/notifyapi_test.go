@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -58,6 +59,7 @@ type panel struct {
 	svc      *notify.Service
 	pipeline *changeset.Engine
 	jobs     *jobs.Manager
+	services *modules.Services
 }
 
 func server(t *testing.T, actor *auth.Actor) (http.Handler, *notify.Service) {
@@ -109,7 +111,7 @@ func newPanel(t *testing.T, actor *auth.Actor) *panel {
 	q.Start()
 	services := &modules.Services{Store: st, Kinds: kinds, Events: log, Audit: log, Authorizer: authz, Notify: svc, Pipeline: pipeline, Jobs: q}
 	srv := api.New(api.Options{Auth: signedIn{actor}, Services: services, Log: discard})
-	return &panel{h: srv.Handler(), svc: svc, pipeline: pipeline, jobs: q}
+	return &panel{h: srv.Handler(), svc: svc, pipeline: pipeline, jobs: q, services: services}
 }
 
 // wait waits for a change set's job and returns how it ended.
@@ -129,6 +131,71 @@ func (p *panel) wait(t *testing.T, body []byte) *changeset.ChangeSet {
 		t.Fatal(err)
 	}
 	return final
+}
+
+// recording is the change pipeline as the API sees it, noting the requests
+// it is sent.
+type recording struct {
+	changeset.Pipeline
+	mu       sync.Mutex
+	requests []changeset.Request
+}
+
+func (r *recording) Submit(ctx context.Context, req changeset.Request) (*changeset.ChangeSet, error) {
+	r.mu.Lock()
+	r.requests = append(r.requests, req)
+	r.mu.Unlock()
+	return r.Pipeline.Submit(ctx, req)
+}
+
+// A retry of a change of the preferences with the same Idempotency-Key gets
+// the first change set, before the preferences are read again, and the
+// change goes through the API's submit, which has the pipeline judge the
+// change set as planned, as every change of the panel is.
+func TestPreferencesRetriesAndJudgement(t *testing.T) {
+	ctx := context.Background()
+	owner := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Source: auth.SourceUI, Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(store.NewID("acct"))}}}
+	p := newPanel(t, owner)
+	rec := &recording{Pipeline: p.pipeline}
+	p.services.Pipeline = rec
+	put := func(prefs notify.NotificationPreferences, key string) (int, []byte) {
+		t.Helper()
+		raw, _ := json.Marshal(prefs)
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/notifications/preferences", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Idempotency-Key", key)
+		w := httptest.NewRecorder()
+		p.h.ServeHTTP(w, req)
+		out, _ := io.ReadAll(w.Result().Body)
+		return w.Code, out
+	}
+	prefs := notify.NotificationPreferences{Email: true, Events: []string{"*.failed"}}
+	code, body := put(prefs, "prefs-1")
+	if code != http.StatusAccepted {
+		t.Fatalf("first = %d %s", code, body)
+	}
+	first := p.wait(t, body)
+	// Once applied, the same preferences again would be a change set with
+	// nothing to do; the retry gets the first one instead, even with
+	// other preferences in it.
+	for _, again := range []notify.NotificationPreferences{prefs, {Email: false}} {
+		code, body := put(again, "prefs-1")
+		var cs changeset.ChangeSet
+		if err := json.Unmarshal(body, &cs); code != http.StatusAccepted || err != nil || cs.ID != first.ID {
+			t.Errorf("a retry = %d %s, want the change set %s", code, body, first.ID)
+		}
+	}
+	if stored, _ := p.svc.Preferences(ctx, owner.ID); !stored.Email {
+		t.Error("a retry changed the preferences")
+	}
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if len(rec.requests) != 1 {
+		t.Fatalf("the pipeline got %d requests, want the first only", len(rec.requests))
+	}
+	if req := rec.requests[0]; req.Confirm == nil || req.IdempotencyKey != "prefs-1" || req.Actor.ID != owner.ID {
+		t.Errorf("the request = %+v; it should carry the API's judgement, the key and the person", req)
+	}
 }
 
 func TestChannelTypes(t *testing.T) {
