@@ -43,6 +43,27 @@ type Answers interface {
 	Settle(ctx context.Context, key string, body json.RawMessage, now time.Time) error
 }
 
+// KeyedParams are the dryRun parameter and the Idempotency-Key header of an
+// operation that changes something outside the change pipeline, as
+// ChangeParams are of one that goes through it.
+type KeyedParams struct {
+	DryRun         bool   `query:"dryRun" doc:"Check the request, who may make it included, without changing or sending anything"`
+	IdempotencyKey string `header:"Idempotency-Key" maxLength:"128" doc:"Any unique string; a repeat with the same key answers as the first request did, for a day"`
+}
+
+// Keyed answers a request that changes something outside the change
+// pipeline with its Idempotency-Key, as the API's own such operations do:
+// with the first request's answer again, for a day, or with what run
+// answers. It is for the operations extensions add; outside a request of
+// the API, it only runs.
+func Keyed[T any](ctx context.Context, operation string, params KeyedParams, run func() (*T, error)) (*T, error) {
+	s, ok := serverOf(ctx)
+	if !ok {
+		return run()
+	}
+	return keyedAnswer(ctx, s, operation, ChangeParams(params), run)
+}
+
 // keyedAnswer answers a request with its Idempotency-Key: the answer of
 // the first request with the key by the same actor to the same operation,
 // or what run answers, which is kept for a retry. Dry runs and requests

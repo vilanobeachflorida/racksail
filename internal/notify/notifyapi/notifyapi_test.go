@@ -340,6 +340,35 @@ func TestPreferences(t *testing.T) {
 	if code, body := do(t, h, http.MethodGet, "/api/v1/notifications/"+string(n.ID), nil); code != http.StatusOK || !strings.Contains(string(body), "Test notification") {
 		t.Errorf("own notification = %d %s", code, body)
 	}
+	// A dry run says what it would send and sends nothing; a retry with the
+	// key answers with the first notification and sends no other.
+	sent := func() int {
+		t.Helper()
+		list, _, err := svc.Deliveries(ctx, notify.DeliveryFilter{Person: owner.ID, Limit: store.MaxLimit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(list)
+	}
+	before := sent()
+	code, body = do(t, h, http.MethodPost, "/api/v1/notifications/preferences/test?dryRun=true", nil)
+	var draft notify.Notification
+	if err := json.Unmarshal(body, &draft); code != http.StatusOK || err != nil || draft.Person != owner.ID || sent() != before {
+		t.Errorf("a dry run of the test = %d %s", code, body)
+	}
+	var first, again notify.Notification
+	for _, out := range []*notify.Notification{&first, &again} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/notifications/preferences/test", nil)
+		req.Header.Set("Idempotency-Key", "test-email")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if err := json.Unmarshal(rec.Body.Bytes(), out); rec.Code != http.StatusOK || err != nil {
+			t.Fatalf("the test with a key = %d %s", rec.Code, rec.Body)
+		}
+	}
+	if first.ID != again.ID || sent() != before+1 {
+		t.Errorf("the retry sent %s after %s; %d notifications, then %d", again.ID, first.ID, before, sent())
+	}
 
 	// A token without a person has no preferences.
 	token := &auth.Actor{Type: auth.ActorToken, ID: store.NewID("tok"), Source: auth.SourceAPI, Grants: owner.Grants}

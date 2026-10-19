@@ -200,6 +200,9 @@ func (s *Service) revoke(ctx context.Context, actor *auth.Actor, user, id store.
 	if err != nil || t.User != user {
 		return notFound(string(id))
 	}
+	if dryRun(ctx) {
+		return nil
+	}
 	if err := s.opts.Store.DeleteToken(ctx, user, id); err != nil {
 		return err
 	}

@@ -90,10 +90,17 @@ type hookList struct {
 }
 
 type enableInput struct {
+	api.KeyedParams
 	Body struct {
 		Owner string      `json:"owner" doc:"Who registered the hook, such as addon:site-guard"`
 		Point hooks.Point `json:"point" doc:"The point it is attached to"`
 	}
+}
+
+// keyedOnly is the input of a request that changes something outside the
+// change pipeline and takes nothing else.
+type keyedOnly struct {
+	api.KeyedParams
 }
 
 type testRuleInput struct {
@@ -109,6 +116,7 @@ type safeModeOutput struct {
 }
 
 type enterSafeModeInput struct {
+	api.KeyedParams
 	Body struct {
 		Reason string `json:"reason" minLength:"1" maxLength:"500" doc:"Why, for the audit log and whoever turns it off" example:"An add-on keeps the panel from saving changes."`
 	}
@@ -186,8 +194,9 @@ func register(a huma.API, svc *modules.Services) {
 
 	op = huma.Operation{
 		OperationID: "enableHook", Method: http.MethodPost, Path: api.Prefix + "/hooks/enable", Tags: tags, Security: api.Protected,
-		Summary:     "Switch a hook back on",
-		Description: "Switches a hook the circuit breaker turned off back on, after it failed too many times in a row. The audit log records who did.",
+		Summary: "Switch a hook back on",
+		Description: "Switches a hook the circuit breaker turned off back on, after it failed too many times in a row. The audit log records who did. " +
+			"With dryRun=true it only checks that the hook is switched off and that you may switch it on.",
 	}
 	api.Describe(&op, api.Info{Permission: string(PermHookEnable), Risk: store.RiskMedium})
 	huma.Register(a, op, func(ctx context.Context, in *enableInput) (*struct{}, error) {
@@ -198,18 +207,26 @@ func register(a huma.API, svc *modules.Services) {
 		if err := serverWide(ctx, svc, PermHookEnable); err != nil {
 			return nil, err
 		}
-		if err := r.Registry.Enable(ctx, in.Body.Owner, in.Body.Point); err != nil {
-			return nil, err
-		}
-		if actor, err := api.Actor(ctx); err == nil && svc.Audit != nil {
-			if err := svc.Audit.Record(ctx, events.AuditRecord{
-				Actor: *actor, Action: string(PermHookEnable), Scope: store.ServerScope(), Outcome: events.OutcomeSuccess,
-				Summary: "Switched " + in.Body.Owner + " back on at " + string(in.Body.Point), RequestID: events.RequestID(ctx),
-			}); err != nil {
+		return api.Keyed(ctx, "enableHook", in.KeyedParams, func() (*struct{}, error) {
+			if in.DryRun {
+				if !slices.ContainsFunc(r.Registry.Disabled(), func(d hooks.DisabledHook) bool { return d.Owner == in.Body.Owner && d.Point == in.Body.Point }) {
+					return nil, hooks.ErrNotDisabled.New("hook", in.Body.Owner, "point", string(in.Body.Point))
+				}
+				return &struct{}{}, nil
+			}
+			if err := r.Registry.Enable(ctx, in.Body.Owner, in.Body.Point); err != nil {
 				return nil, err
 			}
-		}
-		return nil, nil
+			if actor, err := api.Actor(ctx); err == nil && svc.Audit != nil {
+				if err := svc.Audit.Record(ctx, events.AuditRecord{
+					Actor: *actor, Action: string(PermHookEnable), Scope: store.ServerScope(), Outcome: events.OutcomeSuccess,
+					Summary: "Switched " + in.Body.Owner + " back on at " + string(in.Body.Point), RequestID: events.RequestID(ctx),
+				}); err != nil {
+					return nil, err
+				}
+			}
+			return &struct{}{}, nil
+		})
 	})
 
 	op = huma.Operation{
@@ -269,8 +286,9 @@ func register(a huma.API, svc *modules.Services) {
 
 	op = huma.Operation{
 		OperationID: "enterSafeMode", Method: http.MethodPost, Path: api.Prefix + "/safe-mode", Tags: tags, Security: api.Protected,
-		Summary:     "Turn safe mode on",
-		Description: "Stops every add-on and keeps them out of every change until safe mode is turned off.",
+		Summary: "Turn safe mode on",
+		Description: "Stops every add-on and keeps them out of every change until safe mode is turned off. " +
+			"With dryRun=true it only checks that you may, and answers with safe mode as it is.",
 	}
 	api.Describe(&op, api.Info{Permission: string(PermSafeMode), Risk: store.RiskHigh})
 	huma.Register(a, op, func(ctx context.Context, in *enterSafeModeInput) (*safeModeOutput, error) {
@@ -285,19 +303,24 @@ func register(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
-		if err := rt.EnterSafeMode(ctx, actor, in.Body.Reason); err != nil {
-			return nil, err
-		}
-		return &safeModeOutput{Body: rt.SafeMode().Status()}, nil
+		return api.Keyed(ctx, "enterSafeMode", in.KeyedParams, func() (*safeModeOutput, error) {
+			if !in.DryRun {
+				if err := rt.EnterSafeMode(ctx, actor, in.Body.Reason); err != nil {
+					return nil, err
+				}
+			}
+			return &safeModeOutput{Body: rt.SafeMode().Status()}, nil
+		})
 	})
 
 	op = huma.Operation{
 		OperationID: "leaveSafeMode", Method: http.MethodDelete, Path: api.Prefix + "/safe-mode", Tags: tags, Security: api.Protected,
-		Summary:     "Turn safe mode off",
-		Description: "Lets add-ons run again, unless the server was started with the racksail.safe_mode boot option, which keeps it on until the next boot without it.",
+		Summary: "Turn safe mode off",
+		Description: "Lets add-ons run again, unless the server was started with the racksail.safe_mode boot option, which keeps it on until the next boot without it. " +
+			"With dryRun=true it only checks that you may, and answers with safe mode as it is.",
 	}
 	api.Describe(&op, api.Info{Permission: string(PermSafeMode), Risk: store.RiskHigh})
-	huma.Register(a, op, func(ctx context.Context, in *struct{}) (*safeModeOutput, error) {
+	huma.Register(a, op, func(ctx context.Context, in *keyedOnly) (*safeModeOutput, error) {
 		rt, err := safeMode()
 		if err != nil {
 			return nil, err
@@ -309,11 +332,16 @@ func register(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
-		st, err := rt.LeaveSafeMode(ctx, actor)
-		if err != nil {
-			return nil, err
-		}
-		return &safeModeOutput{Body: st}, nil
+		return api.Keyed(ctx, "leaveSafeMode", in.KeyedParams, func() (*safeModeOutput, error) {
+			if in.DryRun {
+				return &safeModeOutput{Body: rt.SafeMode().Status()}, nil
+			}
+			st, err := rt.LeaveSafeMode(ctx, actor)
+			if err != nil {
+				return nil, err
+			}
+			return &safeModeOutput{Body: st}, nil
+		})
 	})
 
 	op = huma.Operation{

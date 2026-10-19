@@ -2539,7 +2539,7 @@ export interface paths {
         put?: never;
         /**
          * Switch a hook back on
-         * @description Switches a hook the circuit breaker turned off back on, after it failed too many times in a row. The audit log records who did.
+         * @description Switches a hook the circuit breaker turned off back on, after it failed too many times in a row. The audit log records who did. With dryRun=true it only checks that the hook is switched off and that you may switch it on.
          */
         post: operations["enableHook"];
         delete?: never;
@@ -3679,7 +3679,7 @@ export interface paths {
         put?: never;
         /**
          * Email yourself a test notification
-         * @description Sends a test notification to your email address, as your preferences send them, quiet hours aside.
+         * @description Sends a test notification to your email address, as your preferences send them, quiet hours aside. With dryRun=true the answer is the notification it would send, and nothing is sent.
          */
         post: operations["sendTestNotification"];
         delete?: never;
@@ -3843,12 +3843,12 @@ export interface paths {
         put?: never;
         /**
          * Turn safe mode on
-         * @description Stops every add-on and keeps them out of every change until safe mode is turned off.
+         * @description Stops every add-on and keeps them out of every change until safe mode is turned off. With dryRun=true it only checks that you may, and answers with safe mode as it is.
          */
         post: operations["enterSafeMode"];
         /**
          * Turn safe mode off
-         * @description Lets add-ons run again, unless the server was started with the racksail.safe_mode boot option, which keeps it on until the next boot without it.
+         * @description Lets add-ons run again, unless the server was started with the racksail.safe_mode boot option, which keeps it on until the next boot without it. With dryRun=true it only checks that you may, and answers with safe mode as it is.
          */
         delete: operations["leaveSafeMode"];
         options?: never;
@@ -16281,8 +16281,14 @@ export interface operations {
     };
     setUserPassword: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description The user's ID, which starts with user_ */
                 id: string;
@@ -16447,8 +16453,14 @@ export interface operations {
     };
     revokeUserToken: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description The user's ID */
                 id: string;
@@ -17107,8 +17119,14 @@ export interface operations {
     };
     enableHook: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -18115,8 +18133,14 @@ export interface operations {
     };
     setMyAlerts: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -18146,8 +18170,14 @@ export interface operations {
     };
     testMyAlerts: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -18205,8 +18235,14 @@ export interface operations {
     };
     forgetMyDevices: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -18232,8 +18268,14 @@ export interface operations {
     };
     forgetMyDevice: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description The ID, as the list it comes from gives it */
                 id: string;
@@ -18327,8 +18369,14 @@ export interface operations {
     };
     unlinkMyIdentity: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description The sign-in provider's ID */
                 provider: string;
@@ -18451,8 +18499,14 @@ export interface operations {
     };
     disableMfa: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description The ID, as the list it comes from gives it */
                 id: string;
@@ -18606,8 +18660,14 @@ export interface operations {
     };
     removePasskey: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description The ID, as the list it comes from gives it */
                 id: string;
@@ -18636,8 +18696,14 @@ export interface operations {
     };
     renamePasskey: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description The passkey's ID */
                 id: string;
@@ -18761,8 +18827,14 @@ export interface operations {
     };
     endMyOtherSessions: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -18790,8 +18862,14 @@ export interface operations {
     };
     endMySession: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description The ID, as the list it comes from gives it */
                 id: string;
@@ -19006,8 +19084,14 @@ export interface operations {
     };
     revokeMyToken: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description The ID, as the list it comes from gives it */
                 id: string;
@@ -19065,8 +19149,14 @@ export interface operations {
     };
     removeTotp: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -19616,8 +19706,14 @@ export interface operations {
     };
     sendTestNotification: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -19917,8 +20013,14 @@ export interface operations {
     };
     enterSafeMode: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -19950,8 +20052,14 @@ export interface operations {
     };
     leaveSafeMode: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -20072,8 +20180,14 @@ export interface operations {
     };
     saveSessionPreferences: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };

@@ -25725,6 +25725,26 @@
         "operationId": "setUserPassword",
         "parameters": [
           {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
             "description": "The user's ID, which starts with user_",
             "in": "path",
             "name": "id",
@@ -26009,6 +26029,26 @@
         "description": "Stops one of a user's API tokens working, at once.",
         "operationId": "revokeUserToken",
         "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
           {
             "description": "The user's ID",
             "in": "path",
@@ -27357,8 +27397,30 @@
     },
     "/api/v1/hooks/enable": {
       "post": {
-        "description": "Switches a hook the circuit breaker turned off back on, after it failed too many times in a row. The audit log records who did.",
+        "description": "Switches a hook the circuit breaker turned off back on, after it failed too many times in a row. The audit log records who did. With dryRun=true it only checks that the hook is switched off and that you may switch it on.",
         "operationId": "enableHook",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -29269,6 +29331,28 @@
       "put": {
         "description": "Sends your security alerts to a notification channel, after opening it once to check its settings, or turns them off. The settings are kept encrypted and never shown again.",
         "operationId": "setMyAlerts",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -29315,6 +29399,28 @@
       "post": {
         "description": "Sends a test alert to your channel and says how it went.",
         "operationId": "testMyAlerts",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "204": {
             "description": "No Content"
@@ -29350,6 +29456,28 @@
       "delete": {
         "description": "Stops every browser you trusted skipping the second sign-in step.",
         "operationId": "forgetMyDevices",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "204": {
             "description": "No Content"
@@ -29436,6 +29564,26 @@
         "description": "Stops one browser skipping the second sign-in step.",
         "operationId": "forgetMyDevice",
         "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
           {
             "description": "The ID, as the list it comes from gives it",
             "in": "path",
@@ -29524,6 +29672,26 @@
         "description": "Stops an outside provider signing you in. The last way you have to sign in can't be removed.",
         "operationId": "unlinkMyIdentity",
         "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
           {
             "description": "The sign-in provider's ID",
             "in": "path",
@@ -29739,6 +29907,26 @@
         "description": "Turns off a second sign-in step an add-on provides.",
         "operationId": "disableMfa",
         "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
           {
             "description": "The ID, as the list it comes from gives it",
             "in": "path",
@@ -30032,6 +30220,26 @@
         "operationId": "removePasskey",
         "parameters": [
           {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
             "description": "The ID, as the list it comes from gives it",
             "in": "path",
             "name": "id",
@@ -30077,6 +30285,26 @@
         "description": "Gives one of your passkeys a new name.",
         "operationId": "renamePasskey",
         "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
           {
             "description": "The passkey's ID",
             "in": "path",
@@ -30269,6 +30497,28 @@
       "post": {
         "description": "Ends every session of yours but the one asking.",
         "operationId": "endMyOtherSessions",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -30312,6 +30562,26 @@
         "description": "Ends one of your sessions, signing that browser out.",
         "operationId": "endMySession",
         "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
           {
             "description": "The ID, as the list it comes from gives it",
             "in": "path",
@@ -30665,6 +30935,26 @@
         "operationId": "revokeMyToken",
         "parameters": [
           {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
             "description": "The ID, as the list it comes from gives it",
             "in": "path",
             "name": "id",
@@ -30709,6 +30999,28 @@
       "delete": {
         "description": "Turns the authenticator app off. Without any second step left, your recovery codes and trusted browsers go too.",
         "operationId": "removeTotp",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "204": {
             "description": "No Content"
@@ -31733,8 +32045,30 @@
     },
     "/api/v1/notifications/preferences/test": {
       "post": {
-        "description": "Sends a test notification to your email address, as your preferences send them, quiet hours aside.",
+        "description": "Sends a test notification to your email address, as your preferences send them, quiet hours aside. With dryRun=true the answer is the notification it would send, and nothing is sent.",
         "operationId": "sendTestNotification",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -32205,8 +32539,30 @@
     },
     "/api/v1/safe-mode": {
       "delete": {
-        "description": "Lets add-ons run again, unless the server was started with the racksail.safe_mode boot option, which keeps it on until the next boot without it.",
+        "description": "Lets add-ons run again, unless the server was started with the racksail.safe_mode boot option, which keeps it on until the next boot without it. With dryRun=true it only checks that you may, and answers with safe mode as it is.",
         "operationId": "leaveSafeMode",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -32285,8 +32641,30 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "Stops every add-on and keeps them out of every change until safe mode is turned off.",
+        "description": "Stops every add-on and keeps them out of every change until safe mode is turned off. With dryRun=true it only checks that you may, and answers with safe mode as it is.",
         "operationId": "enterSafeMode",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -32509,6 +32887,28 @@
       "put": {
         "description": "Keeps the person's preferences for the panel with their user, so they follow them to other browsers: light or dark, contrast, density, text size and motion, the time zone and clock times show in, single-key shortcuts and whether the command bar remembers what was opened. They replace the ones kept before.",
         "operationId": "saveSessionPreferences",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {

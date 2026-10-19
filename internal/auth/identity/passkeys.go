@@ -254,6 +254,9 @@ func (s *Service) RenamePasskey(ctx context.Context, actor *auth.Actor, id store
 	for _, k := range keys {
 		if k.ID == id {
 			k.Name = name
+			if dryRun(ctx) {
+				return passkeyView(k), nil
+			}
 			if err := s.opts.Store.UpdatePasskey(ctx, k); err != nil {
 				return PasskeyView{}, err
 			}
@@ -291,6 +294,9 @@ func (s *Service) RemovePasskey(ctx context.Context, actor *auth.Actor, id store
 	}
 	if u.PasswordHash == "" && len(keys) == 1 && !s.linked(ctx, u) {
 		return auth.ErrLastSignInMethod.New()
+	}
+	if dryRun(ctx) {
+		return nil
 	}
 	if err := s.opts.Store.DeletePasskey(ctx, u.ID, id); err != nil {
 		return err

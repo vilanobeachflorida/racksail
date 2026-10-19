@@ -193,6 +193,9 @@ func (s *Service) SetUserPassword(ctx context.Context, actor *auth.Actor, id sto
 		if in.MustChange && u.PasswordHash == "" {
 			return i18n.Invalid(i18n.Field("password", i18n.ErrRequired))
 		}
+		if dryRun(ctx) {
+			return nil
+		}
 		if err := s.opts.Store.SetMustChangePassword(ctx, u.ID, in.MustChange); err != nil {
 			return err
 		}
@@ -202,6 +205,9 @@ func (s *Service) SetUserPassword(ctx context.Context, actor *auth.Actor, id sto
 	}
 	if err := auth.CheckPasswordStrength(in.Password, u.Username); err != nil {
 		return i18n.Invalid(i18n.Field("password", auth.ErrWeakPassword, "reason", i18n.From(err).Params["reason"]))
+	}
+	if dryRun(ctx) {
+		return nil
 	}
 	hash, err := auth.HashPassword(ctx, in.Password)
 	if err != nil {

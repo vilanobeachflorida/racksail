@@ -751,6 +751,12 @@ func (s *Service) UnlinkMine(ctx context.Context, actor *auth.Actor, provider st
 	if u.PasswordHash == "" && len(keys) == 0 && len(links) == 1 {
 		return auth.ErrLastSignInMethod.New()
 	}
+	if dryRun(ctx) {
+		if !slices.ContainsFunc(links, func(l *Link) bool { return l.Provider == provider }) {
+			return notFound(string(provider))
+		}
+		return nil
+	}
 	if err := s.opts.Store.UnlinkIdentity(ctx, u.ID, provider); err != nil {
 		return err
 	}
@@ -887,6 +893,16 @@ func (s *Service) DisableMFA(ctx context.Context, actor *auth.Actor, id store.ID
 	u, err := s.User(ctx, actor.Person())
 	if err != nil {
 		return err
+	}
+	if dryRun(ctx) {
+		enabled, err := s.opts.Store.MFAMethods(ctx, u.ID)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(enabled, func(e *MFAEnrollment) bool { return e.Method == string(id) }) {
+			return notFound(string(id))
+		}
+		return nil
 	}
 	if err := s.opts.Store.DisableMFA(ctx, u.ID, string(id)); err != nil {
 		return err

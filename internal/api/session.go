@@ -101,6 +101,7 @@ type sessionOutput struct {
 }
 
 type preferencesInput struct {
+	KeyedParams
 	Body Preferences
 }
 
@@ -163,7 +164,9 @@ func (s *Server) registerSession() {
 		if err != nil {
 			return nil, err
 		}
-		return nil, id.SetPreferences(ctx, actor, raw)
+		return keyedAnswer(ctx, s, "saveSessionPreferences", ChangeParams(in.KeyedParams), func() (*struct{}, error) {
+			return &struct{}{}, id.SetPreferences(identity.WithDryRun(ctx, in.DryRun), actor, raw)
+		})
 	})
 
 	op = huma.Operation{

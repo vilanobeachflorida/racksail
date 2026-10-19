@@ -30,6 +30,7 @@ type resetOutput struct {
 }
 
 type userPasswordInput struct {
+	KeyedParams
 	ID   store.ID `path:"id" doc:"The user's ID, which starts with user_"`
 	Body identity.PasswordSetting
 }
@@ -39,6 +40,7 @@ type linkOutput struct {
 }
 
 type userTokenPath struct {
+	KeyedParams
 	ID    store.ID `path:"id" doc:"The user's ID"`
 	Token store.ID `path:"token" doc:"The token's ID, which starts with tok_"`
 }
@@ -145,7 +147,9 @@ func (s *Server) registerUsers() {
 		if err != nil {
 			return nil, err
 		}
-		return nil, id.SetUserPassword(ctx, actor, in.ID, in.Body)
+		return keyedAnswer(ctx, s, "setUserPassword", ChangeParams(in.KeyedParams), func() (*struct{}, error) {
+			return &struct{}{}, id.SetUserPassword(identity.WithDryRun(ctx, in.DryRun), actor, in.ID, in.Body)
+		})
 	})
 
 	huma.Register(s.api, op(huma.Operation{
@@ -212,7 +216,9 @@ func (s *Server) registerUsers() {
 		if err != nil {
 			return nil, err
 		}
-		return nil, id.RevokeUserToken(ctx, actor, in.ID, in.Token)
+		return keyedAnswer(ctx, s, "revokeUserToken", ChangeParams(in.KeyedParams), func() (*struct{}, error) {
+			return &struct{}{}, id.RevokeUserToken(identity.WithDryRun(ctx, in.DryRun), actor, in.ID, in.Token)
+		})
 	})
 
 	huma.Register(s.api, op(huma.Operation{

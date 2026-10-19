@@ -233,8 +233,15 @@ func (s *Server) confirms(kind string, op changeset.Op, action string) bool {
 // confirmerKey carries the server of an API request to Submit, which every
 // operation that changes something answers through, those of modules and
 // of the extension system included, so it asks for the confirmations the
-// request's changes need, whatever operation sent them.
+// request's changes need, whatever operation sent them; and to Keyed, so
+// a retry of theirs gets the first answer.
 type confirmerKey struct{}
+
+// serverOf returns the server of the API request ctx is of.
+func serverOf(ctx context.Context) (*Server, bool) {
+	s, ok := ctx.Value(confirmerKey{}).(*Server)
+	return s, ok
+}
 
 func withConfirmer(ctx context.Context, s *Server) context.Context {
 	return context.WithValue(ctx, confirmerKey{}, s)
@@ -244,7 +251,7 @@ func withConfirmer(ctx context.Context, s *Server) context.Context {
 // API's once it is planned, after what the request asks already; outside
 // an API request it is only that.
 func confirmerFor(ctx context.Context, actor *auth.Actor, also changeset.Confirm) changeset.Confirm {
-	s, ok := ctx.Value(confirmerKey{}).(*Server)
+	s, ok := serverOf(ctx)
 	if !ok {
 		return also
 	}

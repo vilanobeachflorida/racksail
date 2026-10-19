@@ -67,7 +67,7 @@ test/                    end-to-end harness and fixtures
 
 - Resource paths are plural nouns: `/api/v1/web/sites`, `/api/v1/dns/zones/{id}/records`.
 - Actions are `POST /api/v1/<module>/<kind>/{id}/actions/<action>`.
-- Every mutating call accepts `?dryRun=true`, which returns the change set without applying it, and an `Idempotency-Key` header.
+- Every mutating call accepts `?dryRun=true`, which returns the change set without applying it, and an `Idempotency-Key` header. A call that changes something outside the change pipeline, such as revoking a token, takes both too: its dry run checks the request without changing anything, and a repeat with the same key answers as the first request did, for a day. The exceptions are the steps of signing in and of confirming it's you, the steps of setting up a way to sign in and changing your own password, which a retry can't repeat; calls whose answer shows a secret once, such as a new API token, recovery codes or a sign-in link, which a retry mustn't show again; and calls that change nothing, such as trying a rule.
 - Lists are cursor-paginated (`?cursor=`, `?limit=`) and filterable.
 - Every operation has a summary and a description written for a person, because the same text documents the API, labels CLI help and describes assistant tools.
 - Long work returns `202 Accepted` with a job id. Jobs stream progress over SSE.
