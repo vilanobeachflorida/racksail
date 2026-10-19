@@ -31,6 +31,7 @@
   "app.notFound.home": "Go to the home screen",
   "app.error.title": "This screen ran into a problem",
   "app.error.reload": "Reload",
+  "app.contribution.failed": "What {module} adds here ran into a problem",
   "app.boot.title": "The panel couldn't start",
   "app.boot.body": "Reload the page. If that doesn't help, the browser console has the details.",
   "app.preferences.notKept": "Your settings apply in this browser, but they couldn't be kept with your account: {reason}",

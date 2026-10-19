@@ -5,7 +5,13 @@ import { type ReactNode, useId, useState } from "react";
 import { type IntlShape, useIntl } from "react-intl";
 import { severityIcons, severityLine } from "@/app/activity";
 import { useChangeTracker } from "@/app/changes/tracker";
-import { useModules } from "@/app/modules";
+import {
+  inboxActions,
+  type ResolvedInboxAction,
+  useActiveModules,
+  useModules,
+  usePermission,
+} from "@/app/modules";
 import { useShell } from "@/app/shell-state";
 import { docsURL } from "@/app/topbar";
 import { Button } from "@/design/components/ui/button";
@@ -213,20 +219,25 @@ function useDismissals() {
 function ItemRow({
   item,
   actions,
+  extra,
   dismissals,
   moduleTitle,
 }: {
   item: InboxItem;
   actions: ReturnType<typeof useItemActions>;
+  /** What modules add to the item's own actions. */
+  extra: readonly ResolvedInboxAction[];
   dismissals: ReturnType<typeof useDismissals>;
   moduleTitle: (id: string) => string;
 }) {
   const intl = useIntl();
+  const navigate = useNavigate();
   const titleId = useId();
   const title = inboxTitle(intl, item);
   const message = inboxMessage(intl, item);
   const { icon: Icon, tone } = severityIcons[item.severity as Severity] ?? severityIcons.info;
   const dismissal = item.dismissal;
+  const own = (item.actions ?? []).filter(actions.available);
   return (
     <li
       aria-labelledby={titleId}
@@ -257,9 +268,9 @@ function ItemRow({
             </span>
           ) : null}
         </p>
-        {(item.actions ?? []).some(actions.available) ? (
+        {own.length > 0 || extra.length > 0 ? (
           <div className="flex flex-wrap gap-2 pt-1">
-            {(item.actions ?? []).filter(actions.available).map((action, i) => (
+            {own.map((action, i) => (
               <Button
                 key={`${action.type}:${action.target ?? ""}`}
                 size="sm"
@@ -276,6 +287,17 @@ function ItemRow({
                 ) : (
                   actionLabel(intl, action, moduleTitle)
                 )}
+              </Button>
+            ))}
+            {extra.map((action, i) => (
+              <Button
+                key={action.key}
+                size="sm"
+                variant={own.length === 0 && i === 0 ? "outline" : "ghost"}
+                onClick={() => void action.run({ item, navigate: (to) => void navigate({ to }) })}
+              >
+                {action.icon ? <action.icon aria-hidden="true" /> : null}
+                {intl.formatMessage(action.label, action.values)}
               </Button>
             ))}
           </div>
@@ -338,6 +360,8 @@ function Inbox() {
   const [all, setAll] = useState(false);
   const inbox = useInbox(showDismissed);
   const modules = useModules();
+  const active = useActiveModules();
+  const allowed = usePermission();
   const actions = useItemActions();
   const dismissals = useDismissals();
   const moduleTitle = (id: string) => {
@@ -357,6 +381,7 @@ function Inbox() {
           key={item.id}
           item={item}
           actions={actions}
+          extra={inboxActions(active, item, allowed)}
           dismissals={dismissals}
           moduleTitle={moduleTitle}
         />

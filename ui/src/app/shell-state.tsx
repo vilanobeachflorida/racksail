@@ -2,6 +2,7 @@ import { createContext, type ReactNode, useCallback, useContext, useMemo, useSta
 import { safeStorage } from "@/design/theme/prefs";
 import { useMediaQuery } from "@/lib/media";
 import type { AssistantContribution } from "@/modules/types";
+import { OnScreenProvider } from "./contributions";
 import { isOn, useModuleStates } from "./modules";
 
 /** The dock's width as a share of the window, which people can drag. */
@@ -148,7 +149,11 @@ export function ShellStateProvider({
     saveDock,
     question,
   ]);
-  return <ShellContext value={value}>{children}</ShellContext>;
+  return (
+    <ShellContext value={value}>
+      <OnScreenProvider>{children}</OnScreenProvider>
+    </ShellContext>
+  );
 }
 
 export function useShell(): ShellState {

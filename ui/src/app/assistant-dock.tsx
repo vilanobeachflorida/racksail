@@ -3,6 +3,7 @@ import { useIntl } from "react-intl";
 import { Sheet, SheetContent, SheetTitle } from "@/design/components/ui/dialog";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import type { AssistantContribution } from "@/modules/types";
+import { useAssistantHints } from "./contributions";
 import { messages } from "./messages";
 import { dockLimits, useShell } from "./shell-state";
 
@@ -30,6 +31,7 @@ function PanelBody({
   const intl = useIntl();
   const shell = useShell();
   const Panel = usePanel(assistant);
+  const hints = useAssistantHints();
   return (
     <Suspense
       fallback={
@@ -45,6 +47,7 @@ function PanelBody({
     >
       <Panel
         onClose={onClose}
+        hints={hints}
         {...(shell.question
           ? { question: shell.question.text, questionId: shell.question.id }
           : {})}
