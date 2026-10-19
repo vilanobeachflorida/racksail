@@ -42,6 +42,15 @@ type FirewallPolicy struct {
 	Outbound []OutboundRule `json:"outbound,omitempty"`
 	// LogDrops logs dropped incoming packets, rate-limited.
 	LogDrops bool `json:"logDrops,omitempty"`
+	// Forwards send what arrives for the server on to an address behind
+	// it, such as a VM on a NAT bridge.
+	Forwards []PortForward `json:"forwards,omitempty"`
+	// Rules are the admin's own rules, checked after the rate limits and
+	// before the open ports.
+	Rules []CustomRule `json:"rules,omitempty"`
+	// Services let what is on some interfaces, such as the VMs on a NAT
+	// bridge, reach services the server runs for them, such as DHCP and DNS.
+	Services []InterfaceRule `json:"services,omitempty"`
 }
 
 // PortRule opens ports.
@@ -50,8 +59,48 @@ type PortRule struct {
 	// Ports are single ports or ranges such as "8000-8100".
 	Ports []string `json:"ports"`
 	// From limits the rule to these addresses and prefixes.
-	From    []string `json:"from,omitempty"`
+	From []string `json:"from,omitempty"`
+	// To limits the rule to some of the server's addresses, such as a
+	// site's dedicated one.
+	To      []string `json:"to,omitempty"`
 	Comment string   `json:"comment,omitempty"`
+}
+
+// PortForward sends traffic for a port of the server on to an address
+// behind it.
+type PortForward struct {
+	Protocol string `json:"protocol" enum:"tcp,udp"`
+	// Ports is one port or a range such as "8000-8100".
+	Ports string `json:"ports"`
+	// From limits the forward to these addresses and prefixes; To to some
+	// of the server's addresses.
+	From []string `json:"from,omitempty"`
+	To   []string `json:"to,omitempty"`
+	// Address is where the traffic goes, and Port the port there; the same
+	// port when zero.
+	Address string `json:"address"`
+	Port    int    `json:"port,omitempty"`
+	Comment string `json:"comment,omitempty"`
+}
+
+// CustomRule is an admin's own rule for incoming traffic.
+type CustomRule struct {
+	// Protocol is tcp, udp or empty for both; Ports needs a protocol.
+	Protocol string   `json:"protocol,omitempty" enum:"tcp,udp"`
+	Ports    []string `json:"ports,omitempty"`
+	From     []string `json:"from,omitempty"`
+	To       []string `json:"to,omitempty"`
+	// Action is accept, drop or reject.
+	Action  string `json:"action" enum:"accept,drop,reject"`
+	Comment string `json:"comment,omitempty"`
+}
+
+// InterfaceRule lets what arrives on an interface reach some ports of the
+// server.
+type InterfaceRule struct {
+	Interface string   `json:"interface"`
+	Protocol  string   `json:"protocol" enum:"tcp,udp"`
+	Ports     []string `json:"ports"`
 }
 
 // BanSet is a set of banned addresses that expire.
@@ -80,7 +129,9 @@ type ForwardRule struct {
 // leaving through an interface.
 type MasqueradeRule struct {
 	Source string `json:"source"`
-	Out    string `json:"out"`
+	// Out is the interface it leaves through; any, as long as it leaves
+	// the source network, when empty.
+	Out string `json:"out,omitempty"`
 }
 
 // OutboundRule sends an account's traffic from its own addresses: sockets
@@ -178,6 +229,22 @@ func (p FirewallPolicy) Render() ([]byte, error) {
 		fmt.Fprintf(&b, "\t\tmeta nfproto ipv6 %s dport %d ct state new add @%s_v6 { ip6 saddr limit rate over %d/%s burst %d packets } drop\n",
 			rl.Protocol, rl.Port, rl.setName(), rl.Rate, rl.Per, rl.burst())
 	}
+	for _, rule := range p.Rules {
+		lines, err := rule.render()
+		if err != nil {
+			return nil, err
+		}
+		for _, l := range lines {
+			fmt.Fprintf(&b, "\t\t%s\n", l)
+		}
+	}
+	for _, s := range p.Services {
+		line, err := s.render()
+		if err != nil {
+			return nil, err
+		}
+		fmt.Fprintf(&b, "\t\t%s\n", line)
+	}
 	for _, rule := range p.Open {
 		lines, err := rule.render()
 		if err != nil {
@@ -194,6 +261,10 @@ func (p FirewallPolicy) Render() ([]byte, error) {
 
 	b.WriteString("\tchain forward {\n\t\ttype filter hook forward priority filter; policy drop;\n")
 	b.WriteString("\t\tct state vmap { established : accept, related : accept, invalid : drop }\n")
+	if len(p.Forwards) > 0 {
+		// What a forward rewrote was let in on purpose.
+		b.WriteString("\t\tct status dnat accept\n")
+	}
 	for _, f := range p.Forward {
 		if !ifaceNamePattern.MatchString(f.In) || (f.Out != "" && !ifaceNamePattern.MatchString(f.Out)) {
 			return nil, fmt.Errorf("forward rule %s to %s: %w", f.In, f.Out, ErrInvalid)
@@ -245,14 +316,32 @@ func (p FirewallPolicy) Render() ([]byte, error) {
 		}
 		for _, m := range p.Masquerade {
 			src, err := netip.ParsePrefix(m.Source)
-			if err != nil || !ifaceNamePattern.MatchString(m.Out) {
+			if err != nil || (m.Out != "" && !ifaceNamePattern.MatchString(m.Out)) {
 				return nil, fmt.Errorf("masquerade %s through %s: %w", m.Source, m.Out, ErrInvalid)
 			}
 			family := "ip"
 			if src.Addr().Is6() {
 				family = "ip6"
 			}
+			if m.Out == "" {
+				// Whichever way it leaves the network, as long as it does.
+				fmt.Fprintf(&b, "\t\t%s saddr %s %s daddr != %s masquerade\n", family, src.Masked(), family, src.Masked())
+				continue
+			}
 			fmt.Fprintf(&b, "\t\t%s saddr %s oifname %q masquerade\n", family, src.Masked(), m.Out)
+		}
+		b.WriteString("\t}\n")
+	}
+	if len(p.Forwards) > 0 {
+		b.WriteString("\tchain prerouting {\n\t\ttype nat hook prerouting priority dstnat; policy accept;\n")
+		for _, f := range p.Forwards {
+			lines, err := f.render()
+			if err != nil {
+				return nil, err
+			}
+			for _, l := range lines {
+				fmt.Fprintf(&b, "\t\t%s\n", l)
+			}
 		}
 		b.WriteString("\t}\n")
 	}
@@ -327,19 +416,165 @@ func (r PortRule) render() ([]string, error) {
 	if r.Comment != "" {
 		comment = fmt.Sprintf(" comment %q", r.Comment)
 	}
-	if len(r.From) == 0 {
-		return []string{fmt.Sprintf("%s dport %s accept%s", r.Protocol, set, comment)}, nil
-	}
-	v4, v6, err := splitAddresses(r.From)
+	matches, err := addressMatches(r.From, r.To)
 	if err != nil {
 		return nil, err
 	}
-	var lines []string
-	if len(v4) > 0 {
-		lines = append(lines, fmt.Sprintf("ip saddr { %s } %s dport %s accept%s", strings.Join(v4, ", "), r.Protocol, set, comment))
+	lines := make([]string, 0, len(matches))
+	for _, m := range matches {
+		lines = append(lines, fmt.Sprintf("%s%s dport %s accept%s", m.text, r.Protocol, set, comment))
 	}
-	if len(v6) > 0 {
-		lines = append(lines, fmt.Sprintf("ip6 saddr { %s } %s dport %s accept%s", strings.Join(v6, ", "), r.Protocol, set, comment))
+	return lines, nil
+}
+
+// addressMatch is what one rule matches of the addresses it names, in one
+// family: "ip saddr { ... } ip daddr { ... } ", or nothing for every
+// address.
+type addressMatch struct {
+	family string
+	text   string
+}
+
+// addressMatches turns the sources and destinations of a rule into one
+// match per family they name; a family the rule names on one side only
+// matches every address of that family on the other. A rule naming
+// neither matches everything once.
+func addressMatches(from, to []string) ([]addressMatch, error) {
+	f4, f6, err := splitAddresses(from)
+	if err != nil {
+		return nil, err
+	}
+	t4, t6, err := splitAddresses(to)
+	if err != nil {
+		return nil, err
+	}
+	if len(from) == 0 && len(to) == 0 {
+		return []addressMatch{{}}, nil
+	}
+	var out []addressMatch
+	for _, fam := range []struct {
+		name, kw string
+		from, to []string
+	}{{"ipv4", "ip", f4, t4}, {"ipv6", "ip6", f6, t6}} {
+		if (len(from) > 0 && len(fam.from) == 0) || (len(to) > 0 && len(fam.to) == 0) {
+			continue
+		}
+		text := ""
+		if len(fam.from) > 0 {
+			text += fmt.Sprintf("%s saddr { %s } ", fam.kw, strings.Join(fam.from, ", "))
+		}
+		if len(fam.to) > 0 {
+			text += fmt.Sprintf("%s daddr { %s } ", fam.kw, strings.Join(fam.to, ", "))
+		}
+		out = append(out, addressMatch{family: fam.name, text: text})
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("the sources %v and destinations %v have no family in common: %w", from, to, ErrInvalid)
+	}
+	return out, nil
+}
+
+func (r CustomRule) render() ([]string, error) {
+	if r.Protocol != "" && !slices.Contains(nftProtocols, r.Protocol) {
+		return nil, fmt.Errorf("protocol %q: %w", r.Protocol, ErrInvalid)
+	}
+	if len(r.Ports) > 0 && r.Protocol == "" {
+		return nil, fmt.Errorf("a rule with ports needs a protocol: %w", ErrInvalid)
+	}
+	if !slices.Contains([]string{"accept", "drop", "reject"}, r.Action) {
+		return nil, fmt.Errorf("rule action %q: %w", r.Action, ErrInvalid)
+	}
+	if !nftCommentPattern.MatchString(r.Comment) {
+		return nil, fmt.Errorf("comment %q: %w", r.Comment, ErrInvalid)
+	}
+	ports, err := ParsePorts(r.Ports)
+	if err != nil {
+		return nil, err
+	}
+	matches, err := addressMatches(r.From, r.To)
+	if err != nil {
+		return nil, err
+	}
+	what := ""
+	switch {
+	case len(ports) == 1:
+		what = r.Protocol + " dport " + ports[0] + " "
+	case len(ports) > 1:
+		what = r.Protocol + " dport { " + strings.Join(ports, ", ") + " } "
+	case r.Protocol != "":
+		what = "meta l4proto " + r.Protocol + " "
+	}
+	comment := ""
+	if r.Comment != "" {
+		comment = fmt.Sprintf(" comment %q", r.Comment)
+	}
+	lines := make([]string, 0, len(matches))
+	for _, m := range matches {
+		lines = append(lines, m.text+what+r.Action+comment)
+	}
+	return lines, nil
+}
+
+func (s InterfaceRule) render() (string, error) {
+	if !ifaceNamePattern.MatchString(s.Interface) || !slices.Contains(nftProtocols, s.Protocol) || len(s.Ports) == 0 {
+		return "", fmt.Errorf("service rule %s %s %v: %w", s.Interface, s.Protocol, s.Ports, ErrInvalid)
+	}
+	ports, err := ParsePorts(s.Ports)
+	if err != nil {
+		return "", err
+	}
+	set := ports[0]
+	if len(ports) > 1 {
+		set = "{ " + strings.Join(ports, ", ") + " }"
+	}
+	return fmt.Sprintf("iifname %q %s dport %s accept", s.Interface, s.Protocol, set), nil
+}
+
+func (f PortForward) render() ([]string, error) {
+	if !slices.Contains(nftProtocols, f.Protocol) {
+		return nil, fmt.Errorf("protocol %q: %w", f.Protocol, ErrInvalid)
+	}
+	ports, err := ParsePorts([]string{f.Ports})
+	if err != nil {
+		return nil, err
+	}
+	addr, err := netip.ParseAddr(f.Address)
+	if err != nil || addr.Zone() != "" {
+		return nil, fmt.Errorf("forward to %q: %w", f.Address, ErrInvalid)
+	}
+	addr = addr.Unmap()
+	if f.Port < 0 || f.Port > 65535 || (f.Port != 0 && strings.Contains(ports[0], "-")) {
+		return nil, fmt.Errorf("forward of %s to port %d: %w", ports[0], f.Port, ErrInvalid)
+	}
+	if !nftCommentPattern.MatchString(f.Comment) {
+		return nil, fmt.Errorf("comment %q: %w", f.Comment, ErrInvalid)
+	}
+	family, kw, target := "ipv4", "ip", addr.String()
+	if addr.Is6() {
+		family, kw, target = "ipv6", "ip6", "["+addr.String()+"]"
+	}
+	if f.Port != 0 {
+		target += ":" + strconv.Itoa(f.Port)
+	} else if addr.Is6() {
+		target = addr.String()
+	}
+	matches, err := addressMatches(f.From, f.To)
+	if err != nil {
+		return nil, err
+	}
+	comment := ""
+	if f.Comment != "" {
+		comment = fmt.Sprintf(" comment %q", f.Comment)
+	}
+	var lines []string
+	for _, m := range matches {
+		if m.family != "" && m.family != family {
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("meta nfproto %s %s%s dport %s dnat %s to %s%s", family, m.text, f.Protocol, ports[0], kw, target, comment))
+	}
+	if len(lines) == 0 {
+		return nil, fmt.Errorf("the forward to %s matches no address of its family: %w", f.Address, ErrInvalid)
 	}
 	return lines, nil
 }

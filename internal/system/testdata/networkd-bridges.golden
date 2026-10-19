@@ -1,0 +1,56 @@
+### 50-racksail-rsbr0.netdev
+# Managed by Racksail. Changes made here are overwritten.
+
+[NetDev]
+Name=rsbr0
+Kind=bridge
+
+[Bridge]
+STP=no
+
+### 50-racksail-rsbr0.network
+# Managed by Racksail. Changes made here are overwritten.
+
+[Match]
+Name=rsbr0
+
+[Network]
+Address=10.64.0.1/24
+Address=fd64::1/64
+ConfigureWithoutCarrier=yes
+DHCPServer=yes
+IPv6SendRA=yes
+
+[DHCPServer]
+PoolOffset=10
+PoolSize=245
+EmitDNS=yes
+
+[IPv6Prefix]
+Prefix=fd64::/64
+
+### 50-racksail-rsbr1.netdev
+# Managed by Racksail. Changes made here are overwritten.
+
+[NetDev]
+Name=rsbr1
+Kind=bridge
+
+[Bridge]
+STP=no
+
+### 50-racksail-rsbr1.network
+# Managed by Racksail. Changes made here are overwritten.
+
+[Match]
+Name=rsbr1
+
+[Network]
+Address=10.64.1.1/24
+ConfigureWithoutCarrier=yes
+DHCPServer=yes
+
+[DHCPServer]
+EmitDNS=yes
+DNS=10.64.1.1
+

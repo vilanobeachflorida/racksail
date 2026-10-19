@@ -206,6 +206,16 @@ func (m *Manager) Resource(id string) (store.ID, bool) {
 	return rid, ok
 }
 
+// Enqueue asks for a resource to be reconciled again because something it
+// is planned from changed outside the change pipeline, such as which
+// modules are active, whose ports the network module's firewall opens.
+// It does nothing where the panel reconciles nothing, as in some tests.
+func (m *Manager) Enqueue(id store.ID, reason string) {
+	if m.opts.Enqueue != nil {
+		m.opts.Enqueue(id, reason)
+	}
+}
+
 func (m *Manager) remember(obj *store.Object[ModuleSpec, ModuleStatus]) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

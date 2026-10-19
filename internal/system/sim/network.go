@@ -3,7 +3,6 @@ package sim
 import (
 	"bytes"
 	"context"
-	"net/netip"
 	"path"
 	"regexp"
 	"slices"
@@ -14,23 +13,35 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
-func (m *Machine) seedNetwork() {
-	m.ifaces = []system.Interface{
-		{Name: "lo", Index: 1, MTU: 65536, Type: "loopback", Up: true, Carrier: true,
+// installedNetworkFile is the networkd file the simulated server's
+// installer configured its network interface with. Its name sorts after
+// Racksail's files, so a file of Racksail's for the interface takes over.
+const installedNetworkFile = system.NetworkdDir + "/90-installer.network"
+
+// baseNetwork is the network of a freshly installed simulated server.
+func baseNetwork() ([]system.Interface, []system.Route) {
+	ifaces := []system.Interface{
+		{Name: "lo", Index: 1, MTU: 65536, Type: "loopback", Up: true, Carrier: true, SetupState: "unmanaged",
 			Addresses: []system.Address{{CIDR: "127.0.0.1/8", Scope: "host"}, {CIDR: "::1/128", Scope: "host"}}},
 		{Name: "enp1s0", Index: 2, MAC: "52:54:00:12:34:56", MTU: 1500, Type: "ether", Up: true, Carrier: true, SpeedMbps: 1000,
+			NetworkFile: installedNetworkFile, SetupState: "configured",
 			Addresses: []system.Address{
 				{CIDR: "203.0.113.10/24", Scope: "global"},
 				{CIDR: "2001:db8::10/64", Scope: "global"},
 				{CIDR: "fe80::5054:ff:fe12:3456/64", Scope: "link"},
 			}},
 	}
-	m.routes = []system.Route{
+	routes := []system.Route{
 		{Destination: "0.0.0.0/0", Gateway: "203.0.113.1", Interface: "enp1s0", Metric: 100},
 		{Destination: "203.0.113.0/24", Interface: "enp1s0", Metric: 100},
 		{Destination: "::/0", Gateway: "fe80::1", Interface: "enp1s0", Metric: 1024},
 		{Destination: "2001:db8::/64", Interface: "enp1s0", Metric: 256},
 	}
+	return ifaces, routes
+}
+
+func (m *Machine) seedNetwork() {
+	m.ifaces, m.routes = baseNetwork()
 }
 
 type simFirewall struct{ m *Machine }
@@ -107,13 +118,7 @@ func (m *Machine) rulesetHasSet(key string) bool {
 	return false
 }
 
-func validElement(v string) bool {
-	if _, err := netip.ParseAddr(v); err == nil {
-		return true
-	}
-	_, err := netip.ParsePrefix(v)
-	return err == nil
-}
+func validElement(v string) bool { return system.ValidSetElement(v) }
 
 func (f simFirewall) AddElements(ctx context.Context, set system.SetRef, elems ...system.SetElement) error {
 	if !set.Valid() {
@@ -245,6 +250,9 @@ func (n simNetwork) ApplyConfig(ctx context.Context, files map[string][]byte) er
 			return err
 		}
 	}
+	// networkd reloads: the interfaces and routes become what the files
+	// say, on top of what the installer configured.
+	m.ifaces, m.routes = simulateNetworkd(files)
 	return nil
 }
 

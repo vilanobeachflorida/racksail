@@ -75,6 +75,7 @@ type Machine struct {
 	stats     *statsState
 	downloads map[string][]byte
 	programs  map[string]Program
+	probe     *probeState
 	calls     []Call
 	failures  map[string][]error
 	// store keeps the machine on disk when it was opened from a
@@ -160,6 +161,7 @@ func (m *Machine) Backend() *system.Backend {
 		Journal:   simJournal{m},
 		Metrics:   simMetrics{m},
 		Exec:      simExec{m},
+		Probe:     simProbe{m},
 	}
 }
 

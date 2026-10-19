@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/netip"
 	"slices"
 	"sort"
 	"strconv"
@@ -196,10 +195,8 @@ func (f *firewall) Ruleset(ctx context.Context) ([]byte, error) {
 func elementList(elems []system.SetElement, withTimeout bool) (string, error) {
 	parts := make([]string, 0, len(elems))
 	for _, e := range elems {
-		if _, err := netip.ParseAddr(e.Value); err != nil {
-			if _, err := netip.ParsePrefix(e.Value); err != nil {
-				return "", fmt.Errorf("set element %q: %w", e.Value, system.ErrInvalid)
-			}
+		if !system.ValidSetElement(e.Value) {
+			return "", fmt.Errorf("set element %q: %w", e.Value, system.ErrInvalid)
 		}
 		part := e.Value
 		if withTimeout && e.Timeout > 0 {
@@ -287,6 +284,9 @@ func parseNftElement(raw json.RawMessage) (system.SetElement, bool) {
 			Val     json.RawMessage `json:"val"`
 			Expires int64           `json:"expires"`
 		} `json:"elem"`
+		// Range is what a set that merges intervals lists for addresses
+		// that aren't one network.
+		Range []string `json:"range"`
 	}
 	if json.Unmarshal(raw, &obj) != nil {
 		return system.SetElement{}, false
@@ -294,6 +294,9 @@ func parseNftElement(raw json.RawMessage) (system.SetElement, bool) {
 	switch {
 	case obj.Prefix != nil:
 		return system.SetElement{Value: obj.Prefix.Addr + "/" + strconv.Itoa(obj.Prefix.Len)}, true
+	case len(obj.Range) == 2:
+		v := obj.Range[0] + "-" + obj.Range[1]
+		return system.SetElement{Value: v}, system.ValidSetElement(v)
 	case obj.Elem != nil:
 		e, ok := parseNftElement(obj.Elem.Val)
 		if ok && obj.Elem.Expires > 0 {

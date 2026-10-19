@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/netip"
 	"regexp"
 	"slices"
 	"sort"
@@ -95,10 +94,8 @@ func (in SetElementsInput) Validate() error {
 		return fmt.Errorf("give between 1 and 10000 elements")
 	}
 	for _, e := range in.Elements {
-		if _, err := netip.ParseAddr(e.Value); err != nil {
-			if _, err := netip.ParsePrefix(e.Value); err != nil {
-				return fmt.Errorf("%q isn't an address or prefix", e.Value)
-			}
+		if !system.ValidSetElement(e.Value) {
+			return fmt.Errorf("%q isn't an address, prefix or range", e.Value)
 		}
 		if e.Timeout < 0 {
 			return fmt.Errorf("timeout of %s is negative", e.Value)
