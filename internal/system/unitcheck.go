@@ -649,13 +649,18 @@ func mountUnit(name string) bool {
 }
 
 // dependencies checks a list of units a unit depends on or is ordered
-// against.
+// against: passive targets, mounts, Racksail's account units and the units
+// the rules allow, never the platform's own. A unit ordered before or after
+// the agent, or bound to it, could form a cycle with it, which systemd
+// breaks at boot by dropping a start job, possibly the agent's.
 func dependencies(c *unitChecker, v string) error {
 	for _, n := range words(v) {
 		if !ValidUnitName(n) {
 			return refuse("%q isn't a unit name", n)
 		}
 		switch {
+		case IsPlatformUnit(n):
+			return refuse("%s is one of Racksail's own units, which no unit the panel writes depends on or is ordered against", n)
 		case slices.Contains(passiveTargets, n), racksailUnit(n), mountUnit(n):
 		case c.rules.Dependency != nil && c.rules.Dependency(n):
 		default:

@@ -174,6 +174,12 @@ func TestCheckUnitFileRefusesWhatCouldTakeTheServer(t *testing.T) {
 		{"failure reboots", "racksail-x.service", "[Unit]\nOnFailure=poweroff.target\n[Service]\nUser=blog\nExecStart=/bin/true\n"},
 		{"failure action", "racksail-x.service", "[Unit]\nFailureAction=reboot-force\n[Service]\nUser=blog\nExecStart=/bin/true\n"},
 		{"conflicts with the agent", "racksail-x.service", "[Unit]\nConflicts=racksail-agent.service\n[Service]\nUser=blog\nExecStart=/bin/true\n"},
+		{"ordered before the agent", "racksail-x.service", "[Unit]\nBefore=racksail-agent.service\n[Service]\nUser=blog\nExecStart=/bin/true\n"},
+		{"ordered after the panel", "racksail-x.service", "[Unit]\nAfter=racksail-panel.service\n[Service]\nUser=blog\nExecStart=/bin/true\n"},
+		{"upholds the edge", "racksail-x.service", "[Unit]\nUpholds=racksail-edge.service\n[Service]\nUser=blog\nExecStart=/bin/true\n"},
+		{"bound to the agent", "racksail-x.service", "[Unit]\nBindsTo=racksail-agent.service\n[Service]\nUser=blog\nExecStart=/bin/true\n"},
+		{"part of the platform's slice", "racksail-x.service", "[Unit]\nPartOf=racksail.slice\n[Service]\nUser=blog\nExecStart=/bin/true\n"},
+		{"ordered after the panel's socket", "racksail-x.socket", "[Unit]\nAfter=racksail-panel.socket\n[Socket]\nListenStream=8080\n"},
 		{"alias", "racksail-x.service", service("User=blog\nExecStart=/bin/true\n[Install]\nAlias=ssh.service\n")},
 		{"unknown section", "racksail-x.service", service("User=blog\nExecStart=/bin/true\n[X-Extra]\nA=b\n")},
 		{"socket runs commands", "racksail-x.socket", "[Socket]\nListenStream=/run/racksail/sites/x.sock\nExecStartPre=/bin/sh -c id\n"},
@@ -267,6 +273,11 @@ func TestCheckDropIn(t *testing.T) {
 		"[Service]\nMemoryMax=1G \\\nUser=root\n",
 		"[Install]\nWantedBy=multi-user.target\n",
 		"[Unit]\nWants=reboot.target\n",
+		// A cycle with the agent's start job, which systemd would break by
+		// dropping one, maybe the agent's.
+		"[Unit]\nBefore=racksail-agent.service\nAfter=multi-user.target\n",
+		"[Unit]\nRequires=racksail-panel.service\n",
+		"[Unit]\nPartOf=racksail-edge.service\n",
 	} {
 		if err := CheckDropIn("mariadb.service", []byte(bad), testUnitRules()); !errors.Is(err, ErrInvalid) {
 			t.Errorf("CheckDropIn(%q) should be refused: %v", bad, err)
