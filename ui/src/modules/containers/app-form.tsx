@@ -662,6 +662,19 @@ export function AppForm({
                     placeholder="192.168.1.40"
                   />
                 </Field>
+                <Field
+                  label={intl.formatMessage(m.ipv6)}
+                  description={intl.formatMessage(m.ipv6Help)}
+                >
+                  <Input
+                    value={draft.ipv6}
+                    onChange={(e) => set({ ipv6: e.target.value })}
+                    spellCheck={false}
+                    translate="no"
+                    className="max-w-xs font-mono"
+                    placeholder="fd00:1::40"
+                  />
+                </Field>
               </>
             ) : (
               <p className="text-muted-foreground text-sm">{intl.formatMessage(m.networkNone)}</p>

@@ -321,6 +321,36 @@ describe("the app form's draft", () => {
     ).not.toHaveProperty("healthCheck");
   });
 
+  it("gives the app fixed addresses on its network, and takes an emptied one away", () => {
+    const spec = {
+      name: "ha",
+      image: "ghcr.io/home-assistant/home-assistant:stable",
+      network: {
+        mode: "network" as const,
+        network: "cnet_01jq0000000000000000000001",
+        ipv4: "192.168.1.40",
+        dns: ["192.168.1.1"],
+      },
+    };
+    const draft = draftFromSpec(spec);
+    expect(specFromDraft({ ...draft, ipv6: "fd00:1::40" }).spec.network).toEqual({
+      mode: "network",
+      network: "cnet_01jq0000000000000000000001",
+      ipv4: "192.168.1.40",
+      ipv6: "fd00:1::40",
+      dns: ["192.168.1.1"],
+    });
+    expect(specFromDraft({ ...draft, ipv4: "" }).spec.network).toEqual({
+      mode: "network",
+      network: "cnet_01jq0000000000000000000001",
+      dns: ["192.168.1.1"],
+    });
+    expect(specFromDraft({ ...draft, networkMode: "bridge" }).spec.network).toEqual({
+      mode: "bridge",
+      dns: ["192.168.1.1"],
+    });
+  });
+
   it("keeps a check given as a command while its line stays as it was", () => {
     const spec = {
       name: "db",

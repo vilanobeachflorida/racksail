@@ -225,6 +225,7 @@ export interface AppDraft {
   networkMode: "bridge" | "host" | "network" | "none";
   network: string;
   ipv4: string;
+  ipv6: string;
   privileged: boolean;
   dockerSocket: boolean;
   devices: string;
@@ -264,6 +265,7 @@ export function emptyDraft(): AppDraft {
     networkMode: "bridge",
     network: "",
     ipv4: "",
+    ipv6: "",
     privileged: false,
     dockerSocket: false,
     devices: "",
@@ -338,6 +340,7 @@ export function draftFromSpec(spec: AppSpec, secrets: Record<string, string> = {
     networkMode: mode === "host" || mode === "network" || mode === "none" ? mode : "bridge",
     network: spec.network?.network ?? "",
     ipv4: spec.network?.ipv4 ?? "",
+    ipv6: spec.network?.ipv6 ?? "",
     privileged: Boolean(spec.privileged),
     dockerSocket: Boolean(spec.dockerSocket),
     devices: (spec.devices ?? []).join("\n"),
@@ -525,12 +528,19 @@ export function specFromDraft(
     ...(kept.network ?? {}),
     mode: networkMode,
     ...(networkMode === "network" && draft.network ? { network: draft.network } : {}),
-    ...(networkMode === "network" && draft.ipv4.trim() ? { ipv4: draft.ipv4.trim() } : {}),
   };
-  if (networkMode !== "network") {
+  // Fixed addresses are the form's, an emptied one taken away.
+  delete network.ipv4;
+  delete network.ipv6;
+  if (networkMode === "network") {
+    if (draft.ipv4.trim()) {
+      network.ipv4 = draft.ipv4.trim();
+    }
+    if (draft.ipv6.trim()) {
+      network.ipv6 = draft.ipv6.trim();
+    }
+  } else {
     delete network.network;
-    delete network.ipv4;
-    delete network.ipv6;
   }
   const webPort = portNumber(draft.web.port);
   const accepted = appRisks({ privileged, dockerSocket, network }).filter((r) =>

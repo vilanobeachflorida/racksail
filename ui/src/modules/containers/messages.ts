@@ -168,6 +168,8 @@ export const messages = {
   networkNone: m("containers.form.networkNone"),
   ipv4: m("containers.form.ipv4"),
   ipv4Help: m("containers.form.ipv4Help"),
+  ipv6: m("containers.form.ipv6"),
+  ipv6Help: m("containers.form.ipv6Help"),
   devices: m("containers.form.devices"),
   devicesHelp: m("containers.form.devicesHelp"),
   cpus: m("containers.form.cpus"),
