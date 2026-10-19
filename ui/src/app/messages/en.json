@@ -446,6 +446,7 @@
   "error.changeset.preview_stale": "{title} would now do something other than its preview showed. Look at the new preview, {preview}, and apply that instead.",
   "error.changeset.snapshot_failed": "The snapshot taken before {title} failed, so nothing was changed: {reason}",
   "error.changeset.still_removing": "{what} is still being removed. Try again when the removal has finished.",
+  "error.changeset.undo_kind_gone": "{title} can't be undone: it would put back resources of {kind}, a kind the panel no longer has, since the add-on that adds it was removed. Installing the add-on again brings the kind back, though not what was removed with the add-on.",
   "error.changeset.undoing": "{title} is already being undone.",
   "error.changeset.unknown_action": "{kind} has no action called {action}.",
   "error.hooks.config_check": "The configuration {hook} patched doesn't pass {service}'s own check: {reason}.",

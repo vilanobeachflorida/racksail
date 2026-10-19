@@ -34,6 +34,7 @@ var (
 	ErrEmpty             = i18n.Define("changeset.empty", http.StatusUnprocessableEntity, "The request doesn't ask for any changes.")
 	ErrNothingToUndo     = i18n.Define("changeset.nothing_to_undo", http.StatusConflict, "{title} can't be undone because it didn't change any settings.")
 	ErrUndoing           = i18n.Define("changeset.undoing", http.StatusConflict, "{title} is already being undone.")
+	ErrUndoKindGone      = i18n.Define("changeset.undo_kind_gone", http.StatusConflict, "{title} can't be undone: it would put back resources of {kind}, a kind the panel no longer has, since the add-on that adds it was removed. Installing the add-on again brings the kind back, though not what was removed with the add-on.")
 	ErrDuplicateRequest  = i18n.Define("changeset.duplicate_request", http.StatusConflict, "A request with the same Idempotency-Key is still being processed. Try again in a moment.")
 	ErrNotPreview        = i18n.Define("changeset.not_preview", http.StatusConflict, "{title} isn't a preview, so it can't be applied again.")
 	ErrPreviewHasSecrets = i18n.Define("changeset.preview_has_secrets", http.StatusConflict, "{title} carried secret values, which previews don't keep. Send the change again to apply it.")
@@ -1527,6 +1528,11 @@ func (e *Engine) undoChanges(ctx context.Context, orig *ChangeSet) ([]Change, er
 		case OpDelete:
 			if exists {
 				return nil, ErrStillRemoving.New("what", string(c.ID))
+			}
+			// Kinds that come and go, as add-ons' do, may have gone with
+			// what was removed.
+			if _, ok := e.opts.Kinds.Get(c.Kind); !ok {
+				return nil, ErrUndoKindGone.New("title", orig.Title, "kind", c.Kind)
 			}
 			out = append(out, Change{Op: OpCreate, Kind: c.Kind, ID: c.ID, Scope: c.Scope, Server: c.Server, Spec: c.Before, Labels: c.Labels})
 		}

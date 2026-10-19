@@ -369,9 +369,11 @@ func TestRemovingAnAddonThatDoesntRun(t *testing.T) {
 		t.Errorf("the preview doesn't say what stays: %s", mustJSON(preview.Effects))
 	}
 	removal.DryRun = false
-	if cs, err := e.engine.Submit(ctx, removal); err != nil {
+	removed, err := e.engine.Submit(ctx, removal)
+	if err != nil {
 		t.Fatalf("removing the add-on: %v", err)
-	} else if _, err := e.queue.Wait(ctx, cs.Job); err != nil {
+	}
+	if _, err := e.queue.Wait(ctx, removed.Job); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "the add-on and its rules are gone", func() bool {
@@ -382,11 +384,85 @@ func TestRemovingAnAddonThatDoesntRun(t *testing.T) {
 		return store.ErrNotFound.Is(errAddon) && store.ErrNotFound.Is(errKept) && store.ErrNotFound.Is(errStuck) && !registered
 	})
 	e.fake.mu.Lock()
-	defer e.fake.mu.Unlock()
 	for _, c := range e.fake.kindCalls {
 		if c.call.Resource.ID == kept && c.call.Resource.Deleted {
 			t.Errorf("the add-on that doesn't run was asked to %s the rule", c.what)
 		}
+	}
+	e.fake.mu.Unlock()
+	// The rules went with the add-on's kind, so the removal can't be
+	// undone, and the refusal says why.
+	if _, err := e.engine.Undo(ctx, changeset.UndoRequest{Actor: e.admin, ChangeSet: removed.ID}); !changeset.ErrUndoKindGone.Is(err) {
+		t.Errorf("undoing the removal without the kind: %v", err)
+	}
+}
+
+// The resources that went with an add-on's kinds can't be put back: an
+// undo of the change set that removed them with the add-on is refused, and
+// says why, rather than failing on a kind there is no longer. A rule
+// removed on its own before comes back with an undo once the add-on is
+// installed again, which brings the kind back.
+func TestUndoingWhatWentWithAnAddonsKinds(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	install := func() store.ID {
+		t.Helper()
+		cs, err := e.submit(e.admin, changeset.Change{Op: changeset.OpCreate, Kind: "core.addon", Scope: store.ServerScope(), Spec: spec(t, withKinds(t, kindsManifest))})
+		if err != nil || cs.State != changeset.StateApplied {
+			t.Fatalf("installing: %v %+v", err, cs)
+		}
+		return cs.Changes[0].ID
+	}
+	rule := func(pattern string) store.ID {
+		t.Helper()
+		cs, err := e.submit(e.admin, changeset.Change{Op: changeset.OpCreate, Kind: "guard.rule", Scope: store.ServerScope(), Spec: json.RawMessage(`{"pattern":"` + pattern + `"}`)})
+		if err != nil || cs.State != changeset.StateApplied {
+			t.Fatalf("a rule: %v %+v", err, cs)
+		}
+		return cs.Changes[0].ID
+	}
+	addonID := install()
+	alone := rule("wp-admin")
+	removedAlone, err := e.submit(e.admin, changeset.Change{Op: changeset.OpDelete, Kind: "guard.rule", ID: alone})
+	if err != nil || removedAlone.State != changeset.StateApplied {
+		t.Fatalf("removing a rule: %v %+v", err, removedAlone)
+	}
+	last := rule("xmlrpc")
+	together, err := e.submit(e.admin, changeset.Change{Op: changeset.OpDelete, Kind: "guard.rule", ID: last}, changeset.Change{Op: changeset.OpDelete, Kind: "core.addon", ID: addonID})
+	if err != nil || together.State != changeset.StateApplied {
+		t.Fatalf("removing the last rule and the add-on: %v %+v", err, together)
+	}
+	waitFor(t, "the kind is gone", func() bool {
+		_, ok := e.kinds.Get("guard.rule")
+		return !ok
+	})
+	for _, cs := range []*changeset.ChangeSet{together, removedAlone} {
+		for _, dry := range []bool{true, false} {
+			_, err := e.engine.Undo(ctx, changeset.UndoRequest{Actor: e.admin, ChangeSet: cs.ID, DryRun: dry})
+			if !changeset.ErrUndoKindGone.Is(err) || !strings.Contains(i18n.From(err).Message, "guard.rule") {
+				t.Errorf("undoing %s without the kind (dry run %v): %v", cs.Title, dry, err)
+			}
+		}
+	}
+
+	install()
+	undo, err := e.engine.Undo(ctx, changeset.UndoRequest{Actor: e.admin, ChangeSet: removedAlone.ID})
+	if err != nil {
+		t.Fatalf("undoing the rule's removal with the add-on back: %v", err)
+	}
+	if _, err := e.queue.Wait(ctx, undo.Job); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := e.store.Get(ctx, alone); err != nil || !strings.Contains(string(res.Spec), "wp-admin") {
+		t.Errorf("the rule removed on its own isn't back: %v", err)
+	}
+	// What went with the add-on stays gone: undoing its removal would put
+	// the add-on back beside the one installed again.
+	if _, err := e.engine.Undo(ctx, changeset.UndoRequest{Actor: e.admin, ChangeSet: together.ID}); !i18n.ErrAlreadyExists.Is(err) {
+		t.Errorf("undoing the removal of the add-on and its last rule beside the add-on installed again: %v", err)
+	}
+	if _, err := e.store.Get(ctx, last); !store.ErrNotFound.Is(err) {
+		t.Errorf("the rule removed with the add-on is back: %v", err)
 	}
 }
 
