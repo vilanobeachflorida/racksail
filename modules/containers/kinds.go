@@ -232,6 +232,9 @@ type ImageState struct {
 
 // UpdateState is what the last check for a newer image found.
 type UpdateState struct {
+	// Image is what the check was of, by its tag, so a check from before
+	// the app moved to another tag isn't taken for one of the new tag.
+	Image     string     `json:"image,omitempty" doc:"The image the last check was of, by its tag"`
 	Latest    string     `json:"latest,omitempty" doc:"The digest the image's tag points to in its registry"`
 	Available bool       `json:"available,omitempty" doc:"Whether that is newer than what the app runs"`
 	CheckedAt *time.Time `json:"checkedAt,omitempty" doc:"When the registry was last asked"`

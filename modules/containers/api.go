@@ -836,7 +836,7 @@ func (m *Module) workloadUpdates(ctx context.Context, svc *modules.Services, kin
 			}
 			return append(out, c), nil
 		}
-		u := m.updates.state(app.ID, "", app.Status.Image.Digest, app.Status.Update)
+		u := m.updates.state(app.ID, "", checkedImage(app.Spec.Image), app.Status.Image.Digest, app.Status.Update)
 		c := UpdateCheck{Image: app.Spec.Image, Current: app.Status.Image.Digest, Latest: u.Latest, Available: u.Available, Error: u.Error}
 		if u.CheckedAt != nil {
 			c.CheckedAt = *u.CheckedAt
@@ -855,7 +855,7 @@ func (m *Module) workloadUpdates(ctx context.Context, svc *modules.Services, kin
 		return append(out, checks...), nil
 	}
 	for _, s := range st.Status.Services {
-		u := m.updates.state(st.ID, s.Name, s.Image.Digest, s.Update)
+		u := m.updates.state(st.ID, s.Name, checkedImage(s.Image.Reference), s.Image.Digest, s.Update)
 		c := UpdateCheck{Service: s.Name, Image: s.Image.Reference, Current: s.Image.Digest, Latest: u.Latest, Available: u.Available, Error: u.Error}
 		if u.CheckedAt != nil {
 			c.CheckedAt = *u.CheckedAt

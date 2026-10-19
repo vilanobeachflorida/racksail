@@ -194,6 +194,45 @@ func TestUpdateAndRollBack(t *testing.T) {
 	}
 }
 
+func TestAnotherTagForgetsTheCheckOfTheOldOne(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := auth.WithActor(context.Background(), e.Admin)
+	id := create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{Name: "web", Image: "nginx:1.27"}, nil)
+	m := moduleOf(t, e)
+	// The tag the app ran was checked, with a newer image out for it.
+	if _, err := e.Machine.PublishImage("nginx:1.27"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := m.workloadUpdates(ctx, e.Services, AppKind.Name(), id, true); err != nil || !got[0].Available {
+		t.Fatalf("checks %+v: %v", got, err)
+	}
+	// The app moves to another tag: what the check found of the old one
+	// isn't an update of the new one, nor what an update would go to.
+	app, _ := AppKind.Get(ctx, e.Store, id)
+	next := app.Spec
+	next.Image = "nginx:1.28"
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: AppKind.Name(), ID: id, Spec: spec(t, next)}}})
+	app, _ = AppKind.Get(ctx, e.Store, id)
+	if app.Status.Update.Available || app.Status.Update.Latest != "" || app.Status.Update.CheckedAt != nil {
+		t.Errorf("the status kept the old tag's check: %+v", app.Status.Update)
+	}
+	got, err := m.workloadUpdates(ctx, e.Services, AppKind.Name(), id, false)
+	if err != nil || len(got) != 1 || got[0].Available || got[0].Latest != "" {
+		t.Errorf("updates %+v: %v", got, err)
+	}
+	if items, _ := m.updateItems(ctx); len(items) != 0 {
+		t.Errorf("the inbox offers %+v", items)
+	}
+	if target := m.updates.target(id, "", checkedImage(next.Image)); target != "" {
+		t.Errorf("an update would go %q", target)
+	}
+	// Checking the new tag finds it current, and says which image it checked.
+	if got, err := m.workloadUpdates(ctx, e.Services, AppKind.Name(), id, true); err != nil || got[0].Available || got[0].Image != "docker.io/library/nginx:1.28" {
+		t.Errorf("checks of the new tag %+v: %v", got, err)
+	}
+}
+
 // moduleOf is the containers module the environment runs.
 func moduleOf(t *testing.T, e *modulestest.Env) *Module {
 	t.Helper()

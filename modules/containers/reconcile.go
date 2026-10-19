@@ -443,7 +443,7 @@ func (r *appReconciler) Apply(ctx context.Context, obj *store.Object[AppSpec, Ap
 	}
 	st.Volumes = volumeStates(obj.Spec.Volumes, in.Spec.Mounts)
 	st.Web = r.m.webState(ctx, obj.ID, obj.Spec.Web, obj.Spec.Network.Mode)
-	st.Update = r.m.updates.state(obj.ID, "", st.Image.Digest, st.Update)
+	st.Update = r.m.updates.state(obj.ID, "", checkedImage(obj.Spec.Image), st.Image.Digest, st.Update)
 	return st, nil
 }
 
@@ -470,7 +470,7 @@ func (r *appReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequ
 			ControlContainer.Titled("Restart "+spec.Name, ControlInput{Engine: eng, Name: spec.Name, Verb: "restart"}),
 		}}}, nil
 	case "apply_update":
-		steps, err := r.m.snapshotBefore(ctx, req.Read, req.Resource, "Before updating "+spec.Image+r.m.updates.target(obj.ID, ""))
+		steps, err := r.m.snapshotBefore(ctx, req.Read, req.Resource, "Before updating "+spec.Image+r.m.updates.target(obj.ID, "", checkedImage(spec.Image)))
 		if err != nil {
 			return reconcile.ActionPlan{}, err
 		}
@@ -838,7 +838,7 @@ func (r *stackReconciler) Apply(ctx context.Context, obj *store.Object[StackSpec
 				prev.Container = containerState(cr.Container)
 				prev.Image = trackImage(prev.Image, in.Spec.Image, cr.Digest, cr.Image.ID, obj.Spec.Updates.KeepImages, obj.Spec.Refresh, now)
 			}
-			prev.Update = r.m.updates.state(obj.ID, svc, prev.Image.Digest, prev.Update)
+			prev.Update = r.m.updates.state(obj.ID, svc, checkedImage(prev.Image.Reference), prev.Image.Digest, prev.Update)
 			services = append(services, prev)
 			i++
 		}
@@ -958,7 +958,7 @@ func (r *stackReconciler) PlanAction(ctx context.Context, req reconcile.ActionRe
 		}
 		return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: steps}}, nil
 	case "apply_update":
-		steps, err := r.m.snapshotBefore(ctx, req.Read, req.Resource, "Before updating the stack "+spec.Name+r.m.updates.target(obj.ID, "*"))
+		steps, err := r.m.snapshotBefore(ctx, req.Read, req.Resource, "Before updating the stack "+spec.Name+r.m.updates.target(obj.ID, "*", ""))
 		if err != nil {
 			return reconcile.ActionPlan{}, err
 		}

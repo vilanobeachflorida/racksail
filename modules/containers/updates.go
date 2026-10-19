@@ -73,7 +73,7 @@ func (c *updateCache) seed(id store.ID, service string, u UpdateState, current s
 	if c.by[id] == nil {
 		c.by[id] = map[string]updateInfo{}
 	}
-	c.by[id][service] = updateInfo{Latest: u.Latest, Checked: *u.CheckedAt, Err: u.Error}
+	c.by[id][service] = updateInfo{Image: u.Image, Latest: u.Latest, Checked: *u.CheckedAt, Err: u.Error}
 	if u.Latest != current {
 		c.notified[string(id)+"/"+service] = u.Latest
 	}
@@ -104,27 +104,64 @@ func (c *updateCache) remove(id store.ID) {
 }
 
 // state is what a status says of updates, from what the checks found and
-// what the app runs now.
-func (c *updateCache) state(id store.ID, service, current string, prev UpdateState) UpdateState {
+// what the app runs now: image, by its tag, and the digest current. A
+// check of another image, as before the app moved to another tag, says
+// nothing about the one it runs.
+func (c *updateCache) state(id store.ID, service, image, current string, prev UpdateState) UpdateState {
 	info, ok := c.get(id, service)
 	if !ok {
+		if otherImage(prev.Image, image) {
+			return UpdateState{}
+		}
 		prev.Available = prev.Latest != "" && current != "" && prev.Latest != current
 		return prev
 	}
+	if otherImage(info.Image, image) {
+		return UpdateState{}
+	}
 	t := info.Checked
-	return UpdateState{Latest: info.Latest, Available: info.Latest != "" && current != "" && info.Latest != current, CheckedAt: &t, Error: info.Err}
+	return UpdateState{Image: info.Image, Latest: info.Latest, Available: info.Latest != "" && current != "" && info.Latest != current, CheckedAt: &t, Error: info.Err}
+}
+
+// latest is the newest digest the last check found of the image a
+// resource runs now, by its tag; nothing when the check was of another.
+func (c *updateCache) latest(id store.ID, service, image string) string {
+	info, ok := c.get(id, service)
+	if !ok || otherImage(info.Image, image) {
+		return ""
+	}
+	return info.Latest
+}
+
+// otherImage reports whether a check was of another image than the one
+// named, when both are known.
+func otherImage(checked, image string) bool {
+	return checked != "" && image != "" && checked != image
+}
+
+// checkedImage is an image by its tag, as checks name it, so an app pinned
+// to a digest by a rollback still compares with the tag it follows.
+func checkedImage(image string) string {
+	r, err := system.ParseImageRef(image)
+	if err != nil {
+		return image
+	}
+	return r.Tagged()
 }
 
 // target says what an update goes to, for the snapshot it takes first:
-// the digest the last check found, when it found one. service "*" means
-// any service of a stack.
-func (c *updateCache) target(id store.ID, service string) string {
+// the digest the last check of the image, by its tag, found, when it
+// found one. service "*" means any service of a stack, whatever its image.
+func (c *updateCache) target(id store.ID, service, image string) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for svc, info := range c.by[id] {
 		if (svc == service || service == "*") && info.Latest != "" {
 			if service == "*" {
 				return " to its newest images"
+			}
+			if otherImage(info.Image, image) {
+				return ""
 			}
 			return " to " + shortDigest(info.Latest)
 		}
@@ -382,7 +419,7 @@ func (m *Module) autoUpdate(ctx context.Context, settings EngineSpec, now time.T
 		if a.Deleted() || a.Spec.Stopped || a.Spec.Updates.Policy != UpdateAuto || a.Spec.Digest != "" {
 			continue
 		}
-		if info, ok := m.updates.get(a.ID, ""); ok && info.Latest != "" && info.Latest != a.Status.Image.Digest && a.Status.Image.Digest != "" {
+		if latest := m.updates.latest(a.ID, "", checkedImage(a.Spec.Image)); latest != "" && latest != a.Status.Image.Digest && a.Status.Image.Digest != "" {
 			if err := submit(AppKind.Name(), a.ID, "Update "+a.Spec.Name+" automatically"); err != nil {
 				errs = append(errs, err)
 			}
@@ -397,7 +434,7 @@ func (m *Module) autoUpdate(ctx context.Context, settings EngineSpec, now time.T
 			continue
 		}
 		for _, state := range s.Status.Services {
-			if info, ok := m.updates.get(s.ID, state.Name); ok && info.Latest != "" && state.Image.Digest != "" && info.Latest != state.Image.Digest {
+			if latest := m.updates.latest(s.ID, state.Name, checkedImage(state.Image.Reference)); latest != "" && state.Image.Digest != "" && latest != state.Image.Digest {
 				if err := submit(StackKind.Name(), s.ID, "Update the stack "+s.Spec.Name+" automatically"); err != nil {
 					errs = append(errs, err)
 				}

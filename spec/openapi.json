@@ -4177,6 +4177,10 @@
             "description": "Why the last check failed",
             "type": "string"
           },
+          "image": {
+            "description": "The image the last check was of, by its tag",
+            "type": "string"
+          },
           "latest": {
             "description": "The digest the image's tag points to in its registry",
             "type": "string"

@@ -6806,6 +6806,8 @@ export interface components {
             checkedAt?: string;
             /** @description Why the last check failed */
             error?: string;
+            /** @description The image the last check was of, by its tag */
+            image?: string;
             /** @description The digest the image's tag points to in its registry */
             latest?: string;
         };
