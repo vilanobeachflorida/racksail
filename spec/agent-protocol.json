@@ -1336,6 +1336,10 @@
             "description": "The zone's file, as Racksail renders it",
             "type": "string"
           },
+          "owner": {
+            "description": "The zone's resource, which drift on the file is reported on; the resource the call is made for when left out",
+            "type": "string"
+          },
           "zone": {
             "description": "The zone's name",
             "examples": [

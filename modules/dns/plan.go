@@ -116,7 +116,7 @@ func (m *Module) publishAll(ctx context.Context, rd store.Reader, server store.I
 }
 
 func publishStep(b *built) agent.Step {
-	return PublishZone.Titled("Publish "+b.file.Name, PublishZoneInput{Zone: b.file.Name, Content: string(b.file.Render())})
+	return PublishZone.Titled("Publish "+b.file.Name, PublishZoneInput{Zone: b.file.Name, Content: string(b.file.Render()), Owner: b.zone})
 }
 
 // zoneReconciler keeps a zone served: its file, Knot DNS's configuration

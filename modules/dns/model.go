@@ -417,6 +417,7 @@ func secondariesOf(ctx context.Context, rd store.Reader, zone store.ID) ([]*stor
 
 // built is a zone's file with what the status reports of it.
 type built struct {
+	zone        store.ID
 	file        ZoneFile
 	nameservers []string
 	glue        []GlueHost
@@ -455,7 +456,7 @@ func (m *Module) buildZone(ctx context.Context, rd store.Reader, z *store.Object
 	if err != nil {
 		return nil, err
 	}
-	b := &built{file: ZoneFile{Name: spec.Name, TTL: ttl, SOA: soa, Nameservers: names}, nameservers: names, records: len(records)}
+	b := &built{zone: z.ID, file: ZoneFile{Name: spec.Name, TTL: ttl, SOA: soa, Nameservers: names}, nameservers: names, records: len(records)}
 	addressed := map[string]bool{}
 	for _, r := range records {
 		value, err := NormalizeValue(r.Spec.Type, r.Spec.Value)

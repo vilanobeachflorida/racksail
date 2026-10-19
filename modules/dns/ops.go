@@ -19,6 +19,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -260,12 +261,18 @@ func (in ZoneInput) Validate() error {
 type PublishZoneInput struct {
 	Zone    string `json:"zone" doc:"The zone's name" example:"example.com"`
 	Content string `json:"content" doc:"The zone's file, as Racksail renders it"`
+	// Owner is the zone's resource, which the reconciles of its records
+	// publish the file for too.
+	Owner store.ID `json:"owner,omitempty" doc:"The zone's resource, which drift on the file is reported on; the resource the call is made for when left out"`
 }
 
 // Validate implements agent.Input.
 func (in PublishZoneInput) Validate() error {
 	if err := (ZoneInput{Zone: in.Zone}).Validate(); err != nil {
 		return err
+	}
+	if in.Owner != "" && !in.Owner.Valid() {
+		return fmt.Errorf("%q isn't a resource's ID", in.Owner)
 	}
 	switch {
 	case len(in.Content) > maxZoneContent:
@@ -328,7 +335,7 @@ var PublishZone = agent.Register(agent.Def[PublishZoneInput, agent.Result]{
 		}
 		running := unitActive(ctx, env, knotUnit)
 		if had && bytes.Equal(old, content) {
-			env.RememberFile(ctx, file, content)
+			env.RememberFileFor(ctx, in.Owner, file, content)
 			// A file Knot DNS couldn't load before is loaded again.
 			if serial, known := zoneSerial(ctx, env, in.Zone); !running || !known || serial != "none" {
 				return agent.Unchanged(), nil
@@ -359,7 +366,7 @@ var PublishZone = agent.Register(agent.Def[PublishZoneInput, agent.Result]{
 		if err := f.Rename(ctx, tmp, file); err != nil {
 			return agent.Result{}, err
 		}
-		env.RememberFile(ctx, file, content)
+		env.RememberFileFor(ctx, in.Owner, file, content)
 		if running {
 			// A zone Knot DNS doesn't know yet is loaded when the
 			// configuration that names it is.

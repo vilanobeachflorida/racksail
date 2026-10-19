@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
@@ -228,5 +229,47 @@ func TestReplacingARecordInOneChange(t *testing.T) {
 	e.MustApply(t, changeset.Request{Title: "Replace www", Changes: []changeset.Change{remove, add}})
 	if file := readFile(t, e, zoneFilePath("example.com")); !strings.Contains(file, "www\t3600\tIN\tA\t203.0.113.80") || strings.Contains(file, "CNAME") {
 		t.Errorf("www wasn't replaced:\n%s", file)
+	}
+}
+
+// The files the operations render are in the agent's drift ledger: a zone's
+// file edited by hand is drift on the zone, which a reconcile puts back, and
+// a removed zone's file is forgotten.
+func TestHandEditsAreDrift(t *testing.T) {
+	e, _ := newEnv(t, nil)
+	ctx := context.Background()
+	zc := zoneChange(t, e.Account(t), ZoneSpec{Name: "example.com"})
+	e.MustApply(t, changeset.Request{Title: "Create example.com", Changes: []changeset.Change{zc}})
+	drift := func() []agent.Drift {
+		t.Helper()
+		report, err := agent.CheckDrift.Call(ctx, e.Agent, agent.Empty{}, agent.CallOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return report.Drift
+	}
+	if d := drift(); len(d) != 0 {
+		t.Fatalf("drift before anything changed: %+v", d)
+	}
+	file := zoneFilePath("example.com")
+	written := readFile(t, e, file)
+	if err := e.Machine.Backend().Files.WriteFile(ctx, file, []byte(written+"evil\t60\tIN\tA\t192.0.2.66\n"), 0o640, knotOwner); err != nil {
+		t.Fatal(err)
+	}
+	if d := drift(); len(d) != 1 || d[0].Owner != zc.ID || d[0].Target != file {
+		t.Fatalf("a hand edit of the zone's file: %+v", d)
+	}
+	if err := e.Runner.Reconcile(ctx, zc.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if readFile(t, e, file) != written {
+		t.Error("the reconcile didn't put the zone's file back")
+	}
+	if d := drift(); len(d) != 0 {
+		t.Errorf("drift once put back: %+v", d)
+	}
+	e.MustApply(t, changeset.Request{Title: "Delete example.com", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Zone.Name(), ID: zc.ID}}})
+	if d := drift(); len(d) != 0 {
+		t.Errorf("drift after the zone went: %+v", d)
 	}
 }
