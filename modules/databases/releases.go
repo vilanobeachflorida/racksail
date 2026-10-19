@@ -153,8 +153,10 @@ var compatLibraries = map[string]string{"libaio.so.1": "libaio.so.1t64"}
 var systemLibraryDirs = map[string]string{"amd64": "/usr/lib/x86_64-linux-gnu", "arm64": "/usr/lib/aarch64-linux-gnu"}
 
 // engineLibraries are the Debian packages of the libraries vendors' builds
-// link against, which a server of one installs first.
-var engineLibraries = []string{"libaio1t64", "libnuma1", "libncurses6"}
+// link against, which a server of one installs first: asynchronous I/O,
+// whichever of libaio and io_uring a build uses, NUMA, and ncurses for the
+// clients.
+var engineLibraries = []string{"libaio1t64", "liburing2", "libnuma1", "libncurses6"}
 
 // releaseOf returns the archive of an engine version.
 func releaseOf(engineID, series string) *release {

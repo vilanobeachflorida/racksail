@@ -156,8 +156,8 @@ func TestMariaDBFromItsArchives(t *testing.T) {
 	main := te.server(t, "main", engineMariaDB, "")
 	te.RequireUnit(t, "racksail-db-legacy.service", "active")
 	te.RequireUnit(t, "racksail-db-main.service", "active")
-	installed, err := te.Machine.Backend().Packages.Installed(ctx, "mariadb-client", "libaio1t64", "libnuma1", "libncurses6")
-	if err != nil || len(installed) != 4 {
+	installed, err := te.Machine.Backend().Packages.Installed(ctx, append([]string{"mariadb-client"}, engineLibraries...)...)
+	if err != nil || len(installed) != 1+len(engineLibraries) {
 		t.Errorf("the packages installed: %+v %v", installed, err)
 	}
 	if st := te.state(t, "legacy"); st.Engine != engineMariaDB || st.Version != "10.11" {

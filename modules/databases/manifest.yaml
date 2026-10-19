@@ -86,11 +86,11 @@ upstream:
     license: LGPL-2.1-or-later AND MIT
     source:
       type: debian
-      packages: ["libaio1t64*", "libnuma1*", "libncurses6*"]
+      packages: ["libaio1t64*", "liburing2*", "libnuma1*", "libncurses6*"]
     install: >-
       With the first server of MySQL, Percona Server or a MariaDB version from MariaDB's archives,
-      whose programs link against libaio, libnuma and ncurses. They are named by patterns, so
-      removing the module leaves them for the other software that links against them.
+      whose programs link against libaio or liburing, libnuma and ncurses. They are named by
+      patterns, so removing the module leaves them for the other software that links against them.
   - id: postgresql
     name: PostgreSQL
     license: PostgreSQL
