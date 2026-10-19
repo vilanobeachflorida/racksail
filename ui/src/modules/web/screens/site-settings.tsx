@@ -1,4 +1,4 @@
-import { Plus, Trash2 } from "lucide-react";
+import { KeyRound, Plus, Trash2 } from "lucide-react";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
@@ -118,6 +118,7 @@ export function Settings({ site, kind }: { site: Site; kind: Kind }) {
               onSubmit={(result) => (mayUpdate ? save(p.fields, result.spec) : undefined)}
             />
             {p.id === "environment" ? <Secrets site={site} flow={flow} /> : null}
+            {p.id === "rules" ? <Passwords site={site} flow={flow} /> : null}
           </Part>
         ))}
       <ChangeDialog flow={flow} />
@@ -236,6 +237,107 @@ function Secrets({ site, flow }: { site: Site; flow: ChangeFlow }) {
       </form>
       {invalid ? (
         <p className="text-danger text-xs">{intl.formatMessage(m("web.secrets.invalid"))}</p>
+      ) : null}
+    </Section>
+  );
+}
+
+const userPattern = /^[^\s:]{1,64}$/;
+
+/** Who may open the site's protected paths: setting someone's password, or taking them away. */
+function Passwords({ site, flow }: { site: Site; flow: ChangeFlow }) {
+  const intl = useIntl();
+  const api = useApi();
+  const paths = site.spec.rules?.protected ?? [];
+  const [path, setPath] = useState(paths[0]?.path ?? "/");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [invalid, setInvalid] = useState(false);
+  const send = (body: { path: string; username: string; password?: string }) =>
+    void flow.preview(
+      (dryRun) =>
+        unwrap(
+          api.PUT("/api/v1/web/sites/{id}/passwords", {
+            params: { path: { id: site.id }, query: { dryRun } },
+            body,
+          }),
+        ),
+      // Passwords aren't kept with a preview, so applying sends them again.
+      { resend: true },
+    );
+  const set = (e: FormEvent) => {
+    e.preventDefault();
+    if (!path.startsWith("/") || !userPattern.test(username) || password.length < 8) {
+      setInvalid(true);
+      return;
+    }
+    setInvalid(false);
+    const body = { path, username, password };
+    setUsername("");
+    setPassword("");
+    send(body);
+  };
+  return (
+    <Section
+      title={intl.formatMessage(m("web.passwords.title"))}
+      description={intl.formatMessage(m("web.passwords.help"))}
+    >
+      {paths.length > 0 ? (
+        <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
+          {paths.flatMap((p) =>
+            (p.users ?? []).map((user) => (
+              <li key={`${p.path}:${user}`} className="flex items-center gap-3 p-2 ps-3">
+                <span className="font-mono text-sm">{p.path}</span>
+                <span className="flex-1 text-sm">{user}</span>
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={intl.formatMessage(m("web.passwords.remove"), { user, path: p.path })}
+                  onClick={() => send({ path: p.path, username: user })}
+                >
+                  <Trash2 aria-hidden="true" />
+                </Button>
+              </li>
+            )),
+          )}
+        </ul>
+      ) : (
+        <p className="text-muted-foreground text-sm">
+          {intl.formatMessage(m("web.passwords.none"))}
+        </p>
+      )}
+      <form className="flex flex-wrap items-start gap-2" onSubmit={set} noValidate>
+        <Input
+          className="w-40 font-mono"
+          value={path}
+          onChange={(e) => setPath(e.target.value.trim())}
+          aria-label={intl.formatMessage(m("web.passwords.path"))}
+          aria-invalid={invalid}
+        />
+        <Input
+          className="w-40"
+          value={username}
+          autoComplete="off"
+          onChange={(e) => setUsername(e.target.value.trim())}
+          aria-label={intl.formatMessage(m("web.passwords.user"))}
+          aria-invalid={invalid}
+        />
+        <Input
+          className="min-w-40 flex-1"
+          type="password"
+          autoComplete="new-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          aria-label={intl.formatMessage(m("web.passwords.password"))}
+          aria-invalid={invalid}
+        />
+        <Button type="submit" variant="outline">
+          <KeyRound aria-hidden="true" />
+          {intl.formatMessage(m("web.passwords.set"))}
+        </Button>
+      </form>
+      {invalid ? (
+        <p className="text-danger text-xs">{intl.formatMessage(m("web.passwords.invalid"))}</p>
       ) : null}
     </Section>
   );

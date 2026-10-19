@@ -1,3 +1,4 @@
+import { parse } from "@formatjs/icu-messageformat-parser";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
@@ -8,6 +9,7 @@ import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 import { accountKind, changeSet } from "@/test/resources";
 import web from "./index";
 import messages from "./messages/en.json";
+import screenMessages from "./screens/messages/en.json";
 import { splitArgs } from "./screens/tools";
 
 type Route = (request: Request) => Response | Promise<Response>;
@@ -481,6 +483,41 @@ describe("what the web module adds to other screens", () => {
     expect(screen.getByText("200%")).toBeInTheDocument();
     const request = sent.find((r) => r.path === "/api/v1/web/usage");
     expect(request?.search).toContain(`account=${account}`);
+  });
+});
+
+describe("the web module's settings", () => {
+  it("set the password of someone who may open a protected path, through the preview", async () => {
+    const { sent } = show(`/web/sites/${blog.id}/settings`, {
+      [`PUT /api/v1/web/sites/${blog.id}/passwords`]: () =>
+        json(changeSet({ id: "chg_password", title: "Set who may open /staff" })),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: /^Rules/ }));
+    const path = await screen.findByRole("textbox", { name: "Path" });
+    await userEvent.clear(path);
+    await userEvent.type(path, "/staff");
+    await userEvent.type(screen.getByRole("textbox", { name: "Username" }), "jo");
+    await userEvent.type(screen.getByLabelText("Password"), "correct horse");
+    await userEvent.click(screen.getByRole("button", { name: /Set the password/ }));
+    await waitFor(() => expect(sent.some((r) => r.path.endsWith("/passwords"))).toBe(true));
+    const request = sent.find((r) => r.path.endsWith("/passwords"));
+    expect(request?.search).toContain("dryRun=true");
+    expect(request?.body).toEqual({ path: "/staff", username: "jo", password: "correct horse" });
+  });
+});
+
+describe("the web module's catalogs", () => {
+  it("are valid messages, each in one catalog", () => {
+    const broken: string[] = [];
+    for (const [id, text] of Object.entries({ ...messages, ...screenMessages })) {
+      try {
+        parse(text, { requiresOtherClause: true });
+      } catch (e) {
+        broken.push(`${id}: ${(e as Error).message}`);
+      }
+    }
+    expect(broken).toEqual([]);
+    expect(Object.keys(screenMessages).filter((id) => id in messages)).toEqual([]);
   });
 });
 

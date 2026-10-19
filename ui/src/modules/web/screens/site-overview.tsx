@@ -24,7 +24,8 @@ import {
   useSites,
 } from "../api";
 import { m } from "../messages";
-import { Fact, Meter, Section, UptimeStrip } from "../parts";
+import { Fact, Section, UptimeStrip } from "../parts";
+import { Meter } from "./meter";
 
 /** How the site is doing now, what it runs on, its scheduled jobs and its staging copy. */
 export function Overview({ site, kind }: { site: Site; kind: Kind }) {

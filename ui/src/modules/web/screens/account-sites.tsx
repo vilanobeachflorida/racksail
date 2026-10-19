@@ -16,8 +16,10 @@ import {
 import { useFormat } from "@/lib/format";
 import type { ResourceContext } from "../../types";
 import { useAccountUsage } from "../api";
+import { WebMessages } from "../catalog";
 import { m } from "../messages";
-import { Meter, Section } from "../parts";
+import { Section } from "../parts";
+import { Meter } from "./meter";
 
 /**
  * An account's sites side by side: what each uses now, next to what the
@@ -148,4 +150,11 @@ function AccountSites({ resource }: ResourceContext) {
   );
 }
 
-export default AccountSites;
+/** The tab, with the module's screens' words, which the panel's detail screen hasn't loaded. */
+export default function AccountSitesTab(context: ResourceContext) {
+  return (
+    <WebMessages>
+      <AccountSites {...context} />
+    </WebMessages>
+  );
+}

@@ -2,11 +2,11 @@ import type { ComponentType, ReactNode } from "react";
 import { useIntl } from "react-intl";
 import { ScreenMessages } from "@/app/screens/catalog";
 import { phaseOf } from "@/app/screens/resources/kinds";
-import { Sparkline } from "@/design/components/charts/sparkline";
 import { Badge } from "@/design/components/ui/display";
 import { type Status, StatusDot } from "@/design/components/ui/states";
 import { cn } from "@/lib/utils";
 import { asResource, type Site } from "./api";
+import { WebMessages } from "./catalog";
 import { m } from "./messages";
 
 /** The color each phase of a resource is shown in. */
@@ -150,39 +150,6 @@ export function Section({
   );
 }
 
-/**
- * One measurement of a site: its label, the value now, a line under it
- * such as its limit, and how it went lately as a sparkline.
- */
-export function Meter({
-  label,
-  value,
-  detail,
-  values,
-  series = 0,
-  chartLabel,
-}: {
-  label: ReactNode;
-  value: ReactNode;
-  detail?: ReactNode;
-  values?: readonly (number | null)[];
-  series?: number;
-  chartLabel?: string;
-}) {
-  return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-border bg-card p-4">
-      <dt className="text-muted-foreground text-xs">{label}</dt>
-      <dd className="flex min-w-0 flex-col gap-1">
-        <span className="font-semibold text-lg tabular-nums">{value}</span>
-        {detail ? <span className="text-muted-foreground text-xs">{detail}</span> : null}
-        {values && values.length > 1 && chartLabel ? (
-          <Sparkline values={values} series={series} height={28} label={chartLabel} />
-        ) : null}
-      </dd>
-    </div>
-  );
-}
-
 /** A label and its value, in a list of facts. */
 export function Fact({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
@@ -195,13 +162,16 @@ export function Fact({ label, children }: { label: ReactNode; children: ReactNod
 
 /**
  * A screen with the panel's screen messages beside the module's, for the
- * change previews and forms the module's screens share with the panel's.
+ * change previews and forms the module's screens share with the panel's,
+ * and with the module's own screens' words.
  */
 export function withScreenMessages(Screen: ComponentType): ComponentType {
   return function WithScreenMessages() {
     return (
       <ScreenMessages>
-        <Screen />
+        <WebMessages>
+          <Screen />
+        </WebMessages>
       </ScreenMessages>
     );
   };
