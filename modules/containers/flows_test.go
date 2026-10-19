@@ -1,0 +1,380 @@
+package containers
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"path"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// create makes one resource and returns its ID.
+func create(t *testing.T, e *modulestest.Env, kind string, scope store.Scope, v any, secrets map[string]string) store.ID {
+	t.Helper()
+	cs := e.MustApply(t, changeset.Request{Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: kind, Scope: scope, Spec: spec(t, v), Secrets: secrets,
+	}}})
+	return cs.Changes[0].ID
+}
+
+// refusal is the error a change can't be planned with.
+func refusal(t *testing.T, e *modulestest.Env, ch changeset.Change) error {
+	t.Helper()
+	_, err := e.Submit(t, changeset.Request{Changes: []changeset.Change{ch}})
+	if err == nil {
+		t.Fatalf("%s %s was accepted", ch.Op, ch.Kind)
+	}
+	return err
+}
+
+// has reports whether an error, or one of the problems with its fields,
+// has the code.
+func has(err error, def *i18n.Def) bool {
+	if def.Is(err) {
+		return true
+	}
+	e := i18n.From(err)
+	return slices.ContainsFunc(e.Fields, func(f i18n.FieldError) bool { return f.Code == def.Code })
+}
+
+func action(t *testing.T, e *modulestest.Env, kind string, id store.ID, name string, input any) *changeset.ChangeSet {
+	t.Helper()
+	ch := changeset.Change{Op: changeset.OpAction, Kind: kind, ID: id, Action: name}
+	if input != nil {
+		ch.Input = spec(t, input)
+	}
+	return e.MustApply(t, changeset.Request{Changes: []changeset.Change{ch}})
+}
+
+func TestStackRunsAComposeFile(t *testing.T) {
+	f := newFakes()
+	f.edge.PanelAccess = true
+	e := newEnv(t, f)
+	ctx := context.Background()
+	// The files the stack mounts read-only are there already.
+	for _, dir := range []string{"/mnt", "/mnt/racksail", "/mnt/racksail/tank", "/mnt/racksail/tank/files"} {
+		if err := e.Machine.Backend().Files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			t.Fatal(err)
+		}
+	}
+	// Without a start period, the app counts as healthy as soon as it runs.
+	compose := strings.Replace(nextcloud, "      start_period: 2m\n", "", 1)
+	id := create(t, e, StackKind.Name(), store.ServerScope(), StackSpec{
+		Name: "cloud", Compose: compose, SecretEnvNames: []string{"DB_PASSWORD"},
+		Web:      []StackWeb{{Service: "app", Port: 80, Publish: true, Host: "cloud.example.com", Access: AccessPanel}},
+		Openings: []StackOpening{{Port: 3478, Protocol: "udp"}},
+	}, map[string]string{"secretEnv": "DB_PASSWORD=hunter2"})
+	st, err := StackKind.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Status.Phase != store.PhaseReady {
+		t.Fatalf("status %+v", st.Status)
+	}
+	if len(st.Status.Services) != 3 {
+		t.Fatalf("services %+v", st.Status.Services)
+	}
+	for _, name := range []string{"cloud-app", "cloud-db", "cloud-redis"} {
+		c, ok := e.Machine.ContainerState(docker, name)
+		if !ok || c.State != "running" {
+			t.Errorf("%s: %+v", name, c)
+		}
+	}
+	db, _ := e.Machine.ContainerSpecOf(docker, "cloud-db")
+	if !slices.Contains(db.Env, "POSTGRES_PASSWORD=hunter2") {
+		t.Errorf("the secret variable didn't reach the database: %v", db.Env)
+	}
+	if strings.Contains(string(st.Spec.SecretEnv), "hunter2") {
+		t.Error("the secret is in the stack's settings")
+	}
+	for _, dir := range []string{"volumes/db", "volumes/html", "config"} {
+		p := path.Join(st.Spec.DataDir, dir)
+		if info, err := e.Machine.Backend().Files.Stat(ctx, p); err != nil || !info.IsDir() {
+			t.Errorf("%s: %v", p, err)
+		}
+	}
+	if len(st.Status.Web) != 1 || st.Status.Web[0].URL != "https://cloud.example.com" {
+		t.Errorf("web %+v", st.Status.Web)
+	}
+	if !f.firewall.Opened("udp", 3478) || f.firewall.Opened("tcp", 8080) {
+		t.Error("the firewall opened other ports than the stack's openings")
+	}
+	// The file changes: a service goes, and its container with it.
+	trimmed := strings.Replace(compose, "  redis:\n    image: redis:7\n    command: redis-server --save \"\" --appendonly no\n    tmpfs:\n      - /tmp:size=64m\n    networks: [back]\n", "", 1)
+	trimmed = strings.Replace(trimmed, "      redis:\n        condition: service_started\n", "", 1)
+	next := st.Spec
+	next.Compose = trimmed
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: StackKind.Name(), ID: id, Spec: spec(t, next)}}})
+	if _, ok := e.Machine.ContainerState(docker, "cloud-redis"); ok {
+		t.Error("the service the file no longer has still runs")
+	}
+	// Removing the stack removes its containers, networks and data.
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: StackKind.Name(), ID: id}}})
+	if _, ok := e.Machine.ContainerState(docker, "cloud-app"); ok {
+		t.Error("the stack's container outlived it")
+	}
+	if _, err := e.Machine.Backend().Files.Stat(ctx, st.Spec.DataDir); err == nil {
+		t.Error("the stack's data outlived it")
+	}
+}
+
+func TestUpdateAndRollBack(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := context.Background()
+	id := create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{
+		Name: "web", Image: "nginx:1.27", Volumes: []AppVolume{{Name: "html", Path: "/usr/share/nginx/html"}},
+	}, nil)
+	app, _ := AppKind.Get(ctx, e.Store, id)
+	first := app.Status.Image.Digest
+	if first == "" {
+		t.Fatalf("status %+v", app.Status)
+	}
+	ctx = auth.WithActor(ctx, e.Admin)
+	// Nothing is out yet.
+	m := moduleOf(t, e)
+	got, ferr := m.workloadUpdates(ctx, e.Services, AppKind.Name(), id, true)
+	if ferr != nil || len(got) != 1 || got[0].Available {
+		t.Fatalf("checks %+v: %v", got, ferr)
+	}
+	// The publisher releases a new image under the tag.
+	second, perr := e.Machine.PublishImage("nginx:1.27")
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	got, ferr = m.workloadUpdates(ctx, e.Services, AppKind.Name(), id, true)
+	if ferr != nil || !got[0].Available || got[0].Latest != second || got[0].Current != first {
+		t.Fatalf("checks %+v: %v", got, ferr)
+	}
+	items, ierr := m.updateItems(ctx)
+	if ierr != nil || len(items) != 1 || items[0].Code != "update_available" || items[0].Subject != id {
+		t.Fatalf("inbox %+v: %v", items, ierr)
+	}
+	action(t, e, AppKind.Name(), id, "apply_update", nil)
+	app, _ = AppKind.Get(ctx, e.Store, id)
+	if app.Status.Image.Digest != second || len(app.Status.Image.Previous) != 1 || app.Status.Image.Previous[0] != first {
+		t.Fatalf("after the update: %+v", app.Status.Image)
+	}
+	snaps, _ := f.snapshots.Snapshots(ctx, e.Store, id)
+	if len(snaps) != 1 || !strings.Contains(snaps[0].Reason, "Before updating") {
+		t.Errorf("snapshots %+v", snaps)
+	}
+	if items, _ := m.updateItems(ctx); len(items) != 0 {
+		t.Errorf("the inbox still has %+v", items)
+	}
+	// Back to the image before, with its data as the snapshot had it.
+	action(t, e, AppKind.Name(), id, "roll_back", RollbackInput{RestoreData: true})
+	app, _ = AppKind.Get(ctx, e.Store, id)
+	if app.Spec.Digest != first || app.Status.Image.Digest != first {
+		t.Fatalf("after rolling back: spec %q, status %+v", app.Spec.Digest, app.Status.Image)
+	}
+	if restored := f.snapshots.Restored(); len(restored) != 1 || restored[0] != snaps[0].ID {
+		t.Errorf("restored %v", restored)
+	}
+	c, _ := e.Machine.ContainerState(docker, "web")
+	if !strings.HasSuffix(c.Image, first) && c.ImageID == "" {
+		t.Errorf("the container runs %+v", c)
+	}
+	// Updating again follows the tag once more.
+	action(t, e, AppKind.Name(), id, "apply_update", nil)
+	app, _ = AppKind.Get(ctx, e.Store, id)
+	if app.Spec.Digest != "" || app.Status.Image.Digest != second {
+		t.Errorf("after updating again: spec %q, status %+v", app.Spec.Digest, app.Status.Image)
+	}
+}
+
+// moduleOf is the containers module the environment runs.
+func moduleOf(t *testing.T, e *modulestest.Env) *Module {
+	t.Helper()
+	got, ok := e.Registry.Get("containers")
+	if !ok {
+		t.Fatal("the containers module isn't registered")
+	}
+	m, ok := got.(*Module)
+	if !ok {
+		t.Fatalf("containers is a %T", got)
+	}
+	return m
+}
+
+func TestAccountAppsRunInTheirOwnPodman(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := context.Background()
+	scope := e.Account(t)
+	acct, err := account.Kind.Get(ctx, e.Store, scope.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slug := acct.Spec.Slug
+	home := system.AccountDir(slug)
+	if err := e.Machine.Backend().Users.CreateUser(ctx, system.User{Name: slug, UID: 20001, Home: home, Shell: "/usr/sbin/nologin"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Machine.Backend().Files.Mkdir(ctx, home, 0o750, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	// What only the server's apps may have is refused.
+	err = refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: scope, Spec: spec(t, AppSpec{
+		Name: "tool", Image: "alpine:3.20", Privileged: true, AcceptRisks: []string{RiskPrivileged},
+	})})
+	if !has(err, ErrServerOnly) {
+		t.Errorf("a privileged account app: %v", err)
+	}
+	id := create(t, e, AppKind.Name(), scope, AppSpec{
+		Name: "notes", Image: "ghcr.io/example/notes:2", Volumes: []AppVolume{{Name: "data", Path: "/data"}},
+		Ports: []AppPort{{Container: 3000, Host: 23000}},
+	}, nil)
+	app, _ := AppKind.Get(ctx, e.Store, id)
+	if app.Status.Phase != store.PhaseReady {
+		t.Fatalf("status %+v", app.Status)
+	}
+	if app.Status.Engine != "podman:"+slug {
+		t.Errorf("engine %q", app.Status.Engine)
+	}
+	if want := path.Join(home, "apps", "notes"); app.Spec.DataDir != want {
+		t.Errorf("data dir %q, want %q", app.Spec.DataDir, want)
+	}
+	rootless := system.EngineRef{Runtime: system.RuntimePodman, User: slug, UID: 20001}
+	if c, ok := e.Machine.ContainerState(rootless, "notes"); !ok || c.State != "running" {
+		t.Errorf("the account's container: %+v", c)
+	}
+	if _, ok := e.Machine.ContainerState(docker, "notes"); ok {
+		t.Error("the account's app runs in the server's engine")
+	}
+	// A directory of the server that isn't the account's can't be mounted.
+	err = refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: scope, Spec: spec(t, AppSpec{
+		Name: "peek", Image: "alpine:3.20", Volumes: []AppVolume{{Type: VolumeHost, Source: "/srv/racksail/apps", Path: "/x"}},
+	})})
+	if !has(err, ErrPathNotAllowed) {
+		t.Errorf("mounting another directory: %v", err)
+	}
+}
+
+func TestSettingsThatNeedCare(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	for _, c := range []struct {
+		name string
+		app  AppSpec
+	}{
+		{"privileged", AppSpec{Name: "a", Image: "alpine", Privileged: true}},
+		{"the engine's socket", AppSpec{Name: "b", Image: "portainer/portainer-ce", DockerSocket: true}},
+		{"the server's network", AppSpec{Name: "c", Image: "pihole/pihole", Network: AppNetwork{Mode: NetworkHost}}},
+	} {
+		err := refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: store.ServerScope(), Spec: spec(t, c.app)})
+		if !has(err, ErrRiskNotAccepted) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+	err := refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: StackKind.Name(), Scope: store.ServerScope(), Spec: spec(t, StackSpec{
+		Name: "agent", Compose: "services:\n  agent:\n    image: portainer/agent\n    volumes: [/var/run/docker.sock:/var/run/docker.sock]\n",
+	})})
+	if !has(err, ErrRiskNotAccepted) {
+		t.Errorf("a stack mounting the socket: %v", err)
+	}
+	id := create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{
+		Name: "portainer", Image: "portainer/portainer-ce", DockerSocket: true, AcceptRisks: []string{RiskDockerSocket},
+	}, nil)
+	c, ok := e.Machine.ContainerSpecOf(docker, "portainer")
+	if !ok || !slices.ContainsFunc(c.Mounts, func(m system.ContainerMount) bool { return m.Target == hostSocket && m.Source == system.DockerSocket }) {
+		t.Errorf("the accepted socket isn't mounted: %+v", c)
+	}
+	app, _ := AppKind.Get(context.Background(), e.Store, id)
+	if app.Spec.AcceptRisks[0] != RiskDockerSocket {
+		t.Errorf("accepted %v", app.Spec.AcceptRisks)
+	}
+}
+
+func TestPortsAndNamesArentShared(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{Name: "one", Image: "nginx", Ports: []AppPort{{Container: 80, Host: 8080}}}, nil)
+	err := refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: store.ServerScope(), Spec: spec(t, AppSpec{
+		Name: "two", Image: "nginx", Ports: []AppPort{{Container: 80, Host: 8080}},
+	})})
+	if !has(err, ErrPortTaken) {
+		t.Errorf("a port taken: %v", err)
+	}
+	err = refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: StackKind.Name(), Scope: store.ServerScope(), Spec: spec(t, StackSpec{
+		Name: "one", Compose: "services:\n  web:\n    image: nginx\n",
+	})})
+	if !has(err, ErrNameClash) && !has(err, ErrNameTaken) {
+		t.Errorf("a stack named as an app: %v", err)
+	}
+}
+
+func TestLANNetwork(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := context.Background()
+	netID := create(t, e, NetworkKind.Name(), store.ServerScope(), NetworkSpec{
+		Name: "lan", Driver: "macvlan", Subnet: "192.168.1.0/24", Gateway: "192.168.1.1", IPRange: "192.168.1.192/27",
+	}, nil)
+	n, _ := NetworkKind.Get(ctx, e.Store, netID)
+	if n.Status.Phase != store.PhaseReady || n.Status.Parent == "" {
+		t.Fatalf("network %+v", n.Status)
+	}
+	id := create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{
+		Name: "homeassistant", Image: "ghcr.io/home-assistant/home-assistant:stable",
+		Network: AppNetwork{Mode: NetworkCustom, Network: netID, IPv4: "192.168.1.200"},
+	}, nil)
+	app, _ := AppKind.Get(ctx, e.Store, id)
+	if app.Status.Container == nil || app.Status.Container.Addresses["lan"] != "192.168.1.200" {
+		t.Errorf("container %+v", app.Status.Container)
+	}
+	// Its interface is at its LAN address, which the edge can't reach.
+	next := app.Spec
+	next.Web = &AppWeb{Port: 8123, Publish: true, Access: AccessPublic}
+	err := refusal(t, e, changeset.Change{Op: changeset.OpUpdate, Kind: AppKind.Name(), ID: id, Spec: spec(t, next)})
+	if !has(err, ErrWebUnreachable) {
+		t.Errorf("publishing a LAN app: %v", err)
+	}
+	// The network can't go while the app is on it.
+	err = refusal(t, e, changeset.Change{Op: changeset.OpDelete, Kind: NetworkKind.Name(), ID: netID})
+	if !has(err, ErrNetworkInUse) {
+		t.Errorf("removing a network in use: %v", err)
+	}
+}
+
+func TestEngineSettings(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := context.Background()
+	engID := create(t, e, EngineKind.Name(), store.ServerScope(), EngineSpec{LogMaxSizeMB: 20, RegistryMirrors: []string{"https://mirror.gcr.io"}}, nil)
+	create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{Name: "web", Image: "nginx"}, nil)
+	daemon, err := e.Machine.Backend().Files.ReadFile(ctx, "/etc/docker/daemon.json", 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(daemon, &doc); err != nil || doc["registry-mirrors"] == nil {
+		t.Errorf("daemon.json = %s (%v)", daemon, err)
+	}
+	eng, _ := EngineKind.Get(ctx, e.Store, engID)
+	next := eng.Spec
+	next.Runtime = system.RuntimePodman
+	err = refusal(t, e, changeset.Change{Op: changeset.OpUpdate, Kind: EngineKind.Name(), ID: engID, Spec: spec(t, next)})
+	if !has(err, ErrRuntimeInUse) {
+		t.Errorf("changing the engine under the apps: %v", err)
+	}
+	// Removing unused images keeps those apps run.
+	if _, err := PruneImages.Call(ctx, e.Agent, PruneInput{Engine: docker}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if c, ok := e.Machine.ContainerState(docker, "web"); !ok || c.State != "running" {
+		t.Errorf("the app after pruning: %+v", c)
+	}
+	action(t, e, EngineKind.Name(), engID, "prune", nil)
+}

@@ -30,7 +30,7 @@ func newFakes() *fakes {
 	return &fakes{
 		firewall: capabilitiestest.NewFirewall(), bridges: capabilitiestest.NewBridges(),
 		addresses: capabilitiestest.NewAddresses(capabilities.NetworkAddress{
-			ID: store.NewID("addr"), IP: netip.MustParseAddr("192.168.1.10"), Prefix: 24, Interface: "eth0", Role: capabilities.AddressShared,
+			ID: store.NewID("addr"), IP: netip.MustParseAddr("192.168.1.10"), Prefix: 24, Interface: "enp1s0", Role: capabilities.AddressShared,
 		}),
 		storage: capabilitiestest.NewStorage(), edge: capabilitiestest.NewEdge(), snapshots: capabilitiestest.NewSnapshots(),
 	}

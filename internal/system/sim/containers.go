@@ -118,6 +118,33 @@ func (m *Machine) ContainerState(e system.EngineRef, name string) (system.Contai
 	return m.containerInfo(e, eng, c), true
 }
 
+// ContainerSpecOf returns what a simulated container was created with, for
+// tests that check its variables and mounts.
+func (m *Machine) ContainerSpecOf(e system.EngineRef, name string) (system.ContainerSpec, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	eng := m.engines[e.String()]
+	if eng == nil {
+		return system.ContainerSpec{}, false
+	}
+	c, ok := eng.Containers[name]
+	if !ok {
+		return system.ContainerSpec{}, false
+	}
+	return c.Spec, true
+}
+
+// socketUp reports whether a path is the socket of an engine that runs.
+// The caller holds m.mu.
+func (m *Machine) socketUp(p string) bool {
+	for _, e := range []system.EngineRef{{Runtime: system.RuntimeDocker}, {Runtime: system.RuntimePodman}} {
+		if _, up := m.engineUp(e); up && e.Socket() == p {
+			return true
+		}
+	}
+	return false
+}
+
 // engineUp reports whether an engine would answer. The caller holds m.mu.
 func (m *Machine) engineUp(e system.EngineRef) (time.Time, bool) {
 	if _, ok := m.packages["podman"]; e.Runtime == system.RuntimePodman && !ok {
@@ -488,7 +515,7 @@ func (s simContainers) Networks(ctx context.Context, e system.EngineRef) ([]syst
 func (s simContainers) CreateNetwork(ctx context.Context, e system.EngineRef, spec system.ContainerNetworkSpec) error {
 	m := s.m
 	if err := spec.Validate(); err != nil {
-		return fmt.Errorf("%w: %w", err, system.ErrInvalid)
+		return err
 	}
 	if err := m.lock(ctx); err != nil {
 		return err
@@ -690,7 +717,7 @@ func (s simContainers) InspectContainer(ctx context.Context, e system.EngineRef,
 func (s simContainers) CreateContainer(ctx context.Context, e system.EngineRef, spec system.ContainerSpec) (string, error) {
 	m := s.m
 	if err := spec.Validate(); err != nil {
-		return "", fmt.Errorf("%w: %w", err, system.ErrInvalid)
+		return "", err
 	}
 	if err := m.lock(ctx); err != nil {
 		return "", err
@@ -715,6 +742,10 @@ func (s simContainers) CreateContainer(ctx context.Context, e system.EngineRef, 
 			continue
 		}
 		n, ok := m.files[mnt.Source]
+		if !ok && m.socketUp(mnt.Source) {
+			// An engine's socket is there while the engine runs.
+			continue
+		}
 		if !ok {
 			return "", fmt.Errorf("bind source path %s doesn't exist: %w", mnt.Source, system.ErrInvalid)
 		}
