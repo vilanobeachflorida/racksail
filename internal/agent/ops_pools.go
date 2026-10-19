@@ -1,0 +1,2306 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"path"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// Operations for the pools the storage module manages: software RAID
+// arrays, ZFS pools, the mounts that put pools under /mnt/racksail, parity
+// pools with SnapRAID and mergerfs, spin-down, cache movers, disk
+// monitoring and burn-in tests. Every one renders what it writes itself,
+// from typed input, since what it runs runs as root.
+
+// Packages the operations need, which the storage module installs the
+// first time something needs them.
+const (
+	mdadmPackage    = "mdadm"
+	zfsPackage      = "zfsutils-linux"
+	snapraidPackage = "snapraid"
+	mergerfsPackage = "mergerfs"
+	hdIdlePackage   = "hd-idle"
+	rsyncPackage    = "rsync"
+)
+
+// packageInstalled reports whether a package is installed.
+func packageInstalled(ctx context.Context, env *Env, name string) (bool, error) {
+	found, err := env.System.Packages.Installed(ctx, name)
+	return len(found) > 0, err
+}
+
+// needPackage refuses an operation whose program isn't installed. In check
+// mode an earlier step of the same plan may still install it, so it
+// passes.
+func needPackage(ctx context.Context, env *Env, op, name string) error {
+	if env.Check {
+		return nil
+	}
+	ok, err := packageInstalled(ctx, env, name)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrNotFound.New("op", op, "reason", name+" isn't installed")
+	}
+	return nil
+}
+
+// runningArrays lists the arrays the kernel runs, none while mdadm isn't
+// installed.
+func runningArrays(ctx context.Context, env *Env) ([]system.MDArray, error) {
+	if ok, err := packageInstalled(ctx, env, mdadmPackage); err != nil || !ok {
+		return []system.MDArray{}, err
+	}
+	return env.System.RAID.Arrays(ctx)
+}
+
+// writeManagedFile writes a file the agent renders under a root it owns,
+// such as mdadm's or SnapRAID's configuration, reached without following
+// links, and records it for drift. It reports whether the file changed.
+func writeManagedFile(ctx context.Context, env *Env, root, file string, content []byte, mode fs.FileMode) (bool, error) {
+	files := env.System.Files.Beneath(root)
+	if current, err := files.ReadFile(ctx, file, int64(len(content))+1); err == nil && bytes.Equal(current, content) {
+		env.remember(ctx, ledgerFile, file, content)
+		return false, nil
+	} else if err != nil && !errors.Is(err, system.ErrNotFound) && !errors.Is(err, system.ErrTooLarge) {
+		return false, err
+	}
+	if env.Check {
+		return true, nil
+	}
+	for dir := path.Dir(file); dir != root && strings.HasPrefix(dir, root+"/"); dir = path.Dir(dir) {
+		if _, err := files.Stat(ctx, dir); errors.Is(err, system.ErrNotFound) {
+			if err := makeDirs(ctx, files, root, dir); err != nil {
+				return false, err
+			}
+			break
+		}
+	}
+	if err := files.WriteFile(ctx, file, content, mode, system.Owner{}); err != nil {
+		return false, err
+	}
+	env.remember(ctx, ledgerFile, file, content)
+	return true, nil
+}
+
+// makeDirs creates dir and what is missing above it, below root.
+func makeDirs(ctx context.Context, files system.Files, root, dir string) error {
+	var missing []string
+	for d := dir; d != root && strings.HasPrefix(d, root+"/"); d = path.Dir(d) {
+		if _, err := files.Stat(ctx, d); err == nil {
+			break
+		}
+		missing = append([]string{d}, missing...)
+	}
+	for _, d := range missing {
+		if err := files.Mkdir(ctx, d, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			return err
+		}
+	}
+	return nil
+}
+
+// removeManagedFile removes a file the agent rendered, reporting whether
+// it was there.
+func removeManagedFile(ctx context.Context, env *Env, root, file string) (bool, error) {
+	files := env.System.Files.Beneath(root)
+	if _, err := files.Stat(ctx, file); errors.Is(err, system.ErrNotFound) {
+		env.forget(ctx, file)
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	if env.Check {
+		return true, nil
+	}
+	if err := files.Remove(ctx, file); err != nil && !errors.Is(err, system.ErrNotFound) {
+		return false, err
+	}
+	env.forget(ctx, file)
+	return true, nil
+}
+
+// devicesUnused checks every device a new array or pool takes.
+func devicesUnused(ctx context.Context, env *Env, devices []string) error {
+	for _, d := range devices {
+		if err := deviceUnused(ctx, env.System, d); err != nil {
+			if env.Check && errors.Is(err, system.ErrNotFound) {
+				// An earlier step may still create the device, such as a
+				// partition of a disk it partitions.
+				continue
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+// ArrayList is what ListArrays answers.
+type ArrayList struct {
+	Running []system.MDArray `json:"running" doc:"The arrays the kernel runs"`
+	Foreign []system.MDArray `json:"foreign" doc:"Arrays whose members are here but which aren't running, such as one moved in from another server"`
+}
+
+// ListArrays lists software RAID arrays.
+var ListArrays = Register(Def[Empty, ArrayList]{
+	Name:        "ListArrays",
+	Summary:     "List software RAID arrays",
+	Description: "Lists the arrays the kernel runs, and those whose disks carry their superblocks but don't run, such as an array moved in from another server. Nothing is listed until mdadm is installed.",
+	ReadOnly:    true,
+	Run: func(ctx context.Context, env *Env, _ Empty) (ArrayList, error) {
+		out := ArrayList{Running: []system.MDArray{}, Foreign: []system.MDArray{}}
+		ok, err := packageInstalled(ctx, env, mdadmPackage)
+		if err != nil || !ok {
+			return out, err
+		}
+		if out.Running, err = env.System.RAID.Arrays(ctx); err != nil {
+			return out, err
+		}
+		out.Foreign, err = env.System.RAID.Foreign(ctx)
+		return out, err
+	},
+})
+
+// CreateArrayInput is an array to create.
+type CreateArrayInput struct {
+	Array system.MDCreate `json:"array"`
+}
+
+// Validate implements Input.
+func (in CreateArrayInput) Validate() error { return in.Array.Validate() }
+
+// ensureMDConfig writes the line that names an array at every boot.
+func ensureMDConfig(ctx context.Context, env *Env, name, uuid string) (bool, error) {
+	content, err := system.MDConfig(name, uuid)
+	if err != nil {
+		return false, err
+	}
+	return writeManagedFile(ctx, env, "/etc", system.MDConfigPath(name), content, 0o644)
+}
+
+// CreateArray creates a software RAID array from unused disks.
+var CreateArray = Register(Def[CreateArrayInput, Result]{
+	Name:    "CreateArray",
+	Summary: "Create a software RAID array",
+	Description: "Creates an mdadm array of RAID 1, 5, 6 or 10 from disks nothing uses, which destroys what is on them, and names it at every boot. " +
+		"The array's UUID is given, so its link under /dev/disk is known before it exists. Creating an array that runs already does nothing.",
+	Effects: func(in CreateArrayInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "create-array", Target: "/dev/md/" + in.Array.Name, Detail: in.Array.Level + " of " + strings.Join(in.Array.Devices, ", "), Destructive: true}}
+	},
+	Run: func(ctx context.Context, env *Env, in CreateArrayInput) (Result, error) {
+		arrays, err := runningArrays(ctx, env)
+		if err != nil {
+			return Result{}, err
+		}
+		for _, a := range arrays {
+			switch {
+			case a.UUID == in.Array.UUID:
+				changed, err := ensureMDConfig(ctx, env, in.Array.Name, in.Array.UUID)
+				if err != nil || !changed {
+					return Unchanged(), err
+				}
+				return Changed(system.Effect{Type: system.EffectFile, Action: "write", Target: system.MDConfigPath(in.Array.Name)}), nil
+			case a.Name == in.Array.Name:
+				return Result{}, ErrConflict.New("op", "CreateArray", "reason", "another array is called "+a.Name)
+			}
+		}
+		if err := devicesUnused(ctx, env, in.Array.Devices); err != nil {
+			return Result{}, err
+		}
+		if err := needPackage(ctx, env, "CreateArray", mdadmPackage); err != nil {
+			return Result{}, err
+		}
+		effects := []system.Effect{
+			{Type: system.EffectStorage, Action: "create-array", Target: "/dev/md/" + in.Array.Name, Detail: in.Array.Level + " of " + strings.Join(in.Array.Devices, ", "), Destructive: true},
+			{Type: system.EffectFile, Action: "write", Target: system.MDConfigPath(in.Array.Name)},
+		}
+		if env.Check {
+			return Changed(effects...), nil
+		}
+		if err := env.System.RAID.Create(ctx, in.Array); err != nil {
+			return Result{}, err
+		}
+		if _, err := ensureMDConfig(ctx, env, in.Array.Name, in.Array.UUID); err != nil {
+			return Result{}, err
+		}
+		return Changed(effects...), nil
+	},
+})
+
+// AssembleArrayInput starts an array that isn't running.
+type AssembleArrayInput struct {
+	UUID string `json:"uuid" doc:"The array's UUID, as mdadm writes it"`
+	// Name is what to call it here; the name it carries when empty.
+	Name     string `json:"name,omitempty" doc:"What to call the array here"`
+	ReadOnly bool   `json:"readOnly,omitempty" doc:"Run it read-only, so nothing on it changes"`
+}
+
+// Validate implements Input.
+func (in AssembleArrayInput) Validate() error {
+	if !system.ValidMDUUID(in.UUID) {
+		return fmt.Errorf("array UUID %q", in.UUID)
+	}
+	if in.Name != "" && !system.ValidMDName(in.Name) {
+		return fmt.Errorf("array name %q", in.Name)
+	}
+	return nil
+}
+
+// AssembleArray starts an array from the disks that carry it, such as one
+// moved in from another server, read-only when asked, or switches a
+// running one between read-only and read-write.
+var AssembleArray = Register(Def[AssembleArrayInput, Result]{
+	Name:    "AssembleArray",
+	Summary: "Start a software RAID array from its disks",
+	Description: "Assembles an mdadm array that isn't running from the disks that carry its UUID, read-only when asked, and names it at every boot. " +
+		"For an array that runs already, it only switches it between read-only and read-write.",
+	Effects: func(in AssembleArrayInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "assemble-array", Target: in.UUID, Detail: in.Name}}
+	},
+	Run: func(ctx context.Context, env *Env, in AssembleArrayInput) (Result, error) {
+		arrays, err := runningArrays(ctx, env)
+		if err != nil {
+			return Result{}, err
+		}
+		var effects []system.Effect
+		if i := slices.IndexFunc(arrays, func(a system.MDArray) bool { return a.UUID == in.UUID }); i >= 0 {
+			a := arrays[i]
+			name := a.Name
+			if a.ReadOnly != in.ReadOnly {
+				effects = append(effects, system.Effect{Type: system.EffectStorage, Action: map[bool]string{true: "read-only", false: "read-write"}[in.ReadOnly], Target: "/dev/md/" + name})
+				if !env.Check {
+					if err := env.System.RAID.SetReadOnly(ctx, name, in.ReadOnly); err != nil {
+						return Result{}, err
+					}
+				}
+			}
+			changed, err := ensureMDConfig(ctx, env, name, in.UUID)
+			if err != nil {
+				return Result{}, err
+			}
+			if changed {
+				effects = append(effects, system.Effect{Type: system.EffectFile, Action: "write", Target: system.MDConfigPath(name)})
+			}
+			if len(effects) == 0 {
+				return Unchanged(), nil
+			}
+			return Changed(effects...), nil
+		}
+		if err := needPackage(ctx, env, "AssembleArray", mdadmPackage); err != nil {
+			return Result{}, err
+		}
+		name := in.Name
+		if ok, _ := packageInstalled(ctx, env, mdadmPackage); ok {
+			foreign, err := env.System.RAID.Foreign(ctx)
+			if err != nil {
+				return Result{}, err
+			}
+			i := slices.IndexFunc(foreign, func(a system.MDArray) bool { return a.UUID == in.UUID })
+			if i < 0 {
+				return Result{}, ErrNotFound.New("op", "AssembleArray", "reason", "no disks here carry the array "+in.UUID)
+			}
+			if name == "" {
+				name = foreign[i].Name
+			}
+		}
+		if name == "" {
+			name = "imported"
+		}
+		effects = append(effects, system.Effect{Type: system.EffectStorage, Action: "assemble-array", Target: "/dev/md/" + name, Detail: in.UUID},
+			system.Effect{Type: system.EffectFile, Action: "write", Target: system.MDConfigPath(name)})
+		if env.Check {
+			return Changed(effects...), nil
+		}
+		if err := env.System.RAID.Assemble(ctx, in.UUID, name, in.ReadOnly); err != nil {
+			return Result{}, err
+		}
+		if _, err := ensureMDConfig(ctx, env, name, in.UUID); err != nil {
+			return Result{}, err
+		}
+		return Changed(effects...), nil
+	},
+})
+
+// ArrayNameInput names an array.
+type ArrayNameInput struct {
+	Name string `json:"name" doc:"The array's name"`
+}
+
+// Validate implements Input.
+func (in ArrayNameInput) Validate() error {
+	if !system.ValidMDName(in.Name) {
+		return fmt.Errorf("array name %q", in.Name)
+	}
+	return nil
+}
+
+// StopArray stops an array that nothing has mounted and stops naming it at
+// boot. Its disks keep their data, so it can be assembled again.
+var StopArray = Register(Def[ArrayNameInput, Result]{
+	Name:        "StopArray",
+	Summary:     "Stop a software RAID array",
+	Description: "Stops an mdadm array that isn't mounted and removes the line that named it at boot. The data stays on its disks, which can be assembled again.",
+	Effects: func(in ArrayNameInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "stop-array", Target: "/dev/md/" + in.Name}}
+	},
+	Run: func(ctx context.Context, env *Env, in ArrayNameInput) (Result, error) {
+		arrays, err := runningArrays(ctx, env)
+		if err != nil {
+			return Result{}, err
+		}
+		var effects []system.Effect
+		if i := slices.IndexFunc(arrays, func(a system.MDArray) bool { return a.Name == in.Name }); i >= 0 {
+			mounts, err := env.System.Mounts.List(ctx)
+			if err != nil {
+				return Result{}, err
+			}
+			for _, m := range mounts {
+				if m.Source == arrays[i].Device {
+					return Result{}, ErrConflict.New("op", "StopArray", "reason", "the array is mounted at "+m.Target)
+				}
+			}
+			effects = append(effects, system.Effect{Type: system.EffectStorage, Action: "stop-array", Target: "/dev/md/" + in.Name})
+			if !env.Check {
+				if err := env.System.RAID.Stop(ctx, in.Name); err != nil {
+					return Result{}, err
+				}
+			}
+		}
+		removed, err := removeManagedFile(ctx, env, "/etc", system.MDConfigPath(in.Name))
+		if err != nil {
+			return Result{}, err
+		}
+		if removed {
+			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: system.MDConfigPath(in.Name)})
+		}
+		if len(effects) == 0 {
+			return Unchanged(), nil
+		}
+		return Changed(effects...), nil
+	},
+})
+
+// ChangeArrayInput changes a running array.
+type ChangeArrayInput struct {
+	Name string `json:"name" doc:"The array's name"`
+	// Action is add, remove, replace, grow, check, repair or idle.
+	Action string `json:"action" enum:"add,remove,replace,grow,check,repair,idle" doc:"What to do: add, remove or replace a member, grow the array, check or repair its redundancy, or stop a check"`
+	// Device is the member to add, remove or replace.
+	Device string `json:"device,omitempty" doc:"The member to add, remove or replace, by its link under /dev/disk"`
+	// With is the disk that replaces Device.
+	With string `json:"with,omitempty" doc:"The disk that replaces the member"`
+	// Devices and Level are what grow makes of the array.
+	Devices int    `json:"devices,omitempty" doc:"How many active members the array grows to"`
+	Level   string `json:"level,omitempty" doc:"The RAID level the array grows to"`
+}
+
+// Validate implements Input.
+func (in ChangeArrayInput) Validate() error {
+	if !system.ValidMDName(in.Name) {
+		return fmt.Errorf("array name %q", in.Name)
+	}
+	switch in.Action {
+	case "add", "remove":
+		return checkStable(in.Device)
+	case "replace":
+		if err := checkStable(in.Device); err != nil {
+			return err
+		}
+		return checkStable(in.With)
+	case "grow":
+		if in.Devices < 2 || in.Devices > 64 || (in.Level != "" && system.MDMinDevices(in.Level) == 0) {
+			return fmt.Errorf("an array grows to between 2 and 64 members of a RAID level")
+		}
+		return nil
+	case "check", "repair", "idle":
+		return nil
+	}
+	return fmt.Errorf("array action %q", in.Action)
+}
+
+func checkStable(dev string) error {
+	if !system.StableDevicePath(dev) {
+		return fmt.Errorf("device %q must be named by its link under /dev/disk", dev)
+	}
+	return nil
+}
+
+// memberOf reports whether a device is a member of an array.
+func memberOf(ctx context.Context, env *Env, a system.MDArray, dev string) bool {
+	kernel := kernelDevice(ctx, env.System, dev)
+	return slices.ContainsFunc(a.Members, func(m system.MDMember) bool { return m.Device == kernel && m.State != "faulty" })
+}
+
+// ChangeArray adds, removes or replaces a member of a running array, grows
+// it, or checks its redundancy.
+var ChangeArray = Register(Def[ChangeArrayInput, Result]{
+	Name:    "ChangeArray",
+	Summary: "Change a software RAID array",
+	Description: "Adds a disk to a running mdadm array, as a spare or in the place of a missing member, takes a member out, replaces one onto a new disk " +
+		"without losing redundancy, grows the array to more members or another level, or starts or stops a check of its redundancy. " +
+		"Disks that join are destroyed first; a member is only taken out while the array keeps its data without it.",
+	Effects: func(in ChangeArrayInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "array-" + in.Action, Target: "/dev/md/" + in.Name, Detail: strings.TrimSpace(in.Device + " " + in.With), Destructive: in.Action == "add" || in.Action == "replace"}}
+	},
+	Run: func(ctx context.Context, env *Env, in ChangeArrayInput) (Result, error) {
+		arrays, err := runningArrays(ctx, env)
+		if err != nil {
+			return Result{}, err
+		}
+		i := slices.IndexFunc(arrays, func(a system.MDArray) bool { return a.Name == in.Name })
+		if i < 0 {
+			if env.Check {
+				return Changed(system.Effect{Type: system.EffectStorage, Action: "array-" + in.Action, Target: "/dev/md/" + in.Name}), nil
+			}
+			return Result{}, ErrNotFound.New("op", "ChangeArray", "reason", "no array called "+in.Name+" runs")
+		}
+		a := arrays[i]
+		effect := system.Effect{Type: system.EffectStorage, Action: "array-" + in.Action, Target: "/dev/md/" + in.Name, Detail: strings.TrimSpace(in.Device + " " + in.With)}
+		var do func() error
+		switch in.Action {
+		case "add":
+			if memberOf(ctx, env, a, in.Device) {
+				return Unchanged(), nil
+			}
+			if err := deviceUnused(ctx, env.System, in.Device); err != nil {
+				return Result{}, err
+			}
+			effect.Destructive = true
+			do = func() error { return env.System.RAID.Add(ctx, in.Name, in.Device) }
+		case "remove":
+			if !memberOf(ctx, env, a, in.Device) {
+				return Unchanged(), nil
+			}
+			if a.Degraded && system.MDRedundancy(a.Level, a.RaidDevices) <= 1 {
+				return Result{}, ErrConflict.New("op", "ChangeArray", "reason", "the array is degraded already, and would lose its data without "+in.Device)
+			}
+			do = func() error { return env.System.RAID.Remove(ctx, in.Name, in.Device) }
+		case "replace":
+			if memberOf(ctx, env, a, in.With) && !memberOf(ctx, env, a, in.Device) {
+				return Unchanged(), nil
+			}
+			if !memberOf(ctx, env, a, in.Device) {
+				return Result{}, ErrNotFound.New("op", "ChangeArray", "reason", in.Device+" isn't a member of "+in.Name)
+			}
+			if err := deviceUnused(ctx, env.System, in.With); err != nil {
+				return Result{}, err
+			}
+			effect.Destructive = true
+			do = func() error { return env.System.RAID.Replace(ctx, in.Name, in.Device, in.With) }
+		case "grow":
+			if a.RaidDevices == in.Devices && (in.Level == "" || in.Level == a.Level) {
+				return Unchanged(), nil
+			}
+			if in.Devices < a.RaidDevices {
+				return Result{}, ErrConflict.New("op", "ChangeArray", "reason", "arrays grow; they don't shrink")
+			}
+			do = func() error { return env.System.RAID.Grow(ctx, in.Name, in.Devices, in.Level) }
+		case "check", "repair":
+			if a.SyncAction == in.Action {
+				return Unchanged(), nil
+			}
+			if a.SyncAction != "" && a.SyncAction != "idle" {
+				return Result{}, ErrConflict.New("op", "ChangeArray", "reason", "the array is busy with a "+a.SyncAction)
+			}
+			do = func() error { return env.System.RAID.Action(ctx, in.Name, in.Action) }
+		case "idle":
+			if a.SyncAction != "check" && a.SyncAction != "repair" {
+				return Unchanged(), nil
+			}
+			do = func() error { return env.System.RAID.Action(ctx, in.Name, "idle") }
+		}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		return Changed(effect), do()
+	},
+})
+
+// ClearArrayMember removes the md superblock from a disk that left its
+// array, so it can be used again.
+var ClearArrayMember = Register(Def[DeviceInput, Result]{
+	Name:    "ClearArrayMember",
+	Summary: "Clear a disk's RAID superblock",
+	Description: "Removes the md superblock from a disk that no running array uses, as when the array it belonged to was removed, " +
+		"so nothing assembles it again. Disks without one are left as they are.",
+	Effects: func(in DeviceInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "clear-superblock", Target: in.Device, Destructive: true}}
+	},
+	Run: func(ctx context.Context, env *Env, in DeviceInput) (Result, error) {
+		disks, err := env.System.Disks.List(ctx)
+		if err != nil {
+			return Result{}, err
+		}
+		dev, ok := system.FindDevice(disks, in.Device)
+		if !ok {
+			return Result{}, ErrNotFound.New("op", "ClearArrayMember", "reason", in.Device+" isn't a disk of this server")
+		}
+		if dev.FSType() != "linux_raid_member" {
+			return Unchanged(), nil
+		}
+		if err := deviceUnused(ctx, env.System, in.Device); err != nil {
+			return Result{}, err
+		}
+		effect := system.Effect{Type: system.EffectStorage, Action: "clear-superblock", Target: in.Device, Destructive: true}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		return Changed(effect), env.System.RAID.Zero(ctx, in.Device)
+	},
+})
+
+// ZFS
+
+// zfsUsable refuses ZFS work while the tools or the kernel module aren't
+// there, saying why. In check mode, where an earlier step may install
+// them, only a module Secure Boot keeps out is refused.
+func zfsUsable(ctx context.Context, env *Env, op string) (bool, error) {
+	st, err := env.System.ZFS.Status(ctx)
+	if err != nil {
+		return false, err
+	}
+	switch {
+	case st.Installed && st.Loaded:
+		return true, nil
+	case st.Installed && st.SecureBoot && !st.KeyEnrolled:
+		reason := "the ZFS module isn't loaded, because Secure Boot only loads it once its signing key is enrolled; enroll it and restart the server"
+		if st.KeyPending {
+			reason = "the ZFS module's signing key waits to be enrolled at the next start; restart the server and confirm it"
+		}
+		return false, ErrConflict.New("op", op, "reason", reason)
+	case env.Check:
+		return false, nil
+	case !st.Installed:
+		return false, ErrNotFound.New("op", op, "reason", "ZFS isn't installed")
+	}
+	return false, ErrConflict.New("op", op, "reason", "the ZFS module isn't loaded; restart the server to load it")
+}
+
+// importedPools lists the imported pools, none while ZFS can't be used.
+func importedPools(ctx context.Context, env *Env) ([]system.ZPool, error) {
+	st, err := env.System.ZFS.Status(ctx)
+	if err != nil || !st.Installed || !st.Loaded {
+		return []system.ZPool{}, err
+	}
+	return env.System.ZFS.Pools(ctx)
+}
+
+// ZFSState is what ZFSStatus answers.
+type ZFSState struct {
+	system.ZFSStatus
+	Pools      []system.ZPool `json:"pools" doc:"The imported pools"`
+	Importable []system.ZPool `json:"importable" doc:"Pools on this server's disks that aren't imported"`
+}
+
+// ZFSStatus says whether ZFS can be used and lists its pools.
+var ZFSStatus = Register(Def[Empty, ZFSState]{
+	Name:    "ZFSStatus",
+	Summary: "Report where ZFS stands",
+	Description: "Says whether ZFS is installed and its kernel module loaded, where the key that signs the module for Secure Boot stands, " +
+		"and lists the imported pools and those on this server's disks that could be imported.",
+	ReadOnly: true,
+	Run: func(ctx context.Context, env *Env, _ Empty) (ZFSState, error) {
+		st, err := env.System.ZFS.Status(ctx)
+		out := ZFSState{ZFSStatus: st, Pools: []system.ZPool{}, Importable: []system.ZPool{}}
+		if err != nil || !st.Installed || !st.Loaded {
+			return out, err
+		}
+		if out.Pools, err = env.System.ZFS.Pools(ctx); err != nil {
+			return out, err
+		}
+		out.Importable, err = env.System.ZFS.Importable(ctx)
+		return out, err
+	},
+})
+
+// CreateZpoolInput is a ZFS pool to create.
+type CreateZpoolInput struct {
+	Pool system.ZPoolCreate `json:"pool"`
+}
+
+// Validate implements Input.
+func (in CreateZpoolInput) Validate() error { return in.Pool.Validate() }
+
+func vdevDevices(vdevs []system.ZVdevSpec) []string {
+	var out []string
+	for _, v := range vdevs {
+		out = append(out, v.Devices...)
+	}
+	return out
+}
+
+// CreateZpool creates a ZFS pool from unused disks, mounted at
+// /mnt/racksail/<name>.
+var CreateZpool = Register(Def[CreateZpoolInput, Result]{
+	Name:    "CreateZpool",
+	Summary: "Create a ZFS pool",
+	Description: "Creates a ZFS pool of single disks, mirrors or RAIDZ groups from disks nothing uses, which destroys what is on them, " +
+		"mounted at /mnt/racksail/<name> with compression on. Creating a pool that is imported already does nothing.",
+	Effects: func(in CreateZpoolInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "create-zpool", Target: in.Pool.Name, Detail: strings.Join(vdevDevices(in.Pool.Vdevs), ", "), Destructive: true}}
+	},
+	Run: func(ctx context.Context, env *Env, in CreateZpoolInput) (Result, error) {
+		pools, err := importedPools(ctx, env)
+		if err != nil {
+			return Result{}, err
+		}
+		if slices.ContainsFunc(pools, func(p system.ZPool) bool { return p.Name == in.Pool.Name }) {
+			return Unchanged(), nil
+		}
+		if err := devicesUnused(ctx, env, vdevDevices(in.Pool.Vdevs)); err != nil {
+			return Result{}, err
+		}
+		if _, err := zfsUsable(ctx, env, "CreateZpool"); err != nil {
+			return Result{}, err
+		}
+		effect := system.Effect{Type: system.EffectStorage, Action: "create-zpool", Target: in.Pool.Name, Detail: strings.Join(vdevDevices(in.Pool.Vdevs), ", "), Destructive: true}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		return Changed(effect), env.System.ZFS.Create(ctx, in.Pool)
+	},
+})
+
+// ImportZpoolInput imports a ZFS pool.
+type ImportZpoolInput struct {
+	Name       string `json:"name" doc:"The pool's name"`
+	Mountpoint string `json:"mountpoint" doc:"Where it is mounted, /mnt/racksail/<name>"`
+	ReadOnly   bool   `json:"readOnly,omitempty" doc:"Import it read-only, so nothing on it changes"`
+}
+
+// Validate implements Input.
+func (in ImportZpoolInput) Validate() error {
+	if !system.ValidZPoolName(in.Name) {
+		return fmt.Errorf("pool name %q", in.Name)
+	}
+	return checkMountPoint(in.Mountpoint)
+}
+
+// ImportZpool imports a pool on this server's disks, or imports one again
+// to switch it between read-only and read-write.
+var ImportZpool = Register(Def[ImportZpoolInput, Result]{
+	Name:    "ImportZpool",
+	Summary: "Import a ZFS pool",
+	Description: "Imports a ZFS pool on this server's disks, such as one moved in from another server, mounted at /mnt/racksail/<name>, read-only when asked. " +
+		"A pool imported the other way is exported and imported again.",
+	Effects: func(in ImportZpoolInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "import-zpool", Target: in.Name, Detail: in.Mountpoint}}
+	},
+	Run: func(ctx context.Context, env *Env, in ImportZpoolInput) (Result, error) {
+		pools, err := importedPools(ctx, env)
+		if err != nil {
+			return Result{}, err
+		}
+		effect := system.Effect{Type: system.EffectStorage, Action: "import-zpool", Target: in.Name, Detail: in.Mountpoint}
+		reimport := false
+		if i := slices.IndexFunc(pools, func(p system.ZPool) bool { return p.Name == in.Name }); i >= 0 {
+			if pools[i].ReadOnly == in.ReadOnly {
+				return Unchanged(), nil
+			}
+			reimport = true
+		}
+		if _, err := zfsUsable(ctx, env, "ImportZpool"); err != nil {
+			return Result{}, err
+		}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		if reimport {
+			if err := env.System.ZFS.Export(ctx, in.Name); err != nil {
+				return Result{}, err
+			}
+		}
+		return Changed(effect), env.System.ZFS.Import(ctx, in.Name, in.Mountpoint, in.ReadOnly)
+	},
+})
+
+// ZpoolNameInput names a ZFS pool.
+type ZpoolNameInput struct {
+	Name string `json:"name" doc:"The pool's name"`
+}
+
+// Validate implements Input.
+func (in ZpoolNameInput) Validate() error {
+	if !system.ValidZPoolName(in.Name) {
+		return fmt.Errorf("pool name %q", in.Name)
+	}
+	return nil
+}
+
+// ExportZpool exports a pool, unmounting it; its disks keep its data.
+var ExportZpool = Register(Def[ZpoolNameInput, Result]{
+	Name:        "ExportZpool",
+	Summary:     "Export a ZFS pool",
+	Description: "Unmounts a ZFS pool and exports it, so its disks can be moved or imported again. Its data stays on them.",
+	Effects: func(in ZpoolNameInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "export-zpool", Target: in.Name}}
+	},
+	Run: func(ctx context.Context, env *Env, in ZpoolNameInput) (Result, error) {
+		pools, err := importedPools(ctx, env)
+		if err != nil {
+			return Result{}, err
+		}
+		if !slices.ContainsFunc(pools, func(p system.ZPool) bool { return p.Name == in.Name }) {
+			return Unchanged(), nil
+		}
+		effect := system.Effect{Type: system.EffectStorage, Action: "export-zpool", Target: in.Name}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		return Changed(effect), env.System.ZFS.Export(ctx, in.Name)
+	},
+})
+
+// ChangeZpoolInput changes an imported pool.
+type ChangeZpoolInput struct {
+	Name string `json:"name" doc:"The pool's name"`
+	// Action is add, attach, replace or scrub.
+	Action string `json:"action" enum:"add,attach,replace,scrub" doc:"What to do: add a group of devices, mirror a device onto another, replace a device, or scrub the pool"`
+	// Vdev is the group add adds.
+	Vdev system.ZVdevSpec `json:"vdev,omitzero" doc:"The group of devices to add"`
+	// Device is the device attach mirrors or replace replaces, and With
+	// the new one.
+	Device string `json:"device,omitempty" doc:"The device to mirror or replace"`
+	With   string `json:"with,omitempty" doc:"The new device"`
+}
+
+// Validate implements Input.
+func (in ChangeZpoolInput) Validate() error {
+	if !system.ValidZPoolName(in.Name) {
+		return fmt.Errorf("pool name %q", in.Name)
+	}
+	switch in.Action {
+	case "add":
+		return in.Vdev.Validate()
+	case "attach", "replace":
+		if err := checkStable(in.With); err != nil {
+			return err
+		}
+		if (!strings.HasPrefix(in.Device, "/dev/") || strings.Contains(in.Device, "..")) && !(in.Action == "attach" && zvdevNamePattern.MatchString(in.Device)) {
+			return fmt.Errorf("device %q", in.Device)
+		}
+		return nil
+	case "scrub":
+		return nil
+	}
+	return fmt.Errorf("pool action %q", in.Action)
+}
+
+// zvdevNamePattern is a group of a pool as zpool names it, such as
+// raidz1-0, which attaching a disk to widens.
+var zvdevNamePattern = regexp.MustCompile(`^(mirror|raidz[1-3]?)-[0-9]{1,3}$`)
+
+// inZpool reports whether a device belongs to a pool, however it is named.
+func inZpool(ctx context.Context, env *Env, p system.ZPool, dev string) bool {
+	kernel := kernelDevice(ctx, env.System, dev)
+	for _, v := range p.Vdevs {
+		for _, d := range v.Devices {
+			if d.Path == dev || kernelDevice(ctx, env.System, d.Path) == kernel {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ChangeZpool adds devices to a pool, mirrors or replaces one, or scrubs
+// it.
+var ChangeZpool = Register(Def[ChangeZpoolInput, Result]{
+	Name:    "ChangeZpool",
+	Summary: "Change a ZFS pool",
+	Description: "Adds a group of unused disks to an imported ZFS pool, mirrors one of its devices onto another disk, replaces a device, which ZFS resilvers, " +
+		"or starts a scrub that checks every block against its checksum. New disks are destroyed first.",
+	Effects: func(in ChangeZpoolInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "zpool-" + in.Action, Target: in.Name, Detail: strings.TrimSpace(in.Device + " " + in.With), Destructive: in.Action != "scrub"}}
+	},
+	Run: func(ctx context.Context, env *Env, in ChangeZpoolInput) (Result, error) {
+		pools, err := importedPools(ctx, env)
+		if err != nil {
+			return Result{}, err
+		}
+		effect := system.Effect{Type: system.EffectStorage, Action: "zpool-" + in.Action, Target: in.Name, Detail: strings.TrimSpace(in.Device + " " + in.With)}
+		i := slices.IndexFunc(pools, func(p system.ZPool) bool { return p.Name == in.Name })
+		if i < 0 {
+			if env.Check {
+				return Changed(effect), nil
+			}
+			return Result{}, ErrNotFound.New("op", "ChangeZpool", "reason", "no pool called "+in.Name+" is imported")
+		}
+		p := pools[i]
+		var do func() error
+		switch in.Action {
+		case "add":
+			if !slices.ContainsFunc(in.Vdev.Devices, func(d string) bool { return !inZpool(ctx, env, p, d) }) {
+				return Unchanged(), nil
+			}
+			if err := devicesUnused(ctx, env, in.Vdev.Devices); err != nil {
+				return Result{}, err
+			}
+			effect.Destructive = true
+			do = func() error { return env.System.ZFS.AddVdev(ctx, in.Name, in.Vdev) }
+		case "attach", "replace":
+			if inZpool(ctx, env, p, in.With) {
+				return Unchanged(), nil
+			}
+			if err := deviceUnused(ctx, env.System, in.With); err != nil {
+				return Result{}, err
+			}
+			effect.Destructive = true
+			if in.Action == "attach" {
+				do = func() error { return env.System.ZFS.Attach(ctx, in.Name, in.Device, in.With) }
+			} else {
+				do = func() error { return env.System.ZFS.Replace(ctx, in.Name, in.Device, in.With) }
+			}
+		case "scrub":
+			if p.Scan.State == "scanning" {
+				if p.Scan.Function == "scrub" {
+					return Unchanged(), nil
+				}
+				return Result{}, ErrConflict.New("op", "ChangeZpool", "reason", "the pool is busy with a "+p.Scan.Function)
+			}
+			do = func() error { return env.System.ZFS.Scrub(ctx, in.Name) }
+		}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		return Changed(effect), do()
+	},
+})
+
+// DatasetInput is a ZFS dataset with the properties it should have.
+type DatasetInput struct {
+	Name       string            `json:"name" doc:"pool/path"`
+	Properties map[string]string `json:"properties,omitempty" doc:"Properties to set, such as quota or compression"`
+}
+
+// Validate implements Input.
+func (in DatasetInput) Validate() error {
+	if !system.ValidZDataset(in.Name) {
+		return fmt.Errorf("dataset %q", in.Name)
+	}
+	if mp, ok := in.Properties["mountpoint"]; ok {
+		if err := checkWrite(mp); err != nil || !strings.HasPrefix(mp, system.DataDisksDir+"/") {
+			return fmt.Errorf("a dataset is mounted below %s, not at %q", system.DataDisksDir, mp)
+		}
+	}
+	return system.CheckZFSProperties(in.Properties)
+}
+
+// EnsureDataset creates a dataset, or sets its properties to what is
+// asked.
+var EnsureDataset = Register(Def[DatasetInput, Result]{
+	Name:    "EnsureDataset",
+	Summary: "Create or adjust a ZFS dataset",
+	Description: "Creates a ZFS dataset in an imported pool with the given properties, such as its quota and compression, or sets the properties of one " +
+		"that exists when they differ. A pool's own top dataset is only adjusted.",
+	Effects: func(in DatasetInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "dataset", Target: in.Name}}
+	},
+	Run: func(ctx context.Context, env *Env, in DatasetInput) (Result, error) {
+		pool, _, _ := strings.Cut(in.Name, "/")
+		usable, err := zfsUsable(ctx, env, "EnsureDataset")
+		if err != nil {
+			return Result{}, err
+		}
+		if !usable {
+			return Changed(system.Effect{Type: system.EffectStorage, Action: "create-dataset", Target: in.Name}), nil
+		}
+		all, err := env.System.ZFS.Datasets(ctx, pool)
+		if err != nil {
+			if env.Check {
+				return Changed(system.Effect{Type: system.EffectStorage, Action: "create-dataset", Target: in.Name}), nil
+			}
+			return Result{}, err
+		}
+		if !slices.ContainsFunc(all, func(d system.ZDataset) bool { return d.Name == in.Name }) {
+			if !strings.Contains(in.Name, "/") {
+				return Result{}, ErrNotFound.New("op", "EnsureDataset", "reason", "no pool called "+pool+" is imported")
+			}
+			effect := system.Effect{Type: system.EffectStorage, Action: "create-dataset", Target: in.Name}
+			if env.Check {
+				return Changed(effect), nil
+			}
+			return Changed(effect), env.System.ZFS.CreateDataset(ctx, in.Name, in.Properties)
+		}
+		current, err := env.System.ZFS.Properties(ctx, in.Name)
+		if err != nil {
+			return Result{}, err
+		}
+		todo := map[string]string{}
+		for k, v := range in.Properties {
+			if system.NormalizeZFSValue(k, v) != current[k] {
+				todo[k] = v
+			}
+		}
+		if len(todo) == 0 {
+			return Unchanged(), nil
+		}
+		keys := slices.Sorted(maps.Keys(todo))
+		effect := system.Effect{Type: system.EffectStorage, Action: "set", Target: in.Name, Detail: strings.Join(keys, ", ")}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		return Changed(effect), env.System.ZFS.SetProperties(ctx, in.Name, todo)
+	},
+})
+
+// DatasetNameInput names a dataset below a pool's top one.
+type DatasetNameInput struct {
+	Name string `json:"name" doc:"pool/path"`
+}
+
+// Validate implements Input.
+func (in DatasetNameInput) Validate() error {
+	if !system.ValidZDataset(in.Name) || !strings.Contains(in.Name, "/") {
+		return fmt.Errorf("dataset %q", in.Name)
+	}
+	return nil
+}
+
+// DeleteDataset destroys a dataset and its snapshots.
+var DeleteDataset = Register(Def[DatasetNameInput, Result]{
+	Name:        "DeleteDataset",
+	Summary:     "Destroy a ZFS dataset",
+	Description: "Destroys a ZFS dataset with everything in it and its snapshots. A dataset with datasets below it is refused.",
+	Effects: func(in DatasetNameInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "destroy-dataset", Target: in.Name, Destructive: true}}
+	},
+	Run: func(ctx context.Context, env *Env, in DatasetNameInput) (Result, error) {
+		pool, _, _ := strings.Cut(in.Name, "/")
+		pools, err := importedPools(ctx, env)
+		if err != nil || !slices.ContainsFunc(pools, func(p system.ZPool) bool { return p.Name == pool }) {
+			return Unchanged(), err
+		}
+		all, err := env.System.ZFS.Datasets(ctx, pool)
+		if err != nil {
+			return Result{}, err
+		}
+		if !slices.ContainsFunc(all, func(d system.ZDataset) bool { return d.Name == in.Name }) {
+			return Unchanged(), nil
+		}
+		effect := system.Effect{Type: system.EffectStorage, Action: "destroy-dataset", Target: in.Name, Destructive: true}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		return Changed(effect), env.System.ZFS.DestroyDataset(ctx, in.Name)
+	},
+})
+
+// DatasetSnapshotInput takes, deletes or rolls back to a snapshot.
+type DatasetSnapshotInput struct {
+	Dataset  string `json:"dataset" doc:"pool/path"`
+	Snapshot string `json:"snapshot" doc:"The snapshot's name, after the @"`
+	// Action is take, delete or rollback.
+	Action string `json:"action" enum:"take,delete,rollback" doc:"take, delete or rollback"`
+}
+
+// Validate implements Input.
+func (in DatasetSnapshotInput) Validate() error {
+	if !system.ValidZDataset(in.Dataset) || !system.ValidZSnapshot(in.Snapshot) {
+		return fmt.Errorf("snapshot %s@%s", in.Dataset, in.Snapshot)
+	}
+	switch in.Action {
+	case "take", "delete", "rollback":
+		return nil
+	}
+	return fmt.Errorf("snapshot action %q", in.Action)
+}
+
+// DatasetSnapshot takes a snapshot of a dataset, deletes one, or puts the
+// dataset back as one has it.
+var DatasetSnapshot = Register(Def[DatasetSnapshotInput, Result]{
+	Name:    "DatasetSnapshot",
+	Summary: "Take, delete or roll back a ZFS snapshot",
+	Description: "Takes a snapshot of a ZFS dataset, deletes one, or rolls the dataset back to one, which replaces what is in it and destroys the snapshots " +
+		"taken after it. Taking one that exists, or deleting one that doesn't, does nothing.",
+	Effects: func(in DatasetSnapshotInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "snapshot-" + in.Action, Target: in.Dataset + "@" + in.Snapshot, Destructive: in.Action != "take"}}
+	},
+	Run: func(ctx context.Context, env *Env, in DatasetSnapshotInput) (Result, error) {
+		usable, err := zfsUsable(ctx, env, "DatasetSnapshot")
+		if err != nil {
+			return Result{}, err
+		}
+		effect := system.Effect{Type: system.EffectStorage, Action: "snapshot-" + in.Action, Target: in.Dataset + "@" + in.Snapshot, Destructive: in.Action != "take"}
+		if !usable {
+			return Changed(effect), nil
+		}
+		snaps, err := env.System.ZFS.Snapshots(ctx, in.Dataset)
+		if err != nil {
+			if env.Check && errors.Is(err, system.ErrNotFound) {
+				return Changed(effect), nil
+			}
+			return Result{}, err
+		}
+		exists := slices.ContainsFunc(snaps, func(s system.ZSnapshot) bool { return s.Name == in.Snapshot })
+		switch {
+		case in.Action == "take" && exists, in.Action == "delete" && !exists:
+			return Unchanged(), nil
+		case in.Action == "rollback" && !exists:
+			return Result{}, ErrNotFound.New("op", "DatasetSnapshot", "reason", "there is no snapshot "+in.Dataset+"@"+in.Snapshot)
+		}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		switch in.Action {
+		case "take":
+			err = env.System.ZFS.Snapshot(ctx, in.Dataset, in.Snapshot)
+		case "delete":
+			err = env.System.ZFS.DestroySnapshot(ctx, in.Dataset, in.Snapshot)
+		default:
+			err = env.System.ZFS.Rollback(ctx, in.Dataset, in.Snapshot)
+		}
+		return Changed(effect), err
+	},
+})
+
+// SnapshotList lists a dataset's snapshots.
+type SnapshotList struct {
+	Snapshots []system.ZSnapshot `json:"snapshots" doc:"The snapshots, oldest first"`
+}
+
+// ListDatasetSnapshots lists a dataset's snapshots.
+var ListDatasetSnapshots = Register(Def[DatasetSnapshotsInput, SnapshotList]{
+	Name:     "ListDatasetSnapshots",
+	Summary:  "List a ZFS dataset's snapshots",
+	ReadOnly: true,
+	Run: func(ctx context.Context, env *Env, in DatasetSnapshotsInput) (SnapshotList, error) {
+		out := SnapshotList{Snapshots: []system.ZSnapshot{}}
+		usable, err := zfsUsable(ctx, env, "ListDatasetSnapshots")
+		if err != nil || !usable {
+			return out, err
+		}
+		snaps, err := env.System.ZFS.Snapshots(ctx, in.Dataset)
+		if snaps != nil {
+			out.Snapshots = snaps
+		}
+		return out, err
+	},
+})
+
+// DatasetSnapshotsInput names a dataset whose snapshots to list.
+type DatasetSnapshotsInput struct {
+	Dataset string `json:"dataset" doc:"pool/path"`
+}
+
+// Validate implements Input.
+func (in DatasetSnapshotsInput) Validate() error {
+	if !system.ValidZDataset(in.Dataset) {
+		return fmt.Errorf("dataset %q", in.Dataset)
+	}
+	return nil
+}
+
+// EnrollKeyInput carries the one-time password the person confirms the
+// key with at the next boot.
+type EnrollKeyInput struct {
+	Password string `json:"password" doc:"A one-time password of 8 characters or more, typed again when the server starts to confirm the key"`
+}
+
+// Validate implements Input.
+func (in EnrollKeyInput) Validate() error {
+	if len(in.Password) < 8 || len(in.Password) > 256 || strings.ContainsAny(in.Password, "\x00\n\r") {
+		return fmt.Errorf("the one-time password must be between 8 and 256 characters on one line")
+	}
+	return nil
+}
+
+// EnrollModuleKey asks the firmware to trust the key DKMS signs the ZFS
+// module with, which Secure Boot requires before it loads the module.
+var EnrollModuleKey = Register(Def[EnrollKeyInput, Result]{
+	Name:    "EnrollModuleKey",
+	Summary: "Enroll the key the ZFS module is signed with",
+	Description: "On a server with Secure Boot, asks the firmware to trust the key DKMS signed the ZFS module with. At the next start, the firmware's " +
+		"key manager asks to enroll it and for the one-time password given here; then the module loads.",
+	Sensitive: true,
+	Effects: func(EnrollKeyInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectKernel, Action: "enroll-key", Target: "the ZFS module's signing key"}}
+	},
+	Run: func(ctx context.Context, env *Env, in EnrollKeyInput) (Result, error) {
+		st, err := env.System.ZFS.Status(ctx)
+		if err != nil {
+			return Result{}, err
+		}
+		if !st.SecureBoot || st.KeyEnrolled || st.KeyPending {
+			return Unchanged(), nil
+		}
+		effect := system.Effect{Type: system.EffectKernel, Action: "enroll-key", Target: "the ZFS module's signing key", Detail: "confirmed at the next start"}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		return Changed(effect), env.System.ZFS.EnrollKey(ctx, in.Password)
+	},
+})
+
+// Mounts
+
+// PoolMountInput mounts a pool's filesystem at /mnt/racksail/<name> at
+// every boot.
+type PoolMountInput struct {
+	// Name is the mount point's name under /mnt/racksail.
+	Name        string   `json:"name" doc:"The mount point's name under /mnt/racksail"`
+	Description string   `json:"description" doc:"What the mount is, for systemd"`
+	Source      string   `json:"source" doc:"The disk, partition or array, by its link under /dev/disk"`
+	FSType      string   `json:"fsType" doc:"The filesystem on it"`
+	Options     []string `json:"options,omitempty" doc:"Mount options; nosuid and nodev are always added"`
+	ReadOnly    bool     `json:"readOnly,omitempty" doc:"Mount it read-only, so nothing on it changes"`
+}
+
+func (in PoolMountInput) unit() system.MountUnit {
+	opts := slices.DeleteFunc(slices.Clone(in.Options), func(o string) bool { return o == "ro" || o == "rw" })
+	if in.ReadOnly {
+		opts = append([]string{"ro"}, opts...)
+	}
+	return system.MountUnit{Description: in.Description, What: in.Source, Where: system.DataDisksDir + "/" + in.Name, Type: in.FSType, Options: opts}
+}
+
+// Validate implements Input.
+func (in PoolMountInput) Validate() error {
+	if err := checkMountPoint(system.DataDisksDir + "/" + in.Name); err != nil {
+		return err
+	}
+	_, err := in.unit().Render()
+	return err
+}
+
+// startMount writes a mount unit, enables it and mounts it, mounting it
+// again when what it mounts or how changed. It reports what it did.
+func startMount(ctx context.Context, env *Env, name, where string, content []byte, current *system.Mount, same bool) ([]system.Effect, error) {
+	units := env.System.Units
+	var effects []system.Effect
+	old, err := units.ReadUnit(ctx, name)
+	if err != nil && !errors.Is(err, system.ErrNotFound) {
+		return nil, err
+	}
+	written := !bytes.Equal(old, content)
+	if written {
+		effects = append(effects, system.Effect{Type: system.EffectFile, Action: "write", Target: system.UnitDir + "/" + name})
+	}
+	st, err := units.Status(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if st.UnitFileState != "enabled" || written {
+		effects = append(effects, system.Effect{Type: system.EffectService, Action: "enable", Target: name})
+	}
+	remount := current != nil && !same
+	if current == nil || remount {
+		effects = append(effects, system.Effect{Type: system.EffectStorage, Action: "mount", Target: where})
+	}
+	if env.Check || len(effects) == 0 {
+		return effects, nil
+	}
+	if written {
+		if err := units.WriteUnit(ctx, name, content); err != nil {
+			return nil, err
+		}
+		if err := units.DaemonReload(ctx); err != nil {
+			return nil, err
+		}
+	}
+	env.remember(ctx, ledgerUnit, name, content)
+	if st.UnitFileState != "enabled" || written {
+		if err := units.Enable(ctx, name); err != nil {
+			return nil, err
+		}
+	}
+	if remount && st.Active() {
+		if err := units.Stop(ctx, name); err != nil {
+			return nil, err
+		}
+	}
+	if current == nil || remount {
+		if err := units.Start(ctx, name); err != nil {
+			return nil, err
+		}
+	}
+	return effects, nil
+}
+
+// EnsurePoolMount mounts a data disk, partition or array at
+// /mnt/racksail/<name>, now and at every boot.
+var EnsurePoolMount = Register(Def[PoolMountInput, Result]{
+	Name:    "EnsurePoolMount",
+	Summary: "Mount a pool at every boot",
+	Description: "Writes a mount unit for a filesystem on a data disk, partition or software RAID array, by its link under /dev/disk, at /mnt/racksail/<name>, " +
+		"enables it and mounts it, with nosuid and nodev, read-only when asked. The system disk, a disk with something else built on it and a filesystem " +
+		"mounted elsewhere are refused, as EnsureMounted refuses them.",
+	Effects: func(in PoolMountInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "mount", Target: system.DataDisksDir + "/" + in.Name, Detail: in.Source}}
+	},
+	Run: func(ctx context.Context, env *Env, in PoolMountInput) (Result, error) {
+		u := in.unit()
+		content, err := u.Render()
+		if err != nil {
+			return Result{}, err
+		}
+		mount, err := system.CheckMount(system.Mount{Source: u.What, Target: u.Where, FSType: u.Type, Options: u.Options})
+		if err != nil {
+			return Result{}, err
+		}
+		if err := checkNoSymlinks(ctx, env, mount.Target); err != nil {
+			return Result{}, err
+		}
+		devices, err := checkDataDevice(ctx, env.System, mount, env.Check)
+		if err != nil {
+			return Result{}, err
+		}
+		mounts, err := env.System.Mounts.List(ctx)
+		if err != nil {
+			return Result{}, err
+		}
+		var current *system.Mount
+		same := false
+		for _, m := range mounts {
+			if m.Target == mount.Target {
+				if !slices.Contains(devices, m.Source) || m.FSType != mount.FSType {
+					return Result{}, ErrConflict.New("op", "EnsurePoolMount", "reason", m.Target+" is mounted from "+m.Source)
+				}
+				current = &m
+				same = slices.Contains(m.Options, "ro") == in.ReadOnly
+			}
+		}
+		effects, err := startMount(ctx, env, u.Name(), u.Where, content, current, same)
+		if err != nil || len(effects) == 0 {
+			return Unchanged(), err
+		}
+		return Changed(effects...), nil
+	},
+})
+
+// MountNameInput names a mount point under /mnt/racksail.
+type MountNameInput struct {
+	Name string `json:"name" doc:"The mount point's name under /mnt/racksail"`
+}
+
+// Validate implements Input.
+func (in MountNameInput) Validate() error {
+	return checkMountPoint(system.DataDisksDir + "/" + in.Name)
+}
+
+// RemovePoolMount unmounts a pool and stops mounting it at boot.
+var RemovePoolMount = Register(Def[MountNameInput, Result]{
+	Name:    "RemovePoolMount",
+	Summary: "Stop mounting a pool",
+	Description: "Unmounts what is mounted at /mnt/racksail/<name>, a disk, an array or a union of them, and removes its mount unit. " +
+		"The data stays where it is.",
+	Effects: func(in MountNameInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "unmount", Target: system.DataDisksDir + "/" + in.Name}}
+	},
+	Run: func(ctx context.Context, env *Env, in MountNameInput) (Result, error) {
+		where := system.DataDisksDir + "/" + in.Name
+		name := system.UnitNameForPath(where) + ".mount"
+		units := env.System.Units
+		var effects []system.Effect
+		_, err := units.ReadUnit(ctx, name)
+		hasUnit := err == nil
+		if err != nil && !errors.Is(err, system.ErrNotFound) {
+			return Result{}, err
+		}
+		mounts, err := env.System.Mounts.List(ctx)
+		if err != nil {
+			return Result{}, err
+		}
+		mounted := slices.ContainsFunc(mounts, func(m system.Mount) bool { return m.Target == where })
+		if mounted {
+			effects = append(effects, system.Effect{Type: system.EffectStorage, Action: "unmount", Target: where})
+		}
+		if hasUnit {
+			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: system.UnitDir + "/" + name})
+		}
+		if len(effects) == 0 {
+			env.forget(ctx, name)
+			return Unchanged(), nil
+		}
+		if env.Check {
+			return Changed(effects...), nil
+		}
+		if hasUnit {
+			st, err := units.Status(ctx, name)
+			if err != nil {
+				return Result{}, err
+			}
+			if st.Active() {
+				if err := units.Stop(ctx, name); err != nil {
+					return Result{}, err
+				}
+			}
+			if st.UnitFileState == "enabled" {
+				if err := units.Disable(ctx, name); err != nil {
+					return Result{}, err
+				}
+			}
+			if err := units.RemoveUnit(ctx, name); err != nil {
+				return Result{}, err
+			}
+			if err := units.DaemonReload(ctx); err != nil {
+				return Result{}, err
+			}
+			env.forget(ctx, name)
+		}
+		mounts, err = env.System.Mounts.List(ctx)
+		if err != nil {
+			return Result{}, err
+		}
+		if slices.ContainsFunc(mounts, func(m system.Mount) bool { return m.Target == where }) {
+			if err := env.System.Mounts.Unmount(ctx, where); err != nil {
+				return Result{}, err
+			}
+		}
+		return Changed(effects...), nil
+	},
+})
+
+// UnionMountInput joins directories on data disks into one with mergerfs.
+type UnionMountInput struct {
+	Name        string               `json:"name" doc:"The mount point's name under /mnt/racksail"`
+	Description string               `json:"description" doc:"What the union is, for systemd"`
+	Branches    []system.UnionBranch `json:"branches" doc:"The directories joined, in order"`
+	// Create is the policy that picks where new files go.
+	Create   string `json:"create" enum:"ff,epmfs,mfs,lfs,epff" doc:"Where new files go: ff for the first with room, epmfs and mfs for the most free space"`
+	ReadOnly bool   `json:"readOnly,omitempty" doc:"Mount it read-only"`
+}
+
+func (in UnionMountInput) union() system.UnionMount {
+	return system.UnionMount{Description: in.Description, Where: system.DataDisksDir + "/" + in.Name, Branches: in.Branches, Create: in.Create, ReadOnly: in.ReadOnly}
+}
+
+// Validate implements Input.
+func (in UnionMountInput) Validate() error {
+	if err := checkMountPoint(system.DataDisksDir + "/" + in.Name); err != nil {
+		return err
+	}
+	return in.union().Validate()
+}
+
+// EnsureUnionMount joins directories on data disks into one at
+// /mnt/racksail/<name> with mergerfs, now and at every boot.
+var EnsureUnionMount = Register(Def[UnionMountInput, Result]{
+	Name:    "EnsureUnionMount",
+	Summary: "Join directories into one with mergerfs",
+	Description: "Writes a mount unit that joins directories on data disks into one at /mnt/racksail/<name> with mergerfs, as a parity pool shows its disks, " +
+		"and a cache in front of them, as one; enables it and mounts it, again when what it joins changed.",
+	Effects: func(in UnionMountInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "mount", Target: system.DataDisksDir + "/" + in.Name, Detail: "mergerfs"}}
+	},
+	Run: func(ctx context.Context, env *Env, in UnionMountInput) (Result, error) {
+		u := in.union()
+		content, err := u.Render()
+		if err != nil {
+			return Result{}, err
+		}
+		if err := checkNoSymlinks(ctx, env, u.Where); err != nil {
+			return Result{}, err
+		}
+		for _, b := range in.Branches {
+			if err := checkNoSymlinks(ctx, env, b.Path); err != nil {
+				return Result{}, err
+			}
+			if env.Check {
+				continue
+			}
+			files, err := beneath(env, b.Path, true)
+			if err != nil {
+				return Result{}, err
+			}
+			if info, err := files.Stat(ctx, b.Path); err != nil || !info.IsDir() {
+				return Result{}, ErrNotFound.New("op", "EnsureUnionMount", "reason", b.Path+" isn't a directory")
+			}
+		}
+		if err := needPackage(ctx, env, "EnsureUnionMount", mergerfsPackage); err != nil {
+			return Result{}, err
+		}
+		mounts, err := env.System.Mounts.List(ctx)
+		if err != nil {
+			return Result{}, err
+		}
+		old, _ := env.System.Units.ReadUnit(ctx, u.Name())
+		var current *system.Mount
+		for _, m := range mounts {
+			if m.Target == u.Where {
+				if m.FSType != "fuse.mergerfs" {
+					return Result{}, ErrConflict.New("op", "EnsureUnionMount", "reason", m.Target+" is mounted from "+m.Source)
+				}
+				current = &m
+			}
+		}
+		effects, err := startMount(ctx, env, u.Name(), u.Where, content, current, bytes.Equal(old, content))
+		if err != nil || len(effects) == 0 {
+			return Unchanged(), err
+		}
+		return Changed(effects...), nil
+	},
+})
+
+// Parity pools
+
+// ParityInput is a parity pool's SnapRAID configuration and schedule.
+type ParityInput struct {
+	Pool    string                `json:"pool" doc:"The parity pool's name"`
+	Parity  []string              `json:"parity" doc:"The parity files, one per level, each on a disk of its own"`
+	Content []string              `json:"content" doc:"Where SnapRAID keeps its lists of files"`
+	Data    []system.SnapraidData `json:"data" doc:"The data disks"`
+	Exclude []string              `json:"exclude,omitempty" doc:"Patterns of files parity leaves out"`
+	// BlockSizeKiB and AutosaveGB are SnapRAID's; its defaults when zero.
+	BlockSizeKiB int             `json:"blockSizeKiB,omitempty" minimum:"0" maximum:"16384" doc:"SnapRAID's block size, in KiB; 256 when 0"`
+	AutosaveGB   int             `json:"autosaveGB,omitempty" minimum:"0" maximum:"100000" doc:"How often a sync saves its state, in GB; 500 when 0"`
+	Sync         system.Schedule `json:"sync" doc:"When parity is brought up to date"`
+	Scrub        system.Schedule `json:"scrub" doc:"When data is checked against parity"`
+	ScrubPct     int             `json:"scrubPercent" minimum:"1" maximum:"100" doc:"How much of the array a scrub checks, in percent"`
+	ScrubAge     int             `json:"scrubOlderThanDays" minimum:"0" maximum:"365" doc:"How old a block's last check must be for a scrub to check it, in days"`
+	// Timers runs the schedule; a pool whose disks stay as they came, such
+	// as a read-only import, keeps them off.
+	Timers bool `json:"timers" doc:"Whether the schedule runs"`
+}
+
+func (in ParityInput) config() system.SnapraidConfig {
+	return system.SnapraidConfig{Pool: in.Pool, Parity: in.Parity, Content: in.Content, Data: in.Data, Exclude: in.Exclude, BlockSizeKiB: in.BlockSizeKiB, AutosaveGB: in.AutosaveGB}
+}
+
+func (in ParityInput) schedule() system.ParitySchedule {
+	var needs []string
+	for _, d := range in.Data {
+		needs = append(needs, d.Dir)
+	}
+	for _, p := range in.Parity {
+		needs = append(needs, path.Dir(p))
+	}
+	return system.ParitySchedule{Pool: in.Pool, Needs: needs, Sync: in.Sync, Scrub: in.Scrub, ScrubPercent: in.ScrubPct, ScrubOlderThanDays: in.ScrubAge}
+}
+
+// Validate implements Input.
+func (in ParityInput) Validate() error {
+	if _, err := in.config().Render(); err != nil {
+		return err
+	}
+	_, err := in.schedule().Units()
+	return err
+}
+
+// parityTimers are a pool's timers.
+func parityTimers(pool string) []string {
+	return []string{system.SnapraidUnitName(pool, "sync", "timer"), system.SnapraidUnitName(pool, "scrub", "timer")}
+}
+
+// writeAgentUnits writes units the agent renders, reporting those it
+// wrote.
+func writeAgentUnits(ctx context.Context, env *Env, files map[string][]byte) ([]system.Effect, error) {
+	var effects []system.Effect
+	names := slices.Sorted(maps.Keys(files))
+	for _, name := range names {
+		content := files[name]
+		old, err := env.System.Units.ReadUnit(ctx, name)
+		if err != nil && !errors.Is(err, system.ErrNotFound) {
+			return nil, err
+		}
+		if bytes.Equal(old, content) {
+			env.remember(ctx, ledgerUnit, name, content)
+			continue
+		}
+		effects = append(effects, system.Effect{Type: system.EffectFile, Action: "write", Target: system.UnitDir + "/" + name})
+		if env.Check {
+			continue
+		}
+		if err := env.System.Units.WriteUnit(ctx, name, content); err != nil {
+			return nil, err
+		}
+		env.remember(ctx, ledgerUnit, name, content)
+	}
+	if len(effects) > 0 && !env.Check {
+		if err := env.System.Units.DaemonReload(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return effects, nil
+}
+
+// setTimers enables and starts timers, or stops and disables them.
+func setTimers(ctx context.Context, env *Env, timers []string, on bool) ([]system.Effect, error) {
+	var effects []system.Effect
+	units := env.System.Units
+	for _, t := range timers {
+		st, err := units.Status(ctx, t)
+		if err != nil {
+			return nil, err
+		}
+		if st.LoadState == "not-found" && !on {
+			continue
+		}
+		enabled := st.UnitFileState == "enabled"
+		if on == enabled && on == st.Active() {
+			continue
+		}
+		action := "start"
+		if !on {
+			action = "stop"
+		}
+		effects = append(effects, system.Effect{Type: system.EffectService, Action: action, Target: t})
+		if env.Check {
+			continue
+		}
+		if on {
+			if !enabled {
+				if err := units.Enable(ctx, t); err != nil {
+					return nil, err
+				}
+			}
+			if !st.Active() {
+				if err := units.Start(ctx, t); err != nil {
+					return nil, err
+				}
+			}
+			continue
+		}
+		if st.Active() {
+			if err := units.Stop(ctx, t); err != nil {
+				return nil, err
+			}
+		}
+		if enabled {
+			if err := units.Disable(ctx, t); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return effects, nil
+}
+
+// EnsureParity writes a parity pool's SnapRAID configuration and the
+// services and timers that sync and scrub it.
+var EnsureParity = Register(Def[ParityInput, Result]{
+	Name:    "EnsureParity",
+	Summary: "Set up a parity pool's SnapRAID",
+	Description: "Writes a parity pool's SnapRAID configuration under /etc/racksail/generated/storage and the services and timers that bring its parity up to date " +
+		"and check its data against it on schedule, and starts the timers, or keeps them off when asked.",
+	Effects: func(in ParityInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: system.SnapraidConfigPath(in.Pool)}}
+	},
+	Run: func(ctx context.Context, env *Env, in ParityInput) (Result, error) {
+		config, err := in.config().Render()
+		if err != nil {
+			return Result{}, err
+		}
+		units, err := in.schedule().Units()
+		if err != nil {
+			return Result{}, err
+		}
+		if err := needPackage(ctx, env, "EnsureParity", snapraidPackage); err != nil {
+			return Result{}, err
+		}
+		var effects []system.Effect
+		changed, err := writeManagedFile(ctx, env, system.ConfigDir, system.SnapraidConfigPath(in.Pool), config, 0o644)
+		if err != nil {
+			return Result{}, err
+		}
+		if changed {
+			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "write", Target: system.SnapraidConfigPath(in.Pool)})
+		}
+		written, err := writeAgentUnits(ctx, env, units)
+		if err != nil {
+			return Result{}, err
+		}
+		effects = append(effects, written...)
+		timers, err := setTimers(ctx, env, parityTimers(in.Pool), in.Timers)
+		if err != nil {
+			return Result{}, err
+		}
+		effects = append(effects, timers...)
+		if len(effects) == 0 {
+			return Unchanged(), nil
+		}
+		return Changed(effects...), nil
+	},
+})
+
+// PoolNameInput names a pool whose services the agent renders.
+type PoolNameInput struct {
+	Pool string `json:"pool" doc:"The pool's name"`
+}
+
+var renderedPoolPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+
+// Validate implements Input.
+func (in PoolNameInput) Validate() error {
+	if !renderedPoolPattern.MatchString(in.Pool) {
+		return fmt.Errorf("pool name %q", in.Pool)
+	}
+	return nil
+}
+
+// removeAgentUnits stops, disables and removes units the agent rendered.
+func removeAgentUnits(ctx context.Context, env *Env, names []string) ([]system.Effect, error) {
+	var effects []system.Effect
+	units := env.System.Units
+	removed := false
+	for _, name := range names {
+		if _, err := units.ReadUnit(ctx, name); errors.Is(err, system.ErrNotFound) {
+			env.forget(ctx, name)
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		effects = append(effects, system.Effect{Type: system.EffectService, Action: "remove", Target: name})
+		if env.Check {
+			continue
+		}
+		st, err := units.Status(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		if st.Active() {
+			if err := units.Stop(ctx, name); err != nil {
+				return nil, err
+			}
+		}
+		if st.UnitFileState == "enabled" {
+			if err := units.Disable(ctx, name); err != nil {
+				return nil, err
+			}
+		}
+		if err := units.RemoveUnit(ctx, name); err != nil {
+			return nil, err
+		}
+		env.forget(ctx, name)
+		removed = true
+	}
+	if removed {
+		if err := units.DaemonReload(ctx); err != nil {
+			return nil, err
+		}
+	}
+	return effects, nil
+}
+
+// RemoveParity removes a parity pool's SnapRAID configuration, services and
+// timers. The parity files and data stay on the disks.
+var RemoveParity = Register(Def[PoolNameInput, Result]{
+	Name:        "RemoveParity",
+	Summary:     "Remove a parity pool's SnapRAID",
+	Description: "Stops and removes a parity pool's sync and scrub services and timers and its SnapRAID configuration. What is on the disks stays.",
+	Effects: func(in PoolNameInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "delete", Target: system.SnapraidConfigPath(in.Pool)}}
+	},
+	Run: func(ctx context.Context, env *Env, in PoolNameInput) (Result, error) {
+		names := append(parityTimers(in.Pool), system.SnapraidUnitName(in.Pool, "sync", "service"), system.SnapraidUnitName(in.Pool, "scrub", "service"))
+		effects, err := removeAgentUnits(ctx, env, names)
+		if err != nil {
+			return Result{}, err
+		}
+		removed, err := removeManagedFile(ctx, env, system.ConfigDir, system.SnapraidConfigPath(in.Pool))
+		if err != nil {
+			return Result{}, err
+		}
+		if removed {
+			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: system.SnapraidConfigPath(in.Pool)})
+		}
+		if len(effects) == 0 {
+			return Unchanged(), nil
+		}
+		return Changed(effects...), nil
+	},
+})
+
+// PoolRunInput starts one of a pool's runs now.
+type PoolRunInput struct {
+	Pool string `json:"pool" doc:"The pool's name"`
+	// Run is sync, scrub or move: a parity pool's sync, a scrub, or the
+	// mover of a cache.
+	Run string `json:"run" enum:"sync,scrub,move" doc:"sync a parity pool, scrub a pool, or move a cache's files onto the pool's disks"`
+	// Parity says the pool is a parity pool, whose scrub SnapRAID runs.
+	Parity bool `json:"parity,omitempty" doc:"Whether the pool is a parity pool"`
+}
+
+// Validate implements Input.
+func (in PoolRunInput) Validate() error {
+	if err := (PoolNameInput{Pool: in.Pool}).Validate(); err != nil {
+		return err
+	}
+	switch in.Run {
+	case "sync", "scrub", "move":
+		return nil
+	}
+	return fmt.Errorf("pool run %q", in.Run)
+}
+
+func (in PoolRunInput) unit() string {
+	switch {
+	case in.Run == "move":
+		return system.MoverUnitName(in.Pool, "service")
+	case in.Run == "scrub" && !in.Parity:
+		return system.PoolTaskUnit(in.Pool, "scrub", "")
+	}
+	return system.SnapraidUnitName(in.Pool, in.Run, "service")
+}
+
+// StartPoolRun starts a parity pool's sync or scrub, or its cache's mover,
+// now rather than on schedule, without waiting for it to finish.
+var StartPoolRun = Register(Def[PoolRunInput, Result]{
+	Name:        "StartPoolRun",
+	Summary:     "Start a pool's sync, scrub or mover now",
+	Description: "Starts a parity pool's sync, a pool's scrub, or the mover of a cache, now rather than on schedule. It runs in the background; doing it while it runs does nothing.",
+	Effects: func(in PoolRunInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectService, Action: "start", Target: in.unit()}}
+	},
+	Run: func(ctx context.Context, env *Env, in PoolRunInput) (Result, error) {
+		st, err := env.System.Units.Status(ctx, in.unit())
+		if err != nil {
+			return Result{}, err
+		}
+		if st.LoadState == "not-found" && !env.Check {
+			return Result{}, ErrNotFound.New("op", "StartPoolRun", "reason", "the pool "+in.Pool+" has no "+in.Run)
+		}
+		if st.Active() || st.ActiveState == "activating" {
+			return Unchanged(), nil
+		}
+		effect := system.Effect{Type: system.EffectService, Action: "start", Target: in.unit()}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		return Changed(effect), env.System.Tasks.Queue(ctx, in.unit())
+	},
+})
+
+// ParityReport is what ParityStatus answers.
+type ParityReport struct {
+	// Sync and Scrub are their services' states: idle, running or failed.
+	Sync  string `json:"sync" enum:"idle,running,failed,missing" doc:"Whether a sync runs, or the last one failed"`
+	Scrub string `json:"scrub" enum:"idle,running,failed,missing" doc:"Whether a scrub runs, or the last one failed"`
+	// Synced says the parity covers every file; Errors counts what SnapRAID
+	// found wrong.
+	Synced bool  `json:"synced" doc:"Whether the parity covers every file"`
+	Errors int64 `json:"errors" doc:"What SnapRAID found wrong"`
+	// ScrubbedPercent is how much of the array was ever checked, and
+	// OldestScrubDays the age of the oldest check.
+	ScrubbedPercent int `json:"scrubbedPercent" doc:"How much of the array was ever checked against parity, in percent"`
+	OldestScrubDays int `json:"oldestScrubDays" doc:"How many days ago the least recently checked block was checked"`
+}
+
+var (
+	snapraidUnscrubbed = regexp.MustCompile(`([0-9]+)% of the array is not scrubbed`)
+	snapraidOldest     = regexp.MustCompile(`oldest block was scrubbed ([0-9]+) days? ago`)
+	snapraidErrors     = regexp.MustCompile(`(?i)([0-9]+) (?:errors?|io errors?|data errors?)`)
+)
+
+// parseSnapraidStatus reads what snapraid status prints.
+func parseSnapraidStatus(out string) ParityReport {
+	r := ParityReport{Synced: !strings.Contains(out, "NOT fully synced") && !strings.Contains(out, "sync in progress"), ScrubbedPercent: 100}
+	if m := snapraidUnscrubbed.FindStringSubmatch(out); m != nil {
+		n, _ := strconv.Atoi(m[1])
+		r.ScrubbedPercent = 100 - n
+	}
+	if m := snapraidOldest.FindStringSubmatch(out); m != nil {
+		r.OldestScrubDays, _ = strconv.Atoi(m[1])
+	}
+	if !strings.Contains(out, "No error detected") {
+		for _, m := range snapraidErrors.FindAllStringSubmatch(out, -1) {
+			n, _ := strconv.ParseInt(m[1], 10, 64)
+			r.Errors += n
+		}
+	}
+	return r
+}
+
+func runState(st system.UnitState) string {
+	switch {
+	case st.LoadState == "not-found":
+		return "missing"
+	case st.Active() || st.ActiveState == "activating":
+		return "running"
+	case st.Failed():
+		return "failed"
+	}
+	return "idle"
+}
+
+// ParityStatus reports a parity pool's sync and scrub.
+var ParityStatus = Register(Def[PoolNameInput, ParityReport]{
+	Name:        "ParityStatus",
+	Summary:     "Report a parity pool's parity",
+	Description: "Says whether a parity pool's sync or scrub runs or last failed, whether its parity covers every file, and how much of it was checked and when.",
+	ReadOnly:    true,
+	Run: func(ctx context.Context, env *Env, in PoolNameInput) (ParityReport, error) {
+		var r ParityReport
+		units := env.System.Units
+		sync, err := units.Status(ctx, system.SnapraidUnitName(in.Pool, "sync", "service"))
+		if err != nil {
+			return r, err
+		}
+		scrub, err := units.Status(ctx, system.SnapraidUnitName(in.Pool, "scrub", "service"))
+		if err != nil {
+			return r, err
+		}
+		syncState, scrubState := runState(sync), runState(scrub)
+		if syncState == "missing" || syncState == "running" || scrubState == "running" {
+			// SnapRAID keeps its lock while it runs, and status would wait.
+			return ParityReport{Sync: syncState, Scrub: scrubState}, nil
+		}
+		ok, err := packageInstalled(ctx, env, snapraidPackage)
+		if err != nil || !ok {
+			return ParityReport{Sync: syncState, Scrub: scrubState}, err
+		}
+		out, err := env.System.Exec.Run(ctx, system.Command{Path: "/usr/bin/snapraid", Args: []string{"--conf", system.SnapraidConfigPath(in.Pool), "status"}})
+		r = parseSnapraidStatus(string(out.Stdout) + string(out.Stderr))
+		r.Sync, r.Scrub = syncState, scrubState
+		var exitErr *system.ExitError
+		if err != nil && !errors.As(err, &exitErr) {
+			return r, err
+		}
+		if err != nil {
+			// Parity that was never synced makes status fail.
+			r.Synced = false
+		}
+		return r, nil
+	},
+})
+
+// Spin-down
+
+// SpinDownInput is every disk hd-idle spins down and after how long.
+type SpinDownInput struct {
+	Disks []system.SpinDownDisk `json:"disks" doc:"The disks hd-idle spins down; none stops it"`
+}
+
+// Validate implements Input.
+func (in SpinDownInput) Validate() error {
+	if len(in.Disks) == 0 {
+		return nil
+	}
+	_, err := system.SpinDownUnitFile(in.Disks)
+	return err
+}
+
+// ConfigureSpinDown has hd-idle spin down the disks given after their idle
+// times, and stops it when none are given.
+var ConfigureSpinDown = Register(Def[SpinDownInput, Result]{
+	Name:    "ConfigureSpinDown",
+	Summary: "Spin idle disks down",
+	Description: "Runs hd-idle with each disk's idle time, so disks nothing reads or writes spin down; other disks keep spinning. With no disks, it stops " +
+		"and removes the service. The service hd-idle's package brings stays off.",
+	Effects: func(in SpinDownInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectService, Action: "configure", Target: system.SpinDownUnit}}
+	},
+	Run: func(ctx context.Context, env *Env, in SpinDownInput) (Result, error) {
+		if len(in.Disks) == 0 {
+			effects, err := removeAgentUnits(ctx, env, []string{system.SpinDownUnit})
+			if err != nil || len(effects) == 0 {
+				return Unchanged(), err
+			}
+			return Changed(effects...), nil
+		}
+		content, err := system.SpinDownUnitFile(in.Disks)
+		if err != nil {
+			return Result{}, err
+		}
+		if err := needPackage(ctx, env, "ConfigureSpinDown", hdIdlePackage); err != nil {
+			return Result{}, err
+		}
+		units := env.System.Units
+		var effects []system.Effect
+		// The package's own service reads its settings from elsewhere and
+		// would spin every disk down.
+		if pkg, err := units.Status(ctx, "hd-idle.service"); err == nil && pkg.LoadState != "not-found" && (pkg.Active() || pkg.UnitFileState == "enabled") {
+			effects = append(effects, system.Effect{Type: system.EffectService, Action: "stop", Target: "hd-idle.service"})
+			if !env.Check {
+				if pkg.Active() {
+					if err := units.Stop(ctx, "hd-idle.service"); err != nil {
+						return Result{}, err
+					}
+				}
+				if pkg.UnitFileState == "enabled" {
+					if err := units.Disable(ctx, "hd-idle.service"); err != nil {
+						return Result{}, err
+					}
+				}
+			}
+		}
+		written, err := writeAgentUnits(ctx, env, map[string][]byte{system.SpinDownUnit: content})
+		if err != nil {
+			return Result{}, err
+		}
+		effects = append(effects, written...)
+		st, err := units.Status(ctx, system.SpinDownUnit)
+		if err != nil {
+			return Result{}, err
+		}
+		if len(written) > 0 || !st.Active() || st.UnitFileState != "enabled" {
+			effects = append(effects, system.Effect{Type: system.EffectService, Action: "restart", Target: system.SpinDownUnit})
+			if !env.Check {
+				if st.UnitFileState != "enabled" {
+					if err := units.Enable(ctx, system.SpinDownUnit); err != nil {
+						return Result{}, err
+					}
+				}
+				if err := units.Restart(ctx, system.SpinDownUnit); err != nil {
+					return Result{}, err
+				}
+			}
+		}
+		if len(effects) == 0 {
+			return Unchanged(), nil
+		}
+		return Changed(effects...), nil
+	},
+})
+
+// SpinDownDisk spins a disk down now.
+var SpinDownDisk = Register(Def[DiskInput, Result]{
+	Name:        "SpinDownDisk",
+	Summary:     "Spin a disk down now",
+	Description: "Spins a disk down at once with hd-idle; the next read or write spins it up again. A disk that sleeps already is left so.",
+	Effects: func(in DiskInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "spin-down", Target: in.Name}}
+	},
+	Run: func(ctx context.Context, env *Env, in DiskInput) (Result, error) {
+		if ok, _ := packageInstalled(ctx, env, smartPackage); ok {
+			if state, err := env.System.Tasks.PowerState(ctx, in.Name); err == nil && state == system.PowerStandby {
+				return Unchanged(), nil
+			}
+		}
+		if err := needPackage(ctx, env, "SpinDownDisk", hdIdlePackage); err != nil {
+			return Result{}, err
+		}
+		effect := system.Effect{Type: system.EffectStorage, Action: "spin-down", Target: in.Name}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		return Changed(effect), env.System.Tasks.SpinDown(ctx, in.Name)
+	},
+})
+
+// DiskState is a disk's power state and, when it was awake, its health.
+type DiskState struct {
+	// Power is active or standby; unknown until smartmontools is there.
+	Power string `json:"power" enum:"active,standby,unknown" doc:"Whether the disk spins: active, standby, or unknown until smartmontools is installed"`
+	// SMART is left out for a disk that sleeps, which reading it would wake.
+	SMART *system.SMARTReport `json:"smart,omitempty" doc:"The disk's health, left out while it sleeps"`
+}
+
+// ReadDiskState reads a disk's health without waking it.
+var ReadDiskState = Register(Def[DiskInput, DiskState]{
+	Name:        "ReadDiskState",
+	Summary:     "Read a disk's health without waking it",
+	Description: "Says whether a disk spins and, when it does, reads its SMART report; a disk that sleeps is left asleep. Both need smartmontools.",
+	ReadOnly:    true,
+	Run: func(ctx context.Context, env *Env, in DiskInput) (DiskState, error) {
+		ok, err := packageInstalled(ctx, env, smartPackage)
+		if err != nil || !ok {
+			return DiskState{Power: "unknown"}, err
+		}
+		power, err := env.System.Tasks.PowerState(ctx, in.Name)
+		if err != nil {
+			return DiskState{}, err
+		}
+		if power == system.PowerStandby {
+			return DiskState{Power: power}, nil
+		}
+		report, err := env.System.Disks.SMART(ctx, in.Name)
+		if err != nil {
+			return DiskState{}, err
+		}
+		return DiskState{Power: power, SMART: &report}, nil
+	},
+})
+
+// Cache movers
+
+// MoverInput is a cache's mover.
+type MoverInput struct {
+	Pool     string          `json:"pool" doc:"The pool the cache is in front of"`
+	From     string          `json:"from" doc:"The cache's directory"`
+	To       string          `json:"to" doc:"Where its files go, the pool's disks without the cache"`
+	Schedule system.Schedule `json:"schedule" doc:"When the mover runs"`
+}
+
+func (in MoverInput) mover() system.Mover {
+	return system.Mover{Pool: in.Pool, From: in.From, To: in.To, Schedule: in.Schedule}
+}
+
+// Validate implements Input.
+func (in MoverInput) Validate() error {
+	_, err := in.mover().Units()
+	return err
+}
+
+// EnsureMover writes and schedules the mover that moves a cache's files
+// onto the disks of the pool behind it.
+var EnsureMover = Register(Def[MoverInput, Result]{
+	Name:    "EnsureMover",
+	Summary: "Schedule a cache's mover",
+	Description: "Writes the service that moves what a pool's cache holds onto the pool's disks with rsync, and its timer, and starts the timer. " +
+		"Files written meanwhile stay on the cache until the next run.",
+	Effects: func(in MoverInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectService, Action: "schedule", Target: system.MoverUnitName(in.Pool, "timer")}}
+	},
+	Run: func(ctx context.Context, env *Env, in MoverInput) (Result, error) {
+		files, err := in.mover().Units()
+		if err != nil {
+			return Result{}, err
+		}
+		for _, p := range []string{in.From, in.To} {
+			if err := checkNoSymlinks(ctx, env, p); err != nil {
+				return Result{}, err
+			}
+		}
+		if err := needPackage(ctx, env, "EnsureMover", rsyncPackage); err != nil {
+			return Result{}, err
+		}
+		effects, err := writeAgentUnits(ctx, env, files)
+		if err != nil {
+			return Result{}, err
+		}
+		timers, err := setTimers(ctx, env, []string{system.MoverUnitName(in.Pool, "timer")}, true)
+		if err != nil {
+			return Result{}, err
+		}
+		effects = append(effects, timers...)
+		if len(effects) == 0 {
+			return Unchanged(), nil
+		}
+		return Changed(effects...), nil
+	},
+})
+
+// RemoveMover stops and removes a cache's mover.
+var RemoveMover = Register(Def[PoolNameInput, Result]{
+	Name:        "RemoveMover",
+	Summary:     "Remove a cache's mover",
+	Description: "Stops and removes the service and timer that move a pool's cache onto its disks.",
+	Effects: func(in PoolNameInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectService, Action: "remove", Target: system.MoverUnitName(in.Pool, "timer")}}
+	},
+	Run: func(ctx context.Context, env *Env, in PoolNameInput) (Result, error) {
+		effects, err := removeAgentUnits(ctx, env, []string{system.MoverUnitName(in.Pool, "timer"), system.MoverUnitName(in.Pool, "service")})
+		if err != nil || len(effects) == 0 {
+			return Unchanged(), err
+		}
+		return Changed(effects...), nil
+	},
+})
+
+// Disk monitoring
+
+// DiskMonitoringInput is how smartd watches the disks; Off stops it.
+type DiskMonitoringInput struct {
+	Config system.SmartdConfig `json:"config" doc:"How smartd watches the disks"`
+	Off    bool                `json:"off,omitempty" doc:"Stop watching the disks"`
+}
+
+// Validate implements Input.
+func (in DiskMonitoringInput) Validate() error {
+	if in.Off {
+		return nil
+	}
+	_, err := in.Config.Render()
+	return err
+}
+
+const smartdUnit = "smartmontools.service"
+
+// ConfigureDiskMonitoring has smartd watch every disk and run self-tests on
+// schedule, or stops it.
+var ConfigureDiskMonitoring = Register(Def[DiskMonitoringInput, Result]{
+	Name:    "ConfigureDiskMonitoring",
+	Summary: "Watch the disks with smartd",
+	Description: "Writes smartd's configuration, which watches every disk's health and temperature without waking sleeping ones and runs self-tests on schedule, " +
+		"and restarts smartd; or stops smartd.",
+	Effects: func(in DiskMonitoringInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectService, Action: "configure", Target: smartdUnit}}
+	},
+	Run: func(ctx context.Context, env *Env, in DiskMonitoringInput) (Result, error) {
+		units := env.System.Units
+		if in.Off {
+			st, err := units.Status(ctx, smartdUnit)
+			if err != nil || st.LoadState == "not-found" || (!st.Active() && st.UnitFileState != "enabled") {
+				return Unchanged(), err
+			}
+			effect := system.Effect{Type: system.EffectService, Action: "stop", Target: smartdUnit}
+			if env.Check {
+				return Changed(effect), nil
+			}
+			if st.Active() {
+				if err := units.Stop(ctx, smartdUnit); err != nil {
+					return Result{}, err
+				}
+			}
+			if st.UnitFileState == "enabled" {
+				if err := units.Disable(ctx, smartdUnit); err != nil {
+					return Result{}, err
+				}
+			}
+			return Changed(effect), nil
+		}
+		content, err := in.Config.Render()
+		if err != nil {
+			return Result{}, err
+		}
+		if err := needPackage(ctx, env, "ConfigureDiskMonitoring", smartPackage); err != nil {
+			return Result{}, err
+		}
+		var effects []system.Effect
+		changed, err := writeManagedFile(ctx, env, "/etc", system.SmartdConfigFile, content, 0o644)
+		if err != nil {
+			return Result{}, err
+		}
+		if changed {
+			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "write", Target: system.SmartdConfigFile})
+		}
+		st, err := units.Status(ctx, smartdUnit)
+		if err != nil {
+			return Result{}, err
+		}
+		if changed || !st.Active() || st.UnitFileState != "enabled" {
+			effects = append(effects, system.Effect{Type: system.EffectService, Action: "restart", Target: smartdUnit})
+			if !env.Check {
+				if st.UnitFileState != "enabled" {
+					if err := units.Enable(ctx, smartdUnit); err != nil {
+						return Result{}, err
+					}
+				}
+				if err := units.Restart(ctx, smartdUnit); err != nil {
+					return Result{}, err
+				}
+			}
+		}
+		if len(effects) == 0 {
+			return Unchanged(), nil
+		}
+		return Changed(effects...), nil
+	},
+})
+
+// Burn-in tests
+
+// BurnInInput starts a disk's burn-in test.
+type BurnInInput struct {
+	Name   string `json:"name" doc:"Kernel name of the disk"`
+	Passes int    `json:"passes" minimum:"1" maximum:"4" doc:"How many times every pattern is written and read back"`
+}
+
+// Validate implements Input.
+func (in BurnInInput) Validate() error {
+	if err := (DiskInput{Name: in.Name}).Validate(); err != nil {
+		return err
+	}
+	if in.Passes < 1 || in.Passes > 4 {
+		return fmt.Errorf("passes must be between 1 and 4")
+	}
+	return nil
+}
+
+// StartBurnIn starts writing and reading back patterns across a whole
+// unused disk, which destroys what is on it.
+var StartBurnIn = Register(Def[BurnInInput, Result]{
+	Name:    "StartBurnIn",
+	Summary: "Start a disk's burn-in test",
+	Description: "Writes test patterns across the whole of a disk nothing uses and reads them back with badblocks, in the background, which destroys everything " +
+		"on the disk. A burn-in that runs already is left to finish; BurnInStatus follows it.",
+	Effects: func(in BurnInInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "burn-in", Target: in.Name, Destructive: true}}
+	},
+	Run: func(ctx context.Context, env *Env, in BurnInInput) (Result, error) {
+		if err := deviceUnused(ctx, env.System, "/dev/"+in.Name); err != nil {
+			return Result{}, err
+		}
+		st, err := env.System.Tasks.BurnIn(ctx, in.Name)
+		if err != nil {
+			return Result{}, err
+		}
+		if st.State == "running" {
+			return Unchanged(), nil
+		}
+		effect := system.Effect{Type: system.EffectStorage, Action: "burn-in", Target: in.Name, Destructive: true}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		return Changed(effect), env.System.Tasks.StartBurnIn(ctx, in.Name, system.BurnInSpec{Passes: in.Passes})
+	},
+})
+
+// BurnInStatus reports how a disk's burn-in test is going.
+var BurnInStatus = Register(Def[DiskInput, system.BurnInState]{
+	Name:     "BurnInStatus",
+	Summary:  "Report a disk's burn-in test",
+	ReadOnly: true,
+	Run: func(ctx context.Context, env *Env, in DiskInput) (system.BurnInState, error) {
+		return env.System.Tasks.BurnIn(ctx, in.Name)
+	},
+})
+
+// StopBurnIn stops a disk's burn-in test.
+var StopBurnIn = Register(Def[DiskInput, Result]{
+	Name:    "StopBurnIn",
+	Summary: "Stop a disk's burn-in test",
+	Effects: func(in DiskInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "stop-burn-in", Target: in.Name}}
+	},
+	Run: func(ctx context.Context, env *Env, in DiskInput) (Result, error) {
+		st, err := env.System.Tasks.BurnIn(ctx, in.Name)
+		if err != nil {
+			return Result{}, err
+		}
+		if st.State != "running" {
+			return Unchanged(), nil
+		}
+		effect := system.Effect{Type: system.EffectStorage, Action: "stop-burn-in", Target: in.Name}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		return Changed(effect), env.System.Tasks.StopBurnIn(ctx, in.Name)
+	},
+})
+
+// MountUsageInput names mounted filesystems.
+type MountUsageInput struct {
+	Mounts []string `json:"mounts" doc:"Where the filesystems are mounted"`
+}
+
+// Validate implements Input.
+func (in MountUsageInput) Validate() error {
+	if len(in.Mounts) == 0 || len(in.Mounts) > 256 {
+		return fmt.Errorf("give between 1 and 256 mount points")
+	}
+	for _, m := range in.Mounts {
+		if err := cleanAbs(m); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// UsageList is what MountUsage answers.
+type UsageList struct {
+	Filesystems []system.FSUsage `json:"filesystems" doc:"The space of each filesystem that is mounted; those that aren't are left out"`
+}
+
+// MountUsage reports the space of mounted filesystems of any type.
+var MountUsage = Register(Def[MountUsageInput, UsageList]{
+	Name:        "MountUsage",
+	Summary:     "Report the space of mounted filesystems",
+	Description: "Reports the size, use and free space of the filesystems mounted at the given places, whatever their type: a disk's, a pool's or a union of them.",
+	ReadOnly:    true,
+	Run: func(ctx context.Context, env *Env, in MountUsageInput) (UsageList, error) {
+		out := UsageList{Filesystems: []system.FSUsage{}}
+		for _, m := range in.Mounts {
+			u, err := env.System.Mounts.Usage(ctx, m)
+			if errors.Is(err, system.ErrNotFound) {
+				continue
+			}
+			if err != nil {
+				return out, err
+			}
+			out.Filesystems = append(out.Filesystems, u)
+		}
+		return out, nil
+	},
+})

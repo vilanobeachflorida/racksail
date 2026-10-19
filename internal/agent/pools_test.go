@@ -1,0 +1,240 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+)
+
+const (
+	diskA = "/dev/disk/by-id/ata-SIM_HDD_4TB_H0001"
+	diskB = "/dev/disk/by-id/ata-SIM_HDD_4TB_H0002"
+)
+
+func install(t *testing.T, c *Local, pkgs ...string) {
+	t.Helper()
+	var reqs []system.PackageRequest
+	for _, p := range pkgs {
+		reqs = append(reqs, system.PackageRequest{Name: p})
+	}
+	if _, err := InstallPackages.Call(context.Background(), c, InstallPackagesInput{Packages: reqs}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestArrayOperations(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	uuid := "3f2b8c6e:9d1a4b7c:5e6f7a8b:9c0d1e2f"
+	in := CreateArrayInput{Array: system.MDCreate{Name: "tank", UUID: uuid, Level: "raid1", Devices: []string{diskA, diskB}}}
+	// The preview works before mdadm is installed, which an earlier step
+	// of the plan does.
+	res, err := CreateArray.Call(ctx, c, in, CallOptions{Check: true})
+	if err != nil || !res.Changed || !res.Effects[0].Destructive {
+		t.Fatalf("preview = %+v, %v", res, err)
+	}
+	if _, err := CreateArray.Call(ctx, c, in, CallOptions{}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("without mdadm: %v", err)
+	}
+	install(t, c, "mdadm")
+	if res, err := CreateArray.Call(ctx, c, in, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("create = %+v, %v", res, err)
+	}
+	if res, err := CreateArray.Call(ctx, c, in, CallOptions{}); err != nil || res.Changed {
+		t.Fatalf("again = %+v, %v", res, err)
+	}
+	conf, err := m.Backend().Files.ReadFile(ctx, system.MDConfigPath("tank"), 0)
+	if err != nil || !strings.Contains(string(conf), "UUID="+uuid) {
+		t.Fatalf("mdadm.conf.d: %q, %v", conf, err)
+	}
+	// The array's members are in use, so nothing else formats them.
+	if _, err := FormatDevice.Call(ctx, c, FormatInput{Spec: system.FormatSpec{Type: "xfs", Devices: []string{diskA}}}, CallOptions{}); err == nil {
+		t.Error("formatted a member of a running array")
+	}
+	fs := FilesystemInput{Devices: []string{system.MDByID(uuid)}, Type: "xfs", Label: "rs0123456789"}
+	if res, err := EnsureFilesystem.Call(ctx, c, fs, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("filesystem = %+v, %v", res, err)
+	}
+	if res, err := EnsureFilesystem.Call(ctx, c, fs, CallOptions{}); err != nil || res.Changed {
+		t.Fatalf("filesystem again = %+v, %v", res, err)
+	}
+	mount := PoolMountInput{Name: "tank", Description: "Racksail pool tank", Source: system.MDByID(uuid), FSType: "xfs", Options: []string{"noatime"}}
+	if res, err := EnsurePoolMount.Call(ctx, c, mount, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("mount = %+v, %v", res, err)
+	}
+	if res, err := EnsurePoolMount.Call(ctx, c, mount, CallOptions{}); err != nil || res.Changed {
+		t.Fatalf("mount again = %+v, %v", res, err)
+	}
+	if _, err := StopArray.Call(ctx, c, ArrayNameInput{Name: "tank"}, CallOptions{}); !errors.Is(err, ErrConflict) {
+		t.Errorf("stopped a mounted array: %v", err)
+	}
+	mount.ReadOnly = true
+	if res, err := EnsurePoolMount.Call(ctx, c, mount, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("remount read-only = %+v, %v", res, err)
+	}
+	if err := m.Backend().Files.WriteFile(ctx, "/mnt/racksail/tank/x", nil, 0o644, system.Owner{}); err == nil {
+		t.Error("wrote to a pool mounted read-only")
+	}
+	if _, err := RemovePoolMount.Call(ctx, c, MountNameInput{Name: "tank"}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := StopArray.Call(ctx, c, ArrayNameInput{Name: "tank"}, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("stop = %+v, %v", res, err)
+	}
+	list, _ := ListArrays.Call(ctx, c, Empty{}, CallOptions{})
+	if len(list.Running) != 0 || len(list.Foreign) != 1 {
+		t.Fatalf("arrays = %+v", list)
+	}
+	if _, err := ClearArrayMember.Call(ctx, c, DeviceInput{Device: diskA}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := ClearArrayMember.Call(ctx, c, DeviceInput{Device: diskA}, CallOptions{}); err != nil || res.Changed {
+		t.Fatalf("clearing again = %+v, %v", res, err)
+	}
+}
+
+func TestParityOperations(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	files := m.Backend().Files
+	for _, d := range []struct{ dev, name string }{{diskA, "media.disk1"}, {diskB, "media.parity1"}} {
+		if _, err := EnsureFilesystem.Call(ctx, c, FilesystemInput{Devices: []string{d.dev}, Type: "xfs", Label: "rs" + strings.ReplaceAll(d.name[6:], ".", "")}, CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := EnsurePoolMount.Call(ctx, c, PoolMountInput{Name: d.name, Description: "disk", Source: d.dev, FSType: "xfs"}, CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	union := UnionMountInput{Name: "media", Description: "Racksail pool media", Create: "epmfs", Branches: []system.UnionBranch{{Path: "/mnt/racksail/media.disk1"}}}
+	if _, err := EnsureUnionMount.Call(ctx, c, union, CallOptions{}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a union without mergerfs: %v", err)
+	}
+	install(t, c, "mergerfs", "snapraid")
+	m.SetProgram("/usr/bin/snapraid", func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+		return system.Output{Stdout: []byte("The oldest block was scrubbed 12 days ago, the median 5, the newest 0.\n40% of the array is not scrubbed.\nNo error detected.\n")}, nil
+	})
+	if res, err := EnsureUnionMount.Call(ctx, c, union, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("union = %+v, %v", res, err)
+	}
+	if err := files.WriteFile(ctx, "/mnt/racksail/media/movie.mkv", []byte("frames"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	parity := ParityInput{
+		Pool: "media", Parity: []string{"/mnt/racksail/media.parity1/snapraid.parity"},
+		Content: []string{"/mnt/racksail/media.disk1/.snapraid.content"}, Data: []system.SnapraidData{{Name: "disk1", Dir: "/mnt/racksail/media.disk1"}},
+		Sync: system.Schedule{Every: "daily", At: "02:30"}, Scrub: system.Schedule{Every: "weekly"}, ScrubPct: 8, ScrubAge: 10, Timers: true,
+	}
+	if res, err := EnsureParity.Call(ctx, c, parity, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("parity = %+v, %v", res, err)
+	}
+	if res, err := EnsureParity.Call(ctx, c, parity, CallOptions{}); err != nil || res.Changed {
+		t.Fatalf("parity again = %+v, %v", res, err)
+	}
+	for _, timer := range parityTimers("media") {
+		st, _ := m.Backend().Units.Status(ctx, timer)
+		if !st.Active() || st.UnitFileState != "enabled" {
+			t.Errorf("%s is %s and %s", timer, st.ActiveState, st.UnitFileState)
+		}
+	}
+	report, err := ParityStatus.Call(ctx, c, PoolNameInput{Pool: "media"}, CallOptions{})
+	if err != nil || report.Sync != "idle" || !report.Synced || report.ScrubbedPercent != 60 || report.OldestScrubDays != 12 {
+		t.Fatalf("status = %+v, %v", report, err)
+	}
+	if _, err := StartPoolRun.Call(ctx, c, PoolRunInput{Pool: "media", Run: "sync", Parity: true}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	parity.Timers = false
+	if res, err := EnsureParity.Call(ctx, c, parity, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("timers off = %+v, %v", res, err)
+	}
+	if res, err := RemovePoolServices.Call(ctx, c, PoolNameInput{Pool: "media"}, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("remove = %+v, %v", res, err)
+	}
+	if _, err := files.Stat(ctx, system.SnapraidConfigPath("media")); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the configuration is left: %v", err)
+	}
+}
+
+func TestSpinDownAndMonitoring(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	in := SpinDownInput{Disks: []system.SpinDownDisk{{Device: diskA, IdleMinutes: 20}}}
+	if _, err := ConfigureSpinDown.Call(ctx, c, in, CallOptions{}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("spin-down without hd-idle: %v", err)
+	}
+	install(t, c, "hd-idle", "smartmontools")
+	if res, err := ConfigureSpinDown.Call(ctx, c, in, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("spin-down = %+v, %v", res, err)
+	}
+	if st, _ := m.Backend().Units.Status(ctx, "hd-idle.service"); st.Active() {
+		t.Error("the package's own hd-idle service still runs")
+	}
+	if res, err := ConfigureSpinDown.Call(ctx, c, in, CallOptions{}); err != nil || res.Changed {
+		t.Fatalf("spin-down again = %+v, %v", res, err)
+	}
+	if res, err := ConfigureSpinDown.Call(ctx, c, SpinDownInput{}, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("no disks = %+v, %v", res, err)
+	}
+	if _, err := m.Backend().Units.ReadUnit(ctx, system.SpinDownUnit); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the unit is left: %v", err)
+	}
+	mon := DiskMonitoringInput{Config: system.SmartdConfig{ShortTest: "daily", LongTest: "monthly", Hour: 1, WarnC: 45, CritC: 55}}
+	if res, err := ConfigureDiskMonitoring.Call(ctx, c, mon, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("monitoring = %+v, %v", res, err)
+	}
+	if st, _ := m.Backend().Units.Status(ctx, "smartmontools.service"); !st.Active() {
+		t.Error("smartd doesn't run")
+	}
+	state, err := ReadDiskState.Call(ctx, c, DiskInput{Name: "sda"}, CallOptions{})
+	if err != nil || state.Power != system.PowerActive || state.SMART == nil {
+		t.Fatalf("state = %+v, %v", state, err)
+	}
+	if _, err := SpinDownDisk.Call(ctx, c, DiskInput{Name: "sda"}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if state, _ = ReadDiskState.Call(ctx, c, DiskInput{Name: "sda"}, CallOptions{}); state.Power != system.PowerStandby || state.SMART != nil {
+		t.Errorf("reading a sleeping disk woke it: %+v", state)
+	}
+	if _, err := StartBurnIn.Call(ctx, c, BurnInInput{Name: "nvme0n1", Passes: 1}, CallOptions{}); err == nil {
+		t.Error("burned in the system disk")
+	}
+}
+
+func TestVolumeOperations(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	if _, err := EnsureFilesystem.Call(ctx, c, FilesystemInput{Devices: []string{diskA, diskB}, Type: "btrfs", Label: "rstank", Profiles: system.BtrfsProfiles{Data: "raid1", Metadata: "raid1"}}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := EnsurePoolMount.Call(ctx, c, PoolMountInput{Name: "tank", Description: "pool", Source: diskA, FSType: "btrfs"}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	vol := VolumeInput{Path: "/mnt/racksail/tank/shares/media", Subvolume: true, Mode: 0o750, QuotaBytes: 1 << 30}
+	if res, err := EnsureVolume.Call(ctx, c, vol, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("volume = %+v, %v", res, err)
+	}
+	if res, err := EnsureVolume.Call(ctx, c, vol, CallOptions{}); err != nil || res.Changed {
+		t.Fatalf("volume again = %+v, %v", res, err)
+	}
+	if _, err := EnsureVolume.Call(ctx, c, VolumeInput{Path: "/mnt/racksail/tank", Mode: 0o755}, CallOptions{}); !errors.Is(err, ErrInvalidInput) {
+		t.Errorf("a pool's own directory as a volume: %v", err)
+	}
+	snap := VolumeSnapshotInput{Path: vol.Path, SnapshotDir: "/mnt/racksail/tank/.snapshots/vol_1", Name: "first", Action: "take"}
+	if res, err := VolumeSnapshot.Call(ctx, c, snap, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("snapshot = %+v, %v", res, err)
+	}
+	state, err := ReadVolume.Call(ctx, c, ReadVolumeInput{Type: "btrfs", Path: vol.Path, Mount: "/mnt/racksail/tank", SnapshotDir: snap.SnapshotDir}, CallOptions{})
+	if err != nil || !state.Exists || state.QuotaBytes != 1<<30 || len(state.Snapshots) != 1 {
+		t.Fatalf("read = %+v, %v", state, err)
+	}
+	if res, err := RemoveVolume.Call(ctx, c, RemoveVolumeInput{Path: vol.Path, Subvolume: true, SnapshotDir: snap.SnapshotDir}, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("remove = %+v, %v", res, err)
+	}
+	if _, err := m.Backend().Files.Stat(ctx, vol.Path); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the volume is left: %v", err)
+	}
+}
