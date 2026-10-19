@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -199,5 +200,33 @@ func TestRecordsRoundTripThroughJSON(t *testing.T) {
 	var back RecordSpec
 	if err := json.Unmarshal(raw, &back); err != nil || back.Type != TypeMX {
 		t.Fatalf("%s: %v", raw, err)
+	}
+}
+
+// A change set replacing a record checks each change against the zone as
+// the changes before it leave it, which is why the editor sends deletes
+// first: the CNAME has to be gone before the address takes its name.
+func TestReplacingARecordInOneChange(t *testing.T) {
+	e, _ := newEnv(t, nil)
+	ctx := context.Background()
+	scope := e.Account(t)
+	zc := zoneChange(t, scope, ZoneSpec{Name: "example.com"})
+	e.MustApply(t, changeset.Request{Title: "Create example.com", Changes: []changeset.Change{zc}})
+	recs, err := zoneRecords(ctx, e.Store, zc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(recs, func(r *store.Object[RecordSpec, RecordStatus]) bool { return r.Spec.Type == TypeCNAME })
+	if i < 0 {
+		t.Fatal("the zone has no CNAME")
+	}
+	remove := changeset.Change{Op: changeset.OpDelete, Kind: Record.Name(), ID: recs[i].ID}
+	add := recordChange(t, scope, RecordSpec{Zone: zc.ID, Name: "www", Type: TypeA, Value: "203.0.113.80"})
+	if _, err := e.Submit(t, changeset.Request{Title: "Add first", DryRun: true, Changes: []changeset.Change{add, remove}}); err == nil {
+		t.Error("an address beside the CNAME it replaces was let through")
+	}
+	e.MustApply(t, changeset.Request{Title: "Replace www", Changes: []changeset.Change{remove, add}})
+	if file := readFile(t, e, zoneFilePath("example.com")); !strings.Contains(file, "www\t3600\tIN\tA\t203.0.113.80") || strings.Contains(file, "CNAME") {
+		t.Errorf("www wasn't replaced:\n%s", file)
 	}
 }

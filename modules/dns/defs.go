@@ -428,15 +428,29 @@ func validateRecord(ctx context.Context, obj, old *store.Object[RecordSpec, Reco
 	if err != nil {
 		return err
 	}
-	list := make([]LintRecord, 0, len(others)+1)
+	// The zone is linted as it is and as the record would leave it. The
+	// record is refused for every error it brings, whichever record the
+	// linter finds it at: an address beside a CNAME makes the CNAME wrong.
+	before := make([]LintRecord, 0, len(others))
+	after := make([]LintRecord, 0, len(others)+1)
 	for _, o := range others {
-		if o.ID != obj.ID {
-			list = append(list, lintRecord(string(o.ID), o.Spec))
+		if o.ID == obj.ID {
+			before = append(before, lintRecord(thisRecord, o.Spec))
+			continue
+		}
+		before = append(before, lintRecord(string(o.ID), o.Spec))
+		after = append(after, lintRecord(string(o.ID), o.Spec))
+	}
+	after = append(after, lintRecord(thisRecord, s))
+	lz := LintZone{Name: zone.Spec.Name}
+	had := map[string]bool{}
+	for _, finding := range Lint(lz, before) {
+		if finding.Severity == SeverityError {
+			had[finding.Record+"\x00"+finding.Code] = true
 		}
 	}
-	list = append(list, lintRecord(thisRecord, s))
-	for _, finding := range Lint(LintZone{Name: zone.Spec.Name}, list) {
-		if finding.Record == thisRecord && finding.Severity == SeverityError {
+	for _, finding := range Lint(lz, after) {
+		if finding.Severity == SeverityError && !had[finding.Record+"\x00"+finding.Code] {
 			f.add(i18n.Field("spec.value", ErrRecordInvalid, "message", finding.Message))
 		}
 	}
