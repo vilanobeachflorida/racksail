@@ -39,7 +39,7 @@ upstream:
       packages: [nfs-kernel-server]
     install: When the first NFS share is created.
 capabilities:
-  provides: [shares.smb, shares.nfs, shares.webdav]
+  provides: [shares.smb, shares.nfs, shares.webdav, monitoring.targets, accounts.archive]
   needs: [storage.pools]
 hooks:
   - point: system.samba.global

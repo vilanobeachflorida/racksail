@@ -35,5 +35,5 @@ upstream:
       packages: [podman]
     install: "When the first account runs containers of its own, rootless."
 capabilities:
-  provides: [containers.apps]
+  provides: [containers.apps, monitoring.targets, accounts.archive]
   needs: [network.firewall]

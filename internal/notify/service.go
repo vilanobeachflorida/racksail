@@ -106,6 +106,10 @@ type Options struct {
 	// AllowNetworks are the networks channels may reach besides public
 	// addresses: webhooks.allow_networks in racksail.toml.
 	AllowNetworks []netip.Prefix
+	// LocalRelay returns the server's own mail server as the relay while
+	// no relay is set up, or nil when there is none to send through, as
+	// while the mail module is off.
+	LocalRelay func(ctx context.Context) (*Relay, error)
 	// HTTP replaces the guarded client, for tests.
 	HTTP     *http.Client
 	Schedule []time.Duration
@@ -362,14 +366,25 @@ func (s *Service) channels(ctx context.Context) ([]*store.Object[ChannelSpec, Ch
 	}
 }
 
-// relay returns the mail relay, or nil when none is set up.
+// relay returns the mail relay, or the server's own mail server while none
+// is set up, or nil when there is neither.
 func (s *Service) relay(ctx context.Context) (*Relay, error) {
 	page, _, err := RelayKind.List(ctx, s.opts.Store, store.Query{Limit: 1})
 	if err != nil {
 		return nil, err
 	}
 	if len(page) == 0 || page[0].Deleted() {
-		return nil, nil
+		if s.opts.LocalRelay == nil {
+			return nil, nil
+		}
+		r, err := s.opts.LocalRelay(ctx)
+		if err != nil || r == nil {
+			return nil, err
+		}
+		if r.FromName == "" {
+			r.FromName = s.opts.BrandName
+		}
+		return r, nil
 	}
 	spec := page[0].Spec
 	r := &Relay{

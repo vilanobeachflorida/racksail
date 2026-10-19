@@ -4,6 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { AddonFrame } from "@/app/addon-frame";
 import { addonEntryKey, useAddonEntries } from "@/app/addons";
+import { DetailTabContent, useDetailTabs, useShowOnScreen } from "@/app/contributions";
 import { usePermission } from "@/app/modules";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
@@ -195,9 +196,11 @@ export default function ResourceDetail() {
   const schemas = useKindSchemas(kind?.name);
   const changes = useResourceChanges();
   const data = resource.data;
-  // Add-ons' tabs on the kind's resources show their pages about the one
-  // on screen.
+  // Modules' tabs on the kind's resources come after the screen's own, and
+  // add-ons' tabs, which show their pages about the one on screen, last.
+  const moduleTabs = useDetailTabs(kind?.name);
   const addonTabs = useAddonEntries("ui.tab").filter((e) => kind && e.ui.kind === kind.name);
+  useShowOnScreen(kind && data ? { kind: kind.name, resource: data } : null);
   // The command bar opens the screen with ?action= to run one of the
   // resource's actions, or delete it, through the same preview.
   const search = useSearch({ strict: false }) as { action?: unknown };
@@ -337,6 +340,11 @@ export default function ResourceDetail() {
           <TabsTrigger value="status">{intl.formatMessage(m.tabStatus)}</TabsTrigger>
           <TabsTrigger value="history">{intl.formatMessage(m.tabHistory)}</TabsTrigger>
           <TabsTrigger value="events">{intl.formatMessage(m.tabEvents)}</TabsTrigger>
+          {moduleTabs.map((tab) => (
+            <TabsTrigger key={tab.key} value={tab.key}>
+              {intl.formatMessage(tab.title)}
+            </TabsTrigger>
+          ))}
           {addonTabs.map((entry) => (
             <TabsTrigger key={addonEntryKey(entry)} value={addonEntryKey(entry)}>
               {entry.ui.label}
@@ -424,6 +432,11 @@ export default function ResourceDetail() {
             </Link>
           </Button>
         </TabsContent>
+        {moduleTabs.map((tab) => (
+          <TabsContent key={tab.key} value={tab.key}>
+            <DetailTabContent tab={tab} context={{ kind: kind.name, resource: data }} />
+          </TabsContent>
+        ))}
         {addonTabs.map((entry) => (
           <TabsContent key={addonEntryKey(entry)} value={addonEntryKey(entry)}>
             <AddonFrame

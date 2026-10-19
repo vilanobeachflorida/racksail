@@ -1,0 +1,618 @@
+package capabilitiestest
+
+import (
+	"context"
+	"errors"
+	"io"
+	"io/fs"
+	"net/netip"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+var ctx = context.Background()
+
+func owner(kind string) capabilities.Owner {
+	return capabilities.Owner{ID: store.NewID(strings.ReplaceAll(kind[strings.Index(kind, ".")+1:], "_", "")), Kind: kind, Scope: store.AccountScope(store.NewID("acct"))}
+}
+
+// Every fake can be provided as its capability.
+func TestFakesProvide(t *testing.T) {
+	r := capabilities.NewRegistry(capabilities.Options{})
+	err := r.Add("fakes",
+		capabilities.DNS.Provide(NewDNS()), capabilities.Databases.Provide(NewDatabases()), capabilities.Storage.Provide(NewStorage()),
+		capabilities.Addresses.Provide(NewAddresses()), capabilities.Bridges.Provide(NewBridges()), capabilities.Firewall.Provide(NewFirewall()),
+		capabilities.Edge.Provide(NewEdge()), capabilities.Certificates.Provide(NewCertificates()), capabilities.Mail.Provide(NewMail("127.0.0.1", 25)),
+		capabilities.Data.Provide(NewData()), capabilities.Monitoring.Provide(NewMonitoring()), capabilities.Usage.Provide(NewUsage()),
+		capabilities.Snapshots.Provide(NewSnapshots()), capabilities.Files.Provide(NewFiles()), capabilities.Archive.Provide(NewArchive(nil)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := len(r.Provides("fakes")), len(capabilities.Known()); got != want {
+		t.Errorf("the fakes provide %d of the %d capabilities", got, want)
+	}
+}
+
+func TestDNS(t *testing.T) {
+	d := NewDNS("example.com", "shop.example.com")
+	site := owner("web.site")
+	if z, ok, _ := d.Zone(ctx, nil, "www.shop.example.com"); !ok || z.Name != "shop.example.com" {
+		t.Errorf("Zone = %+v, %v", z, ok)
+	}
+	if _, ok, _ := d.Zone(ctx, nil, "example.net"); ok {
+		t.Error("a zone nobody serves was found")
+	}
+	d.AddRecord(capabilities.DNSRecord{Name: "blog.example.com", Type: capabilities.DNSA, Value: "198.51.100.1"})
+	plan, err := d.Ensure(ctx, nil, capabilities.DNSRecordsRequest{Owner: site, Records: []capabilities.DNSRecord{
+		{Name: "example.com", Type: capabilities.DNSA, Value: "203.0.113.10"},
+		{Name: "blog.example.com", Type: capabilities.DNSCNAME, Value: "example.com"},
+		{Name: "example.net", Type: capabilities.DNSA, Value: "203.0.113.10"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Manual) != 1 || plan.Manual[0].Name != "example.net" || len(plan.Conflicts) != 1 || len(plan.Zones) != 1 {
+		t.Errorf("plan = %+v", plan)
+	}
+	if got := d.Owned(site.ID); len(got) != 1 || got[0].Owner != site.ID {
+		t.Errorf("owned = %+v", got)
+	}
+	recs, _ := d.Records(ctx, nil, "example.com", capabilities.DNSA)
+	if len(recs) != 1 {
+		t.Errorf("records = %+v", recs)
+	}
+	checks, _ := d.Check(ctx, []capabilities.DNSRecord{{Name: "example.com", Type: capabilities.DNSA, Value: "203.0.113.10"}, {Name: "example.net", Type: capabilities.DNSA, Value: "203.0.113.10"}})
+	if !checks[0].Found || checks[1].Found {
+		t.Errorf("checks = %+v", checks)
+	}
+	d.Publish(capabilities.DNSRecord{Name: "example.net", Type: capabilities.DNSA, Value: "203.0.113.10"})
+	if checks, _ := d.Check(ctx, plan.Manual); !checks[0].Found {
+		t.Error("a record published elsewhere isn't found")
+	}
+	if _, err := d.Ensure(ctx, nil, capabilities.DNSRecordsRequest{Owner: site, Records: []capabilities.DNSRecord{{Name: "Example.com", Type: capabilities.DNSA, Value: "x"}}}); err == nil {
+		t.Error("a bad record was taken")
+	}
+	if _, err := d.Release(ctx, nil, site.ID); err != nil || len(d.Owned(site.ID)) != 0 {
+		t.Errorf("Release left %+v: %v", d.Owned(site.ID), err)
+	}
+	if n := len(d.Requests()); n != 1 {
+		t.Errorf("%d requests, want 1", n)
+	}
+	d.Err = errors.New("down")
+	if _, _, err := d.Zone(ctx, nil, "example.com"); err == nil {
+		t.Error("Err wasn't answered")
+	}
+}
+
+func TestDatabases(t *testing.T) {
+	d := NewDatabases()
+	site := owner("web.site")
+	plan, err := d.Provision(ctx, nil, capabilities.DatabaseRequest{Owner: site, Name: "wordpress", Family: capabilities.DatabaseMySQL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Connection.Engine != capabilities.EngineMariaDB || plan.Connection.Socket == "" || plan.Connection.Password == "" {
+		t.Errorf("connection = %+v", plan.Connection)
+	}
+	again, _ := d.Provision(ctx, nil, capabilities.DatabaseRequest{Owner: site, Name: "wordpress", Family: capabilities.DatabaseMySQL})
+	if again.Database != plan.Database {
+		t.Error("asking again made another database")
+	}
+	if c, err := d.Connection(ctx, nil, plan.Database); err != nil || c != plan.Connection {
+		t.Errorf("Connection = %+v, %v", c, err)
+	}
+	if _, err := d.Provision(ctx, nil, capabilities.DatabaseRequest{Owner: site, Name: "x", Engine: capabilities.EngineMySQL}); err == nil {
+		t.Error("an engine that isn't offered was used")
+	}
+	pg, err := d.Provision(ctx, nil, capabilities.DatabaseRequest{Owner: site, Name: "app", Engine: capabilities.EnginePostgreSQL})
+	if err != nil || pg.Connection.Port != 5432 {
+		t.Errorf("PostgreSQL = %+v, %v", pg.Connection, err)
+	}
+	engines, _ := d.Engines(ctx, nil)
+	if len(engines) != 2 {
+		t.Errorf("engines = %+v", engines)
+	}
+	d.Release(ctx, nil, site.ID)
+	if _, err := d.Connection(ctx, nil, plan.Database); !store.ErrNotFound.Is(err) {
+		t.Errorf("a released database still connects: %v", err)
+	}
+	if n := len(d.Requests()); n != 3 {
+		t.Errorf("%d requests, want 3", n)
+	}
+}
+
+func TestStorage(t *testing.T) {
+	s := NewStorage()
+	app := owner("containers.app")
+	plan, err := s.Allocate(ctx, nil, capabilities.VolumeRequest{Owner: app, Name: "config", Purpose: capabilities.VolumeApp, QuotaBytes: 1 << 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(plan.Volume.Path, "/mnt/racksail/tank/apps/") {
+		t.Errorf("path = %s", plan.Volume.Path)
+	}
+	grown, _ := s.Allocate(ctx, nil, capabilities.VolumeRequest{Owner: app, Name: "config", Purpose: capabilities.VolumeApp, QuotaBytes: 2 << 30})
+	if grown.Volume.ID != plan.Volume.ID || grown.Volume.QuotaBytes != 2<<30 {
+		t.Errorf("growing the volume = %+v", grown.Volume)
+	}
+	if _, err := s.Allocate(ctx, nil, capabilities.VolumeRequest{Owner: app, Name: "huge", Purpose: capabilities.VolumeApp, QuotaBytes: 1 << 50}); err == nil {
+		t.Error("a quota beyond the pool's free space was taken")
+	}
+	if _, err := s.Allocate(ctx, nil, capabilities.VolumeRequest{Owner: app, Name: "x", Purpose: capabilities.VolumeApp, Pool: "pool_missing"}); err == nil {
+		t.Error("a pool that doesn't exist was used")
+	}
+	s.Release(ctx, nil, app.ID, true)
+	if vols, _ := s.Volumes(ctx, nil, app.ID); len(vols) != 0 || len(s.Kept()) != 1 {
+		t.Errorf("volumes = %+v, kept = %+v", vols, s.Kept())
+	}
+}
+
+// unraidArray is an Unraid server's array as its inventory describes it.
+func unraidArray() capabilities.PoolItem {
+	return capabilities.PoolItem{Name: "array", Type: "parity", Disks: []capabilities.PoolDisk{
+		{Slot: "parity", Role: "parity", Serial: "WD-P1", SizeBytes: 8 << 40},
+		{Slot: "disk1", Role: "data", Serial: "WD-D1", SizeBytes: 8 << 40, FileSystem: "xfs"},
+		{Slot: "disk2", Role: "data", Serial: "WD-D2", SizeBytes: 4 << 40, FileSystem: "xfs"},
+	}}
+}
+
+func TestStorageAdopt(t *testing.T) {
+	s := NewStorage()
+	mig := owner("migration.migration")
+	mig.Scope = store.ServerScope()
+
+	// Disks only mounted to copy from are the migration's until Release.
+	look, err := s.Adopt(ctx, nil, capabilities.AdoptRequest{Owner: mig, Pool: unraidArray()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if look.Pool.ID != "" || len(look.Mounts) != 3 || look.Mounts["disk1"] != "/mnt/racksail/import/"+string(mig.ID)+"/disk1" {
+		t.Errorf("mounted to copy from = %+v", look)
+	}
+	if len(s.Mounted(mig.ID)) != 3 {
+		t.Errorf("mounted = %v", s.Mounted(mig.ID))
+	}
+	s.Release(ctx, nil, mig.ID, false)
+	if len(s.Mounted(mig.ID)) != 0 {
+		t.Errorf("after Release = %v", s.Mounted(mig.ID))
+	}
+
+	// Disks kept become a read-only parity pool, its union at the pool's
+	// mount and each data disk at its own.
+	kept, err := s.Adopt(ctx, nil, capabilities.AdoptRequest{Owner: mig, Pool: unraidArray(), Name: "media", Keep: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept.Pool.Type != "parity" || !kept.Pool.ReadOnly || kept.Pool.SizeBytes != 12<<40 || kept.Mounts["array"] != "/mnt/racksail/media" ||
+		kept.Mounts["disk2"] != "/mnt/racksail/disks/media/disk2" || kept.Mounts["parity"] != "" {
+		t.Errorf("kept = %+v", kept)
+	}
+	share := owner("shares.share")
+	if _, err := s.Allocate(ctx, nil, capabilities.VolumeRequest{Owner: share, Name: "data", Purpose: capabilities.VolumeShare, Pool: kept.Pool.ID}); err == nil {
+		t.Error("a new volume was made on a read-only pool")
+	}
+	media, err := s.Allocate(ctx, nil, capabilities.VolumeRequest{Owner: share, Name: "data", Purpose: capabilities.VolumeShare, Pool: kept.Pool.ID, Existing: "/mnt/racksail/media/media"})
+	if err != nil || media.Volume.Path != "/mnt/racksail/media/media" {
+		t.Errorf("a volume of data taken in place = %+v, %v", media.Volume, err)
+	}
+	if _, err := s.Allocate(ctx, nil, capabilities.VolumeRequest{Owner: share, Name: "etc", Purpose: capabilities.VolumeShare, Pool: kept.Pool.ID, Existing: "/etc"}); err == nil {
+		t.Error("a directory outside the pool became a volume")
+	}
+	s.Release(ctx, nil, mig.ID, false)
+	if pools, _ := s.Pools(ctx, nil); !slices.ContainsFunc(pools, func(p capabilities.StoragePool) bool { return p.ID == kept.Pool.ID }) {
+		t.Error("releasing the migration took the pool it adopted away")
+	}
+
+	cache := capabilities.PoolItem{Name: "cache", Type: "btrfs", Disks: []capabilities.PoolDisk{
+		{Slot: "cache", Role: "data", Serial: "NVME-1", SizeBytes: 1 << 40}, {Slot: "cache2", Role: "data", Serial: "NVME-2", SizeBytes: 1 << 40},
+	}}
+	if plan, err := s.Adopt(ctx, nil, capabilities.AdoptRequest{Owner: mig, Pool: cache, Keep: true}); err != nil || plan.Pool.Type != "btrfs" || len(plan.Mounts) != 1 || plan.Mounts["cache"] != "/mnt/racksail/cache" {
+		t.Errorf("a Btrfs pool = %+v, %v", plan, err)
+	}
+	for name, req := range map[string]capabilities.AdoptRequest{
+		"a name taken":           {Owner: mig, Pool: unraidArray(), Name: "media", Keep: true},
+		"a disk that isn't here": {Owner: mig, Pool: capabilities.PoolItem{Name: "old", Type: "xfs", Disks: []capabilities.PoolDisk{{Slot: "old", Role: "data", Serial: "GONE", SizeBytes: 1}}}},
+		"no owner":               {Pool: unraidArray()},
+		"a pool without disks":   {Owner: mig, Pool: capabilities.PoolItem{Name: "empty", Type: "btrfs"}},
+		"a name with a slash":    {Owner: mig, Pool: unraidArray(), Name: "../etc", Keep: true},
+	} {
+		s.Missing = []string{"GONE"}
+		if _, err := s.Adopt(ctx, nil, req); err == nil {
+			t.Errorf("%s was adopted", name)
+		}
+	}
+}
+
+func TestAddressesAndBridgesAndFirewall(t *testing.T) {
+	a := NewAddresses()
+	site := owner("web.site")
+	shared, _ := a.For(ctx, nil, site)
+	if len(shared) != 2 || !shared[0].IP.Is4() {
+		t.Errorf("shared = %+v", shared)
+	}
+	plan, err := a.Assign(ctx, nil, capabilities.AddressRequest{Owner: site, Family: 4})
+	if err != nil || plan.Addresses[0].IP != netip.MustParseAddr("203.0.113.20") {
+		t.Fatalf("Assign = %+v, %v", plan, err)
+	}
+	if own, _ := a.For(ctx, nil, site); len(own) != 1 || own[0].Owner != site.ID {
+		t.Errorf("the site's own = %+v", own)
+	}
+	if _, err := a.Assign(ctx, nil, capabilities.AddressRequest{Owner: owner("web.site")}); err == nil {
+		t.Error("an address was dedicated twice")
+	}
+	if free, _ := a.Addresses(ctx, nil, capabilities.AddressFilter{Free: true, Role: capabilities.AddressDedicated}); len(free) != 0 {
+		t.Errorf("free = %+v", free)
+	}
+	a.Release(ctx, nil, site.ID)
+	if free, _ := a.Addresses(ctx, nil, capabilities.AddressFilter{Free: true, Role: capabilities.AddressDedicated}); len(free) != 1 {
+		t.Errorf("after Release, free = %+v", free)
+	}
+
+	b := NewBridges()
+	vm1, vm2 := owner("vms.machine"), owner("vms.machine")
+	p1, _ := b.Ensure(ctx, nil, capabilities.BridgeRequest{Owner: vm1, Mode: capabilities.BridgeNAT})
+	p2, _ := b.Ensure(ctx, nil, capabilities.BridgeRequest{Owner: vm2, Mode: capabilities.BridgeNAT})
+	if p1.Bridge.ID != p2.Bridge.ID || len(p1.Bridge.Subnets) != 1 {
+		t.Errorf("bridges = %+v, %+v", p1.Bridge, p2.Bridge)
+	}
+	b.Release(ctx, nil, vm1.ID)
+	if list, _ := b.Bridges(ctx, nil); len(list) != 1 {
+		t.Errorf("a bridge another VM uses went: %+v", list)
+	}
+	b.Release(ctx, nil, vm2.ID)
+	if list, _ := b.Bridges(ctx, nil); len(list) != 0 {
+		t.Errorf("a bridge nothing uses stayed: %+v", list)
+	}
+
+	// A bridge made after another went never takes the name or subnet of
+	// one still in use.
+	b.Ensure(ctx, nil, capabilities.BridgeRequest{Owner: vm1, Mode: capabilities.BridgeNAT})
+	isolated, _ := b.Ensure(ctx, nil, capabilities.BridgeRequest{Owner: vm2, Mode: capabilities.BridgeIsolated})
+	b.Release(ctx, nil, vm1.ID)
+	again, err := b.Ensure(ctx, nil, capabilities.BridgeRequest{Owner: vm1, Mode: capabilities.BridgeNAT})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Bridge.Name == isolated.Bridge.Name || again.Bridge.Subnets[0].Overlaps(isolated.Bridge.Subnets[0]) {
+		t.Errorf("a new bridge %+v clashes with %+v", again.Bridge, isolated.Bridge)
+	}
+	if _, err := b.Ensure(ctx, nil, capabilities.BridgeRequest{Owner: vm1, Mode: "wifi"}); err == nil {
+		t.Error("a bridge of an unknown mode was made")
+	}
+
+	f := NewFirewall()
+	mail := owner("mail.domain")
+	if _, err := f.Open(ctx, nil, capabilities.OpeningsRequest{Owner: mail, Openings: []capabilities.FirewallOpening{
+		{Name: "smtp", Protocol: "tcp", Port: 25, Description: "Mail from other servers"},
+		{Name: "passive", Protocol: "tcp", Port: 30000, ToPort: 30100, Description: "A range"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if !f.Opened("tcp", 25) || !f.Opened("tcp", 30050) || f.Opened("udp", 25) {
+		t.Error("Opened doesn't match the openings")
+	}
+	if _, err := f.Open(ctx, nil, capabilities.OpeningsRequest{Owner: mail, Openings: []capabilities.FirewallOpening{{Name: "x", Protocol: "sctp", Port: 1}}}); err == nil {
+		t.Error("an unknown protocol was taken")
+	}
+	f.Close(ctx, nil, mail.ID)
+	if f.Opened("tcp", 25) {
+		t.Error("Close left the port open")
+	}
+}
+
+func TestEdgeAndCertificates(t *testing.T) {
+	e := NewEdge()
+	app := owner("containers.app")
+	web := capabilities.EdgePublication{Name: "web", Upstream: capabilities.EdgeUpstream{Network: "tcp", Address: "127.0.0.1:8096"}, Access: capabilities.EdgePanel}
+	// Until the edge can ask the panel about requests, panel access is
+	// refused rather than published without its check.
+	if e.Supports(capabilities.EdgePanel) || !e.Supports(capabilities.EdgePublic) {
+		t.Error("the fake supports panel access from the start")
+	}
+	if _, err := e.Publish(ctx, nil, capabilities.PublishRequest{Owner: app, Publications: []capabilities.EdgePublication{web}}); !capabilities.ErrPanelAccessUnavailable.Is(err) {
+		t.Errorf("panel access without forward authentication = %v", err)
+	}
+	if list, _ := e.Publications(ctx, nil, app.ID); len(list) != 0 {
+		t.Errorf("a refused publication was kept: %+v", list)
+	}
+	e.PanelAccess = true
+	plan, err := e.Publish(ctx, nil, capabilities.PublishRequest{Owner: app, Publications: []capabilities.EdgePublication{
+		{Name: "web", Upstream: capabilities.EdgeUpstream{Network: "tcp", Address: "127.0.0.1:8096"}, Access: capabilities.EdgePanel},
+		{Name: "api", Host: "media.example.com", Path: "/api", Upstream: capabilities.EdgeUpstream{Network: "unix", Address: "/run/app.sock"}, Access: capabilities.EdgePublic},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(plan.Publications[0].Host, ".server.example.com") || plan.URLs["api"] != "https://media.example.com/api" {
+		t.Errorf("plan = %+v", plan)
+	}
+	if list, _ := e.Publications(ctx, nil, app.ID); len(list) != 2 {
+		t.Errorf("publications = %+v", list)
+	}
+	if _, err := e.Publish(ctx, nil, capabilities.PublishRequest{Owner: app, Publications: []capabilities.EdgePublication{{Name: "web", Access: capabilities.EdgePublic}}}); err == nil {
+		t.Error("a publication without an upstream was taken")
+	}
+	e.Unpublish(ctx, nil, app.ID)
+	if list, _ := e.Publications(ctx, nil, app.ID); len(list) != 0 {
+		t.Errorf("after Unpublish = %+v", list)
+	}
+
+	c := NewCertificates()
+	mail := owner("mail.domain")
+	cp, err := c.Request(ctx, nil, capabilities.CertificateRequest{Owner: mail, Name: "mail", Hosts: []string{"mail.example.com"}, Group: "mail", Reload: []string{"postfix.service"}})
+	if err != nil || cp.Certificate.Chain != "/etc/racksail/certs/mail/fullchain.pem" || !cp.Certificate.NotAfter.IsZero() {
+		t.Fatalf("Request = %+v, %v", cp, err)
+	}
+	expires := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	c.Issue("mail", expires, "")
+	if list, _ := c.Certificates(ctx, nil, mail.ID); len(list) != 1 || !list[0].NotAfter.Equal(expires) {
+		t.Errorf("certificates = %+v", list)
+	}
+	c.Issue("mail", time.Time{}, "the CA refused")
+	if list, _ := c.Certificates(ctx, nil, mail.ID); list[0].Error != "the CA refused" {
+		t.Errorf("a failing certificate = %+v", list[0])
+	}
+	if _, err := c.Request(ctx, nil, capabilities.CertificateRequest{Owner: mail, Name: "x", Hosts: []string{"Mail.example.com"}}); err == nil {
+		t.Error("a bad host name was taken")
+	}
+	c.Release(ctx, nil, mail.ID)
+	if list, _ := c.Certificates(ctx, nil, mail.ID); len(list) != 0 || len(c.Requests()) != 1 {
+		t.Errorf("after Release = %+v", list)
+	}
+}
+
+func TestOperationsFakes(t *testing.T) {
+	m := NewMail("127.0.0.1", 2525)
+	if sub, err := m.Submission(ctx); err != nil || sub.Port != 2525 || sub.Security != capabilities.SubmissionNone {
+		t.Errorf("Submission = %+v, %v", sub, err)
+	}
+
+	data := NewData(capabilities.Backup{Kind: "web.site"}, capabilities.Backup{Kind: "dns.zone"})
+	if got := data.Kinds(); !slices.Equal(got, []string{"dns.zone", "web.site"}) {
+		t.Errorf("Kinds = %v", got)
+	}
+
+	mon := NewMonitoring(capabilities.MonitoringTarget{Name: "example.com", Units: []string{"racksail-site-example.service"}})
+	mon.Set(capabilities.MetricSample{Name: "racksail_mail_queue_messages", Value: 3})
+	if targets, _ := mon.Targets(ctx, nil); len(targets) != 1 {
+		t.Errorf("targets = %+v", targets)
+	}
+	if samples, err := mon.Collect(ctx); err != nil || samples[0].Value != 3 {
+		t.Errorf("samples = %+v, %v", samples, err)
+	}
+	mon.Set(capabilities.MetricSample{Name: "queue"})
+	if _, err := mon.Collect(ctx); err == nil {
+		t.Error("a badly named sample was answered")
+	}
+
+	now := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	u := NewUsage(capabilities.UsageMeter{Name: "web.sites", Title: "Sites", Unit: capabilities.UsageCount, Kind: "web.site"})
+	u.Now = func() time.Time { return now }
+	acct := store.NewID("acct")
+	u.Set(acct, "web.sites", 4)
+	if got, _ := u.Usage(ctx, nil, acct); len(got) != 1 || got[0].Value != 4 || !got[0].At.Equal(now) {
+		t.Errorf("usage = %+v", got)
+	}
+	if got, _ := u.Usage(ctx, nil, store.NewID("acct")); got[0].Value != 0 {
+		t.Errorf("another account's usage = %+v", got)
+	}
+
+	s := NewSnapshots()
+	s.Now = func() time.Time { return now }
+	res := &store.Resource{Meta: store.Meta{ID: store.NewID("app"), Kind: "containers.app", Generation: 3}}
+	update := capabilities.SnapshotRequest{Resource: res, Reason: "Before updating to 1.2.3", Keep: 24 * time.Hour}
+	// A preview and its apply both plan, and give one restore point.
+	for range 2 {
+		if _, err := s.Before(ctx, nil, update); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snaps, _ := s.Snapshots(ctx, nil, res.ID)
+	if len(snaps) != 1 || !snaps[0].Expires.Equal(now.Add(24*time.Hour)) {
+		t.Fatalf("snapshots = %+v", snaps)
+	}
+	// Another reason, or the settings changed since, is another snapshot.
+	s.Before(ctx, nil, capabilities.SnapshotRequest{Resource: res, Reason: "Before cloning to staging"})
+	later := *res
+	later.Generation++
+	s.Before(ctx, nil, capabilities.SnapshotRequest{Resource: &later, Reason: update.Reason})
+	if snaps, _ = s.Snapshots(ctx, nil, res.ID); len(snaps) != 3 || snaps[0].ID == snaps[2].ID {
+		t.Fatalf("snapshots = %+v", snaps)
+	}
+	if _, err := s.Restore(ctx, nil, snaps[0].ID); err != nil || len(s.Restored()) != 1 {
+		t.Errorf("Restore: %v", err)
+	}
+	if _, err := s.Restore(ctx, nil, "nothing"); err == nil {
+		t.Error("a snapshot nobody took was restored")
+	}
+}
+
+func TestFiles(t *testing.T) {
+	f := NewFiles()
+	acct := store.NewID("acct")
+	write := func(name, content string) error {
+		w, err := f.Create(ctx, acct, name, 0o644)
+		if err != nil {
+			return err
+		}
+		if _, err := io.WriteString(w, content); err != nil {
+			return err
+		}
+		return w.Close()
+	}
+	if err := write("sites/example.com/index.php", "<?php"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("writing under a directory that isn't there: %v", err)
+	}
+	if err := f.MakeDir(ctx, acct, "sites/example.com", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := write("sites/example.com/index.php", "<?php echo 1;"); err != nil {
+		t.Fatal(err)
+	}
+	if err := write("notes.txt", "hello"); err != nil {
+		t.Fatal(err)
+	}
+	list, _ := f.List(ctx, acct, "")
+	if len(list) != 2 || list[0].Path != "notes.txt" || !list[1].Dir {
+		t.Errorf("List = %+v", list)
+	}
+	var walked []string
+	if err := f.Walk(ctx, acct, "", func(af capabilities.AccountFile) error {
+		walked = append(walked, af.Path)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"notes.txt", "sites", "sites/example.com", "sites/example.com/index.php"}; !slices.Equal(walked, want) {
+		t.Errorf("Walk = %v, want %v", walked, want)
+	}
+	r, err := f.Open(ctx, acct, "sites/example.com/index.php")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := io.ReadAll(r)
+	if string(data) != "<?php echo 1;" {
+		t.Errorf("read %q", data)
+	}
+	if err := f.Move(ctx, acct, "sites/example.com", "sites/example.org"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Stat(ctx, acct, "sites/example.org/index.php"); err != nil {
+		t.Errorf("the moved file: %v", err)
+	}
+	if err := f.Move(ctx, acct, "notes.txt", "sites"); !errors.Is(err, fs.ErrExist) {
+		t.Errorf("moving over a directory: %v", err)
+	}
+	if err := f.Chmod(ctx, acct, "notes.txt", 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := f.Stat(ctx, acct, "notes.txt"); st.Mode.Perm() != 0o600 {
+		t.Errorf("mode = %v", st.Mode)
+	}
+	for _, name := range []string{"../other/secret", "/etc/passwd"} {
+		if _, err := f.Stat(ctx, acct, name); !errors.Is(err, fs.ErrPermission) {
+			t.Errorf("Stat(%q) = %v, want a permission error", name, err)
+		}
+	}
+	if err := f.Symlink(acct, "etc", "/etc"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Open(ctx, acct, "etc/passwd"); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("through a symbolic link: %v", err)
+	}
+	if _, err := f.Open(ctx, acct, "etc"); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("a symbolic link itself: %v", err)
+	}
+	if err := f.Remove(ctx, acct, "sites"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Stat(ctx, acct, "sites/example.org/index.php"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Remove left what was in the directory: %v", err)
+	}
+	if err := f.Remove(ctx, acct, ""); !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("removing the account's directory: %v", err)
+	}
+	if root, _ := f.Root(ctx, nil, acct); root != "/srv/racksail/accounts/"+string(acct) {
+		t.Errorf("Root = %s", root)
+	}
+}
+
+func TestArchiveAndImporter(t *testing.T) {
+	a := NewArchive([]string{"web.site"}, capabilities.ItemSite)
+	res := &store.Resource{Meta: store.Meta{ID: store.NewID("site"), Kind: "web.site"}, Spec: []byte(`{"domains":["example.com"]}`)}
+	export, err := a.Export(ctx, nil, res, "/srv/racksail/archives/arc_1")
+	if err != nil || len(export.Items) != 1 || export.Items[0].Resource != res.ID {
+		t.Fatalf("Export = %+v, %v", export, err)
+	}
+	items := export.Items
+	if err := items[0].Validate(); err != nil {
+		t.Error(err)
+	}
+	if _, err := a.Export(ctx, nil, &store.Resource{Meta: store.Meta{Kind: "mail.mailbox"}}, "/srv/racksail/archives/arc_1"); err == nil {
+		t.Error("a kind it doesn't export was exported")
+	}
+	if _, err := a.Export(ctx, nil, res, "archives/arc_1"); err == nil {
+		t.Error("an export into a relative directory was taken")
+	}
+	mailbox := capabilities.ArchiveItem{Type: capabilities.ItemMailbox, Key: "mailbox:jo@example.com", Title: "jo@example.com", Mailbox: &capabilities.MailboxItem{Address: "jo@example.com"}}
+	acct := store.AccountScope(store.NewID("acct"))
+	plan, err := a.Import(ctx, nil, capabilities.ArchiveImport{Scope: acct, Items: append(items, mailbox)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !plan.IDs[items[0].Key].Valid() || len(plan.Skipped) != 1 || plan.Skipped[0].Key != mailbox.Key || len(a.Imports()) != 1 {
+		t.Errorf("plan = %+v", plan)
+	}
+	if _, err := a.Import(ctx, nil, capabilities.ArchiveImport{Scope: acct, Items: items, Data: []capabilities.ImportData{{Item: items[0].Key, Name: "files", Path: "../files"}}}); err == nil {
+		t.Error("data at a relative path was imported")
+	}
+	// Every item goes where items of its type are imported.
+	if _, err := a.Import(ctx, nil, capabilities.ArchiveImport{Items: items}); err == nil {
+		t.Error("an import to no scope was taken")
+	}
+	if _, err := a.Import(ctx, nil, capabilities.ArchiveImport{Scope: store.ServerScope(), Items: items}); err == nil {
+		t.Error("a site was imported for the server")
+	}
+	starter := capabilities.ArchiveItem{Type: capabilities.ItemPlan, Key: "plan:starter", Title: "Starter", Plan: &capabilities.PlanItem{Name: "Starter"}}
+	plans := NewArchive([]string{"hosting.plan"}, capabilities.ItemPlan)
+	if _, err := plans.Import(ctx, nil, capabilities.ArchiveImport{Scope: acct, Items: []capabilities.ArchiveItem{starter}}); err == nil {
+		t.Error("a plan was imported into an account")
+	}
+	if got, err := plans.Import(ctx, nil, capabilities.ArchiveImport{Scope: store.ResellerScope(store.NewID("rsl")), Items: []capabilities.ArchiveItem{starter}}); err != nil || !got.IDs[starter.Key].Valid() {
+		t.Errorf("a reseller's plan = %+v, %v", got, err)
+	}
+
+	// The fake source answers what it is given, and the migration's checks
+	// refuse what isn't right.
+	site := capabilities.ArchiveItem{Type: capabilities.ItemSite, Key: "site:example.com", Title: "example.com",
+		Site: &capabilities.SiteItem{Domain: "example.com", Runtime: "php"},
+		Data: []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar}}}
+	imp := &Importer{
+		Inventory: hooks.ImportInventory{Source: capabilities.ArchiveSource{Product: "cwp"}, Accounts: []hooks.ImportAccount{{Account: capabilities.ArchivedAccount{Slug: "acme"}, Items: []capabilities.ArchiveItem{site}}}},
+		Transfer: func(it capabilities.ArchiveItem) []hooks.ImportTransfer {
+			return []hooks.ImportTransfer{{Item: it.Key, Data: "files", Method: hooks.TransferArchive, Path: "homedir/public_html"}}
+		},
+	}
+	scoped := hooks.ScopedImporter(imp, hooks.ImportScope{Migration: store.NewID("mig")})
+	inv, err := scoped.Scan(ctx)
+	if err != nil || len(inv.Accounts) != 1 {
+		t.Fatalf("Scan = %+v, %v", inv, err)
+	}
+	transfers, err := scoped.Transfers(ctx, []capabilities.ArchiveItem{site})
+	if err != nil || len(transfers) != 1 {
+		t.Errorf("Transfers = %+v, %v", transfers, err)
+	}
+	imp.Inventory.Accounts[0].Items = append(imp.Inventory.Accounts[0].Items, site)
+	if _, err := scoped.Scan(ctx); err == nil {
+		t.Error("an inventory with two items of one key passed")
+	}
+	if _, err := scoped.Transfers(ctx, []capabilities.ArchiveItem{mailbox}); err == nil {
+		t.Error("a transfer of data the item doesn't have passed")
+	}
+
+	p := NewDNSProvider("example.com")
+	set := hooks.DNSRecordSet{Name: "home.example.com", Type: capabilities.DNSA, Values: []string{"198.51.100.7"}}
+	if err := p.SetRecords(ctx, "example.com", set); err != nil {
+		t.Fatal(err)
+	}
+	set.Values = []string{"198.51.100.8"}
+	if err := p.SetRecords(ctx, "example.com", set); err != nil {
+		t.Fatal(err)
+	}
+	if recs, _ := p.Records(ctx, "example.com"); len(recs) != 1 || recs[0].Value != "198.51.100.8" {
+		t.Errorf("records = %+v", recs)
+	}
+	if err := p.SetRecords(ctx, "example.com", hooks.DNSRecordSet{Name: "home.example.net", Type: capabilities.DNSA, Values: []string{"1.2.3.4"}}); err == nil {
+		t.Error("a name outside the zone was set")
+	}
+	if _, err := p.Records(ctx, "example.org"); !store.ErrNotFound.Is(err) {
+		t.Errorf("a zone it doesn't hold: %v", err)
+	}
+}

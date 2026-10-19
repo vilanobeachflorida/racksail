@@ -99,10 +99,12 @@ The binary refuses to start if any registry recorded a problem while packages in
 | `internal/system/sim` | A simulated Debian 13 server implementing every adapter in memory |
 | `internal/modules` | Manifests, the `Module` interface and its optional capabilities, the registry, and the module manager: `core.module` and its reconciler, transitions as change sets with their previews, profiles, install on first use, exports and the gate that holds back the reconcilers of modules that are off |
 | `internal/modules/modulesapi` | The module manager's operations: the modules, what they install, turning them on with what they need, off and removing them, exporting their resources, and profiles |
-| `internal/modules/modulestest` | A whole panel in memory for modules' tests, with the on, use, off and remove lifecycle every module passes, and accounts for what they make to belong to (`Env.Account`) |
+| `internal/modules/modulestest` | A whole panel in memory for modules' tests, with the on, use, off and remove lifecycle every module passes, accounts for what they make to belong to (`Env.Account`), and fakes of other modules' capabilities (`Options.Capabilities`, `Env.SetAvailable`) |
+| `internal/capabilities` | What modules provide each other: the contracts (DNS records, database provisioning, storage pools, addresses, bridges and firewall openings, publishing through the edge, certificates for services, the platform's mail, the data of every kind, monitoring targets, usage for plans, snapshot requests, account files and the portable account archive), the registry that answers consumers while providers are on, owner labels and `Contribute` |
+| `internal/capabilities/capabilitiestest` | Fakes of every capability, and of the `provide.dns` and `provide.importer` interfaces, for consumers' tests |
 | `internal/api` | The HTTP API: middleware (request IDs, access logs, rate limits), health, version and metrics, the operations generated for every kind, change sets, jobs, the timeline, the audit log, live streams, the operations catalog, module operations, read authorization, the change parameters, the OpenAPI export |
 | `internal/api/httpapi` | Problem details, error mapping and schema naming shared by the panel API, the agent protocol and the add-on protocol |
-| `internal/hooks` | Hook points, registrations, providers and extensions, the hook runner with ordering, deadlines, failure modes, conflicts and the circuit breaker, configuration patches with their checks, invariants and `core.override`, the audit records of what hooks contributed, the add-on manifest and protocol, and the rule spec |
+| `internal/hooks` | Hook points, registrations, providers and extensions, the interfaces of the provide points modules share (`provide_dns.go`, `provide_importer.go`) with the adapters for add-ons that provide them, the hook runner with ordering, deadlines, failure modes, conflicts and the circuit breaker, configuration patches with their checks, invariants and `core.override`, the audit records of what hooks contributed, the add-on manifest and protocol, and the rule spec |
 | `internal/hooks/rules` | CEL rules: `core.policy`, `core.reseller_policy` and `core.account_policy`, compiled with a cost limit and attached as hooks, and the rule tester |
 | `internal/hooks/addons` | The add-on runtime: `core.addon` and `core.account_addon`, their sandboxed services and sockets, what they are sent and may send back, scoped tokens, the gateway, the kinds add-ons add with the reconcilers that plan and apply them through the add-on, and safe mode |
 | `internal/hooks/hooksapi` | The extension system's operations: hook points and hooks, switching a hook back on, the rule tester, safe mode, add-ons' UI entries, routes and screens |
@@ -133,7 +135,7 @@ The binary refuses to start if any registry recorded a problem while packages in
 | `modules/all` | Imports every module and lists their ids |
 | `brand/gen` | The brand files' generator: the mark's and wordmark's outlines, lockups, icons, rasters and the terminal mark |
 
-Dependencies point one way: `system` knows nothing of Racksail; `agent` builds on `system`; `reconcile` and `changeset` build on `agent` and `store`; `modules` sees all of them; `api` and `cmd/racksail` sit on top. Modules never import each other. When one module needs another's data, it reads that module's resources through the store.
+Dependencies point one way: `system` knows nothing of Racksail; `agent` builds on `system`; `reconcile` and `changeset` build on `agent` and `store`; `capabilities` builds on those; `modules` sees all of them; `api` and `cmd/racksail` sit on top. Modules never import each other. When one module needs another's data, it reads that module's resources through the store, and when it needs another to do something for it, such as keep DNS records for a site, it asks through a capability (see [Capabilities](#capabilities)).
 
 The other top-level directories of [conventions.md](conventions.md), `catalog/`, `iso/`, `packaging/`, `test/` and `sdk/`, each have a README saying what goes in them.
 
@@ -465,7 +467,8 @@ func init() {
 | `EventProvider` | `Events() []events.Type` | Event types beyond the generated kind events |
 | `MigrationProvider` | `Migrations() fs.FS` | Tables of its own in the panel database, migrated under the module's id when the panel starts |
 | `RecipeProvider` | `Recipes() fs.FS` | Recipes the module ships |
-| `BackupProvider` | `Backups() []Backup` | What data belongs to each kind and how to quiesce it |
+| `BackupProvider` | `Backups() []Backup` | What data belongs to each kind, what isn't worth keeping, how to quiesce it, and how to dump and restore data that isn't plain files; the panel offers them to the rest as `capabilities.Data` |
+| `CapabilityProvider` | `Capabilities(svc *Services) []capabilities.Provision` | What the module provides other modules, such as DNS records; see [Capabilities](#capabilities) |
 | `HealthProvider` | `HealthChecks() []HealthCheck` | Health checks for what the module runs, in the panel's health report while the module is on |
 | `OwnershipProvider` | `Ownership(svc *Services) auth.Ownership` | Which reseller each account belongs to, so reseller grants cover their customers. Only the module that keeps resellers implements it |
 | `AccountProvider` | `Accounts(svc *Services) addons.Accounts` | Where each account's add-ons run: the account's slug, which names its slice, and its plan's limits. Only the module that keeps accounts implements it; until one does, accounts' add-ons don't run |
@@ -483,6 +486,180 @@ A few rules that aren't obvious from the types:
 - `Start` runs when the module is turned on, and when the panel starts while the module is on or active; `Stop` runs when it's turned off and when the panel stops. A module that fails to start while being turned on stays off. After a module is turned on or off, the manager notifies `modules.<id>.on` or `modules.<id>.off` with a `modules.Transition`.
 
 Module states are `core.module` resources, whose `enabled` and `removed` say what is wanted and whose status says where the module is: `off`, `on`, `active` while resources use it, `stopping` while its services stop and `removing` while its software is uninstalled. Every transition is a change set through the pipeline. `Manager.TurnOnRequest` turns a module on with the modules it needs, dependencies first, `TurnOffRequest` turns one off, and `RemoveRequest` removes one, with the deletes of its resources in the same change set unless the data is kept; the kind's own actions change one module at a time. The reconciler of `core.module` checks hardware, dependencies and dependents as it plans, so the preview says why a change can't be made, and plans what the transition does: starting the module, with what it would download from where, install, run, open and take once something uses it (effects whose actions, such as `download_on_first_use`, `Later` tells apart), stopping its services, and uninstalling its software, from `UninstallPlan` and the module's `TransitionPlanner`. What it downloads and how large comes from `Manager.FirstUse`, which asks the agent about the packages the manifest names and which the request builders call before they submit, since plans don't do I/O; it keeps what it found in the module's status (`ModuleStatus.Software`), where plans read it, so a preview and the apply that follows it plan the same however long apart. Turning a module off or removing it leaves alone what other modules still use, those that are on or keep resources they were turned off with: `UninstallPlan` and the stopping effects skip their packages, repositories, runtime directories, units and ports and list them as kept (`ActionKeep`), and `TransitionRequest.Shared` tells a `TransitionPlanner` the same. `Manager.Export` lists a module's resources for keeping before it is removed with its data. Modules install their software the first time a resource needs it, with `modules.InstallSteps` in front of their reconcilers' own steps. `modulestest.Lifecycle` is the on, use, off and remove test every module passes: nothing it installed, wrote or started may be left afterwards but the data the test keeps.
+
+## Capabilities
+
+What one module offers the rest, such as the DNS module keeping records in the zones it serves for the web module's sites, is a capability: a Go interface in `internal/capabilities` with its request and answer types, defined once as a package variable with the name manifests list under `capabilities.provides` and `needs`. A module provides an implementation from `CapabilityProvider`, and the panel keeps them in `svc.Capabilities`, the registry `modules.NewCapabilities` builds and `modules.ProvideCapabilities` fills as the panel starts, after every other service:
+
+```go
+func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
+	return []capabilities.Provision{capabilities.DNS.Provide(&records{svc: svc})}
+}
+```
+
+A consumer asks the registry, and decides what to do while nothing can answer:
+
+```go
+dns, err := capabilities.DNS.Get(svc.Capabilities)
+if err != nil {
+	// Without the DNS module the site's screen lists the records to make where
+	// the domain's DNS is hosted, and the site goes ahead.
+	return nil
+}
+```
+
+- `Get` answers `capabilities.unavailable` while the module that provides the capability is off or stopping, with the module's name in `module` and its id in `moduleId`, so the screens can offer to turn it on, and `capabilities.not_provided` when no module provides it. `Available` says whether `Get` would succeed. A capability a manifest `needs` comes from the panel itself or from a module that is on whenever its consumer is, which `Registry.Err` checks, so `Get` never answers `capabilities.unavailable` for those.
+- Capabilities several modules provide, each for what it keeps, such as usage for plans, set `Info.Many`: `All` returns the providers that are on, by module id, and `Every` those that are off too, for work that covers what a module keeps while it is off, such as archiving an account. None of them is the one, so `Get` refuses those with `capabilities.ErrMany`.
+- A module may only provide what its manifest lists, and once it provides any capability it must provide every name its manifest lists that has a contract here, so manifests, which the module manager checks dependencies with, say what the code does; `ProvideCapabilities` refuses anything else and the panel doesn't start. Each module's manifest lists the contracts the table below says it provides, so a consumer can list one under `needs` before its provider's code exists, and the provider's code is held to them as soon as it provides anything. What the panel provides itself, `core.data`, is marked `Info.Core`: it comes from `capabilities.Core` and is always there, so manifests may list it under `needs` (`capabilities.PanelProvides`), and `Registry.Err` refuses a manifest that lists it under `provides`.
+
+Capabilities that make something exist never write to the store or the server. They answer with the changes that make it exist among the provider's own kinds, planned against the `store.Reader` they're given: the store, or, while a change set is planned, the state it leaves, which hooks and validators get from `store.ReaderFrom(ctx)`. The consumer adds those changes to its own change set, in the request its operation submits or from a modify hook with `capabilities.Contribute`, so one preview shows the site with its records, the pipeline authorizes the records as the person's own change, one transaction writes everything and undoing the site's change undoes the records. Hooks never carry actions or secret values, so `Contribute` refuses changes with either, and capabilities whose changes a hook may add, such as database provisioning, generate their secrets themselves. What a capability makes for a resource carries the label `racksail.com/owner` with that resource's ID (`Owner.Labels`): `capabilities.OwnedBy` finds it and `capabilities.ReleaseOwned` returns its deletes, which is all most `Release` methods need. The web module keeps a site's records with the site like this:
+
+```go
+{
+	Point: hooks.KindPoint("web.site", "create", changeset.StagePlan), Kind: hooks.Modify, Owner: "module:web",
+	Failure: hooks.Block,
+	OnModify: func(ctx context.Context, c *hooks.Context) error {
+		dns, err := capabilities.DNS.Get(svc.Capabilities)
+		if err != nil {
+			return nil
+		}
+		rd, _ := store.ReaderFrom(ctx)
+		for _, i := range c.Changes {
+			site := c.ChangeSet.Changes[i]
+			plan, err := dns.Ensure(ctx, rd, capabilities.DNSRecordsRequest{
+				Owner:   capabilities.Owner{ID: site.ID, Kind: site.Kind, Scope: site.Scope},
+				Records: addressRecords(site),
+			})
+			if err != nil {
+				return err
+			}
+			if err := capabilities.Contribute(c.ChangeSet, plan.Changes); err != nil {
+				return err
+			}
+		}
+		return nil
+	},
+}
+```
+
+The same hook at `web.site.update.plan` keeps the records with the site's domains, and one at `web.site.delete.plan` contributes what `Release` answers. `internal/capabilities/pipeline_test.go` runs a provider and a consumer like these through the change pipeline, undo included. A consumer's own tests hand it the fakes in `capabilitiestest` as the provider's module would. The modules a consumer's manifest requires or uses must be registered in the test, as the manager checks, so the fakes come from a stand-in of the provider's module, `modulestest.StandIn`, with its id and nothing of its own but them. The manager turns the stand-in on with the modules that require it, and `SetAvailable` turns it off and on through the manager, to see what happens then; a module that requires it can't run without it, so that is for modules that only use it, as mail uses dns:
+
+```go
+dns := capabilitiestest.NewDNS("example.com")
+e := modulestest.New(t, modulestest.Options{},
+	modulestest.StandIn("dns", capabilities.DNS.Provide(dns)),
+	&Module{Base: modules.NewBase(manifest)})
+e.TurnOn(t, "mail")
+e.SetAvailable(t, "dns", true)
+```
+
+`Options.Capabilities` takes fakes by module id too, of a module the test doesn't register, there until `SetAvailable` turns it off, or of one it registers that doesn't provide them itself, there while the manager has that module on. A fake never stands in for what a module of the test provides itself; `New` stops the test when one would.
+
+Each fake keeps in memory what its provider would, as if the plans it answered with had been applied, and says what it was asked, as `DNS.Requests` does; its `Err` makes every call fail.
+
+| Capability | Interface | Provided by | Used by |
+|---|---|---|---|
+| `dns.records` | `DNSRecords` | dns | web, mail, hosting, home, network, cluster |
+| `databases.provisioning` | `DatabaseProvisioning` | databases | web, containers, migration |
+| `storage.pools` | `StorageAllocation` | storage | shares, containers, vms, backups |
+| `network.addresses` | `AddressAllocation` | network | web, mail, hosting, dns, containers, vms, cluster |
+| `network.bridges` | `BridgeAllocation` | network | vms, containers |
+| `network.firewall` | `FirewallOpenings` | network | every module that serves a port |
+| `edge.routes` | `EdgePublishing` | web | containers, vms, home |
+| `edge.certificates` | `ServiceCertificates` | web | mail, dns |
+| `mail.sending` | `PlatformMail` | mail | the panel's notifications |
+| `core.data` | `DataContributions` | the panel, from every `BackupProvider` | backups, snapshots, the account archive, migration, the recipe engine |
+| `monitoring.targets` | `MonitoringTargets` | every module that runs something: web, databases, dns, mail, containers, vms, shares, home, storage, backups, ai, cluster, security | monitoring |
+| `hosting.usage` | `UsageReporter` | every module whose resources plans limit: web, databases, mail, ai | hosting |
+| `backups.snapshots` | `SnapshotRequests` | backups | containers, web, databases, performance |
+| `files.access` | `AccountFiles` | files | files, security, migration |
+| `accounts.archive` | `AccountArchive` | every module that keeps an account's things: hosting, dns, web, databases, mail, files, shares, containers, vms | backups, migration |
+
+### DNS records
+
+`capabilities.DNS`, `dns.records`. `Ensure` takes every record an owner needs, in whichever zones they belong, and answers with the changes that make the owner's records those: what it asked for before and no longer does goes, and the records of others and those people added stay. Records for names no zone here serves come back in `Manual`, for the consumer to show as what to make at the domain's DNS host, with `Check`'s answers from the world's name servers beside them; `Check` asks outside servers, so consumers call it when someone asks. Records that clash with what is there, such as a CNAME beside other records, come back in `Conflicts` and are left out. A zone hosted at an outside DNS service (`DNSZone.Provider`) gets its records there through `provide.dns`, which consumers don't see. Names are fully qualified without the final dot and values are as a zone file writes them (`DNSRecord.Validate`).
+
+### Database provisioning
+
+`capabilities.Databases`, `databases.provisioning`. `Provision` makes a database with a user who may use it, for an owner, on the shared server of the engine asked for or the account's own (`Dedicated`), and installs the engine the first time; a `Family` alone takes its default engine, which `Engines` marks. The IDs are chosen up front, so the owner's spec names the database in the same change set, and asking again for the owner and name changes what is there. The databases module generates and keeps the user's password, so the changes carry no secret, and `Connection` says where the server listens for the owner (a socket on the same server, an address from another) and as whom, with `Password` a reference the owner's reconciler resolves with `req.Secrets` where it writes the app's configuration, never copying the value into a spec.
+
+### Storage pools
+
+`capabilities.Storage`, `storage.pools`. `Allocate` makes a volume for an owner in a pool, a Btrfs subvolume or a ZFS dataset with its quota, its compression and, for VM disks and databases, copy-on-write off; its `Path` is known up front for the owner's units and bind mounts, and asking again with the owner's same name changes the volume, as its quota. `Release` with `keepData` leaves the data on its pool, out of the owner's reach, where the storage module lists it as kept. Without the storage module, consumers keep their data on the system disk under `/srv/racksail`; shares, which can't, needs the capability.
+
+`Adopt` takes in the disks of another server's pool once they are moved into this one, such as an Unraid server's array or one of its pools, as a migration's inventory describes it (a `pool` item, `PoolItem`). The storage module mounts the disks, never the migration: it finds them by their serials, mounts their file systems read-only with every file where it is, and answers with where (`AdoptPlan.Mounts`), by the names on the source that mounted and adopt transfers' paths start with (`PoolItem.Places`): the pool's name for all of it, which for an array is the mergerfs union of its data disks, as Unraid's `/mnt/user` is, and each of an array's data disks by its slot, such as `disk1`. With `Keep` the disks become a pool of this server's under `/mnt/racksail`: a parity pool, its data disks keeping their file systems, for an array or one XFS disk, and a Btrfs or ZFS pool for one of those. It stays read-only (`StoragePool.ReadOnly`) until a person makes it writable with a typed confirmation, which rebuilds its parity; it is the server's from then on, and `Release` leaves it. Without `Keep` the disks are the owner's to copy from, until `Release` unmounts them. Data an import takes in place gets its volume with `VolumeRequest.Existing`, the directory it is in, rather than a new one.
+
+### IP addresses, bridges and firewall openings
+
+The network module, always on, provides three. `capabilities.Addresses` (`network.addresses`): `For` returns where an owner is reached, its own dedicated addresses, its account's or reseller's, or the shared ones, IPv4 first, and `NetworkAddress.Reached` is the public address NAT maps a private one to, which DNS records name; `Assign` dedicates a free address to an account, a reseller or a site, or an account's own outgoing mail address, and the records that name it follow. `capabilities.Bridges` (`network.bridges`): `Ensure` returns the bridge of a mode an owner attaches to, on the local network, behind NAT or isolated, which owners share and which stays while anything uses it. `capabilities.Firewall` (`network.firewall`): `Open` makes an owner's openings the ones asked for, ports from everyone or some networks, to some of the server's addresses, or forwarded to an address behind the server, and `Close` closes them. The ports a manifest lists are opened while its module is active without asking; an opening that belongs to a module rather than one of its resources has the module's `core.module` resource as its owner (`svc.Modules.Resource(id)`).
+
+### Publishing through the edge
+
+`capabilities.Edge`, `edge.routes`, which the web module provides since it runs the edge's routing. `Publish` serves an owner's web interfaces at host names through the edge, a temporary name under the server's own when none is given, with their certificates and, where this server serves the zone, their DNS records, and answers with the addresses people reach them at. `EdgePanel` access puts the panel's sign-in in front: the edge asks the panel about every request (forward authentication) and lets through only people who may use the owner, by `Permission`, the owner kind's read permission when empty. Once it lets someone through, it passes who they are upstream in `Remote-User` (their username), `Remote-Email`, `Remote-Name` and `Remote-Groups` (their roles on the owner, such as `owner`, separated by commas), `capabilities.EdgeHeaders`, after removing any of these a client sent, so apps that trust those headers, as home's single sign-on for apps configures them to, sign the person in as the panel did.
+
+Forward authentication is the core's, not the web module's, since home's single sign-on uses it as well, and none of it exists yet. It takes three parts: in `internal/edge`, a route's check, which `compile.go` turns into Caddy's `forward_auth` to the panel's socket, with the headers above stripped from what clients send; in the panel's API, the check itself, which answers whether the person signed in has the publication's permission on its owner, with the headers to pass on; and in the identity service, sign-in across hosts, since the panel's session cookie stays on the panel's host: the check sends the browser to the panel to sign in, which sends it back to the publication's host with a one-time code that the edge trades for a cookie of that host. Until they exist, `Supports(EdgePanel)` is false and `Publish` refuses panel access with `capabilities.panel_access_unavailable` (`ErrPanelAccessUnavailable`) rather than publish an interface without its check. The `capabilitiestest.Edge` fake refuses it the same way unless its `PanelAccess` is set, so consumers' tests see both.
+
+### Certificates for services
+
+`capabilities.Certificates`, `edge.certificates`, also the web module's. `Request` has the edge obtain and renew a certificate for the names a service that isn't a website answers on, such as mail's IMAP and SMTP or DNS over TLS, install it as `/etc/racksail/certs/<name>/fullchain.pem` and `privkey.pem` for the service's group, and reload the service's units whenever it changes. The paths are known before the first certificate arrives, so the service's configuration names them from the start; `Certificates` says when each expires and why one couldn't be obtained.
+
+### Sending the platform's mail
+
+`capabilities.Mail`, `mail.sending`. `Submission` says where on this server the panel submits the mail it sends itself, as whom and from which address. While no relay is set up in the notification settings, notifications, security alerts and customer emails go out through it: `cmd/racksail` connects it to the notification service as `notify.Options.LocalRelay`. With the mail module off, email waits for a relay as before.
+
+### Data of every kind
+
+`capabilities.Data`, `core.data`, which the panel provides from every module's `BackupProvider`, on or off, since a module turned off keeps its data. For a kind, `Backup` says which paths hold a resource's data, what under them isn't worth keeping (`Exclude`), the steps that pause and resume writes around a snapshot, and for data that isn't plain files, such as databases, the steps that dump it and those that load a dump back (`Restore`, which every `Dump` comes with). `Registry.Err` refuses contributions about another module's kinds, two for one kind, and a dump without its restore. Backups, snapshot requests, the account archive, migration and the recipe engine, for what uninstalling keeps, all read it.
+
+### Monitoring targets
+
+`capabilities.Monitoring`, `monitoring.targets`, which every module that runs something provides. `Targets` lists what runs: each resource's units and slice, whose CPU, memory, I/O and pressure the monitoring module records, the checks that say whether it works, and what it depends on, for the services view; `Collect` returns the module's own metrics, named `racksail_<module>_...` with labels (`MetricSample.Validate`). The module-wide checks of the panel's health report stay with `HealthProvider`.
+
+### Usage for plans
+
+`capabilities.Usage`, `hosting.usage`, which every module whose resources plans limit provides. `Meters` declares what it measures, such as `web.sites` or `mail.storage`, and `Usage` measures an account; a count meter names the kind it counts, so the hosting module refuses creating one over the plan's limit with a validate hook at that kind's create. Plans' limits are by meter name, and so are those of the archive's plan items.
+
+### Snapshot requests
+
+`capabilities.Snapshots`, `backups.snapshots`. `Before` returns the agent steps that snapshot a resource's data, as `core.data` names it, quiescing it meanwhile; the consumer runs them first in its own action's plan, as an app's update does before it pulls the new image, and the backups module lists the snapshot as a restore point for `Keep` once they ran. A snapshot is named by the resource, its generation and the request's `Reason`, so a preview and its apply, which both plan, answer the same steps for one snapshot, and steps run again take no second one; a reason therefore names what is about to happen, such as the version an update goes to. `Restore` returns the changes of a restore from one of them.
+
+### Account files
+
+`capabilities.Files`, `files.access`. It reads and writes an account's files as the account's own user, by paths relative to its directory, which `CleanRelativePath` cleans the way every implementation does, and never follows a symbolic link out of it. File contents are data rather than settings, so this doesn't go through change sets; what changes them records it in the audit log. The files module's file manager uses it as security scanning and migration do.
+
+### The portable account archive
+
+`capabilities.Archive`, `accounts.archive`, which every module that keeps an account's things provides. An archive is a directory, or a tar of one, with `manifest.json` at its top (`ArchiveManifest`), the files of its contents under `data/`, and its secrets file beside the manifest. `spec/schemas/archive.schema.json` describes the manifest, and `ArchiveManifest.Validate` checks a manifest against it and against itself, so backups, customer downloads and migrations write and read one format:
+
+- `resources` are every resource of the account, with their settings, the fields that hold secrets emptied, which an importer that knows a kind recreates as they were.
+- `items` (`ArchiveItem`) describe the account's sites, databases and their users, mail domains, mailboxes, aliases and automatic replies, DNS zones, certificates, scheduled jobs, SFTP and share users, shares, apps, VMs and plans in terms every module and every migration source shares. Each has a key that items, contents and secrets refer to it by, the resource it was exported from, and what its data is (`ItemData`: a name, a type and a format), never where. One more type, `pool`, the disks a source keeps its data on, is only ever in a migration's inventory.
+- `contents` (`ArchiveContent`) are the files that hold the data, each an item's data by the item's key and the data's name, at a clean path under `data/` that the schema's pattern allows, with its SHA-256 and size, which `Verify` checks before anything is imported from it. `tar` and `maildir` contents are tars, compressed as their names say.
+- Secret values, such as password hashes written as `{SCHEME}hash` and private keys, are never in the manifest. They're in `secrets.json` (`ArchiveSecretsFile`), by item and name, and the manifest's `secrets` says how that file is protected: encrypted with age to its recipients as `secrets.json.age`, which backups do with their repository's keys and downloads with a key the person gives, or `none` for an archive that stays on the server, or that a person asks to download that way. An archive without `secrets` carries no secret values, and importing it makes new ones, such as passwords people then set.
+
+`Export` turns a resource into its items, the contents that hold their data with the agent steps that write them under the archive's directory, and the secrets the items need (`ArchiveExport`). The archive lists the resource itself, runs the steps between the quiesce and resume steps of `core.data`, and fills in each content's checksum and size. `Import` turns the items of the types a module takes into changes in one scope (`ArchiveImport.Scope`), and steps that put their data in place once the changes have applied. Items go where things of their type are kept (`ItemType.At`): an account's things to the account; a plan to whoever sells it, the server or a reseller; and a home server's share users, shares, apps and VMs, which are an account's in an account's archive, to the server. An account's archive holds the account's things and the plan it is on, which `account.plan` names, so whoever imports one makes two imports, the plan to the account's reseller, or the server, first, then the account's things to the account. `ArchiveImport.Validate` checks the scope and every item's type against it, and importers check it first, as the fake does. Whoever builds an `ArchiveImport` says where the data is on the server as absolute paths it checked: `ArchiveManifest.ImportData` for an unpacked archive, which checks every content's path again before joining it, and the migration for what it copied over or takes in place (`ImportData.Unpacked` and `InPlace`). Importers run in `ItemOrder`, each seeing the IDs earlier ones chose (`ArchiveImport.IDs`), so a site refers to its new database and an account to its plan.
+
+The schema had resources and contents from the start; items, the owner's email, and the item and name of a content came with this capability, and a source's `product` is any importer's name, an add-on's too.
+
+### Migration sources
+
+Sources are a provide point rather than a capability of one module: `provide.importer`, whose interface, `hooks.Importer`, is in `internal/hooks/provide_importer.go`. The migration module registers the sources it comes with as providers, and add-ons can add more. `Scan` reads what a source holds into an `ImportInventory`: its accounts, each with its items, and what it holds besides, all as archive items, so the modules that import archives import migrations as well. Accounts' items are of types kept in an account, and the source's own are its plans, which the migration imports for the server or a reseller people choose, and a home server's pools, share users, shares, apps and VMs, which it imports for the server; an account's `plan` names one of the source's plans. Pools, which only inventories have, go to the storage module's `Adopt` rather than to an importer. Keys are unique in an inventory, since transfers refer to items by key alone, and so are the names of the places in its pools. `Transfers` says how the chosen items' data comes over, for the migration to copy into its staging directory and copy again before cutover:
+
+| Method | For |
+|---|---|
+| `rsync`, `dump` | Files, or what a command such as `mysqldump` writes, over SSH pinned to the source's host key: CWP, Plesk, any SSH server |
+| `imap` | A mailbox, from the source's IMAP server |
+| `download` | A file over HTTPS, its certificate pinned when no authority signed it, such as the backup of an account a cPanel server makes through its WHM API token |
+| `archive` | A file or directory out of an archive someone uploaded, such as a cpmove file or a DirectAdmin or HestiaCP backup, or out of one a download fetched |
+| `mounted` | A copy from the source's disks moved into this server, such as an Unraid server's, which the storage module mounts read-only (`Adopt` without `Keep`) |
+| `adopt` | Data that stays where it is on those disks when they become a pool of this server's (`Adopt` with `Keep`), as an imported Unraid array's do; the import takes it in place |
+
+A mounted or adopt transfer's path starts with a place in the source's pools, such as `array/media` or `disk1/appdata/jellyfin`, and `ImportTransfer.Under` joins the rest below where `AdoptPlan.Mounts` says that place is mounted.
+
+Transfers sign in with the migration's own secrets alone. They name a secret setting of the importer (`hooks.SecretSetting`), such as `ssh.password`, never a value or a reference: add-ons get their settings with the values filled in, and the migration resolves the name against the settings it saved, whose secret fields the change pipeline only lets hold references to the migration's own secrets (`ImportScope.Ref`), refusing anything else, so no source can have another resource's secret sent to a host it chose. The migration uses every importer through `hooks.ScopedImporter`, and an add-on's through `hooks.RemoteImporter`, the same checks over the add-on's socket: the inventory is valid, transfers fill only data the items asked about have, once each, their paths stay where their method keeps them, every secret they name resolves to one of the migration's, and no host is written as this server: a loopback, unspecified, link-local or multicast address, `localhost`, or a name ending in a number, which ssh, rsync and curl read as an address in shorthand, such as `127.1` or `2130706433`. A name can still resolve to this server, so the migration resolves every host when it connects, checks each address with `hooks.SourceAddress` against those rules and this server's own addresses, and connects to the address it checked.
+
+### Outside DNS services
+
+`provide.dns`, whose interface, `hooks.DNSProvider`, is in `internal/hooks/provide_dns.go`: the zones of a DNS service outside Racksail and their record sets. The DNS module keeps the records of a zone hosted there through it, and the home module's dynamic DNS keeps a name's addresses current there; add-ons provide them through `hooks.RemoteDNSProvider`, which checks what goes out and what comes back: zones are zones' names (`hooks.ValidDNSZone`), once each, and every record sent or answered is valid and in the zone it is about (`hooks.InDNSZone`), with no owner, since only Racksail knows which records it keeps for what.
 
 ## Recipes
 
@@ -601,7 +778,7 @@ The code that needs the capability lists providers with `svc.Hooks.Registry.Prov
 ch, err := hooks.Open[notify.Channel](ctx, svc.Hooks.Registry, hooks.ProvideNotifier, "gotify", settings)
 ```
 
-The consumer of a capability also defines its interface: in `internal/hooks/provide_<capability>.go` for the provide points modules share, so the DNS module and the home module's dynamic DNS see the same `provide.dns` interface; in `internal/auth` for `auth.provider` and `auth.mfa`; and `notify.Channel` for `provide.notifier`. Channel types built into the core register with `notify.RegisterType` from `init` functions, and are offered next to the `provide.notifier` providers: email through the mail relay, webhooks, Matrix, ntfy, Telegram, Discord and Slack. Provider settings are a kind's spec like any other, so secret fields in them hold references.
+The consumer of a capability also defines its interface: in `internal/hooks/provide_<capability>.go` for the provide points modules share, so the DNS module and the home module's dynamic DNS see the same `provide.dns` interface (`provide_dns.go`) and migration sources the same `provide.importer` (`provide_importer.go`); in `internal/auth` for `auth.provider` and `auth.mfa`; and `notify.Channel` for `provide.notifier`. An add-on's provider opens to an `auth.Caller` rather than the interface, and each of these files has the adapter that speaks the methods add-ons answer at `POST /provide/<capability>/<method>` (`hooks.RemoteDNSProvider`, `hooks.RemoteImporter`), checking what they answer. What modules provide each other, rather than what people choose a provider of, are capabilities of `internal/capabilities` (see [Capabilities](#capabilities)). Channel types built into the core register with `notify.RegisterType` from `init` functions, and are offered next to the `provide.notifier` providers: email through the mail relay, webhooks, Matrix, ntfy, Telegram, Discord and Slack. Provider settings are a kind's spec like any other, so secret fields in them hold references.
 
 ### Extensions
 
@@ -768,7 +945,7 @@ The UI lives in `ui/`: React 19, TypeScript, Vite, TanStack Router and Query, Ta
   - `api/operations.ts` has the calls the shell and several screens share, those of the jobs, the event timeline and the session, on the same `openapi-fetch` client, so the generated types check them; the paths of their live streams are checked against the document's too. Every operation the UI calls is in `spec/openapi.json`; the UI declares none of its own.
   - `live.tsx` keeps TanStack Query data current over Server-Sent Events, one connection per stream. A reconnect can't resume where the stream left off, so after one, and on a `resync` event, live queries load again. Data the panel answers 404 for isn't streamed.
   - `i18n.tsx` loads the shell's and each module's messages per locale; `pseudo.ts` makes the en-XA and ar-XB pseudo-locales, and `src/test/pseudo.ts` finds text that skipped the catalogs.
-- `src/modules/registry.ts` lists every module with a lazy import of its entry file, `src/modules/<id>/index.ts`. An entry is a `ModuleUI` (see `src/modules/types.ts`): the module's name, description and icon, and optionally navigation entries, routes, home cards, settings pages and command-bar actions. Screens, cards and pages are loaded the first time they're shown.
+- `src/modules/registry.ts` lists every module with a lazy import of its entry file, `src/modules/<id>/index.ts`. An entry is a `ModuleUI` (see `src/modules/types.ts`): the module's name, description and icon, and optionally navigation entries, routes, home cards, settings pages and command-bar actions, and what it adds to other screens: tabs on kinds' detail screens, actions on inbox items, sections of settings pages, commands for the resource on screen and hints for the assistant (see [What modules add to other screens](#what-modules-add-to-other-screens)). Screens, cards and pages are loaded the first time they're shown.
 
 ```ts
 import { Globe, Plus } from "lucide-react";
@@ -812,6 +989,55 @@ Before the shell, the app reads `GET /api/v1/session`: who is signed in, with th
 `npm run build` holds the first screen to its bundle budget (`scripts/bundle-budget.mjs`): what the browser loads before it can show the panel, which is the entry chunk with everything it imports and its styles, each module's entry file, the English messages and the theme engine, and what the home screen then loads, the attention inbox with its words, the words of the core's kinds and the quick actions, has to stay under 250 KB compressed. The browser suite checks the same of a running panel (`test/e2e/specs/budget.spec.ts`). The build puts what the shell loads before it renders in as few files as it can, since small files compress poorly on their own: the entry chunk holds everything the entry imports, every module's entry file is in one file with what only they use, and their English messages are in another (`vite.config.ts`). Screens, the command bar, the jobs drawer, toasts, pseudo-locales and what add-ons add load when they're first needed.
 
 Components take colors, spacing, radii and type only from tokens. Tailwind's default palette and type scale are removed, and `scripts/check-tokens.mjs`, part of `npm run lint`, reports hard-coded colors and text sizes off the scale. Tests use Vitest and Testing Library; `src/app/app.test.tsx` shows how to render the shell or a module's contributions against a fake API, and runs the shell's screens under the pseudo-locale to catch text that skipped the catalogs.
+
+### What modules add to other screens
+
+A module adds to screens that aren't its own, another module's or the panel's, without touching their files, as the files module could add to the web module's sites:
+
+```ts
+export default defineModule({
+  id: "files",
+  name: m("files.name"),
+  description: m("files.description"),
+  icon: FolderOpen,
+  tabs: [
+    { id: "files", kinds: ["web.site"], title: m("files.tabs.files"), tab: () => import("./tabs/site-files") },
+  ],
+  resourceCommands: [
+    {
+      id: "browse",
+      kinds: ["web.site", "containers.app"],
+      label: m("files.commands.browse"),
+      icon: FolderOpen,
+      permission: "files.access",
+      run: ({ navigate, resource }) => navigate(`/files/browse?owner=${resource.id}`),
+    },
+  ],
+  settingsSections: [
+    { id: "uploads", page: "web/php", title: m("files.settings.uploads"), section: () => import("./settings/uploads") },
+  ],
+  inbox: [
+    {
+      source: "security",
+      codes: ["web_shell_found"],
+      actions: (item) => [
+        { id: "show", label: m("files.inbox.show"), run: ({ navigate }) => navigate(`/files/browse?item=${item.id}`) },
+      ],
+    },
+  ],
+  assistantHints: [
+    { id: "site-files", kind: "web.site", description: m("files.hints.siteFiles"), examples: [m("files.hints.changed")] },
+  ],
+});
+```
+
+- `tabs` go on the detail screens of the kinds named, or of every kind with `"*"`, after the screen's own tabs and before add-ons'; each gets the resource and its kind (`ResourceContext`). The generic detail screen shows them, and a module's own detail screen shows those other modules add to its kinds with `useDetailTabs` and `DetailTabContent` (`src/app/contributions.tsx`).
+- `resourceCommands` join the command bar's group for the resource on screen, with the resource's title as `{name}` in their label. Generic screens say what they show themselves; a module's own screens call `useShowOnScreen({ kind, resource })`, which the assistant's hints follow too.
+- `settingsSections` go at the end of a settings page: a module's, as `"<module id>/<page id>"`, which the router adds them after, or one of the panel's own (`panelSettingsPages`: general, appearance, notifications, modules, rules and updates), which render `<SettingsSections page="..." />` themselves.
+- `inbox` adds actions to the attention inbox's items, by their source, the module's own when left out, `"core"` for the panel's or `"*"` for every source, and by their codes, `"*"` for every code. They come after the actions the panel's API gives the item.
+- `assistantHints` say what a kind or one of its actions is for, in the person's language, with requests they might make; the assistant's panel gets those of what is on screen as `AssistantPanelProps.hints`: hints about the kind shown, whichever module gives them, and hints without a kind from the module whose screens these are. The server's own `HintProvider` describes the tools to the model; these are what the panel offers people to ask.
+
+Everything a module adds loads the first time it shows, inside a boundary of its own (`Contribution`), so one that fails says so in its place, with Try again, which loads it afresh even when its file didn't arrive, rather than take the screen down with it. Only modules that are on add anything, and an entry with a `permission` shows only to people who have it. `src/app/contributions.test.tsx` renders each of them in the shell.
 
 ### The panel's own screens
 

@@ -38,10 +38,11 @@ Each module lives in `modules/<id>/` (Go) and `ui/src/modules/<id>/` (UI), with 
 - reconcilers: plan and apply, using agent operations only
 - API: anything beyond the generated kind operations, registered with the API server
 - events it emits
+- capabilities: what it provides other modules, such as DNS records or database provisioning, through the contracts in `internal/capabilities`, and what it asks of them through the same; modules never import each other
 - backup contributions: what data belongs to each kind and how to quiesce it
 - metrics and health checks for anything that runs
 - assistant hints: short descriptions and examples that make its tools easy to use
-- UI: registry entry (navigation, routes, home cards, settings pages, command-bar actions), screens, ICU messages
+- UI: registry entry (navigation, routes, home cards, settings pages, command-bar actions, and what it adds to other screens: tabs on other kinds' detail screens, actions on inbox items, sections of settings pages, commands for the resource on screen and assistant hints), screens, ICU messages
 - docs page
 - tests: unit, golden renders, simulated end-to-end flows
 

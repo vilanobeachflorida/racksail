@@ -41,10 +41,18 @@ import { useTheme } from "@/design/theme/provider";
 import { addonIcon } from "./addon-icons";
 import { addonEntryKey, addonScreenPath, useAddonEntries } from "./addons";
 import { useChangeTracker } from "./changes/tracker";
+import { useOnScreen } from "./contributions";
 import { useGeneralPreferences } from "./general";
 import { IdentityCommands, peopleKinds } from "./identity/commands";
 import { messages } from "./messages";
-import { moduleCommands, navEntries, useActiveModules, useModules, usePermission } from "./modules";
+import {
+  moduleCommands,
+  navEntries,
+  resourceCommands,
+  useActiveModules,
+  useModules,
+  usePermission,
+} from "./modules";
 import { commandMessages as cm } from "./screens/messages";
 import { loadRecent } from "./screens/recent";
 import {
@@ -68,7 +76,10 @@ import { ariaKeyShortcuts, ShortcutKeys } from "./shortcuts";
 /** Who may see the event timeline, as internal/api checks it. */
 const eventReadPermission = "core.event.read";
 
-/** The resource the screen behind the bar shows, when it shows one through the generic screens. */
+/**
+ * The resource the screen behind the bar shows: one of the generic
+ * screens', by the address, or the one a module's own screen says it shows.
+ */
 function useShownResource() {
   const matches = useMatches();
   const params = (matches.at(-1)?.params ?? {}) as {
@@ -77,11 +88,16 @@ function useShownResource() {
     id?: string;
   };
   const kinds = useKinds().data ?? [];
+  const onScreen = useOnScreen();
   const kind =
     params.module && params.plural ? kindAt(kinds, params.module, params.plural) : undefined;
   const resource = useResource(params.id ? kind : undefined, params.id);
-  return kind && resource.data && !resource.data.deletedAt
-    ? { kind, resource: resource.data }
+  if (kind && resource.data && !resource.data.deletedAt) {
+    return { kind, resource: resource.data };
+  }
+  const screenKind = onScreen?.resource ? kinds.find((k) => k.name === onScreen.kind) : undefined;
+  return screenKind && onScreen?.resource && !onScreen.resource.deletedAt
+    ? { kind: screenKind, resource: onScreen.resource }
     : null;
 }
 
@@ -294,6 +310,26 @@ export default function CommandBar() {
                           {intl.formatMessage(cm.delete, { name: shownName })}
                         </CommandItem>
                       ) : null}
+                      {resourceCommands(modules, shown.kind.name, allowed).map((c) => {
+                        const label = intl.formatMessage(c.label, { name: shownName });
+                        return (
+                          <CommandItem
+                            key={c.key}
+                            value={`${label} ${(c.keywords ?? []).join(" ")}`}
+                            onSelect={() => {
+                              close();
+                              void c.run({
+                                navigate: (to) => void navigate({ to }),
+                                kind: shown.kind.name,
+                                resource: shown.resource,
+                              });
+                            }}
+                          >
+                            {c.icon ? <c.icon aria-hidden="true" /> : <Play aria-hidden="true" />}
+                            {label}
+                          </CommandItem>
+                        );
+                      })}
                     </CommandGroup>
                   ) : null}
                   {recent.length > 0 ? (

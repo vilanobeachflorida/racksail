@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import type { ComponentType } from "react";
 import type { MessageDescriptor } from "react-intl";
+import type { Schemas } from "@/lib/api/client";
 import type { ModuleId } from "./registry";
 
 /** A component loaded the first time it's shown. */
@@ -75,6 +76,146 @@ export interface CommandAction {
   readonly run: (context: CommandContext) => void | Promise<void>;
 }
 
+/** A resource as the API answers with it. */
+export type ResourceView = Schemas["Resource"];
+
+/** The resource a tab or a command is about, and its kind. */
+export interface ResourceContext {
+  /** The resource's kind, such as "web.site". */
+  readonly kind: string;
+  readonly resource: ResourceView;
+}
+
+/**
+ * A tab a module adds to the detail screen of a kind's resources: its own
+ * kinds' or another module's, such as a Files tab on every site. The
+ * generic screens show it after their own tabs, and a module's own detail
+ * screen does the same with useDetailTabs and DetailTabContent.
+ */
+export interface DetailTab {
+  /** Unique within the module. */
+  readonly id: string;
+  /** The kinds whose resources get the tab, such as "web.site", or "*" for every kind. */
+  readonly kinds: readonly string[];
+  readonly title: MessageDescriptor;
+  readonly tab: LazyComponent<ResourceContext>;
+  /** Tabs are sorted by order, then by title. */
+  readonly order?: number;
+  readonly permission?: string;
+}
+
+/** An item of the attention inbox, as the API answers with it. */
+export type InboxItemView = Schemas["InboxItem"];
+
+/** What an inbox action can do when it runs. */
+export interface InboxActionContext extends CommandContext {
+  readonly item: InboxItemView;
+}
+
+/** An action an inbox item offers after the panel's own. */
+export interface InboxItemAction {
+  /** Unique among the actions an item gets from the module. */
+  readonly id: string;
+  readonly label: MessageDescriptor;
+  /** Values for the label's message, such as a disk's name. */
+  readonly values?: Readonly<Record<string, string | number>>;
+  readonly icon?: LucideIcon;
+  readonly permission?: string;
+  readonly run: (context: InboxActionContext) => void | Promise<void>;
+}
+
+/**
+ * What a module adds to items of the attention inbox, which the panel and
+ * modules' InboxProvider find: actions that act on an item where it is,
+ * such as running a failed backup again or opening the disk that is
+ * failing. A module adds to its own items, or to those of another source.
+ */
+export interface InboxItemProvider {
+  /** The source of the items: a module's id, "core" for the panel's own, or "*" for every source. The module's own items when left out. */
+  readonly source?: ModuleId | "core" | "*";
+  /** The items' codes, as their source sets them, such as "run_failed", or "*" for every code. */
+  readonly codes: readonly string[];
+  /** The actions an item offers; none leaves it as it is. */
+  readonly actions: (item: InboxItemView) => readonly InboxItemAction[];
+}
+
+/** The panel's own settings pages, which modules can add sections to. */
+export const panelSettingsPages = [
+  "general",
+  "appearance",
+  "notifications",
+  "modules",
+  "rules",
+  "updates",
+] as const;
+
+/** A settings page: one of the panel's own, or a module's as "<module id>/<page id>". */
+export type SettingsPageId = (typeof panelSettingsPages)[number] | `${ModuleId}/${string}`;
+
+/**
+ * A section a module adds to a settings page, its own, another module's or
+ * one of the panel's, such as the mail module's part of the notification
+ * settings. Sections come after the page's own content.
+ */
+export interface SettingsSection {
+  /** Unique within the module. */
+  readonly id: string;
+  readonly page: SettingsPageId;
+  readonly title: MessageDescriptor;
+  readonly description?: MessageDescriptor;
+  readonly section: LazyComponent;
+  /** Sections are sorted by order, then by title. */
+  readonly order?: number;
+  readonly permission?: string;
+}
+
+/** What a resource command can do when it runs. */
+export interface ResourceCommandContext extends CommandContext, ResourceContext {}
+
+/**
+ * An action the command bar offers for the resource on screen, of the
+ * module's own kinds or another module's, such as opening a site's files.
+ */
+export interface ResourceCommand {
+  /** Unique within the module. */
+  readonly id: string;
+  /** The kinds whose resources get the command, such as "web.site", or "*" for every kind. */
+  readonly kinds: readonly string[];
+  /** The command's words; {name} is the resource's title. */
+  readonly label: MessageDescriptor;
+  readonly icon?: LucideIcon;
+  /** More words the command bar matches, in English; translations add their own. */
+  readonly keywords?: readonly string[];
+  readonly permission?: string;
+  readonly run: (context: ResourceCommandContext) => void | Promise<void>;
+}
+
+/**
+ * A hint that helps people and the assistant use a module's tools: what a
+ * kind or one of its actions is for, with requests people might make, in
+ * their language. The server's own hints, modules.HintProvider, describe
+ * the tools to the model; these are what the assistant offers to ask.
+ */
+export interface AssistantHint {
+  /** Unique within the module. */
+  readonly id: string;
+  /** The kind it is about, such as "web.site"; a hint without one is about the module. */
+  readonly kind?: string;
+  /** One of the kind's actions, such as "deploy". */
+  readonly action?: string;
+  readonly description: MessageDescriptor;
+  /** Requests people might make, such as "Why is this site slow?". */
+  readonly examples?: readonly MessageDescriptor[];
+  readonly permission?: string;
+}
+
+/** A hint as the assistant gets it, with the module it comes from. */
+export interface AssistantHintView extends AssistantHint {
+  readonly module: ModuleId;
+  /** Unique across modules. */
+  readonly key: string;
+}
+
 /** What the assistant panel gets from the shell. */
 export interface AssistantPanelProps {
   /** A question asked in the command bar, to answer first. */
@@ -83,6 +224,8 @@ export interface AssistantPanelProps {
   readonly questionId?: number;
   /** Closes the dock or the sheet the panel is in. */
   readonly onClose: () => void;
+  /** The hints of what is on screen, which the panel offers to ask about. */
+  readonly hints?: readonly AssistantHintView[];
 }
 
 /** A slash command the assistant offers in the command bar, such as /explain. */
@@ -118,6 +261,16 @@ export interface ModuleUI {
   readonly homeCards?: readonly HomeCard[];
   readonly settings?: readonly SettingsPage[];
   readonly commands?: readonly CommandAction[];
+  /** Tabs on the detail screens of its own kinds' resources or other modules'. */
+  readonly tabs?: readonly DetailTab[];
+  /** What it adds to items of the attention inbox. */
+  readonly inbox?: readonly InboxItemProvider[];
+  /** Sections on settings pages: its own, other modules' or the panel's. */
+  readonly settingsSections?: readonly SettingsSection[];
+  /** Command-bar actions for the resource on screen. */
+  readonly resourceCommands?: readonly ResourceCommand[];
+  /** Hints about its kinds and actions, which the assistant offers to ask about. */
+  readonly assistantHints?: readonly AssistantHint[];
   /** Only the assistant module has this. */
   readonly assistant?: AssistantContribution;
 }

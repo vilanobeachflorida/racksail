@@ -8,6 +8,7 @@ import { RadioGroup, RadioGroupItem } from "@/design/components/ui/choice";
 import { Label } from "@/design/components/ui/field";
 import { type Preferences, preferenceOptions } from "@/design/theme/prefs";
 import { useTheme } from "@/design/theme/provider";
+import { SettingsSections } from "../contributions";
 import { useSession } from "../identity/session";
 import { messages } from "../messages";
 import { PanelThemes } from "./panel-themes";
@@ -160,6 +161,7 @@ export default function AppearanceSettings() {
           </Link>
         </Button>
       </Card>
+      <SettingsSections page="appearance" />
     </div>
   );
 }

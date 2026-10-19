@@ -107,7 +107,7 @@ upstream:
       packages: [apache2]
     install: When the first site needs .htaccess support; it runs per account behind the edge.
 capabilities:
-  provides: [web.sites, web.runtimes, edge.routes]
+  provides: [web.sites, web.runtimes, edge.routes, edge.certificates, monitoring.targets, hosting.usage, accounts.archive]
   needs: [network.firewall]
 hooks:
   - point: system.caddy.config

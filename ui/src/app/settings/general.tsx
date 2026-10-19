@@ -22,6 +22,7 @@ import {
 import { toast } from "@/design/components/ui/toaster";
 import { availableLocales, profileLocale, useLocaleChoice } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { SettingsSections } from "../contributions";
 import { type GeneralPreferences, useGeneralPreferences } from "../general";
 import { useSession } from "../identity/session";
 import { messages } from "../messages";
@@ -310,6 +311,7 @@ export default function GeneralSettings() {
           </div>
         )}
       </Setting>
+      <SettingsSections page="general" />
     </div>
   );
 }

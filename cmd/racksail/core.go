@@ -17,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
@@ -159,6 +160,9 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	}
 	manager := modules.NewManager(reg, modules.ManagerOptions{Facts: facts, Services: svc, Enqueue: runner.Enqueue, Log: log})
 	svc.Modules = manager
+	// What modules provide each other is available while the module that
+	// provides it is on; they provide it once every service is built.
+	svc.Capabilities = modules.NewCapabilities(manager)
 	if err := recs.Register(manager.Reconciler()); err != nil {
 		return nil, err
 	}
@@ -205,6 +209,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	notifier, err := notify.NewSQL(ctx, db, notify.Options{
 		Store: st, Log: timeline, Secrets: vault, Registry: hookReg, Directory: users, Authorizer: authorizer, BrandName: "Racksail",
 		Link: panelLink(cfg), AllowNetworks: hooksAllowed, Retention: time.Duration(keep.Deliveries), Logger: log,
+		LocalRelay: func(ctx context.Context) (*notify.Relay, error) { return localRelay(ctx, svc.Capabilities) },
 	})
 	if err != nil {
 		return nil, err
@@ -318,6 +323,9 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	}
 	svc.Identity = ids.Directory()
 	if accounts, err = reg.Accounts(svc); err != nil {
+		return nil, err
+	}
+	if err := modules.ProvideCapabilities(svc.Capabilities, reg, svc); err != nil {
 		return nil, err
 	}
 	// Rules take part in changes from the start; a rule that can't be
@@ -438,6 +446,25 @@ func openSecrets(ctx context.Context, cfg config.Config, log *slog.Logger, agent
 	info := vault.Info()
 	log.Info("secrets ready", "key", info.Source, "protection", info.Protection, "new", info.Created)
 	return vault, nil
+}
+
+// localRelay returns the server's own mail server as the relay for the
+// panel's mail, while the mail module is on to provide it.
+func localRelay(ctx context.Context, caps *capabilities.Registry) (*notify.Relay, error) {
+	mail, err := capabilities.Mail.Get(caps)
+	if err != nil {
+		// Without the mail module there is no mail server of the server's
+		// own, and email waits for a relay.
+		return nil, nil
+	}
+	sub, err := mail.Submission(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("the mail module can't take the panel's mail: %w", err)
+	}
+	return &notify.Relay{
+		Host: sub.Host, Port: sub.Port, Security: sub.Security, Username: sub.Username, Password: sub.Password,
+		From: sub.From, FromName: sub.FromName, HELO: sub.HELO,
+	}, nil
 }
 
 // moduleHealthChecks returns the health checks modules declare, named

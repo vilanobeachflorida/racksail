@@ -14,8 +14,9 @@ A module is a Go package in `modules/<id>/`, a UI entry in `ui/src/modules/<id>/
 - **reconcilers** that plan and apply each kind with agent operations
 - **API operations** beyond the generated ones, if it needs them
 - **backups**: what data belongs to each kind and how to pause writes for a consistent copy
+- **capabilities** it offers other modules, such as the DNS module keeping records for sites
 - **health checks** for everything it runs
-- **screens**, home cards, settings pages and command-bar actions, with every string in its message catalog
+- **screens**, home cards, settings pages and command-bar actions, and what it adds to other modules' screens, such as a tab on every site, with every string in its message catalog
 - **tests**: unit tests, golden files for what it renders, and flows against the simulated server
 
 ## States
@@ -35,7 +36,7 @@ The same rule holds inside modules. Turning on web hosting installs no PHP; crea
 
 ## Talking to other modules
 
-Modules don't import each other. When one needs another's data, it reads that module's resources through the store; when it needs a capability another module or an add-on provides, such as a DNS provider or a notification channel, it asks for it through a provider hook point, so any implementation can stand in.
+Modules don't import each other. When one needs another's data, it reads that module's resources through the store. When it needs another module to do something for it, such as keep the DNS records of a site's domains or make a database for an app, it asks through a capability, a contract one module provides and others use. What a capability makes joins the change of whoever asked, so the site and its records are previewed, applied and undone together, and while the module that provides it is off the one that asked is told so and carries on without it. When it needs something people choose a provider of, such as an outside DNS service or a notification channel, it asks through a provider hook point, so any implementation, a module's or an add-on's, can stand in.
 
 ## Adding to a module
 

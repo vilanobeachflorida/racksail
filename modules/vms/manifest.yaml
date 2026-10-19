@@ -58,5 +58,5 @@ upstream:
       packages: [swtpm]
     install: "With QEMU, for guests with a virtual TPM such as Windows 11."
 capabilities:
-  provides: [vms.machines, vms.system-containers]
+  provides: [vms.machines, vms.system-containers, monitoring.targets, accounts.archive]
   needs: [network.bridges]

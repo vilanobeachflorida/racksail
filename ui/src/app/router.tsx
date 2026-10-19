@@ -8,7 +8,8 @@ import {
   type RouterHistory,
 } from "@tanstack/react-router";
 import type { MessageDescriptor } from "react-intl";
-import type { ModuleUI } from "@/modules/types";
+import type { ModuleUI, SettingsPageId } from "@/modules/types";
+import { SettingsSections } from "./contributions";
 import { NotFound, RouteError } from "./errors";
 import { Home } from "./home";
 import { messages } from "./messages";
@@ -24,6 +25,22 @@ declare module "@tanstack/react-router" {
 
 export interface RouterContext {
   queryClient: QueryClient;
+}
+
+/**
+ * A module's settings page followed by the sections other modules add to
+ * it, preloaded as the page alone would be.
+ */
+function withSections(Page: ReturnType<typeof lazyRouteComponent>, page: SettingsPageId) {
+  const WithSections = () => (
+    <>
+      <Page />
+      <div className="mx-auto mt-6 flex max-w-3xl flex-col gap-6 empty:hidden">
+        <SettingsSections page={page} />
+      </div>
+    </>
+  );
+  return Object.assign(WithSections, { preload: Page.preload });
 }
 
 /**
@@ -130,7 +147,7 @@ export function createAppRouter(
         createRoute({
           getParentRoute: () => settings,
           path: `${module.id}/${page.id}`,
-          component: lazyRouteComponent(page.page),
+          component: withSections(lazyRouteComponent(page.page), `${module.id}/${page.id}`),
           staticData: { title: page.title },
         }),
       ),

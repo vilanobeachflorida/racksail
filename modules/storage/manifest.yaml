@@ -81,4 +81,4 @@ upstream:
     install: Only when an admin chooses ZFS for a pool. The setup explains the Secure Boot key step first.
     optIn: true
 capabilities:
-  provides: [storage.pools, storage.disks, storage.snapshots]
+  provides: [storage.pools, storage.disks, storage.snapshots, monitoring.targets]

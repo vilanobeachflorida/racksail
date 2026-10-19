@@ -64,14 +64,7 @@ func newRecipes(cfg config.Config, st store.Store, kinds *store.KindRegistry, re
 	if err := os.MkdirAll(downloads, 0o750); err != nil {
 		return nil, nil, err
 	}
-	backups := map[string]modules.Backup{}
-	for _, m := range reg.All() {
-		if bp, ok := m.(modules.BackupProvider); ok {
-			for _, b := range bp.Backups() {
-				backups[b.Kind] = b
-			}
-		}
-	}
+	data := modules.DataOf(reg)
 	engine := recipes.NewEngine(recipes.EngineOptions{
 		Store: st, Kinds: kinds, Catalogs: catalogs, Checker: reconcile.AgentChecker{Agent: agentClient}, Facts: facts, Logger: log,
 		Verifier: &recipes.Verifier{Dir: downloads, TrustedRoot: func(ctx context.Context) (*sigstore.TrustedRoot, error) {
@@ -90,9 +83,9 @@ func newRecipes(cfg config.Config, st store.Store, kinds *store.KindRegistry, re
 			return rp.Recipes(), true
 		},
 		ModuleOn:  func(id string) bool { return manager.State(id).IsOn() },
-		DataKinds: func(kind string) bool { _, ok := backups[kind]; return ok },
+		DataKinds: func(kind string) bool { _, ok := data.Backup(kind); return ok },
 		DataPaths: func(ctx context.Context, r *store.Resource) ([]string, error) {
-			if b, ok := backups[r.Kind]; ok && b.Paths != nil {
+			if b, ok := data.Backup(r.Kind); ok && b.Paths != nil {
 				return b.Paths(ctx, r)
 			}
 			return nil, nil

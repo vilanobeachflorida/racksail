@@ -89,7 +89,7 @@ upstream:
       verification: SHA-256 checksum pinned per version.
     install: The first time someone opens a database in Adminer from the panel.
 capabilities:
-  provides: [databases.mysql, databases.postgresql, databases.cache]
+  provides: [databases.mysql, databases.postgresql, databases.cache, databases.provisioning, monitoring.targets, hosting.usage, accounts.archive]
   needs: [network.firewall]
 hooks:
   - point: system.mariadb.server

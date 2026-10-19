@@ -1,7 +1,9 @@
 package hooks
 
 import (
+	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -72,5 +74,32 @@ func FuzzMatchPoint(f *testing.F) {
 		}
 		_, _, _, _ = ParseKindPoint(Point(point))
 		_ = AccountPoint(Point(pattern))
+	})
+}
+
+// Transfers come from importers, add-ons among them. Whatever one says,
+// checking it never panics, and the data of a mounted or adopted one that
+// passes is below where a place of the source's pools is mounted.
+func FuzzImportTransfer(f *testing.F) {
+	f.Add([]byte(`{"item":"share:media","data":"files","method":"adopt","path":"disk1/media"}`))
+	f.Add([]byte(`{"item":"site:a","data":"files","method":"rsync","path":"/home/a","ssh":{"host":"old.example.com","user":"root","hostKey":"SHA256:x","key":"ssh.key"}}`))
+	f.Add([]byte(`{"id":"backup","method":"download","http":{"url":"https://old.example.com:2087/x","header":"Authorization","prefix":"whm root:","secret":"apiToken"}}`))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var tr ImportTransfer
+		if json.Unmarshal(data, &tr) != nil || tr.Validate() != nil {
+			return
+		}
+		for _, s := range tr.SecretSettings() {
+			if !s.Valid() || strings.Contains(string(s), "/") {
+				t.Fatalf("a transfer signs in with %q", s)
+			}
+		}
+		if tr.Method == TransferMounted || tr.Method == TransferAdopt {
+			place, _, _ := strings.Cut(tr.Path, "/")
+			p, err := tr.Under(map[string]string{place: "/srv/mig/" + place})
+			if err != nil || p != "/srv/mig/"+place && !strings.HasPrefix(p, "/srv/mig/"+place+"/") {
+				t.Fatalf("Under = %q, %v", p, err)
+			}
+		}
 	})
 }

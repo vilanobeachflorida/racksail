@@ -9,6 +9,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
@@ -64,7 +65,10 @@ type Services struct {
 	// Identity answers questions about the panel's users, such as which
 	// SSH keys may reach an account's files.
 	Identity auth.Directory
-	Log      *slog.Logger
+	// Capabilities has what modules provide each other, such as DNS
+	// records or database provisioning; see internal/capabilities.
+	Capabilities *capabilities.Registry
+	Log          *slog.Logger
 }
 
 // KindProvider declares a module's kinds. Kind names must start with the
@@ -110,23 +114,21 @@ type RecipeProvider interface {
 }
 
 // Backup says what data belongs to resources of a kind and how to quiesce
-// it, for backups, restores and the portable account archive.
-type Backup struct {
-	Kind string
-	// Paths returns the directories and files that hold a resource's data.
-	Paths func(ctx context.Context, r *store.Resource) ([]string, error)
-	// Quiesce and Resume return steps that pause and resume writes around a
-	// snapshot, such as locking a database's tables. Either may be nil.
-	Quiesce func(ctx context.Context, r *store.Resource) ([]agent.Step, error)
-	Resume  func(ctx context.Context, r *store.Resource) ([]agent.Step, error)
-	// Dump returns steps that write a consistent dump under dir, for data
-	// that isn't plain files, such as databases. It may be nil.
-	Dump func(ctx context.Context, r *store.Resource, dir string) ([]agent.Step, error)
-}
+// it, for backups, restores, snapshots and the portable account archive.
+// The panel offers every module's to the rest as capabilities.Data.
+type Backup = capabilities.Backup
 
 // BackupProvider declares backup coverage of a module's kinds.
 type BackupProvider interface {
 	Backups() []Backup
+}
+
+// CapabilityProvider provides capabilities to other modules: an
+// implementation of a contract in internal/capabilities for each name the
+// manifest lists under capabilities.provides that has one. What it returns
+// is available to consumers while the module is on.
+type CapabilityProvider interface {
+	Capabilities(svc *Services) []capabilities.Provision
 }
 
 // HealthCheck checks something a module runs.

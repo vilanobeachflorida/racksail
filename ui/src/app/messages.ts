@@ -67,6 +67,7 @@ export const messages = {
   notFoundHome: m("app.notFound.home"),
   errorTitle: m("app.error.title"),
   errorReload: m("app.error.reload"),
+  contributionFailed: m("app.contribution.failed"),
   bootTitle: m("app.boot.title"),
   bootBody: m("app.boot.body"),
   preferencesNotKept: m("app.preferences.notKept"),

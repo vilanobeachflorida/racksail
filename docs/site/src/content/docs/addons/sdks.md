@@ -328,8 +328,36 @@ So an add-on needs no settings of its own: everything a call needs comes with it
 | `mfa` | `challenge` | `{"user": {"id", "username", "name", "email"}}` | `{"prompt", "input", "state"}`: what to ask the person, whether they type an answer, and what the panel keeps |
 | | `verify` | `{"user", "state", "response"}` | `{"result": "passed"}`, `"pending"` while the person hasn't answered yet, or `"failed"` |
 | `notifier` | `send` | A message: `id`, the same on every attempt to deliver it, `title`, `body`, `severity`, `url` and `actionLabel`, the `event` it is about when there is one, and in a summary of quiet hours the messages it stands for, as `digest` | Nothing |
+| `dns` | `zones` | nothing | `{"zones": ["example.com"]}`: the zones the provider's account holds |
+| | `records` | `{"zone"}` | `{"records": [{"name", "type", "ttl", "value"}]}`: the zone's records |
+| | `set-records` | `{"zone", "set": {"name", "type", "ttl", "values"}}` | Nothing. The records of that name and type become those values; no values removes them |
+| `importer` | `scan` | nothing | An inventory: `{"source", "accounts": [{"account", "items"}], "items", "warnings"}` |
+| | `transfers` | `{"items"}`, the items chosen for import | `{"transfers": [...]}`: how each item's data comes over |
 
 An identity is `{"subject", "username", "name", "email", "groups"}`, where `subject` never changes for the person at the provider. A refusal is a wrong password, or someone the provider doesn't know or turned down; a provider that can't answer, or settings that can't work, answer with problem details instead. The official [LDAP and OpenID Connect add-ons](https://github.com/vilanobeachflorida/racksail/tree/main/addons) implement `auth-provider` in Go.
+
+A DNS provider's names are fully qualified, without the final dot, and its values are written as a zone file writes them: `10 mail.example.com` for an MX record, the text of a TXT record without quotes. The panel checks what it sends and what comes back, and refuses zones that aren't zones' names or come twice, and records that aren't valid or aren't in the zone asked about.
+
+An importer describes what a source holds in the items of the portable account archive, which the [architecture notes](https://github.com/vilanobeachflorida/racksail/blob/main/docs/architecture/internals.md#the-portable-account-archive) list with their fields, such as a site:
+
+```json
+{"type": "site", "key": "site:example.com", "title": "example.com",
+ "site": {"domain": "example.com", "runtime": "php", "runtimeVersion": "8.2", "root": "public_html"},
+ "data": [{"name": "files", "type": "files", "format": "tar"}]}
+```
+
+`source` is `{"product", "version", "hostname"}`, with the add-on's name as the product, an account is `{"slug", "name", "email", "plan"}`, by its name on the source, and every item's `key` is unique in the inventory. An account's items are what it has; the inventory's own `items` are what the source holds besides: its plans, which an account's `plan` names by key, and a home server's pools of disks, share users, shares, apps and VMs, which come over as the server's. A pool is `{"name", "type", "disks", "encrypted"}`, its type `parity` for an array of disks with file systems of their own beside disks of parity, or `btrfs`, `zfs` or `xfs` for one file system, and each disk `{"slot", "role", "serial", "sizeBytes", "fileSystem"}`. A transfer fills one item's data, by its `item` key and the `data` name, with one `method`:
+
+| Method | With |
+|---|---|
+| `rsync` | `ssh` and the absolute `path` on the source |
+| `dump` | `ssh` and the `command` to run there, as an argument vector starting with an absolute path |
+| `imap` | `imap`: `{"host", "port", "username", "password"}` |
+| `download` | `http`: `{"url", "certSha256", "header", "prefix", "secret"}`, an https URL; with an `id` instead of `item` and `data`, the file is an archive that `archive` transfers take data out of |
+| `archive` | The `path` inside the archive someone uploaded, or inside the download whose `id` is in `archive` |
+| `mounted`, `adopt` | The `path` in the source's pools, starting with a pool's name, such as `array/media`, or the slot of an array's data disk, such as `disk1/media`: copied from the disks, or taken where it is when they become the server's own |
+
+`ssh` is `{"host", "port", "user", "hostKey", "key", "password"}`, with the source's host key fingerprint, which every connection checks. A transfer never carries a secret's value: `key`, `password` and `secret` name one of the add-on's secret settings by its path in the settings, such as `"password"`, and the panel signs in with what the person saved there. The panel refuses an answer whose transfers fill data the items don't have, name a setting that isn't one of the secrets saved for the migration, or name a host that is this server, written as a loopback or link-local address, an address in shorthand such as `127.1`, or `localhost`. Names are resolved when the panel connects, which refuses an address of this server's own then.
 
 ## Call the panel
 
