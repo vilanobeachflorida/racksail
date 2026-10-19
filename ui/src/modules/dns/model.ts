@@ -588,3 +588,24 @@ export function newRowKey(): string {
   nextRow++;
   return `new:${nextRow}`;
 }
+
+/** How many bytes a TSIG key of each algorithm has: as many as its hash makes. */
+const tsigKeyBytes: Readonly<Record<string, number>> = {
+  "hmac-md5": 16,
+  "hmac-sha1": 20,
+  "hmac-sha224": 28,
+  "hmac-sha256": 32,
+  "hmac-sha384": 48,
+  "hmac-sha512": 64,
+};
+
+/** A new random TSIG key for an algorithm, in base64 as name servers write them. */
+export function newTSIGKey(algorithm: string): string {
+  const bytes = new Uint8Array(tsigKeyBytes[algorithm] ?? 32);
+  crypto.getRandomValues(bytes);
+  let text = "";
+  for (const b of bytes) {
+    text += String.fromCharCode(b);
+  }
+  return btoa(text);
+}

@@ -14,6 +14,7 @@ import {
   isReverseZone,
   lintCodes,
   lintInput,
+  newTSIGKey,
   parseDS,
   pendingCounts,
   readTemplate,
@@ -322,5 +323,15 @@ describe("a zone's health", () => {
     ).toBe("warning");
     expect(zoneHealth(z({ phase: "applying", records: 3 }))).toBe("pending");
     expect(zoneHealth(z({ phase: "ready", records: 3 }, "2026-10-01T00:00:00Z"))).toBe("pending");
+  });
+});
+
+describe("transfer keys", () => {
+  it("are random, as long as their algorithm's hash, in base64", () => {
+    const decoded = (key: string) => atob(key).length;
+    expect(decoded(newTSIGKey("hmac-sha256"))).toBe(32);
+    expect(decoded(newTSIGKey("hmac-sha512"))).toBe(64);
+    expect(decoded(newTSIGKey("hmac-md5"))).toBe(16);
+    expect(newTSIGKey("hmac-sha256")).not.toBe(newTSIGKey("hmac-sha256"));
   });
 });

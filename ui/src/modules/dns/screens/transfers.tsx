@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Send } from "lucide-react";
+import { KeyRound, Send } from "lucide-react";
 import { type FormEvent, useId, useState } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
@@ -38,7 +38,8 @@ import { useApi } from "@/lib/api/context";
 import { type TSIGAlgorithm, updateZone, useSecondaries, type Zone } from "../api";
 import { ListField, listOf, listText, useFormState } from "../forms";
 import { m } from "../i18n";
-import { useDnsChange } from "../parts";
+import { newTSIGKey } from "../model";
+import { CopyButton, useDnsChange } from "../parts";
 
 const tsigAlgorithms: readonly TSIGAlgorithm[] = [
   "hmac-sha256",
@@ -164,6 +165,8 @@ function ZoneTransfers({ zone }: { zone: Zone }) {
     zone.spec,
   );
   const [key, setKey] = useState("");
+  // A key made here is shown, to give the secondary service as well.
+  const [made, setMade] = useState(false);
   const v = form.value;
   const may = allowed("dns.zone.update") && !zone.deletedAt;
   const keyNeeded = v.tsigName.trim() !== "" && !zone.spec.tsigKey && key.trim() === "";
@@ -206,6 +209,7 @@ function ZoneTransfers({ zone }: { zone: Zone }) {
       carriesSecrets: secret !== "" && tsigName !== "",
       onApplied: () => {
         setKey("");
+        setMade(false);
         form.reset();
       },
     });
@@ -279,14 +283,42 @@ function ZoneTransfers({ zone }: { zone: Zone }) {
                     }
                   >
                     <Input
-                      type="password"
+                      type={made ? "text" : "password"}
                       value={key}
-                      onChange={(e) => setKey(e.target.value)}
+                      onChange={(e) => {
+                        setKey(e.target.value);
+                        setMade(false);
+                      }}
                       autoComplete="off"
                       className="max-w-md font-mono"
                       spellCheck={false}
+                      translate="no"
                     />
                   </Field>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setKey(newTSIGKey(v.algorithm));
+                        setMade(true);
+                      }}
+                    >
+                      <KeyRound aria-hidden="true" />
+                      {intl.formatMessage(m("dns.transfers.makeKey"))}
+                    </Button>
+                    {made ? (
+                      <>
+                        <CopyButton
+                          value={key}
+                          label={intl.formatMessage(m("dns.transfers.copyKey"))}
+                        />
+                        <p className="text-muted-foreground text-sm">
+                          {intl.formatMessage(m("dns.transfers.madeKey"))}
+                        </p>
+                      </>
+                    ) : null}
+                  </div>
                 </>
               ) : null}
             </fieldset>
@@ -298,6 +330,7 @@ function ZoneTransfers({ zone }: { zone: Zone }) {
               variant="outline"
               onClick={() => {
                 setKey("");
+                setMade(false);
                 form.reset();
               }}
               disabled={!form.dirty && key === ""}
