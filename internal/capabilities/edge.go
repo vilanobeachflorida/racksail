@@ -54,7 +54,9 @@ const (
 	EdgePublic EdgeAccess = "public"
 	// EdgePanel lets through only people signed in to the panel who may
 	// use the owner: the edge asks the panel about every request first
-	// (forward authentication) and passes the person's name on.
+	// (forward authentication) and passes the person's name on. The
+	// provider brings the edge's check and the panel's answer to it, as
+	// internals.md says, and refuses EdgePanel while it has neither.
 	EdgePanel EdgeAccess = "panel"
 )
 

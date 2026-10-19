@@ -12,7 +12,7 @@
 // ErrNotProvided when nothing does, so the consumer can say what to turn on
 // or carry on without it. Capabilities several modules provide, each for
 // what it keeps, such as usage reporting for plans, are asked of every
-// provider with All.
+// provider with All, and Get refuses them with ErrMany.
 //
 // Capabilities that make something exist never write to the store or the
 // server themselves. They answer with the changes that would make it exist

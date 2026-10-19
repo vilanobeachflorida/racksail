@@ -509,7 +509,7 @@ if err != nil {
 ```
 
 - `Get` answers `capabilities.unavailable` while the module that provides the capability is off or stopping, with the module's name in `module` and its id in `moduleId`, so the screens can offer to turn it on, and `capabilities.not_provided` when no module provides it. `Available` says whether `Get` would succeed. A capability a manifest `needs` comes from a module that is on whenever its consumer is, which `Registry.Err` checks, so `Get` never answers `capabilities.unavailable` for those.
-- Capabilities several modules provide, each for what it keeps, such as usage for plans, set `Info.Many`: `All` returns the providers that are on, by module id, and `Every` those that are off too, for work that covers what a module keeps while it is off, such as archiving an account.
+- Capabilities several modules provide, each for what it keeps, such as usage for plans, set `Info.Many`: `All` returns the providers that are on, by module id, and `Every` those that are off too, for work that covers what a module keeps while it is off, such as archiving an account. None of them is the one, so `Get` refuses those with `capabilities.ErrMany`.
 - A module may only provide what its manifest lists, and once it provides any capability it must provide every name its manifest lists that has a contract here, so manifests, which the module manager checks dependencies with, say what the code does; `ProvideCapabilities` refuses anything else and the panel doesn't start. What the panel provides itself, `core.data`, comes from `capabilities.Core` and is always there.
 
 Capabilities that make something exist never write to the store or the server. They answer with the changes that make it exist among the provider's own kinds, planned against the `store.Reader` they're given: the store, or, while a change set is planned, the state it leaves, which hooks and validators get from `store.ReaderFrom(ctx)`. The consumer adds those changes to its own change set, in the request its operation submits or from a modify hook with `capabilities.Contribute`, so one preview shows the site with its records, the pipeline authorizes the records as the person's own change, one transaction writes everything and undoing the site's change undoes the records. Hooks never carry actions or secret values, so `Contribute` refuses changes with either, and capabilities whose changes a hook may add, such as database provisioning, generate their secrets themselves. What a capability makes for a resource carries the label `racksail.com/owner` with that resource's ID (`Owner.Labels`): `capabilities.OwnedBy` finds it and `capabilities.ReleaseOwned` returns its deletes, which is all most `Release` methods need. The web module keeps a site's records with the site like this:
@@ -542,15 +542,18 @@ Capabilities that make something exist never write to the store or the server. T
 }
 ```
 
-The same hook at `web.site.update.plan` keeps the records with the site's domains, and one at `web.site.delete.plan` contributes what `Release` answers. `internal/capabilities/pipeline_test.go` runs a provider and a consumer like these through the change pipeline, undo included. A consumer's own tests hand it the fakes in `capabilitiestest` as the provider's module would, and turn that module off to see what happens then:
+The same hook at `web.site.update.plan` keeps the records with the site's domains, and one at `web.site.delete.plan` contributes what `Release` answers. `internal/capabilities/pipeline_test.go` runs a provider and a consumer like these through the change pipeline, undo included. A consumer's own tests hand it the fakes in `capabilitiestest` as the provider's module would. The modules a consumer's manifest requires or uses must be registered in the test, as the manager checks, so the fakes come from a stand-in of the provider's module, `modulestest.StandIn`, with its id and nothing of its own but them. The manager turns the stand-in on with the modules that require it, and `SetAvailable` turns it off and on through the manager, to see what happens then; a module that requires it can't run without it, so that is for modules that only use it, as mail uses dns:
 
 ```go
 dns := capabilitiestest.NewDNS("example.com")
-e := modulestest.New(t, modulestest.Options{
-	Capabilities: map[string][]capabilities.Provision{"dns": {capabilities.DNS.Provide(dns)}},
-}, &Module{Base: modules.NewBase(manifest)})
-e.SetAvailable(t, "dns", false)
+e := modulestest.New(t, modulestest.Options{},
+	modulestest.StandIn("dns", capabilities.DNS.Provide(dns)),
+	&Module{Base: modules.NewBase(manifest)})
+e.TurnOn(t, "mail")
+e.SetAvailable(t, "dns", true)
 ```
+
+`Options.Capabilities` takes fakes by module id too, of a module the test doesn't register, there until `SetAvailable` turns it off, or of one it registers that doesn't provide them itself, there while the manager has that module on. A fake never stands in for what a module of the test provides itself; `New` stops the test when one would.
 
 Each fake keeps in memory what its provider would, as if the plans it answered with had been applied, and says what it was asked, as `DNS.Requests` does; its `Err` makes every call fail.
 
@@ -592,6 +595,8 @@ The network module, always on, provides three. `capabilities.Addresses` (`networ
 
 `capabilities.Edge`, `edge.routes`, which the web module provides since it runs the edge's routing. `Publish` serves an owner's web interfaces at host names through the edge, a temporary name under the server's own when none is given, with their certificates and, where this server serves the zone, their DNS records, and answers with the addresses people reach them at. `EdgePanel` access puts the panel's sign-in in front: the edge asks the panel about every request (forward authentication) and lets through only people who may use the owner, by `Permission`, the owner kind's read permission when empty.
 
+Forward authentication needs parts of the core that the web module's provider brings with it, since nothing in the core asks the panel about a request yet: in `internal/edge`, a route's check that `compile.go` turns into Caddy's `forward_auth` to the panel's socket, the edge's headers about the person stripped from what clients send; and in the panel's API, the check itself, which answers whether the person has the publication's permission on its owner and passes their username on. The panel's session cookie stays on the panel's host, so the check signs people in there and sends the browser back to the publication's host with a one-time code, which the edge trades for a cookie of that host. Until those parts exist, `Publish` refuses `EdgePanel` rather than publish an interface without its check.
+
 ### Certificates for services
 
 `capabilities.Certificates`, `edge.certificates`, also the web module's. `Request` has the edge obtain and renew a certificate for the names a service that isn't a website answers on, such as mail's IMAP and SMTP or DNS over TLS, install it as `/etc/racksail/certs/<name>/fullchain.pem` and `privkey.pem` for the service's group, and reload the service's units whenever it changes. The paths are known before the first certificate arrives, so the service's configuration names them from the start; `Certificates` says when each expires and why one couldn't be obtained.
@@ -622,11 +627,31 @@ The network module, always on, provides three. `capabilities.Addresses` (`networ
 
 ### The portable account archive
 
-`capabilities.Archive`, `accounts.archive`, which every module that keeps an account's things provides. An archive is a `manifest.json` (`ArchiveManifest`) beside a data directory. Its items (`ArchiveItem`) describe an account's sites, databases and their users, mail domains, mailboxes, aliases and automatic replies, DNS zones, certificates, scheduled jobs, SFTP and share users, shares, apps, VMs and plans in terms every module and every migration source shares, each with a key other items refer to it by, its data and the secrets it needs to work again, such as password hashes written as `{SCHEME}hash`. `Export` turns a resource into items, with the resource itself (`ArchivedResource`) so an archive Racksail made brings its settings back as they were; `Import` turns the items of the types a module takes into changes for an account, and steps that put their data in place once the changes have applied. Importers run in `ItemOrder`, each seeing the IDs earlier ones chose (`ArchiveImport.IDs`), so a site refers to its new database.
+`capabilities.Archive`, `accounts.archive`, which every module that keeps an account's things provides. An archive is a directory, or a tar of one, with `manifest.json` at its top (`ArchiveManifest`), the files of its contents under `data/`, and its secrets file beside the manifest. `spec/schemas/archive.schema.json` describes the manifest, and `ArchiveManifest.Validate` checks a manifest against it and against itself, so backups, customer downloads and migrations write and read one format:
+
+- `resources` are every resource of the account, with their settings, the fields that hold secrets emptied, which an importer that knows a kind recreates as they were.
+- `items` (`ArchiveItem`) describe the account's sites, databases and their users, mail domains, mailboxes, aliases and automatic replies, DNS zones, certificates, scheduled jobs, SFTP and share users, shares, apps, VMs and plans in terms every module and every migration source shares. Each has a key that items, contents and secrets refer to it by, the resource it was exported from, and what its data is (`ItemData`: a name, a type and a format), never where.
+- `contents` (`ArchiveContent`) are the files that hold the data, each an item's data by the item's key and the data's name, at a clean path under `data/` that the schema's pattern allows, with its SHA-256 and size, which `Verify` checks before anything is imported from it. `tar` and `maildir` contents are tars, compressed as their names say.
+- Secret values, such as password hashes written as `{SCHEME}hash` and private keys, are never in the manifest. They're in `secrets.json` (`ArchiveSecretsFile`), by item and name, and the manifest's `secrets` says how that file is protected: encrypted with age to its recipients as `secrets.json.age`, which backups do with their repository's keys and downloads with a key the person gives, or `none` for an archive that stays on the server, or that a person asks to download that way. An archive without `secrets` carries no secret values, and importing it makes new ones, such as passwords people then set.
+
+`Export` turns a resource into its items, the contents that hold their data with the agent steps that write them under the archive's directory, and the secrets the items need (`ArchiveExport`). The archive lists the resource itself, runs the steps between the quiesce and resume steps of `core.data`, and fills in each content's checksum and size. `Import` turns the items of the types a module takes into changes for an account, and steps that put their data in place once the changes have applied. Whoever builds an `ArchiveImport` says where the data is on the server as absolute paths it checked: `ArchiveManifest.ImportData` for an unpacked archive, which checks every content's path again before joining it, and the migration for what it copied over or takes in place (`ImportData.Unpacked` and `InPlace`). Importers run in `ItemOrder`, each seeing the IDs earlier ones chose (`ArchiveImport.IDs`), so a site refers to its new database.
+
+The schema had resources and contents from the start; items, the owner's email, and the item and name of a content came with this capability, and a source's `product` is any importer's name, an add-on's too.
 
 ### Migration sources
 
-Sources are a provide point rather than a capability of one module: `provide.importer`, whose interface, `hooks.Importer`, is in `internal/hooks/provide_importer.go`. The migration module registers the sources it comes with as providers, and add-ons can add more, which it reaches through `hooks.RemoteImporter`. `Scan` reads what a source holds into an `ImportInventory`, its accounts described as archive manifests, so the modules that import archives import migrations as well; `Transfers` says how the chosen items' data comes over, with rsync or a dump over SSH pinned to the source's host key, IMAP, or a file of an archive someone uploaded, for the migration to copy and copy again before cutover.
+Sources are a provide point rather than a capability of one module: `provide.importer`, whose interface, `hooks.Importer`, is in `internal/hooks/provide_importer.go`. The migration module registers the sources it comes with as providers, and add-ons can add more. `Scan` reads what a source holds into an `ImportInventory`: its accounts, each with its items, and what it holds besides, such as plans or a home server's shares, all as archive items, so the modules that import archives import migrations as well. Keys are unique in an inventory, since transfers refer to items by key alone. `Transfers` says how the chosen items' data comes over, for the migration to copy into its staging directory and copy again before cutover:
+
+| Method | For |
+|---|---|
+| `rsync`, `dump` | Files, or what a command such as `mysqldump` writes, over SSH pinned to the source's host key: CWP, Plesk, any SSH server |
+| `imap` | A mailbox, from the source's IMAP server |
+| `download` | A file over HTTPS, its certificate pinned when no authority signed it, such as the backup of an account a cPanel server makes through its WHM API token |
+| `archive` | A file or directory out of an archive someone uploaded, such as a cpmove file or a DirectAdmin or HestiaCP backup, or out of one a download fetched |
+| `mounted` | A copy from the source's disks, mounted read-only on this server, such as Unraid data disks moved into it |
+| `adopt` | Data that stays where it is on those disks when they become this server's own, as an imported Unraid array's do; the import takes it in place |
+
+Transfers sign in with the migration's own secrets alone. They name a secret setting of the importer (`hooks.SecretSetting`), such as `ssh.password`, never a value or a reference: add-ons get their settings with the values filled in, and the migration resolves the name against the settings it saved, whose secret fields the change pipeline only lets hold references to the migration's own secrets (`ImportScope.Ref`), refusing anything else, so no source can have another resource's secret sent to a host it chose. The migration uses every importer through `hooks.ScopedImporter`, and an add-on's through `hooks.RemoteImporter`, the same checks over the add-on's socket: the inventory is valid, transfers fill only data the items asked about have, once each, their paths stay where their method keeps them, no host is this server itself, and every secret they name resolves to one of the migration's.
 
 ### Outside DNS services
 
@@ -1008,7 +1033,7 @@ export default defineModule({
 - `inbox` adds actions to the attention inbox's items, by their source, the module's own when left out, `"core"` for the panel's or `"*"` for every source, and by their codes, `"*"` for every code. They come after the actions the panel's API gives the item.
 - `assistantHints` say what a kind or one of its actions is for, in the person's language, with requests they might make; the assistant's panel gets those of what is on screen as `AssistantPanelProps.hints`: hints about the kind shown, whichever module gives them, and hints without a kind from the module whose screens these are. The server's own `HintProvider` describes the tools to the model; these are what the panel offers people to ask.
 
-Everything a module adds loads the first time it shows, inside a boundary of its own (`Contribution`), so one that fails says so in its place, with Try again, rather than take the screen down with it. Only modules that are on add anything, and an entry with a `permission` shows only to people who have it. `src/app/contributions.test.tsx` renders each of them in the shell.
+Everything a module adds loads the first time it shows, inside a boundary of its own (`Contribution`), so one that fails says so in its place, with Try again, which loads it afresh even when its file didn't arrive, rather than take the screen down with it. Only modules that are on add anything, and an entry with a `permission` shows only to people who have it. `src/app/contributions.test.tsx` renders each of them in the shell.
 
 ### The panel's own screens
 
