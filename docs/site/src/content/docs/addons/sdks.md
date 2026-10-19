@@ -333,10 +333,13 @@ So an add-on needs no settings of its own: everything a call needs comes with it
 | | `set-records` | `{"zone", "set": {"name", "type", "ttl", "values"}}` | Nothing. The records of that name and type become those values; no values removes them |
 | `importer` | `scan` | nothing | An inventory: `{"source", "accounts": [{"account", "items"}], "items", "warnings"}` |
 | | `transfers` | `{"items"}`, the items chosen for import | `{"transfers": [...]}`: how each item's data comes over |
+| `billing` | `notify` | A notice: `{"id", "event", "time", "account": {"id", "slug", "customer", "service"}, "plan", "reason", "usage": [{"meter", "unit", "value", "limit"}], "period": {"start", "end"}}` | Nothing |
 
 An identity is `{"subject", "username", "name", "email", "groups"}`, where `subject` never changes for the person at the provider. A refusal is a wrong password, or someone the provider doesn't know or turned down; a provider that can't answer, or settings that can't work, answer with problem details instead. The official [LDAP and OpenID Connect add-ons](https://github.com/vilanobeachflorida/racksail/tree/main/addons) implement `auth-provider` in Go.
 
 A DNS provider's names are fully qualified, without the final dot, and its values are written as a zone file writes them: `10 mail.example.com` for an MX record, the text of a TXT record without quotes. The panel checks what it sends and what comes back, and refuses zones that aren't zones' names or come twice, and records that aren't valid or aren't in the zone asked about.
+
+A billing system hears what happens to the accounts it bills: an account opened, suspended, unsuspended, slowed down, terminated, reinstated, moved to another plan or removed for good, close to a limit, over it or back within it, and, when its connection asks for usage reports, each account's highest usage of every meter in the month that ended, as `hosting.usage.monthly` with its `period`. `event` is the hosting module's event, `customer` and `service` are the references the billing system gave when it opened the account, and a notice sent again after a failure keeps its `id`, so repeats can be dropped.
 
 An importer describes what a source holds in the items of the portable account archive, which the [architecture notes](https://github.com/vilanobeachflorida/racksail/blob/main/docs/architecture/internals.md#the-portable-account-archive) list with their fields, such as a site:
 
