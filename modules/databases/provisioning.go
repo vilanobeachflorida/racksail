@@ -49,17 +49,19 @@ func newPassword() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-// generatedRef is where the module keeps a user's password it made.
-func generatedRef(user store.ID) secrets.Ref { return secrets.NewRef(user, "password") }
+// generatedRef is where the module keeps a password it made for a user or
+// a Valkey server.
+func generatedRef(id store.ID) secrets.Ref { return secrets.NewRef(id, "password") }
 
-// generatedIndex is the module's list of the passwords it made, by user,
-// with when each user was first found gone, so the passwords of users that
-// never came or were deleted for good are removed.
+// generatedIndex is the module's list of the passwords it made, by the
+// resource they are for, with when each resource was first found gone, so
+// the passwords of resources that never came or were deleted for good are
+// removed.
 const generatedIndex = "generated-passwords"
 
-// ensurePassword makes a user's password the first time it is needed,
-// before the user exists, so the change set that makes the user and the
-// app that uses it both read it.
+// ensurePassword makes a resource's password the first time it is needed,
+// before the resource exists, so the change set that makes it and the app
+// that uses it both read it.
 func (m *Module) ensurePassword(ctx context.Context, user store.ID) (secrets.Ref, error) {
 	svc := m.services()
 	if svc == nil || svc.Secrets == nil {
@@ -79,6 +81,32 @@ func (m *Module) ensurePassword(ctx context.Context, user store.ID) (secrets.Ref
 		return "", err
 	}
 	return ref, m.noteGenerated(ctx, user)
+}
+
+// passwordOf is the reference of the password a Valkey server's clients
+// sign in with: the one its settings name, or the one the module keeps for
+// a server others than its account could reach. It is empty for a server
+// whose clients don't sign in.
+func passwordOf(srv *store.Object[ServerSpec, ServerStatus]) secrets.Ref {
+	switch {
+	case srv.Spec.Engine != engineValkey:
+		return ""
+	case srv.Spec.Password != "":
+		return secrets.Ref(srv.Spec.Password)
+	case needsPassword(srv.Spec.Engine, srv.Scope, srv.Spec.Port):
+		return generatedRef(srv.ID)
+	}
+	return ""
+}
+
+// valkeyPassword returns the reference of a Valkey server's password, as
+// passwordOf does, making the module's own the first time it is needed.
+func (m *Module) valkeyPassword(ctx context.Context, srv *store.Object[ServerSpec, ServerStatus]) (secrets.Ref, error) {
+	ref := passwordOf(srv)
+	if ref == "" || ref != generatedRef(srv.ID) {
+		return ref, nil
+	}
+	return m.ensurePassword(ctx, srv.ID)
 }
 
 // indexRef is where the list of made passwords is kept.
@@ -440,7 +468,13 @@ func (p *provisioning) cache(ctx context.Context, rd store.Reader, req capabilit
 		if err != nil {
 			return capabilities.DatabasePlan{}, err
 		}
-		return capabilities.DatabasePlan{Database: id, Connection: connectionOf(ref, "", "", "")}, nil
+		return capabilities.DatabasePlan{Database: id, Connection: connectionOf(ref, "", "", passwordOf(existing))}, nil
+	}
+	ownAccount := req.Owner.Scope.Level == store.ScopeAccount
+	if !ownAccount && engineID == engineMemcached {
+		// Every process on the machine could reach it, and Memcached
+		// can't ask who they are.
+		return capabilities.DatabasePlan{}, ErrCacheNoSignIn.New("owner", string(req.Owner.ID))
 	}
 	sum := sha256.Sum256([]byte(string(req.Owner.ID) + "\x00" + req.Name))
 	spec := ServerSpec{
@@ -450,14 +484,21 @@ func (p *provisioning) cache(ctx context.Context, rd store.Reader, req capabilit
 	if engineID == engineValkey {
 		spec.Persistence = "none"
 	}
-	if req.Owner.Scope.Level != store.ScopeAccount {
+	if !ownAccount {
 		// A cache of the server's own is reached on loopback, since no
-		// account owns its socket.
+		// account owns its socket, and its clients sign in.
 		port, err := freePort(ctx, rd, mustEngine(engineID).Port, id)
 		if err != nil {
 			return capabilities.DatabasePlan{}, err
 		}
 		spec.Port = port
+	}
+	if needsPassword(engineID, req.Owner.Scope, spec.Port) {
+		pw, err := p.m.ensurePassword(ctx, id)
+		if err != nil {
+			return capabilities.DatabasePlan{}, err
+		}
+		spec.Password = string(pw)
 	}
 	raw, err := json.Marshal(spec)
 	if err != nil {
@@ -467,7 +508,7 @@ func (p *provisioning) cache(ctx context.Context, rd store.Reader, req capabilit
 	return capabilities.DatabasePlan{
 		Changes:    []changeset.Change{{Op: changeset.OpCreate, Kind: Server.Name(), ID: id, Scope: req.Owner.Scope, Server: req.Server, Spec: raw, Labels: labels}},
 		Database:   id,
-		Connection: connectionOf(ref, "", "", ""),
+		Connection: connectionOf(ref, "", "", secrets.Ref(spec.Password)),
 	}, nil
 }
 
@@ -509,7 +550,7 @@ func (p *provisioning) Connection(ctx context.Context, rd store.Reader, database
 		if err != nil {
 			return capabilities.DatabaseConnection{}, err
 		}
-		return connectionOf(ref, "", "", ""), nil
+		return connectionOf(ref, "", "", passwordOf(srv)), nil
 	}
 	db, err := Database.Get(ctx, rd, database)
 	if err != nil {

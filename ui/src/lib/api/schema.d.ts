@@ -7588,7 +7588,7 @@ export interface components {
              * @example main
              */
             name: string;
-            /** @description A reference to the password clients of a shared Valkey server sign in with */
+            /** @description A reference to the password Valkey clients sign in with; Racksail makes one for a server other accounts could reach when none is set */
             password?: string;
             /**
              * @description What Valkey keeps on disk: nothing, snapshots, or a log of every write

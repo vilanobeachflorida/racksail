@@ -36,8 +36,10 @@ type ServerSpec struct {
 	// Persistence and Eviction are Valkey's.
 	Persistence string `json:"persistence,omitempty" enum:"none,snapshot,log" doc:"What Valkey keeps on disk: nothing, snapshots, or a log of every write"`
 	Eviction    string `json:"eviction,omitempty" enum:"allkeys-lru,allkeys-lfu,volatile-lru,volatile-lfu,allkeys-random,volatile-ttl,noeviction" doc:"What Valkey drops once its memory is full"`
-	// Password is a shared Valkey server's, which the module makes.
-	Password    string `json:"password,omitempty" doc:"A reference to the password clients of a shared Valkey server sign in with"`
+	// Password is what Valkey clients sign in with. A server that others
+	// than its own account could reach, a shared one or one listening on
+	// TCP, always has one: the module makes it when none is set.
+	Password    string `json:"password,omitempty" doc:"A reference to the password Valkey clients sign in with; Racksail makes one for a server other accounts could reach when none is set"`
 	Description string `json:"description,omitempty" maxLength:"200" doc:"What the server is for"`
 }
 
@@ -513,14 +515,20 @@ func validateServer(ctx context.Context, obj, old *store.Object[ServerSpec, Serv
 		if s.RemoteAccess && s.Port == 0 {
 			bad("remoteAccess", "a server reached on its socket alone can't take remote clients")
 		}
+		if s.RemoteAccess && !e.sql() {
+			bad("remoteAccess", "only SQL servers take remote clients, from where their users may connect")
+		}
 		if e.sql() && (s.Persistence != "" || s.Eviction != "") {
 			bad("persistence", "persistence and eviction are Valkey's")
 		}
 		if s.Engine == engineMemcached && (s.Persistence != "" && s.Persistence != "none" || s.Eviction != "") {
 			bad("persistence", "Memcached keeps nothing on disk and drops what was used least")
 		}
-		if s.Password != "" && (s.Engine != engineValkey || obj.Scope.Level != store.ScopeServer) {
-			bad("password", "only a shared Valkey server has a password")
+		if s.Engine == engineMemcached && s.Port != 0 && obj.Scope.Level == store.ScopeAccount {
+			bad("port", "Memcached has no sign-in, so a server of an account's own is reached on its socket alone")
+		}
+		if s.Password != "" && s.Engine != engineValkey {
+			bad("password", "only Valkey servers have a password")
 		}
 		if err := checkSettings(allowlistOf(e), s.Settings); err != nil {
 			bad("settings", err.Error())
@@ -560,6 +568,14 @@ func validateServer(ctx context.Context, obj, old *store.Object[ServerSpec, Serv
 		}
 	}
 	return nil
+}
+
+// needsPassword reports whether a Valkey server makes its clients sign in:
+// a shared one, whose socket every account reaches, and one listening on
+// TCP, which every process on the machine can connect to. A cache of an
+// account's own on its socket alone is the account's to reach.
+func needsPassword(engineID string, scope store.Scope, port int) bool {
+	return engineID == engineValkey && (scope.Level != store.ScopeAccount || port > 0)
 }
 
 // sameFamily reports whether two engines' clients speak the same protocol.

@@ -105,15 +105,21 @@ func (m *Module) serverConfig(ctx context.Context, rd store.Reader, sec secrets.
 			cfg.Settings[k] = v
 		}
 	}
-	if s.Password != "" {
-		if sec == nil {
-			return cfg, nil, fmt.Errorf("the password of %s can't be read here", s.Name)
-		}
-		pw, err := sec.Get(ctx, secrets.Ref(s.Password))
+	if ref.Engine == engineValkey {
+		pwRef, err := m.valkeyPassword(ctx, srv)
 		if err != nil {
 			return cfg, nil, err
 		}
-		cfg.Password = string(pw)
+		if pwRef != "" {
+			if sec == nil {
+				return cfg, nil, fmt.Errorf("the password of %s can't be read here", s.Name)
+			}
+			pw, err := sec.Get(ctx, pwRef)
+			if err != nil {
+				return cfg, nil, fmt.Errorf("the password of %s: %w", s.Name, err)
+			}
+			cfg.Password = string(pw)
+		}
 	}
 	if ref.Engine == enginePostgreSQL {
 		rules, err := remoteRules(ctx, rd, srv.ID)

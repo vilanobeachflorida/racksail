@@ -35,9 +35,18 @@ What a server's settings choose:
 - **Slow queries**: what counts as slow, one second unless set, or none at all.
 - **Engine settings** from each engine's list of settings that are safe to change, such as `max_allowed_packet` or `work_mem`. Settings that would let clients reach the server's files, such as `local_infile`, aren't on it.
 - **Remote access**, below.
-- For Valkey, what it keeps on disk (nothing, snapshots or a log of every write) and what it drops when its memory is full.
+- For Valkey, what it keeps on disk (nothing, snapshots or a log of every write) and what it drops when its memory is full, and the **password** its clients sign in with.
 
 **Restart** stops and starts a server. Deleting a server deletes its databases and users with it, as its preview lists; undoing the delete brings them all back.
+
+### Caches and who reaches them
+
+A cache dedicated to an account listens on its socket alone, which only the account's own processes can open, so it needs no password. Anything else every process on the machine could reach, so:
+
+- A Valkey server that is shared, or that listens on a port, always makes its clients sign in. Racksail makes a strong password for it, which apps given the cache through Racksail get; to connect apps of your own, set its **password** in the server's settings. Its preview and its history show that the password changed, never the password itself.
+- Memcached can't ask who connects. A Memcached server of an account's own has no port, only its socket, and a site or an app of the server's own that asks for a Memcached cache is told to use Valkey instead. A shared Memcached server you make yourself is open to every account on the machine, so keep nothing private in it.
+
+Caches don't take clients from other machines; only SQL servers do, for the networks their users connect from.
 
 ### Remote access
 
@@ -95,7 +104,7 @@ Adminer is a web interface to the databases. **Set up Adminer** on the overview 
 
 ## Sites and apps
 
-Other modules ask this one for what their apps need. When a site's app needs a database, Racksail makes it with its user on a server of the right engine, and a strong password the site's configuration gets; a site can also get a Valkey cache of its own, for its object cache, reached on a socket only its account can reach. They go with the site: the site's **Databases** tab lists them, and deleting the site deletes them.
+Other modules ask this one for what their apps need. When a site's app needs a database, Racksail makes it with its user on a server of the right engine, and a strong password the site's configuration gets; a site can also get a Valkey cache of its own, for its object cache, reached on a socket only its account can reach. A site or an app of the server's own, which belongs to no account, gets its cache on a port of the server's loopback address instead, behind a password its configuration gets. They go with the site: the site's **Databases** tab lists them, and deleting the site deletes them.
 
 ## Backups
 
