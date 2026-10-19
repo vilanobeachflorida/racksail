@@ -224,7 +224,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		Description: "Answers with a one-time link that opens a database in Adminer, signed in as one of its users with all access to it, or the one named. " +
 			"The link works once, within two minutes; Adminer takes no passwords of its own. Opening is recorded in the audit log.",
 	}
-	api.Describe(&op, api.Info{Kind: Database.Name(), Operation: "adminer", Permission: string(PermAdminer), Risk: store.RiskMedium, DryRun: true})
+	api.Describe(&op, api.Info{Kind: Database.Name(), Operation: "adminer", Permission: string(PermAdminer), Risk: store.RiskMedium})
 	huma.Register(a, op, func(ctx context.Context, in *adminerInput) (*adminerOutput, error) {
 		return api.Keyed(ctx, "openDatabasesDatabaseInAdminer", in.KeyedParams, func() (*adminerOutput, error) {
 			var user store.ID
