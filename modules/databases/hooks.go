@@ -89,10 +89,7 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	}
 	regs = append(regs,
 		plan(Database.Name(), "delete", m.dropGrants),
-		hooks.Registration{
-			Point: hooks.KindPoint(Server.Name(), "delete", changeset.StageValidate), Kind: hooks.Validate, Owner: owner,
-			Failure: hooks.Block, OnValidate: m.serverEmpty,
-		},
+		plan(Server.Name(), "delete", m.deleteContents),
 		hooks.Registration{
 			Point: hooks.KindPoint(User.Name(), "update", changeset.StageApplied), Kind: hooks.Observe, Owner: owner,
 			OnObserve: m.rotated,
@@ -281,28 +278,44 @@ func (m *Module) dropGrants(ctx context.Context, c *hooks.Context) error {
 	return capabilities.Contribute(c.ChangeSet, changes)
 }
 
-// serverEmpty refuses deleting a server that still has databases or users,
-// unless the same change set deletes them, as removing the module does.
-func (m *Module) serverEmpty(ctx context.Context, c *hooks.Context) error {
+// deleteContents deletes a server's databases and users with it, in the
+// same change set, so its preview lists every database that goes with the
+// server and undoing the delete brings them all back. Those the change set
+// deletes already, as removing the module does, aren't added again.
+func (m *Module) deleteContents(ctx context.Context, c *hooks.Context) error {
 	rd, ok := store.ReaderFrom(ctx)
 	if !ok {
 		return nil
 	}
-	id := c.Change.ID
-	dbs, err := listOf(ctx, rd, Database, map[string]string{"onServer": string(id)})
-	if err != nil {
-		return err
+	deleting := map[store.ID]bool{}
+	for _, ch := range c.ChangeSet.Changes {
+		if ch.Op == changeset.OpDelete {
+			deleting[ch.ID] = true
+		}
 	}
-	users, err := listOf(ctx, rd, User, map[string]string{"onServer": string(id)})
-	if err != nil {
-		return err
+	var changes []changeset.Change
+	for _, i := range c.Changes {
+		server := c.ChangeSet.Changes[i].ID
+		users, err := listOf(ctx, rd, User, map[string]string{"onServer": string(server)})
+		if err != nil {
+			return err
+		}
+		for _, u := range users {
+			if !deleting[u.ID] {
+				changes = append(changes, changeset.Change{Op: changeset.OpDelete, Kind: User.Name(), ID: u.ID})
+			}
+		}
+		dbs, err := listOf(ctx, rd, Database, map[string]string{"onServer": string(server)})
+		if err != nil {
+			return err
+		}
+		for _, db := range dbs {
+			if !deleting[db.ID] {
+				changes = append(changes, changeset.Change{Op: changeset.OpDelete, Kind: Database.Name(), ID: db.ID})
+			}
+		}
 	}
-	if n := len(dbs) + len(users); n > 0 {
-		var spec ServerSpec
-		_ = json.Unmarshal(c.Change.Before, &spec)
-		return ErrServerInUse.New("server", spec.Name, "count", n)
-	}
-	return nil
+	return capabilities.Contribute(c.ChangeSet, changes)
 }
 
 // rotated publishes that a user's password changed, which apps that keep

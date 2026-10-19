@@ -19,7 +19,6 @@ var (
 	ErrNoRemoteAccess   = i18n.Define("databases.no_remote_access", http.StatusUnprocessableEntity, "The server {server} only listens on this machine. Turn on its remote access before letting users connect from elsewhere.")
 	ErrSwitchFamily     = i18n.Define("databases.switch_family", http.StatusUnprocessableEntity, "A {from} server can switch to another engine of its family or a newer version, not to {to}.")
 	ErrSwitchBlocked    = i18n.Define("databases.switch_blocked", http.StatusConflict, "The server can't switch to {target} yet: {problems}.")
-	ErrServerInUse      = i18n.Define("databases.server_in_use", http.StatusConflict, "The server {server} still has {count, plural, one {# database or user} other {# databases and users}}. Move or delete them first.")
 	ErrNoUserForAdminer = i18n.Define("databases.adminer_no_user", http.StatusConflict, "{database} has no user who may change it, which Adminer signs in as. Give a user all access to it first.")
 	ErrAdminerNotReady  = i18n.Define("databases.adminer_not_ready", http.StatusConflict, "Adminer isn't ready yet. Set it up, or wait for it to finish starting.")
 	ErrAdminerNoEdge    = i18n.Define("databases.adminer_no_edge", http.StatusConflict, "Adminer is reached through the edge, which comes with Web hosting. Turn on Web hosting to open databases in Adminer.")

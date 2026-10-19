@@ -124,15 +124,19 @@ func TestMariaDBServerFlow(t *testing.T) {
 		t.Errorf("the user keeps privileges: %v", privs)
 	}
 
-	// The server can't go while a user is on it.
-	if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Server.Name(), ID: srv}}}); !refused(err, ErrServerInUse) {
-		t.Errorf("deleting a server with a user: %v", err)
+	// Deleting the server deletes its users with it, as the preview says.
+	preview, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Server.Name(), ID: srv}}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	te.apply(t, "Delete the user and the server",
-		changeset.Change{Op: changeset.OpDelete, Kind: User.Name(), ID: user},
-		changeset.Change{Op: changeset.OpDelete, Kind: Server.Name(), ID: srv},
-	)
+	if len(preview.Changes) != 2 || preview.Changes[1].ID != user || preview.Changes[1].Op != changeset.OpDelete {
+		t.Fatalf("the preview of deleting the server: %+v", preview.Changes)
+	}
+	te.apply(t, "Delete the server", changeset.Change{Op: changeset.OpDelete, Kind: Server.Name(), ID: srv})
 	te.Settle(t)
+	if _, err := User.Get(ctx, te.Store, user); !store.ErrNotFound.Is(err) {
+		t.Errorf("the server's user is still there: %v", err)
+	}
 	if te.exists("/var/lib/racksail-db/main") || te.exists("/etc/racksail/databases/main") {
 		t.Error("the server's files are left")
 	}
