@@ -3016,6 +3016,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hosting/emails/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show how a customer email reads
+         * @description Shows one of the customer emails as a customer of the server or of a reseller gets it, in a language: with the words given to try, or those it has now, filled in with made-up values or a customer's own, as text and dressed in the theme. It sends nothing and changes nothing.
+         */
+        post: operations["previewHostingEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/hosting/meters": {
         parameters: {
             query?: never;
@@ -8163,6 +8183,39 @@ export interface components {
              */
             value: number;
         };
+        HostingEmailPreview: {
+            /** @description The email dressed in the theme of whoever sends it, as mail programs show it */
+            html?: string;
+            /** @description The email's subject */
+            subject: string;
+            /** @description The email as plain text: the greeting, its words, where to get help and the signature */
+            text: string;
+            /** @description The words the email has now for these customers in this language, with its variables in braces, which rewording starts from */
+            words: components["schemas"]["HostingEmailWords"];
+        };
+        HostingEmailPreviewInput: {
+            /** @description A text to try instead of the one the email has now, with its variables in braces */
+            body?: string;
+            /** @description A customer to show it as they would get it, in their language and from whoever sells them hosting; made-up values when left out */
+            customer?: string;
+            /**
+             * @description The language to show it in, such as de or pt-BR; English when left out
+             * @example de
+             */
+            locale?: string;
+            /**
+             * @description Whose customers get it: server, the default, or reseller:<id>
+             * @example server
+             */
+            owner?: string;
+            /** @description A subject to try instead of the one the email has now, with its variables in braces */
+            subject?: string;
+            /**
+             * @description Which email
+             * @enum {string}
+             */
+            template: "welcome" | "usage_warning" | "usage_exceeded" | "suspended" | "unsuspended" | "terminated" | "reinstated" | "throttled" | "unthrottled" | "notice";
+        };
         /** @description Customer email: Your own words for one of the emails customers get: welcome, a limit near or reached, suspended, unsuspended, terminated, reinstated, slowed down and back to full speed, and notices. The server's admins reword them for the server's customers, and resellers for theirs; without one, customers get Racksail's words in their language. Emails are signed with the brand of the customer's reseller or the server. */
         HostingEmailTemplate: {
             /**
@@ -8288,6 +8341,14 @@ export interface components {
             };
             /** @description The customer email's new settings, which replace the old ones whole */
             spec: components["schemas"]["HostingEmailTemplateSpec"];
+        };
+        HostingEmailWords: {
+            /** @description The text, between the greeting and where to get help */
+            body: string;
+            /** @description Whether these are the owner's own words rather than Racksail's */
+            own: boolean;
+            /** @description The subject */
+            subject: string;
         };
         HostingMeterInfo: {
             /** @description Whether the module that measures it is on, so it is measured */
@@ -21042,6 +21103,39 @@ export interface operations {
                 };
             };
             /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    previewHostingEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingEmailPreviewInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingEmailPreview"];
+                };
+            };
+            /** @description Error */
             default: {
                 headers: {
                     [name: string]: unknown;

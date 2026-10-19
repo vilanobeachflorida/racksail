@@ -47,7 +47,8 @@ var keyless = map[string]string{
 	"issueSignInLink":  secretOnce,
 	"resetUser":        secretOnce,
 
-	"testRule": noChange,
+	"testRule":            noChange,
+	"previewHostingEmail": noChange,
 }
 
 // Every call that changes something takes dryRun, which checks it without

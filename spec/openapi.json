@@ -7042,6 +7042,86 @@
         ],
         "type": "object"
       },
+      "HostingEmailPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "html": {
+            "description": "The email dressed in the theme of whoever sends it, as mail programs show it",
+            "type": "string"
+          },
+          "subject": {
+            "description": "The email's subject",
+            "type": "string"
+          },
+          "text": {
+            "description": "The email as plain text: the greeting, its words, where to get help and the signature",
+            "type": "string"
+          },
+          "words": {
+            "$ref": "#/components/schemas/HostingEmailWords",
+            "description": "The words the email has now for these customers in this language, with its variables in braces, which rewording starts from"
+          }
+        },
+        "required": [
+          "subject",
+          "text",
+          "words"
+        ],
+        "type": "object"
+      },
+      "HostingEmailPreviewInput": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "description": "A text to try instead of the one the email has now, with its variables in braces",
+            "maxLength": 20000,
+            "type": "string"
+          },
+          "customer": {
+            "description": "A customer to show it as they would get it, in their language and from whoever sells them hosting; made-up values when left out",
+            "type": "string"
+          },
+          "locale": {
+            "description": "The language to show it in, such as de or pt-BR; English when left out",
+            "examples": [
+              "de"
+            ],
+            "type": "string"
+          },
+          "owner": {
+            "description": "Whose customers get it: server, the default, or reseller:\u003cid\u003e",
+            "examples": [
+              "server"
+            ],
+            "type": "string"
+          },
+          "subject": {
+            "description": "A subject to try instead of the one the email has now, with its variables in braces",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "template": {
+            "description": "Which email",
+            "enum": [
+              "welcome",
+              "usage_warning",
+              "usage_exceeded",
+              "suspended",
+              "unsuspended",
+              "terminated",
+              "reinstated",
+              "throttled",
+              "unthrottled",
+              "notice"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "template"
+        ],
+        "type": "object"
+      },
       "HostingEmailTemplate": {
         "additionalProperties": false,
         "description": "Customer email: Your own words for one of the emails customers get: welcome, a limit near or reached, suspended, unsuspended, terminated, reinstated, slowed down and back to full speed, and notices. The server's admins reword them for the server's customers, and resellers for theirs; without one, customers get Racksail's words in their language. Emails are signed with the brand of the customer's reseller or the server.",
@@ -7301,6 +7381,29 @@
         },
         "required": [
           "spec"
+        ],
+        "type": "object"
+      },
+      "HostingEmailWords": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "description": "The text, between the greeting and where to get help",
+            "type": "string"
+          },
+          "own": {
+            "description": "Whether these are the owner's own words rather than Racksail's",
+            "type": "boolean"
+          },
+          "subject": {
+            "description": "The subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "body",
+          "own"
         ],
         "type": "object"
       },
@@ -33636,6 +33739,60 @@
         ],
         "x-racksail-kind": "hosting.email_template",
         "x-racksail-operation": "history",
+        "x-racksail-permission": "hosting.email_template.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/hosting/emails/preview": {
+      "post": {
+        "description": "Shows one of the customer emails as a customer of the server or of a reseller gets it, in a language: with the words given to try, or those it has now, filled in with made-up values or a customer's own, as text and dressed in the theme. It sends nothing and changes nothing.",
+        "operationId": "previewHostingEmail",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HostingEmailPreviewInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostingEmailPreview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show how a customer email reads",
+        "tags": [
+          "Hosting"
+        ],
+        "x-racksail-kind": "hosting.email_template",
+        "x-racksail-operation": "preview",
         "x-racksail-permission": "hosting.email_template.read",
         "x-racksail-risk": "read"
       }

@@ -304,6 +304,8 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			return m.changeRequest(ctx, sub, in.Body)
 		})
 	})
+
+	m.registerPreview(a)
 }
 
 var typeOfProvisioned = reflect.TypeFor[Provisioned]()

@@ -35,6 +35,8 @@ var (
 	messagesOnce sync.Once
 	messages     *i18n.Catalog
 	messagesErr  error
+	// raw are the catalog's messages as written, by locale.
+	raw map[i18n.Locale]map[string]string
 )
 
 var localeFile = regexp.MustCompile(`^([a-z]{2,3}(-[A-Za-z0-9]{2,8})*)\.json$`)
@@ -42,14 +44,30 @@ var localeFile = regexp.MustCompile(`^([a-z]{2,3}(-[A-Za-z0-9]{2,8})*)\.json$`)
 // Messages returns the catalog of customer emails and pages, in every
 // language there is a translation for.
 func Messages() (*i18n.Catalog, error) {
-	messagesOnce.Do(func() { messages, messagesErr = loadMessages(messageFiles) })
+	messagesOnce.Do(func() { messages, raw, messagesErr = loadMessages(messageFiles) })
 	return messages, messagesErr
+}
+
+// rawWords is a message of the catalog as written, with its variables in
+// braces, in a locale, its base language or English.
+func rawWords(locale, key string) string {
+	if _, err := Messages(); err != nil && raw == nil {
+		return ""
+	}
+	l := i18n.Locale(locale)
+	for _, try := range []i18n.Locale{l, l.Base(), i18n.English} {
+		if msg, ok := raw[try][key]; ok {
+			return msg
+		}
+	}
+	return ""
 }
 
 // loadMessages reads the catalogs. A translation may only hold keys the
 // English catalog has.
-func loadMessages(files fs.FS) (*i18n.Catalog, error) {
+func loadMessages(files fs.FS) (*i18n.Catalog, map[i18n.Locale]map[string]string, error) {
 	c := i18n.NewCatalog()
+	byLocale := map[i18n.Locale]map[string]string{}
 	read := func(name string) (map[string]string, error) {
 		data, err := fs.ReadFile(files, path.Join("messages", name))
 		if err != nil {
@@ -63,12 +81,13 @@ func loadMessages(files fs.FS) (*i18n.Catalog, error) {
 	}
 	english, err := read("en.json")
 	if err != nil {
-		return c, err
+		return c, byLocale, err
 	}
 	c.Add(i18n.English, english)
+	byLocale[i18n.English] = english
 	entries, err := fs.ReadDir(files, "messages")
 	if err != nil {
-		return c, err
+		return c, byLocale, err
 	}
 	var errs []string
 	for _, e := range entries {
@@ -91,11 +110,12 @@ func loadMessages(files fs.FS) (*i18n.Catalog, error) {
 			}
 		}
 		c.Add(i18n.Locale(m[1]), translated)
+		byLocale[i18n.Locale(m[1])] = translated
 	}
 	if len(errs) > 0 {
-		return c, fmt.Errorf("hosting: %s", strings.Join(errs, "; "))
+		return c, byLocale, fmt.Errorf("hosting: %s", strings.Join(errs, "; "))
 	}
-	return c, nil
+	return c, byLocale, nil
 }
 
 // localized is a variable of an email whose words depend on the email's
@@ -328,21 +348,37 @@ func (m *Module) addresseeOf(ctx context.Context, rd store.Reader, sub *store.Ob
 	if err != nil {
 		return nil, err
 	}
-	c := &addressee{account: acct, sub: sub, seller: store.ServerScope(), locale: sub.Spec.Contact.Locale, name: sub.Spec.Contact.Name}
+	seller := store.ServerScope()
+	if r := acct.Spec.Reseller; r != "" {
+		seller = store.ResellerScope(r)
+	}
+	c, err := m.presenting(ctx, rd, seller)
+	if err != nil {
+		return nil, err
+	}
+	c.account, c.sub, c.locale, c.name = acct, sub, sub.Spec.Contact.Locale, sub.Spec.Contact.Name
 	if c.name == "" {
 		c.name = acct.Spec.Name
 	}
+	return c, nil
+}
+
+// presenting is how a seller presents itself to its customers: its brand,
+// where to get help, where replies go and where its customers sign in. A
+// reseller's customers hear from the reseller alone.
+func (m *Module) presenting(ctx context.Context, rd store.Reader, seller store.Scope) (*addressee, error) {
+	c := &addressee{seller: seller}
 	settings := m.settings(ctx)
-	c.support = settings.support()
-	c.panelURL = m.panelURL()
-	if validEmail(settings.SupportEmail) {
-		c.replyTo = settings.SupportEmail
-	}
-	if r := acct.Spec.Reseller; r != "" {
-		c.seller = store.ResellerScope(r)
-		// A reseller's customers hear from the reseller alone.
-		c.support, c.replyTo = "", ""
-		if res, err := Reseller.Get(ctx, rd, r); err == nil {
+	if seller.Level == store.ScopeServer {
+		c.support, c.panelURL = settings.support(), m.panelURL()
+		if validEmail(settings.SupportEmail) {
+			c.replyTo = settings.SupportEmail
+		}
+	} else {
+		c.panelURL = m.panelURL()
+		res, err := Reseller.Get(ctx, rd, seller.ID)
+		switch {
+		case err == nil:
 			c.brand = res.Spec.Name
 			c.support = res.Spec.Branding.supportLine()
 			if validEmail(res.Spec.Branding.SupportEmail) {
@@ -351,13 +387,13 @@ func (m *Module) addresseeOf(ctx context.Context, rd store.Reader, sub *store.Ob
 			if url := res.Spec.Branding.panelURL(); url != "" {
 				c.panelURL = url
 			}
-		} else if !store.ErrNotFound.Is(err) {
+		case !store.ErrNotFound.Is(err):
 			return nil, err
 		}
 	}
-	if t, err := themes.Of(ctx, rd, c.seller); err == nil && t != nil && t.Spec.BrandName != "" {
+	if t, err := themes.Of(ctx, rd, seller); err == nil && t != nil && t.Spec.BrandName != "" {
 		c.brand = t.Spec.BrandName
-	} else if c.seller.Level == store.ScopeServer {
+	} else if seller.Level == store.ScopeServer {
 		if c.brand = settings.BrandName; c.brand == "" {
 			c.brand = "Racksail"
 		}
@@ -369,6 +405,12 @@ func (m *Module) addresseeOf(ctx context.Context, rd store.Reader, sub *store.Ob
 // own words for it when it has some, the server's when the seller is a
 // reseller without any, and Racksail's otherwise.
 func (m *Module) render(ctx context.Context, rd store.Reader, c *addressee, template string, vars map[string]any) (emailText, error) {
+	return m.renderWith(ctx, rd, c, template, vars, nil)
+}
+
+// renderWith is render with words to try in place of the email's own,
+// unless try is nil.
+func (m *Module) renderWith(ctx context.Context, rd store.Reader, c *addressee, template string, vars map[string]any, try *EmailTemplateSpec) (emailText, error) {
 	panel := c.panelURL
 	if panel == "" {
 		// A panel without a name people can reach is still where they sign
@@ -385,9 +427,12 @@ func (m *Module) render(ctx context.Context, rd store.Reader, c *addressee, temp
 	subject := words(c.locale, "hosting.email."+template+".subject", params)
 	body := words(c.locale, "hosting.email."+template+".body", params)
 	if template != templateMessage {
-		own, err := m.ownWords(ctx, rd, c.seller, template, c.locale)
-		if err != nil {
-			return emailText{}, err
+		own := try
+		if own == nil {
+			var err error
+			if own, err = m.ownWords(ctx, rd, c.seller, template, c.locale); err != nil {
+				return emailText{}, err
+			}
 		}
 		if own != nil {
 			locale := i18n.Locale(c.locale)
@@ -408,32 +453,41 @@ func (m *Module) render(ctx context.Context, rd store.Reader, c *addressee, temp
 
 // ownWords finds the template a seller wrote for an email in a language:
 // its own for the language, for the language's base, or for every
-// language, then the server's the same way when the seller is a reseller.
+// language. A reseller's customers never get the server's own words, which
+// may name the server's brand, but Racksail's in their language.
 func (m *Module) ownWords(ctx context.Context, rd store.Reader, seller store.Scope, template, locale string) (*EmailTemplateSpec, error) {
-	scopes := []store.Scope{seller}
-	if seller.Level != store.ScopeServer {
-		scopes = append(scopes, store.ServerScope())
-	}
 	locales := []string{locale}
 	if base := string(i18n.Locale(locale).Base()); base != locale {
 		locales = append(locales, base)
 	}
 	locales = append(locales, "")
-	for _, scope := range scopes {
-		list, _, err := EmailTemplate.List(ctx, rd, store.Query{Scope: &scope, Index: map[string]string{"template": template}, Limit: store.MaxLimit})
-		if err != nil {
-			return nil, err
-		}
-		for _, l := range locales {
-			for _, t := range list {
-				if !t.Deleted() && t.Scope == scope && t.Spec.Locale == l {
-					spec := t.Spec
-					return &spec, nil
-				}
+	list, _, err := EmailTemplate.List(ctx, rd, store.Query{Scope: &seller, Index: map[string]string{"template": template}, Limit: store.MaxLimit})
+	if err != nil {
+		return nil, err
+	}
+	for _, l := range locales {
+		for _, t := range list {
+			if !t.Deleted() && t.Scope == seller && t.Spec.Locale == l {
+				spec := t.Spec
+				return &spec, nil
 			}
 		}
 	}
 	return nil, nil
+}
+
+// currentWords are the words an email has now for a seller's customers in
+// a language, as written, with its variables in braces: the seller's own,
+// or Racksail's.
+func (m *Module) currentWords(ctx context.Context, rd store.Reader, seller store.Scope, template, locale string) (subject, body string, own bool, err error) {
+	t, err := m.ownWords(ctx, rd, seller, template, locale)
+	if err != nil {
+		return "", "", false, err
+	}
+	if t != nil {
+		return t.Subject, t.Body, true, nil
+	}
+	return rawWords(locale, "hosting.email."+template+".subject"), rawWords(locale, "hosting.email."+template+".body"), false, nil
 }
 
 // recipients are who an account's emails go to: its contact, or its own
