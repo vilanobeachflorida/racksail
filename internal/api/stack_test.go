@@ -312,15 +312,14 @@ func newStackWith(t *testing.T, limits RateLimit, mods *modules.Registry) *stack
 		}
 	}
 	go runner.Run(ctx, time.Hour)
-	// The queue's first pass queues what the store holds as it starts.
-	// Waiting for it keeps the pass from also taking what a test creates
-	// next, and reconciling again a resource the test expects to stay as
-	// its change set left it.
-	for deadline := time.Now().Add(10 * time.Second); runner.Stats().Resyncs == 0; time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("the reconcile queue never made its first pass")
-		}
-	}
+	// The webhook dispatcher starts with the events published once it
+	// knows where it starts, and the reconcile queue's first pass queues
+	// what the store holds as it starts. Waiting for both keeps the
+	// dispatcher from passing over what a test publishes next, and the
+	// pass from reconciling again a resource a test creates and expects to
+	// stay as its change set left it.
+	awaitStart(t, "the webhook dispatcher didn't start", func() bool { return dispatcher.Check(ctx) == nil })
+	awaitStart(t, "the reconcile queue didn't make its first pass", func() bool { return runner.Stats().Resyncs > 0 })
 	s.server = New(Options{
 		Auth: testAuth{actors: s.actors, identity: s.identity}, Modules: mods, Identity: s.identity, Accounts: s.owners,
 		Services: &modules.Services{
@@ -331,6 +330,17 @@ func newStackWith(t *testing.T, limits RateLimit, mods *modules.Registry) *stack
 	s.http = httptest.NewServer(s.server.Handler())
 	t.Cleanup(s.http.Close)
 	return s
+}
+
+// awaitStart waits until something the stack runs in the background has
+// started, as ok says, and fails the test with failure if it doesn't.
+func awaitStart(t *testing.T, failure string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); !ok(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal(failure)
+		}
+	}
 }
 
 // newAccount puts an account straight in the store, a customer of reseller
