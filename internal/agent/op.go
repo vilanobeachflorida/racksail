@@ -40,6 +40,11 @@ type Env struct {
 	// Caller is who asked, for the audit trail: "local", or the identity
 	// of a remote panel.
 	Caller string
+	// InProcess says the call comes from the agent's own process, as the
+	// installer's and the self-update code's do, rather than over the
+	// agent's socket, as the panel's do, or from another server. Only such
+	// callers run local operations and make the platform's own users.
+	InProcess bool
 }
 
 // remember records what an operation put on the machine for its owner, so

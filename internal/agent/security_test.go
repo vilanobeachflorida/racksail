@@ -122,6 +122,44 @@ func TestPlatformUsersAreNotPanelManageable(t *testing.T) {
 	}
 }
 
+// Only the installer and the self-update code, in the agent's own process,
+// make the platform's users: a panel on the agent's socket can't, even
+// where they're missing.
+func TestOnlyTheAgentsProcessMakesThePlatformsUsers(t *testing.T) {
+	ctx := context.Background()
+	m := sim.New(sim.Options{Hostname: "platform-users"})
+	b := m.Backend()
+	// A server whose edge user went missing.
+	if err := b.Users.DeleteUser(ctx, "racksail-edge"); err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(b, "test", nil)
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	socket := NewHTTPClient(ts.URL, ts.Client())
+	edgeUser := EnsureUserInput{Name: "racksail-edge", System: true, Home: "/nonexistent", Comment: "Racksail edge", Locked: true}
+	for _, check := range []bool{true, false} {
+		if _, err := EnsureUser.Call(ctx, socket, edgeUser, CallOptions{Check: check}); !errors.Is(err, ErrNotAllowed) {
+			t.Errorf("racksail-edge on the socket (check %v): %v", check, err)
+		}
+	}
+	if _, err := b.Users.LookupUser(ctx, "racksail-edge"); !errors.Is(err, system.ErrNotFound) {
+		t.Errorf("the socket made racksail-edge: %v", err)
+	}
+	// Racksail's other service users are still the panel's to make.
+	if _, err := EnsureUser.Call(ctx, socket, EnsureUserInput{Name: "racksail-mail", System: true, Home: "/nonexistent"}, CallOptions{}); err != nil {
+		t.Errorf("a service user on the socket: %v", err)
+	}
+	local := NewLocalRuntime(srv.Runtime())
+	if res, err := EnsureUser.Call(ctx, local, edgeUser, CallOptions{}); err != nil || !res.Changed {
+		t.Errorf("racksail-edge in the agent's process = %+v, %v", res, err)
+	}
+	// What the installer asks again changes nothing, wherever it comes from.
+	if res, err := EnsureUser.Call(ctx, socket, edgeUser, CallOptions{}); err != nil || res.Changed {
+		t.Errorf("racksail-edge as installed, on the socket = %+v, %v", res, err)
+	}
+}
+
 // A new system user or group must take a racksail-* name, and a new account
 // an account-range ID, so a name a distribution package might take later
 // can't be claimed in advance with panel-chosen settings.

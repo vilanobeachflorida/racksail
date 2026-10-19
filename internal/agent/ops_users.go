@@ -251,6 +251,12 @@ var EnsureUser = Register(Def[EnsureUserInput, Result]{
 		cur, err := u.LookupUser(ctx, in.Name)
 		if errors.Is(err, system.ErrNotFound) {
 			effect := system.Effect{Type: system.EffectUser, Action: "create", Target: in.Name}
+			// The platform's own users are the installer's and the self-update
+			// code's to make, in the agent's own process; the panel's socket
+			// never makes them, even where they're missing.
+			if slices.Contains(platformUsers, in.Name) && !env.InProcess {
+				return Result{}, ErrNotAllowed.New("op", "EnsureUser", "target", in.Name)
+			}
 			if err := checkCreatableUser(in, env.Check); err != nil {
 				return Result{}, err
 			}
