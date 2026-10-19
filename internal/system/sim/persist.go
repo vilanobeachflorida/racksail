@@ -296,6 +296,9 @@ type snapshot struct {
 	NextPID  int                             `json:"nextPid"`
 	Holds    map[string]bool                 `json:"holds"`
 	Smart    map[string]*diskHealth          `json:"smart"`
+	Arrays   map[string]*mdArray             `json:"arrays,omitempty"`
+	ZPools   map[string]*zpool               `json:"zpools,omitempty"`
+	MOK      *mokState                       `json:"mok,omitempty"`
 	Journal  []logEntry                      `json:"journal"`
 	NextLog  uint64                          `json:"nextLog"`
 	Activity map[string]time.Time            `json:"activity"`
@@ -336,7 +339,8 @@ func (m *Machine) snapshot() snapshot {
 		Packages: m.packages, Offers: m.offers, Sources: m.sources, Archives: m.archives, Subvols: m.subvols,
 		Quotas: m.quotas, NextSub: m.nextSub, BtrfsFS: map[string]btrfsJSON{}, Mounts: m.mounts, Disks: m.disks,
 		Ruleset: m.ruleset, Sets: m.sets, Ifaces: m.ifaces, Routes: m.routes, Hostname: m.hostname, Sysctl: m.sysctl,
-		Procs: m.procs, NextPID: m.nextPID, Holds: m.holds, Smart: m.smart, Journal: m.journal, NextLog: m.nextLog,
+		Procs: m.procs, NextPID: m.nextPID, Holds: m.holds, Smart: m.smart, Arrays: m.arrays, ZPools: m.zpools, MOK: m.mok,
+		Journal: m.journal, NextLog: m.nextLog,
 		Activity: m.activity, Stats: m.stats,
 	}
 	for p, n := range m.files {
@@ -378,7 +382,8 @@ func load(data []byte, opts Options) (*Machine, error) {
 		subvols: s.Subvols, quotas: s.Quotas, nextSub: s.NextSub, btrfsFS: map[string]*btrfsFS{},
 		mounts: s.Mounts, disks: s.Disks, ruleset: s.Ruleset, sets: s.Sets, ifaces: s.Ifaces, routes: s.Routes,
 		hostname: s.Hostname, sysctl: s.Sysctl, procs: s.Procs, nextPID: s.NextPID, holds: orEmpty(s.Holds),
-		smart: s.Smart, journal: s.Journal, nextLog: s.NextLog, activity: s.Activity, stats: s.Stats,
+		smart: s.Smart, arrays: s.Arrays, zpools: s.ZPools, mok: s.MOK, journal: s.Journal, nextLog: s.NextLog,
+		activity: s.Activity, stats: s.Stats,
 		programs: map[string]Program{}, failures: map[string][]error{},
 	}
 	for p, f := range s.Files {
@@ -413,6 +418,12 @@ func load(data []byte, opts Options) (*Machine, error) {
 	}
 	if m.smart == nil {
 		m.smart = map[string]*diskHealth{}
+	}
+	if m.arrays == nil {
+		m.arrays = map[string]*mdArray{}
+	}
+	if m.zpools == nil {
+		m.zpools = map[string]*zpool{}
 	}
 	if m.activity == nil {
 		m.activity = map[string]time.Time{}

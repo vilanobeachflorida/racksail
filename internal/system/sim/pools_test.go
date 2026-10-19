@@ -1,0 +1,272 @@
+package sim
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// poolClock is a time tests move on.
+type poolClock struct{ now time.Time }
+
+func (c *poolClock) Now() time.Time { return c.now }
+
+func newClockMachine() (*Machine, *poolClock) {
+	c := &poolClock{now: time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)}
+	return New(Options{Clock: c.Now}), c
+}
+
+func TestRAIDArrays(t *testing.T) {
+	ctx := context.Background()
+	m, c := newClockMachine()
+	b := m.Backend()
+	uuid := "3f2b8c6e:9d1a4b7c:5e6f7a8b:9c0d1e2f"
+	spec := system.MDCreate{Name: "tank", UUID: uuid, Level: "raid1", Devices: []string{"/dev/disk/by-id/ata-SIM_HDD_4TB_H0001", "/dev/disk/by-id/ata-SIM_HDD_4TB_H0002"}}
+	if err := b.RAID.Create(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.RAID.Create(ctx, spec); !errors.Is(err, system.ErrExists) {
+		t.Errorf("creating it twice: %v", err)
+	}
+	disks, _ := b.Disks.List(ctx)
+	for _, d := range disks {
+		if (d.Name == "sda" || d.Name == "sdb") && (len(d.Holders) != 1 || d.FSType != "linux_raid_member") {
+			t.Errorf("%s = %+v", d.Name, d)
+		}
+	}
+	arrays, err := b.RAID.Arrays(ctx)
+	if err != nil || len(arrays) != 1 || arrays[0].State != "resyncing" || arrays[0].SizeBytes != 4e12 {
+		t.Fatalf("arrays = %+v, %v", arrays, err)
+	}
+	c.now = c.now.Add(time.Hour)
+	arrays, _ = b.RAID.Arrays(ctx)
+	if arrays[0].State != "clean" || arrays[0].SyncAction != "idle" {
+		t.Fatalf("after the resync: %+v", arrays[0])
+	}
+	// The array holds a filesystem that a mount unit mounts.
+	dev := system.MDByID(uuid)
+	if err := b.Disks.Format(ctx, system.FormatSpec{Type: "xfs", Devices: []string{dev}, Label: "rs01"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Files.Mkdir(ctx, "/mnt/racksail/tank", 0o755, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	unit := "[Mount]\nWhat=" + dev + "\nWhere=/mnt/racksail/tank\nType=xfs\nOptions=noatime,nosuid,nodev\n[Install]\nWantedBy=multi-user.target\n"
+	if err := b.Units.WriteUnit(ctx, "mnt-racksail-tank.mount", []byte(unit)); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Units.Start(ctx, "mnt-racksail-tank.mount"); err != nil {
+		t.Fatal(err)
+	}
+	u, err := b.Mounts.Usage(ctx, "/mnt/racksail/tank")
+	if err != nil || u.SizeBytes != 4e12 || u.FSType != "xfs" {
+		t.Fatalf("usage = %+v, %v", u, err)
+	}
+	if err := b.RAID.Stop(ctx, "tank"); err == nil {
+		t.Error("stopped an array that is mounted")
+	}
+	// A disk is pulled; the array runs without it and rebuilds onto a new
+	// one.
+	if err := m.RemoveDisk("sdb"); err != nil {
+		t.Fatal(err)
+	}
+	arrays, _ = b.RAID.Arrays(ctx)
+	if !arrays[0].Degraded || arrays[0].State != "degraded" {
+		t.Fatalf("without sdb: %+v", arrays[0])
+	}
+	if err := m.AddDisk(system.Disk{Name: "sdc", Model: "SIM HDD", Serial: "H0009", SizeBytes: 4e12, Rotational: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.RAID.Add(ctx, "tank", "/dev/disk/by-id/ata-SIM_HDD_H0009"); err != nil {
+		t.Fatal(err)
+	}
+	arrays, _ = b.RAID.Arrays(ctx)
+	if arrays[0].State != "recovering" {
+		t.Fatalf("rebuilding: %+v", arrays[0])
+	}
+	c.now = c.now.Add(time.Hour)
+	arrays, _ = b.RAID.Arrays(ctx)
+	if arrays[0].Degraded || arrays[0].State != "clean" {
+		t.Fatalf("after rebuilding: %+v", arrays[0])
+	}
+	// Stopped, the array is foreign until it is assembled again, read-only.
+	if err := b.Units.Stop(ctx, "mnt-racksail-tank.mount"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.RAID.Stop(ctx, "tank"); err != nil {
+		t.Fatal(err)
+	}
+	foreign, _ := b.RAID.Foreign(ctx)
+	if len(foreign) != 1 || foreign[0].UUID != uuid {
+		t.Fatalf("foreign = %+v", foreign)
+	}
+	if err := b.RAID.Assemble(ctx, uuid, "back", true); err != nil {
+		t.Fatal(err)
+	}
+	arrays, _ = b.RAID.Arrays(ctx)
+	if len(arrays) != 1 || arrays[0].Name != "back" || !arrays[0].ReadOnly || arrays[0].FSType != "xfs" {
+		t.Fatalf("assembled = %+v", arrays)
+	}
+}
+
+func TestZFS(t *testing.T) {
+	ctx := context.Background()
+	m, c := newClockMachine()
+	b := m.Backend()
+	for i, serial := range []string{"Z1", "Z2", "Z3"} {
+		if err := m.AddDisk(system.Disk{Name: "sd" + string(rune('c'+i)), Model: "SIM", Serial: serial, SizeBytes: 2e12, Rotational: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st, _ := b.ZFS.Status(ctx); st.Installed || st.Loaded || !st.SecureBoot {
+		t.Fatalf("before installing: %+v", st)
+	}
+	if err := b.Packages.Install(ctx, system.PackageRequest{Name: "zfs-dkms"}, system.PackageRequest{Name: "zfsutils-linux"}); err != nil {
+		t.Fatal(err)
+	}
+	spec := system.ZPoolCreate{Name: "deep", Mountpoint: "/mnt/racksail/deep", Vdevs: []system.ZVdevSpec{{Type: "raidz1",
+		Devices: []string{"/dev/disk/by-id/ata-SIM_Z1", "/dev/disk/by-id/ata-SIM_Z2", "/dev/disk/by-id/ata-SIM_Z3"}}}}
+	if err := b.ZFS.Create(ctx, spec); err == nil {
+		t.Fatal("ZFS loaded before its key was enrolled")
+	}
+	if err := b.ZFS.EnrollKey(ctx, "correct horse"); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := b.ZFS.Status(ctx); !st.KeyPending || st.Loaded {
+		t.Fatalf("before the restart: %+v", st)
+	}
+	m.Reboot()
+	if st, _ := b.ZFS.Status(ctx); !st.Loaded || !st.KeyEnrolled {
+		t.Fatalf("after the restart: %+v", st)
+	}
+	if err := b.ZFS.Create(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	pools, _ := b.ZFS.Pools(ctx)
+	if len(pools) != 1 || pools[0].SizeBytes != 4e12 || pools[0].Mountpoint != "/mnt/racksail/deep" {
+		t.Fatalf("pools = %+v", pools)
+	}
+	if err := b.ZFS.CreateDataset(ctx, "deep/shares", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.ZFS.CreateDataset(ctx, "deep/shares/media", map[string]string{"quota": "1000000"}); err != nil {
+		t.Fatal(err)
+	}
+	props, _ := b.ZFS.Properties(ctx, "deep/shares/media")
+	if props["quota"] != "1000000" || props["mountpoint"] != "/mnt/racksail/deep/shares/media" || props["compression"] != "lz4" {
+		t.Fatalf("properties = %v", props)
+	}
+	file := "/mnt/racksail/deep/shares/media/a.txt"
+	if err := b.Files.WriteFile(ctx, file, []byte("one"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.ZFS.Snapshot(ctx, "deep/shares/media", "first"); err != nil {
+		t.Fatal(err)
+	}
+	c.now = c.now.Add(time.Minute)
+	b.Files.WriteFile(ctx, file, []byte("two"), 0o644, system.Owner{})
+	if err := b.ZFS.Snapshot(ctx, "deep/shares/media", "second"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.ZFS.Rollback(ctx, "deep/shares/media", "first"); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := b.Files.ReadFile(ctx, file, 0); string(data) != "one" {
+		t.Errorf("after the rollback the file holds %q", data)
+	}
+	if snaps, _ := b.ZFS.Snapshots(ctx, "deep/shares/media"); len(snaps) != 1 {
+		t.Errorf("a rollback keeps the snapshots before it only: %+v", snaps)
+	}
+	// Exported and imported read-only, the pool keeps its data and takes
+	// no writes.
+	if err := b.ZFS.Export(ctx, "deep"); err != nil {
+		t.Fatal(err)
+	}
+	importable, _ := b.ZFS.Importable(ctx)
+	if len(importable) != 1 {
+		t.Fatalf("importable = %+v", importable)
+	}
+	if err := b.ZFS.Import(ctx, "deep", "/mnt/racksail/deep", true); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Files.WriteFile(ctx, file, []byte("three"), 0o644, system.Owner{}); err == nil {
+		t.Error("wrote to a pool imported read-only")
+	}
+	if err := b.Disks.Wipe(ctx, "/dev/disk/by-id/ata-SIM_Z1"); err == nil {
+		t.Error("wiped a disk of an imported pool")
+	}
+}
+
+func TestBurnInAndSpinDown(t *testing.T) {
+	ctx := context.Background()
+	m, c := newClockMachine()
+	b := m.Backend()
+	if err := b.Tasks.StartBurnIn(ctx, "nvme0n1", system.BurnInSpec{Passes: 1}); err == nil {
+		t.Error("burned in the system disk")
+	}
+	if err := b.Tasks.StartBurnIn(ctx, "sda", system.BurnInSpec{Passes: 1}); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := b.Tasks.BurnIn(ctx, "sda")
+	if st.State != "running" || st.Pass != 1 || st.Pattern != 1 {
+		t.Fatalf("started: %+v", st)
+	}
+	c.now = c.now.Add(5 * time.Minute)
+	st, _ = b.Tasks.BurnIn(ctx, "sda")
+	if st.State != "running" || st.Pattern < 2 {
+		t.Fatalf("halfway: %+v", st)
+	}
+	c.now = c.now.Add(time.Hour)
+	if st, _ = b.Tasks.BurnIn(ctx, "sda"); st.State != "passed" || st.BadBlocks != 0 {
+		t.Fatalf("done: %+v", st)
+	}
+	m.DegradeDisk("sdb")
+	if err := b.Tasks.StartBurnIn(ctx, "sdb", system.BurnInSpec{Passes: 2}); err != nil {
+		t.Fatal(err)
+	}
+	c.now = c.now.Add(time.Hour)
+	if st, _ = b.Tasks.BurnIn(ctx, "sdb"); st.State != "failed" || st.BadBlocks == 0 {
+		t.Fatalf("a failing disk: %+v", st)
+	}
+	if err := b.Tasks.SpinDown(ctx, "sda"); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := b.Tasks.PowerState(ctx, "sda"); p != system.PowerStandby {
+		t.Errorf("after spinning down: %s", p)
+	}
+	if _, err := b.Disks.SMART(ctx, "sda"); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := b.Tasks.PowerState(ctx, "sda"); p != system.PowerActive {
+		t.Errorf("reading SMART woke it: %s", p)
+	}
+	if err := b.Tasks.SpinDown(ctx, "nvme1n1"); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("an SSD doesn't spin: %v", err)
+	}
+}
+
+func TestQueueRunsOneshotPrograms(t *testing.T) {
+	ctx := context.Background()
+	m := New(Options{})
+	b := m.Backend()
+	ran := false
+	m.SetProgram("/usr/bin/sim-task", func(ctx context.Context, m *Machine, cmd system.Command) (system.Output, error) {
+		ran = len(cmd.Args) == 1 && cmd.Args[0] == "go"
+		return system.Output{Stdout: []byte("done\n")}, nil
+	})
+	if err := b.Units.WriteUnit(ctx, "racksail-task.service", []byte("[Service]\nType=oneshot\nExecStart=/usr/bin/sim-task go\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Tasks.Queue(ctx, "racksail-task.service"); err != nil {
+		t.Fatal(err)
+	}
+	if !ran {
+		t.Error("the service's program didn't run")
+	}
+	if st, _ := b.Units.Status(ctx, "racksail-task.service"); st.Active() {
+		t.Errorf("a oneshot service that finished is %s", st.ActiveState)
+	}
+}

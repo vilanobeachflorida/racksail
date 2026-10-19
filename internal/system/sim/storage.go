@@ -566,8 +566,16 @@ func (b simBtrfs) AddDevice(ctx context.Context, mount, device string) error {
 		return notFound("device " + device)
 	}
 	_, uuid, _ := m.kernelPath(fsys.devices[0])
+	// Every device of the filesystem carries its label, as its superblock
+	// does.
+	label := ""
+	if d, p := m.findDevice(fsys.devices[0]); p != nil {
+		label = p.Label
+	} else if d != nil {
+		label = d.Label
+	}
 	fsys.devices = append(fsys.devices, dev)
-	m.setDeviceFS(dev, "btrfs", "", uuid)
+	m.setDeviceFS(dev, "btrfs", label, uuid)
 	return nil
 }
 
@@ -583,6 +591,15 @@ func (b simBtrfs) RemoveDevice(ctx context.Context, mount, device string) error 
 	fsys, _, err := m.btrfsOf(mount)
 	if err != nil {
 		return err
+	}
+	if device == "missing" {
+		// Devices whose disks were pulled out go, as btrfs removes them.
+		before := len(fsys.devices)
+		fsys.devices = slices.DeleteFunc(fsys.devices, func(d string) bool { dd, _ := m.findDevice(d); return dd == nil })
+		if len(fsys.devices) == before {
+			return notFound("a missing device in " + mount)
+		}
+		return nil
 	}
 	if dev, _, ok := m.kernelPath(device); ok {
 		device = dev
@@ -799,6 +816,70 @@ func (s simMounts) Unmount(ctx context.Context, target string) error {
 	return notFound("mount " + target)
 }
 
+func (s simMounts) Usage(ctx context.Context, target string) (system.FSUsage, error) {
+	m := s.m
+	if err := m.lock(ctx); err != nil {
+		return system.FSUsage{}, err
+	}
+	defer m.mu.Unlock()
+	return m.mountUsage(target, 0)
+}
+
+// mountUsage reports the space of what is mounted at target. The caller
+// holds m.mu.
+func (m *Machine) mountUsage(target string, depth int) (system.FSUsage, error) {
+	i := slices.IndexFunc(m.mounts, func(mt system.Mount) bool { return mt.Target == target })
+	if i < 0 || depth > 8 {
+		return system.FSUsage{}, notFound("mount " + target)
+	}
+	mt := m.mounts[i]
+	u := system.FSUsage{Mount: mt.Target, Device: mt.Source, FSType: mt.FSType}
+	switch mt.FSType {
+	case "fuse.mergerfs":
+		for _, branch := range strings.Split(mt.Source, ":") {
+			dir, _, _ := strings.Cut(branch, "=")
+			if b, err := m.mountUsage(dir, depth+1); err == nil {
+				u.SizeBytes += b.SizeBytes
+				u.UsedBytes += b.UsedBytes
+				u.FreeBytes += b.FreeBytes
+			} else if mt, ok := m.mountOf(dir); ok && mt.Target != dir {
+				// A branch that is a directory of another pool shares its space.
+				if b, err := m.mountUsage(mt.Target, depth+1); err == nil {
+					u.SizeBytes += b.SizeBytes
+					u.UsedBytes += m.treeSize(dir)
+					u.FreeBytes += b.FreeBytes
+				}
+			}
+		}
+		return u, nil
+	case "zfs":
+		pool, _, _ := strings.Cut(mt.Source, "/")
+		if p := m.zpoolByName(pool, true); p != nil {
+			v := m.zpoolView(p)
+			u.SizeBytes, u.UsedBytes, u.FreeBytes = v.SizeBytes, m.treeSize(mt.Target), v.FreeBytes
+			return u, nil
+		}
+	case "btrfs":
+		if fsys, dev, err := m.btrfsOf(mt.Target); err == nil {
+			for _, d := range fsys.devices {
+				u.SizeBytes += m.deviceSize(d)
+			}
+			u.UsedBytes = 1 << 30
+			for fp, n := range m.files {
+				if !n.mode.IsDir() && m.subvolumeFS(fp) == dev {
+					u.UsedBytes += int64(len(n.data))
+				}
+			}
+			u.FreeBytes = max(0, u.SizeBytes-u.UsedBytes)
+			return u, nil
+		}
+	}
+	u.SizeBytes = m.deviceSize(mt.Source)
+	u.UsedBytes = m.treeSize(mt.Target) + u.SizeBytes/50
+	u.FreeBytes = max(0, u.SizeBytes-u.UsedBytes)
+	return u, nil
+}
+
 type simDisks struct{ m *Machine }
 
 // findDevice returns the disk and, for partitions, the partition that dev
@@ -816,9 +897,19 @@ func (m *Machine) findDevice(dev string) (*system.Disk, *system.Partition) {
 			}
 		}
 	}
-	inventory := make([]system.Disk, len(m.disks))
-	for i, d := range m.disks {
-		inventory[i] = *d
+	// Running arrays are block devices too, found by their kernel name,
+	// their name under /dev/md or their link under /dev/disk.
+	for _, a := range m.arrays {
+		if a.Running && a.Dev != nil && (a.Dev.Name == name || a.Dev.Path == dev || a.Dev.ByID == dev || "/dev/md/"+a.Name == dev) {
+			return a.Dev, nil
+		}
+	}
+	inventory := make([]system.Disk, 0, len(m.disks))
+	for _, d := range m.disks {
+		inventory = append(inventory, *d)
+	}
+	for _, d := range m.arrayDevices() {
+		inventory = append(inventory, *d)
 	}
 	found, ok := system.FindDevice(inventory, dev)
 	if !ok {
@@ -886,6 +977,12 @@ func (m *Machine) deviceFree(dev string) error {
 			return invalid("%s belongs to a Btrfs filesystem", path)
 		}
 	}
+	if a, _ := m.memberArray(path); a != nil && a.Running {
+		return invalid("%s is in use by %s", path, a.Dev.Name)
+	}
+	if pool := m.zpoolOf(path); pool != nil && pool.Imported {
+		return invalid("%s is in use by the ZFS pool %s", path, pool.Name)
+	}
 	return nil
 }
 
@@ -900,12 +997,23 @@ func (s simDisks) List(ctx context.Context) ([]system.Disk, error) {
 		c := *d
 		c.Partitions = slices.Clone(d.Partitions)
 		c.MountPoints = m.mountPointsOf(d.Path)
+		c.Holders = m.holdersOf(d.Path)
 		for j := range c.Partitions {
 			c.Partitions[j].MountPoints = m.mountPointsOf(c.Partitions[j].Path)
+			c.Partitions[j].Holders = m.holdersOf(c.Partitions[j].Path)
 		}
 		out[i] = c
 	}
 	return out, nil
+}
+
+// holdersOf names the running arrays built on a device, as lsblk lists
+// them below it. The caller holds m.mu.
+func (m *Machine) holdersOf(dev string) []string {
+	if a, mb := m.memberArray(dev); a != nil && a.Running && mb.State != "faulty" {
+		return []string{a.Dev.Name}
+	}
+	return nil
 }
 
 // mountPointsOf lists where a device is mounted, sorted as lsblk sorts

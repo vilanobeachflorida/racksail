@@ -1,0 +1,221 @@
+package system
+
+import (
+	"errors"
+	"strings"
+	"testing"
+)
+
+func TestPoolRenderGolden(t *testing.T) {
+	files := map[string][]byte{}
+	add := func(name string, content []byte, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		files[name] = content
+	}
+	mount := MountUnit{Description: "Racksail pool tank", What: "/dev/disk/by-uuid/0a1b2c3d-1111-2222-3333-444455556666", Where: "/mnt/racksail/tank", Type: "btrfs", Options: []string{"noatime", "compress=zstd:1"}}
+	content, err := mount.Render()
+	add(mount.Name(), content, err)
+	ro := MountUnit{Description: "Disk disk1 of the Racksail pool media", What: "/dev/disk/by-id/ata-WDC_WD80_A1-part1", Where: "/mnt/racksail/media.disk1", Type: "xfs", Options: []string{"ro", "noatime"}}
+	content, err = ro.Render()
+	add(ro.Name(), content, err)
+	union := UnionMount{
+		Description: "Racksail pool media", Where: "/mnt/racksail/media", Create: "ff",
+		Branches: []UnionBranch{{Path: "/mnt/racksail/fast/.cache/media", MinFreeGB: 50}, {Path: "/mnt/racksail/media.disk1"}, {Path: "/mnt/racksail/media.disk2", Mode: "NC"}},
+	}
+	content, err = union.Render()
+	add(union.Name(), content, err)
+	readOnly := UnionMount{Description: "Racksail pool array", Where: "/mnt/racksail/array", Create: "epmfs", ReadOnly: true,
+		Branches: []UnionBranch{{Path: "/mnt/racksail/array.disk1"}, {Path: "/mnt/racksail/array.disk2"}}}
+	content, err = readOnly.Render()
+	add(readOnly.Name(), content, err)
+	conf := SnapraidConfig{
+		Pool:    "media",
+		Parity:  []string{"/mnt/racksail/media.parity1/snapraid.parity", "/mnt/racksail/media.parity2/snapraid.parity"},
+		Content: []string{"/mnt/racksail/media.disk1/.snapraid.content", "/mnt/racksail/media.disk2/.snapraid.content"},
+		Data:    []SnapraidData{{Name: "disk1", Dir: "/mnt/racksail/media.disk1"}, {Name: "disk2", Dir: "/mnt/racksail/media.disk2"}},
+		Exclude: []string{"*.part", "/downloads/incomplete/"},
+	}
+	content, err = conf.Render()
+	add(SnapraidConfigPath("media"), content, err)
+	units, err := ParitySchedule{
+		Pool: "media", Needs: []string{"/mnt/racksail/media.disk1", "/mnt/racksail/media.parity1"},
+		Sync: Schedule{Every: "daily", At: "02:30"}, Scrub: Schedule{Every: "weekly", At: "04:00", Weekday: "sat"},
+		ScrubPercent: 8, ScrubOlderThanDays: 10,
+	}.Units()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n, c := range units {
+		files[n] = c
+	}
+	content, err = SpinDownUnitFile([]SpinDownDisk{{Device: "/dev/disk/by-id/ata-WDC_WD80_A1", IdleMinutes: 20}, {Device: "/dev/disk/by-id/ata-WDC_WD80_A2", IdleMinutes: 60}})
+	add(SpinDownUnit, content, err)
+	movers, err := Mover{Pool: "media", From: "/mnt/racksail/fast/.cache/media", To: "/mnt/racksail/media.array", Schedule: Schedule{Every: "daily", At: "03:40"}}.Units()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n, c := range movers {
+		files[n] = c
+	}
+	content, err = SmartdConfig{ShortTest: "weekly", LongTest: "monthly", Hour: 2, WarnC: 50, CritC: 60}.Render()
+	add(SmartdConfigFile, content, err)
+	content, err = MDConfig("tank", "3f2b8c6e:9d1a4b7c:5e6f7a8b:9c0d1e2f")
+	add(MDConfigPath("tank"), content, err)
+	for _, task := range []PoolTask{
+		{Pool: "tank", Kind: "scrub", Type: PoolBtrfs},
+		{Pool: "deep", Kind: "scrub", Type: PoolZFS},
+		{Pool: "mirror", Kind: "scrub", Type: PoolMD},
+		{Pool: "tank", Kind: "balance", Type: PoolBtrfs, Profiles: BtrfsProfiles{Data: "raid10", Metadata: "raid1"}},
+		{Pool: "tank", Kind: "remove", Type: PoolBtrfs, Device: "/dev/disk/by-id/ata-WDC_WD80_A1"},
+		{Pool: "media", Kind: "fix", Type: PoolParity, Disk: "disk2"},
+	} {
+		name, content, err := task.Unit()
+		add(name, content, err)
+	}
+	content, err = ScrubTimer("tank", Schedule{Every: "monthly", At: "03:00", Day: 1})
+	add(ScrubTimerUnit("tank"), content, err)
+	golden(t, "pools.golden", joined(files))
+}
+
+func TestPoolRenderRefuses(t *testing.T) {
+	cases := map[string]func() error{
+		"a mount outside the data disks": func() error {
+			_, err := MountUnit{Description: "x", What: "/dev/disk/by-id/ata-A", Where: "/etc", Type: "xfs"}.Render()
+			return err
+		},
+		"a mount by kernel name": func() error {
+			_, err := MountUnit{Description: "x", What: "/dev/sdb", Where: "/mnt/racksail/x", Type: "xfs"}.Render()
+			return err
+		},
+		"a union below its own mount point": func() error {
+			_, err := UnionMount{Description: "x", Where: "/mnt/racksail/x", Create: "ff", Branches: []UnionBranch{{Path: "/mnt/racksail/x/inner"}}}.Render()
+			return err
+		},
+		"a union branch with a colon": func() error {
+			_, err := UnionMount{Description: "x", Where: "/mnt/racksail/x", Create: "ff", Branches: []UnionBranch{{Path: "/mnt/racksail/a:b"}}}.Render()
+			return err
+		},
+		"a union branch outside the data disks": func() error {
+			_, err := UnionMount{Description: "x", Where: "/mnt/racksail/x", Create: "ff", Branches: []UnionBranch{{Path: "/etc"}}}.Render()
+			return err
+		},
+		"an unknown create policy": func() error {
+			_, err := UnionMount{Description: "x", Where: "/mnt/racksail/x", Create: "rand", Branches: []UnionBranch{{Path: "/mnt/racksail/a"}}}.Render()
+			return err
+		},
+		"a description that spans lines": func() error {
+			_, err := UnionMount{Description: "x\nExecStart=/bin/sh", Where: "/mnt/racksail/x", Create: "ff", Branches: []UnionBranch{{Path: "/mnt/racksail/a"}}}.Render()
+			return err
+		},
+		"seven parity disks": func() error {
+			c := SnapraidConfig{Pool: "p", Content: []string{"/mnt/racksail/p.disk1/c"}, Data: []SnapraidData{{Name: "disk1", Dir: "/mnt/racksail/p.disk1"}}}
+			for i := 0; i < 7; i++ {
+				c.Parity = append(c.Parity, "/mnt/racksail/p.parity/x")
+			}
+			_, err := c.Render()
+			return err
+		},
+		"an exclude pattern that spans lines": func() error {
+			_, err := SnapraidConfig{Pool: "p", Parity: []string{"/mnt/racksail/p.parity1/p"}, Content: []string{"/mnt/racksail/p.disk1/c"},
+				Data: []SnapraidData{{Name: "disk1", Dir: "/mnt/racksail/p.disk1"}}, Exclude: []string{"a\nparity /etc/shadow"}}.Render()
+			return err
+		},
+		"a data disk outside the data disks": func() error {
+			_, err := SnapraidConfig{Pool: "p", Parity: []string{"/mnt/racksail/p.parity1/p"}, Content: []string{"/mnt/racksail/p.disk1/c"},
+				Data: []SnapraidData{{Name: "disk1", Dir: "/root"}}}.Render()
+			return err
+		},
+		"a schedule of every minute": func() error {
+			_, err := ParitySchedule{Pool: "p", Sync: Schedule{Every: "minutely"}, Scrub: Schedule{Every: "daily"}, ScrubPercent: 8}.Units()
+			return err
+		},
+		"spin-down by kernel name": func() error {
+			_, err := SpinDownUnitFile([]SpinDownDisk{{Device: "/dev/sda", IdleMinutes: 10}})
+			return err
+		},
+		"a mover onto itself": func() error {
+			_, err := Mover{Pool: "p", From: "/mnt/racksail/a", To: "/mnt/racksail/a/b", Schedule: Schedule{Every: "daily"}}.Units()
+			return err
+		},
+		"a warning hotter than critical": func() error {
+			_, err := SmartdConfig{ShortTest: "daily", LongTest: "off", WarnC: 60, CritC: 50}.Render()
+			return err
+		},
+		"an array UUID written another way": func() error {
+			_, err := MDConfig("tank", "3f2b8c6e-9d1a-4b7c-5e6f-7a8b9c0d1e2f")
+			return err
+		},
+		"a balance to an unknown profile": func() error {
+			_, _, err := PoolTask{Pool: "tank", Kind: "balance", Type: PoolBtrfs, Profiles: BtrfsProfiles{Data: "raid5", Metadata: "raid1"}}.Unit()
+			return err
+		},
+		"a fix of a Btrfs pool": func() error {
+			_, _, err := PoolTask{Pool: "tank", Kind: "fix", Type: PoolBtrfs, Disk: "disk1"}.Unit()
+			return err
+		},
+		"removing a device by kernel name": func() error {
+			_, _, err := PoolTask{Pool: "tank", Kind: "remove", Type: PoolBtrfs, Device: "/dev/sdb"}.Unit()
+			return err
+		},
+	}
+	for name, render := range cases {
+		if err := render(); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestScheduleOnCalendar(t *testing.T) {
+	for s, want := range map[Schedule]string{
+		{Every: "hourly"}:                              "hourly",
+		{Every: "daily", At: "02:30"}:                  "*-*-* 02:30:00",
+		{Every: "daily"}:                               "*-*-* 03:00:00",
+		{Every: "weekly", At: "04:00", Weekday: "sat"}: "Sat *-*-* 04:00:00",
+		{Every: "weekly"}:                              "Sun *-*-* 03:00:00",
+		{Every: "monthly", At: "01:15", Day: 15}:       "*-*-15 01:15:00",
+		{Every: "monthly"}:                             "*-*-01 03:00:00",
+	} {
+		if err := s.Validate(); err != nil {
+			t.Errorf("%+v: %v", s, err)
+		}
+		if got := s.OnCalendar(); got != want {
+			t.Errorf("%+v: %q, want %q", s, got, want)
+		}
+	}
+}
+
+func TestPoolNames(t *testing.T) {
+	for _, ok := range []string{"tank", "media_2", "p-1"} {
+		if !ValidZPoolName(ok) || !ValidMDName(ok) {
+			t.Errorf("%s should be a valid name", ok)
+		}
+	}
+	for _, bad := range []string{"mirror", "raidz2", "1tank", "Tank", "a/b", "", strings.Repeat("a", 60)} {
+		if ValidZPoolName(bad) {
+			t.Errorf("%s shouldn't be a valid pool name", bad)
+		}
+	}
+	for _, ok := range []string{"tank/shares/media", "tank/apps/app_01j9x3k4m5n6p7q8r9s0t1u2v3/data"} {
+		if !ValidZDataset(ok) {
+			t.Errorf("%s should be a valid dataset", ok)
+		}
+	}
+	for _, bad := range []string{"tank/../etc", "tank//x", "/tank", "tank/ x"} {
+		if ValidZDataset(bad) {
+			t.Errorf("%s shouldn't be a valid dataset", bad)
+		}
+	}
+	if err := CheckZFSProperties(map[string]string{"sharenfs": "on"}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a property Racksail doesn't set: %v", err)
+	}
+	if err := CheckZFSProperties(map[string]string{"quota": "1099511627776", "compression": "zstd"}); err != nil {
+		t.Error(err)
+	}
+	label := FilesystemLabel("pool_01j9/disk1")
+	if len(label) != 12 || label != FilesystemLabel("pool_01j9/disk1") || label == FilesystemLabel("pool_01j9/disk2") {
+		t.Errorf("label %q", label)
+	}
+}

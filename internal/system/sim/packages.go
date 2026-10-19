@@ -452,6 +452,11 @@ func (m *Machine) rebootLocked() {
 	if newest := m.newestKernel(); newest != "" {
 		m.facts.Kernel = newest
 	}
+	// The firmware enrolls a key that waited for the boot once the person
+	// confirms it, which the simulator takes as done.
+	if m.mok != nil && m.mok.Pending {
+		m.mok.Pending, m.mok.Enrolled = false, true
+	}
 	m.logSystemd("", system.PriorityInfo, "Booting %s %s.", m.facts.OS.PrettyName, m.facts.Kernel)
 	names := make([]string, 0, len(m.enabled))
 	for name, on := range m.enabled {

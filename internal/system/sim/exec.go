@@ -97,7 +97,7 @@ func (f simFacts) Facts(ctx context.Context) (system.MachineFacts, error) {
 	for _, d := range m.disks {
 		facts.Disks = append(facts.Disks, system.DiskFact{
 			Name: d.Name, Model: d.Model, Serial: d.Serial, SizeBytes: d.SizeBytes,
-			Rotational: d.Rotational, Removable: d.Removable, Transport: d.Transport,
+			Rotational: d.Rotational, Removable: d.Removable, Transport: d.Transport, ByID: d.ByID,
 		})
 	}
 	for _, ifc := range m.ifaces {

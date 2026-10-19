@@ -1,0 +1,244 @@
+### /etc/mdadm/mdadm.conf.d/racksail-tank.conf
+# Managed by Racksail. Changes made here are overwritten.
+ARRAY /dev/md/tank metadata=1.2 UUID=3f2b8c6e:9d1a4b7c:5e6f7a8b:9c0d1e2f
+
+### /etc/racksail/generated/storage/snapraid-media.conf
+# Managed by Racksail. Changes made here are overwritten.
+# The parity pool media.
+
+parity /mnt/racksail/media.parity1/snapraid.parity
+2-parity /mnt/racksail/media.parity2/snapraid.parity
+
+content /mnt/racksail/media.disk1/.snapraid.content
+content /mnt/racksail/media.disk2/.snapraid.content
+
+data disk1 /mnt/racksail/media.disk1/
+data disk2 /mnt/racksail/media.disk2/
+
+exclude *.unrecoverable
+exclude /lost+found/
+exclude /.snapraid.content
+exclude /.snapraid.content.tmp
+exclude *.part
+exclude /downloads/incomplete/
+
+blocksize 256
+autosave 500
+
+### /etc/smartd.conf
+# Managed by Racksail. Changes made here are overwritten.
+DEVICESCAN -a -o on -S on -n standby,q -s (S/../../7/02|L/../01/./03) -W 4,50,60
+
+### mnt-racksail-array.mount
+[Unit]
+Description=Racksail pool array
+RequiresMountsFor=/mnt/racksail/array.disk1 /mnt/racksail/array.disk2
+
+[Mount]
+What=/mnt/racksail/array.disk1=RO:/mnt/racksail/array.disk2=RO
+Where=/mnt/racksail/array
+Type=fuse.mergerfs
+Options=allow_other,cache.files=off,category.create=epmfs,dropcacheonclose=true,func.getattr=newest,moveonenospc=true,fsname=array,ro,nosuid,nodev
+
+[Install]
+WantedBy=multi-user.target
+
+### mnt-racksail-media.disk1.mount
+[Unit]
+Description=Disk disk1 of the Racksail pool media
+
+[Mount]
+What=/dev/disk/by-id/ata-WDC_WD80_A1-part1
+Where=/mnt/racksail/media.disk1
+Type=xfs
+Options=ro,noatime,nosuid,nodev
+
+[Install]
+WantedBy=multi-user.target
+
+### mnt-racksail-media.mount
+[Unit]
+Description=Racksail pool media
+RequiresMountsFor=/mnt/racksail/fast/.cache/media /mnt/racksail/media.disk1 /mnt/racksail/media.disk2
+
+[Mount]
+What=/mnt/racksail/fast/.cache/media:/mnt/racksail/media.disk1:/mnt/racksail/media.disk2=NC
+Where=/mnt/racksail/media
+Type=fuse.mergerfs
+Options=allow_other,cache.files=off,category.create=ff,dropcacheonclose=true,func.getattr=newest,moveonenospc=true,fsname=media,minfreespace=50G,nosuid,nodev
+
+[Install]
+WantedBy=multi-user.target
+
+### mnt-racksail-tank.mount
+[Unit]
+Description=Racksail pool tank
+
+[Mount]
+What=/dev/disk/by-uuid/0a1b2c3d-1111-2222-3333-444455556666
+Where=/mnt/racksail/tank
+Type=btrfs
+Options=noatime,compress=zstd:1,nosuid,nodev
+
+[Install]
+WantedBy=multi-user.target
+
+### racksail-balance-tank.service
+[Unit]
+Description=Convert the pool tank to raid10
+RequiresMountsFor=/mnt/racksail/tank
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/btrfs balance start -dconvert=raid10 -mconvert=raid1 -- /mnt/racksail/tank
+Nice=19
+IOSchedulingClass=idle
+
+### racksail-hd-idle.service
+[Unit]
+Description=Spin down idle disks
+After=local-fs.target
+
+[Service]
+ExecStart=/usr/sbin/hd-idle -i 0 -a /dev/disk/by-id/ata-WDC_WD80_A1 -i 1200 -a /dev/disk/by-id/ata-WDC_WD80_A2 -i 3600
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+### racksail-mover-media.service
+[Unit]
+Description=Move the files of the pool media from its cache to its disks
+RequiresMountsFor=/mnt/racksail/fast/.cache/media /mnt/racksail/media.array
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/rsync --archive --hard-links --acls --xattrs --remove-source-files -- /mnt/racksail/fast/.cache/media/ /mnt/racksail/media.array/
+Nice=19
+IOSchedulingClass=idle
+
+### racksail-mover-media.timer
+[Unit]
+Description=Move the files of the pool media from its cache on schedule
+
+[Timer]
+OnCalendar=*-*-* 03:40:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+
+### racksail-remove-tank.service
+[Unit]
+Description=Move the data off a disk of the pool tank and take it out
+RequiresMountsFor=/mnt/racksail/tank
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/btrfs device remove -- /dev/disk/by-id/ata-WDC_WD80_A1 /mnt/racksail/tank
+Nice=19
+IOSchedulingClass=idle
+
+### racksail-scrub-deep.service
+[Unit]
+Description=Scrub the pool deep
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/zpool scrub -w -- deep
+Nice=19
+IOSchedulingClass=idle
+
+### racksail-scrub-mirror.service
+[Unit]
+Description=Check the redundancy of the pool mirror
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/mdadm --action=check -- /dev/md/mirror
+Nice=19
+IOSchedulingClass=idle
+
+### racksail-scrub-tank.service
+[Unit]
+Description=Scrub the pool tank
+RequiresMountsFor=/mnt/racksail/tank
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/btrfs scrub start -B -- /mnt/racksail/tank
+Nice=19
+IOSchedulingClass=idle
+
+### racksail-scrub-tank.timer
+[Unit]
+Description=Scrub the pool tank on schedule
+
+[Timer]
+OnCalendar=*-*-01 03:00:00
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+
+### racksail-snapraid-media-fix-disk2.service
+[Unit]
+Description=Rebuild the disk disk2 of the pool media from its parity
+RequiresMountsFor=/mnt/racksail/media
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/snapraid --conf /etc/racksail/generated/storage/snapraid-media.conf fix -d disk2
+Nice=19
+IOSchedulingClass=idle
+
+### racksail-snapraid-media-scrub.service
+[Unit]
+Description=Check the data of the pool media against its parity
+RequiresMountsFor=/mnt/racksail/media.disk1 /mnt/racksail/media.parity1
+Conflicts=racksail-snapraid-media-sync.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/snapraid --conf /etc/racksail/generated/storage/snapraid-media.conf scrub --plan 8 --older-than 10
+Nice=19
+IOSchedulingClass=idle
+
+### racksail-snapraid-media-scrub.timer
+[Unit]
+Description=Check the data of the pool media against its parity on schedule
+
+[Timer]
+OnCalendar=Sat *-*-* 04:00:00
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+
+### racksail-snapraid-media-sync.service
+[Unit]
+Description=Update the parity of the pool media
+RequiresMountsFor=/mnt/racksail/media.disk1 /mnt/racksail/media.parity1
+Conflicts=racksail-snapraid-media-scrub.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/snapraid --conf /etc/racksail/generated/storage/snapraid-media.conf sync
+Nice=19
+IOSchedulingClass=idle
+
+### racksail-snapraid-media-sync.timer
+[Unit]
+Description=Update the parity of the pool media on schedule
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+

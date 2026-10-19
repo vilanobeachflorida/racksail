@@ -69,6 +69,9 @@ type Machine struct {
 	nextPID   int
 	holds     map[string]bool
 	smart     map[string]*diskHealth
+	arrays    map[string]*mdArray
+	zpools    map[string]*zpool
+	mok       *mokState
 	journal   []logEntry
 	nextLog   uint64
 	activity  map[string]time.Time
@@ -131,6 +134,8 @@ func New(opts Options) *Machine {
 		nextPID:   1000,
 		holds:     map[string]bool{},
 		smart:     map[string]*diskHealth{},
+		arrays:    map[string]*mdArray{},
+		zpools:    map[string]*zpool{},
 		activity:  map[string]time.Time{},
 		programs:  map[string]Program{},
 		failures:  map[string][]error{},
@@ -152,6 +157,9 @@ func (m *Machine) Backend() *system.Backend {
 		Btrfs:     simBtrfs{m},
 		Mounts:    simMounts{m},
 		Disks:     simDisks{m},
+		RAID:      simRAID{m},
+		ZFS:       simZFS{m},
+		Tasks:     simTasks{m},
 		Firewall:  simFirewall{m},
 		Network:   simNetwork{m},
 		Sysctl:    simSysctl{m},

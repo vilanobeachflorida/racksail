@@ -306,7 +306,8 @@ func (b *btrfs) RemoveDevice(ctx context.Context, mount, device string) error {
 	if err := checkPath(mount); err != nil {
 		return err
 	}
-	if err := checkDevice(device); err != nil {
+	// "missing" removes the devices that are gone, as after a disk failed.
+	if err := checkDevice(device); err != nil && device != "missing" {
 		return err
 	}
 	_, err := b.h.exec(ctx, progBtrfs, "device", "remove", "--", device, mount)
