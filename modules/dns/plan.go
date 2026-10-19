@@ -55,7 +55,7 @@ func (m *Module) serverPlan(ctx context.Context, req reconcile.Request, server s
 		)
 		return reconcile.Plan{Steps: steps}, nil
 	}
-	resolver := env.resolverRuns()
+	resolver := env.resolverOn(server)
 	steps, err := m.installSteps(ctx, req.Read, resolver)
 	if err != nil {
 		return reconcile.Plan{}, err

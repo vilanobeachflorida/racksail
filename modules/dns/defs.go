@@ -469,6 +469,11 @@ func validateSecondary(ctx context.Context, obj, old *store.Object[SecondarySpec
 		if obj.Server == "" {
 			f.add(i18n.Field("server", ErrClusterPlacement))
 		}
+		// The catalog zone lists every zone, and a secondary that reads
+		// it copies them all.
+		if len(s.Zones) > 0 {
+			f.bad("spec.zones", "a cluster secondary copies every zone, as the catalog zone lists them")
+		}
 	case SecondaryExternal:
 		if len(s.Primaries) > 0 {
 			f.bad("spec.primaries", "only a cluster secondary copies from addresses chosen here")

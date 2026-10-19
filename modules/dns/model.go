@@ -210,6 +210,49 @@ func (e environment) resolverRuns() bool {
 	return !e.settings.Resolver.Disabled && len(e.listen()) > 0
 }
 
+// resolverOn says whether the local resolver runs on a server. The
+// settings and the network module's addresses are those of the panel's own
+// server, so another server of the cluster, such as one a cluster
+// secondary is placed on, only answers for zones.
+func (e environment) resolverOn(server store.ID) bool {
+	return server == "" && e.resolverRuns()
+}
+
+// listenOn are where Knot DNS answers on a server: the panel's own as the
+// settings and addresses say; another server of the cluster on the
+// addresses of the cluster secondary placed there, which are its own, or
+// on every address when there is none. Nil means every address.
+func (e environment) listenOn(server store.ID, secondaries []*store.Object[SecondarySpec, SecondaryStatus]) []string {
+	if server == "" {
+		return e.listen()
+	}
+	var out []string
+	for _, s := range secondaries {
+		if s.Server == server && s.Spec.Type == SecondaryCluster {
+			out = appendNew(out, plainAddresses(s.Spec.Addresses)...)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// parents are the servers Knot DNS asks whether a parent zone has a new
+// key's DS record: the local resolver while it runs on the server, the
+// resolvers the settings forward to, or else a public validating resolver.
+func (e environment) parents(server store.ID) []string {
+	if e.resolverOn(server) {
+		return []string{"127.0.0.1@53"}
+	}
+	if f := e.settings.Resolver.Forwarders; len(f) > 0 {
+		out := make([]string, len(f))
+		for i, a := range f {
+			out[i] = withPort(a)
+		}
+		return out
+	}
+	return []string{"9.9.9.9@53", "149.112.112.112@53"}
+}
+
 // templateFor returns the placeholder values for a zone.
 func (e environment) templateFor(zone string, addrs []capabilities.NetworkAddress) templateValues {
 	v := templateValues{Zone: zone, Hostname: e.hostname}
@@ -606,17 +649,6 @@ func keyFor(ctx context.Context, sr secrets.Reader, ref string) (string, error) 
 // cluster secondary placed there reads.
 func (m *Module) knotConfig(ctx context.Context, rd store.Reader, sr secrets.Reader, server store.ID, env environment) (KnotConfig, error) {
 	var c KnotConfig
-	listen := env.listen()
-	if len(listen) == 0 {
-		c.Listen = []string{"0.0.0.0@53", "::@53"}
-	} else {
-		for _, l := range listen {
-			c.Listen = append(c.Listen, l+"@53")
-		}
-	}
-	if env.resolverRuns() {
-		c.Listen = append(c.Listen, KnotLocal)
-	}
 	zones, err := allZones(ctx, rd)
 	if err != nil {
 		return c, err
@@ -624,6 +656,17 @@ func (m *Module) knotConfig(ctx context.Context, rd store.Reader, sr secrets.Rea
 	secondaries, err := listTyped(ctx, rd, Secondary, store.Query{})
 	if err != nil {
 		return c, err
+	}
+	listen := env.listenOn(server, secondaries)
+	if len(listen) == 0 {
+		c.Listen = []string{"0.0.0.0@53", "::@53"}
+	} else {
+		for _, l := range listen {
+			c.Listen = append(c.Listen, withPort(l))
+		}
+	}
+	if env.resolverOn(server) {
+		c.Listen = append(c.Listen, KnotLocal)
 	}
 	addKey := func(id, algorithm, ref string) (string, error) {
 		if ref == "" {
@@ -762,10 +805,7 @@ func (m *Module) knotConfig(ctx context.Context, rd store.Reader, sr secrets.Rea
 		break
 	}
 	if len(c.Policies) > 0 {
-		parent := KnotRemote{ID: "racksail-parent", Addresses: []string{"127.0.0.1@53"}}
-		if !env.resolverRuns() {
-			parent.Addresses = []string{"9.9.9.9@53", "149.112.112.112@53"}
-		}
+		parent := KnotRemote{ID: "racksail-parent", Addresses: env.parents(server)}
 		c.Remotes = append(c.Remotes, parent)
 		c.Submission = &KnotSubmission{ID: "racksail", Parents: []string{parent.ID}, CheckInterval: "1h"}
 	}

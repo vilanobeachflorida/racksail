@@ -8107,7 +8107,7 @@ export interface components {
              * @enum {string}
              */
             type: "cluster" | "external";
-            /** @description The zones it copies; every zone this server serves when left out */
+            /** @description For an outside secondary, the zones it copies, by their IDs; every zone this server serves when left out. A cluster secondary always copies every zone */
             zones?: string[] | null;
         };
         DnsSecondaryStatus: {

@@ -14,6 +14,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
@@ -363,5 +364,74 @@ func TestNameserverSets(t *testing.T) {
 	}
 	if own.hosts[0].Addresses[0] != "198.51.100.2" || len(own.hosts[1].Addresses) != 0 {
 		t.Errorf("a zone's own name servers: %+v", own.hosts)
+	}
+}
+
+// A cluster secondary copies every zone from this server through the
+// catalog zone; the server it is placed on answers on its own addresses
+// and runs no resolver of this server's.
+func TestClusterSecondaryConfigs(t *testing.T) {
+	e, m := newEnv(t, nil)
+	ctx := context.Background()
+	scope := e.Account(t)
+	zc := zoneChange(t, scope, ZoneSpec{Name: "example.com"})
+	e.MustApply(t, changeset.Request{Title: "Create example.com", Changes: []changeset.Change{zc}})
+	other := store.NewID("server")
+	sec := &store.Resource{
+		Meta: store.Meta{ID: store.NewID("secondary"), Kind: Secondary.Name(), Scope: store.ServerScope(), Server: other},
+		Spec: modulestest.JSON(t, SecondarySpec{Title: "web2", Type: SecondaryCluster, Addresses: []string{"198.51.100.53", "2001:db8:2::53"}}),
+	}
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error { return tx.Create(ctx, sec) }); err != nil {
+		t.Fatal(err)
+	}
+	env, err := m.environment(ctx, e.Store, system.MachineFacts{Hostname: "server", FQDN: "server.example.net"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	primary, err := m.knotConfig(ctx, e.Store, e.Services.Secrets, "", env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := primary.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	conf := string(primary.Render())
+	for _, want := range []string{
+		"listen: [ 2001:db8::10@53, 203.0.113.10@53, 127.0.0.1@5300 ]", "catalog-role: member", "catalog-role: generate",
+		"address: [ 198.51.100.53, 2001:db8:2::53 ]", "parent: [ racksail-parent ]",
+	} {
+		if !strings.Contains(conf, want) {
+			t.Errorf("this server's knot.conf lacks %q:\n%s", want, conf)
+		}
+	}
+
+	secondary, err := m.knotConfig(ctx, e.Store, e.Services.Secrets, other, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := secondary.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(secondary.Listen, []string{"198.51.100.53@53", "2001:db8:2::53@53"}) {
+		t.Errorf("the secondary's server answers on %v", secondary.Listen)
+	}
+	conf = string(secondary.Render())
+	for _, want := range []string{"catalog-role: interpret", "address: [ 203.0.113.10@53, 2001:db8::10@53 ]", "action: [ notify ]"} {
+		if !strings.Contains(conf, want) {
+			t.Errorf("the secondary's knot.conf lacks %q:\n%s", want, conf)
+		}
+	}
+	if strings.Contains(conf, "domain: example.com") || strings.Contains(conf, KnotLocal) {
+		t.Errorf("the secondary's server serves the zone as a primary or answers a resolver:\n%s", conf)
+	}
+
+	// A cluster secondary copies every zone, so it can't name some.
+	_, err = e.Submit(t, changeset.Request{Title: "Narrow", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Secondary.Name(), Scope: store.ServerScope(), Server: other,
+		Spec: modulestest.JSON(t, SecondarySpec{Title: "web3", Type: SecondaryCluster, Addresses: []string{"198.51.100.54"}, Zones: []store.ID{zc.ID}}),
+	}}})
+	if err == nil {
+		t.Error("a cluster secondary of some zones was let through")
 	}
 }

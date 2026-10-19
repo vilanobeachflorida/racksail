@@ -190,7 +190,7 @@ type SecondarySpec struct {
 	// Nameservers join the NS records of the zones it serves.
 	Nameservers []string `json:"nameservers,omitempty" maxItems:"8" doc:"The names the secondary answers as, which the NS records of the zones it copies add" example:"[\"ns2.he.net\"]"`
 	// Zones narrows which zones it copies.
-	Zones     []store.ID `json:"zones,omitempty" maxItems:"10000" doc:"The zones it copies; every zone this server serves when left out"`
+	Zones     []store.ID `json:"zones,omitempty" maxItems:"10000" doc:"For an outside secondary, the zones it copies, by their IDs; every zone this server serves when left out. A cluster secondary always copies every zone"`
 	TSIGName  string     `json:"tsigName,omitempty" maxLength:"64" doc:"The name of the key transfers are signed with; transfers aren't signed when left out" example:"racksail-he"`
 	Algorithm string     `json:"algorithm,omitempty" enum:"hmac-sha256,hmac-sha384,hmac-sha512,hmac-sha224,hmac-sha1,hmac-md5" doc:"The key's algorithm; hmac-sha256 when left out"`
 	// TSIGKey refers to the transfer key, never the key itself.
