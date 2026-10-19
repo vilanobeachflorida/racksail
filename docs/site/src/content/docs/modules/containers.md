@@ -69,6 +69,8 @@ Networks can have IPv6 ranges too, and the default network gets IPv6 when the en
 
 A published web interface is served by the server's web edge with HTTPS and a certificate of its own, at the host name you give, such as `media.example.com`, or at a temporary name under the server's while you have none. **Who can reach it** chooses between everyone, for interfaces with a sign-in of their own, and only people signed in to the panel who may use the app: the edge asks the panel about every request first, and passes on who the person is. The edge reaches the interface on a port of the server's loopback address, so the app's own port needn't be published at all.
 
+The edge belongs to the Web hosting module. While it is off, the app still runs and its interface is reached at its port on the server; the form says so and links to turning it on, and the interface is published once it is. Where the edge can't ask the panel about requests yet, the panel's sign-in can't be chosen, so an interface is never published without the check you asked for.
+
 Apps with an address of their own on the LAN are reached at that address, and their interfaces aren't published through the edge.
 
 ## Updates
@@ -83,14 +85,19 @@ Images are checked against their registries every 12 hours by default: the panel
 
 **Update** pulls the newest image of the tag, takes a snapshot of the app's data first when the Backups module is on, and starts the app on the new image. The images it ran before are kept, two by default, and **Roll back** pins the app to the one before, or to a digest you name, optionally putting its data back as the snapshot before the update had it. A pinned app stays on that image until it is updated again. Images nothing uses or keeps are removed after updates unless the engine's settings keep them, and **Remove unused images** clears them at once.
 
-## Logs, console and usage
+## An app's screen
 
-An app's or a stack's screen has, beside its settings, status and history:
+Choose an app in the list to open its screen. Its header says what it is doing and leads with the one thing to do next: **Start** for an app that is stopped, **Update** when a newer image is waiting, or **Open the web interface**. **Actions** has the rest: stop, restart, update, roll back and delete, each previewed before it happens.
 
+- **Overview**: the container's state and health, when it started and how often the engine started it again, the image and digest it runs, whether an update is waiting, its limits, graphics and devices, the settings that need care it was given, where its web interface is, its ports with what the firewall lets through, its volumes with where each is on the server and whether backups cover it, and its network with its addresses.
 - **Logs**: the output of its containers as they write it, the last 200 lines first. Pause it to read, filter it, or follow one service of a stack.
 - **Console**: a shell in the running container, `sh`, `bash` or `ash`, as the container's user or one you name. It needs the `containers.app.exec` permission and that you have confirmed it's you recently, and each shell opened is recorded in the audit log.
 - **Usage**: the CPU, memory, network, disk and processes of each running container, measured again every few seconds.
 - **Updates**: what the last check found, a check on demand, update and roll back.
+- **Settings**: the same settings as when it was installed, to change. Its name can't change. Secret variables are never shown: leave them empty to keep them, type them all again to replace them, or remove them. Changing the settings starts the container again with them, and its data stays. If someone else changes the app while you edit, the screen says so and starts you again from their settings rather than undo their change.
+- **History** and **Events**: every version of its settings, with undo, and what happened to it.
+
+A compose stack's screen has the same, with its services in the overview, a **Compose file** tab to edit the file, and **Settings** for its variables, secret variables, the web interfaces of its services, the ports the firewall opens and its update policy.
 
 Crashes and failing health checks are events, so notification rules and automations can act on them, and the Monitoring module watches each app's containers and checks its web interface, at its health path when it has one.
 
@@ -124,4 +131,4 @@ curl -H "$auth" -X POST "$api/containers/compose/parse" -d '{"scope": {"level": 
 curl -H "$auth" -X POST "$api/containers/templates/unraid" -d "{\"scope\": {\"level\": \"server\"}, \"template\": $(jq -Rs . < plex.xml)}"
 ```
 
-Secret variables go in the change's `secrets`, as `{"secretEnv": "NAME=value\n..."}`, beside the app's settings, which name them in `secretEnvNames`. `GET .../logs/stream` follows an app's output as Server-Sent Events, and `GET .../exec` opens a shell over a WebSocket, as the console does. Stacks have the same operations under `/containers/stacks`.
+Secret variables go in the change's `secrets`, as `{"secretEnv": "NAME=value\n..."}`, beside the app's settings, which name them in `secretEnvNames`. `GET .../logs/stream` follows an app's output as Server-Sent Events, and `GET .../exec` opens a shell over a WebSocket, as the console does. Stacks have the same operations under `/containers/stacks`. `GET /containers/publishing` says whether web interfaces can be published now, and with the panel's sign-in in front.

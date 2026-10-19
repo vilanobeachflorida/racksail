@@ -4,7 +4,7 @@ import { Container, Pencil, Trash2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { type IntlShape, useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
-import { ScreenMessages, ScreenSkeleton } from "@/app/screens/catalog";
+import { ScreenSkeleton } from "@/app/screens/catalog";
 import { useResourceChanges } from "@/app/screens/resources/actions";
 import { kindPath, resourcePath, useKinds } from "@/app/screens/resources/kinds";
 import { useResourceList } from "@/app/screens/resources/queries";
@@ -24,6 +24,7 @@ import {
 import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
 import { containersKey, listImages, useEngines } from "./api";
+import { ContainersScreen } from "./i18n";
 import { messages as m } from "./messages";
 import { type EngineSpec, type EngineView, engineKind } from "./model";
 
@@ -273,8 +274,8 @@ function EngineSettings() {
 /** Settings · Containers · Container engine: how the server runs containers, its engines and images. */
 export default function EnginePage() {
   return (
-    <ScreenMessages>
+    <ContainersScreen>
       <EngineSettings />
-    </ScreenMessages>
+    </ContainersScreen>
   );
 }

@@ -1,14 +1,15 @@
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import { useIntl } from "react-intl";
 import { isOn, useModuleStates } from "@/app/modules";
-import { ScreenMessages, ScreenSkeleton } from "@/app/screens/catalog";
+import { ScreenSkeleton } from "@/app/screens/catalog";
 import { useKinds } from "@/app/screens/resources/kinds";
 import { ModuleOff } from "@/app/screens/resources/layout";
 import { Card, CardContent } from "@/design/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/design/components/ui/tabs";
 import { AppForm } from "./app-form";
 import { OwnerField, ownerOf, useOwners } from "./components";
+import { ContainersScreen } from "./i18n";
 import { messages as m } from "./messages";
 import { appKind, emptyDraft, networkKind, type Owner, stackKind } from "./model";
 import { StackForm } from "./stack-form";
@@ -20,11 +21,20 @@ function sourceOf(value: unknown): Source {
   return value === "compose" || value === "template" ? value : "image";
 }
 
+/** Where the form starts: what ?source= asks for, and a compose file for a new stack. */
+function askedSource(pathname: string, search: { source?: unknown }): Source {
+  if (search.source !== undefined) {
+    return sourceOf(search.source);
+  }
+  return pathname.endsWith("/stacks/new") ? "compose" : "image";
+}
+
 function Install() {
   const intl = useIntl();
   const navigate = useNavigate();
   const search = useSearch({ strict: false }) as { source?: unknown };
-  const [source, setSource] = useState<Source>(() => sourceOf(search.source));
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const [source, setSource] = useState<Source>(() => askedSource(pathname, search));
   const states = useModuleStates();
   const kinds = useKinds();
   const owners = useOwners();
@@ -86,11 +96,14 @@ function Install() {
   );
 }
 
-/** /containers/install: a new app from an image or an Unraid template, or a stack from a compose file. */
+/**
+ * /containers/install, and the new forms of apps and stacks: a new app
+ * from an image or an Unraid template, or a stack from a compose file.
+ */
 export default function InstallScreen() {
   return (
-    <ScreenMessages>
+    <ContainersScreen>
       <Install />
-    </ScreenMessages>
+    </ContainersScreen>
   );
 }

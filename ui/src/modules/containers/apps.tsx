@@ -3,7 +3,7 @@ import { Box, ExternalLink, Layers, Network, Plus, Settings } from "lucide-react
 import type { ReactNode } from "react";
 import { useIntl } from "react-intl";
 import { isOn, useModuleStates } from "@/app/modules";
-import { ScreenMessages, ScreenSkeleton } from "@/app/screens/catalog";
+import { ScreenSkeleton } from "@/app/screens/catalog";
 import {
   type Kind,
   kindPath,
@@ -30,6 +30,7 @@ import {
   TableRow,
 } from "@/design/components/ui/table";
 import { StateBadge } from "./components";
+import { ContainersScreen } from "./i18n";
 import { messages as m } from "./messages";
 import {
   type AppSpec,
@@ -362,8 +363,8 @@ function Apps() {
 /** /containers: the apps and compose stacks, with their state and web interfaces. */
 export default function AppsScreen() {
   return (
-    <ScreenMessages>
+    <ContainersScreen>
       <Apps />
-    </ScreenMessages>
+    </ContainersScreen>
   );
 }

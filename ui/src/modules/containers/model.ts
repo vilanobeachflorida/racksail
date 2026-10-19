@@ -18,6 +18,7 @@ export type EngineView = Schemas["ContainersEngineView"];
 export type ImageView = Schemas["ContainersImageView"];
 export type EngineSpec = Schemas["ContainersEngineSpec"];
 export type EngineStatus = Schemas["ContainersEngineStatus"];
+export type PublishingView = Schemas["ContainersPublishingView"];
 
 /** The module's kinds. */
 export const appKind = "containers.app";

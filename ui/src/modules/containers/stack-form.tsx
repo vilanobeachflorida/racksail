@@ -21,14 +21,14 @@ import {
 } from "@/design/components/ui/table";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
-import { parseCompose } from "./api";
-import { AccessChoice } from "./app-form";
+import { parseCompose, usePublishing } from "./api";
 import { CheckField, ChoiceField, ProblemAlert, RiskWarnings, VarsField } from "./components";
 import { messages as m } from "./messages";
 import {
   type ComposeSummary,
   composeRisks,
   type Owner,
+  type PublishingView,
   parseVars,
   publishedPorts,
   type Risk,
@@ -37,6 +37,7 @@ import {
   validName,
   webChoices,
 } from "./model";
+import { AccessChoice, accessRefused, PublishNote } from "./publishing";
 
 const policies = ["notify", "manual", "auto"] as const;
 
@@ -47,10 +48,183 @@ interface Checked {
 }
 
 /** A published web interface of a stack's service, as the form edits it. */
-interface WebChoice {
+export interface WebChoice {
   publish: boolean;
   host: string;
   access: "public" | "panel";
+}
+
+/** The web interfaces a stack publishes, as the form edits them, by service:port. */
+export function webChoicesOf(spec: StackSpec): Record<string, WebChoice> {
+  const out: Record<string, WebChoice> = {};
+  for (const w of spec.web ?? []) {
+    out[`${w.service}:${w.port}`] = {
+      publish: Boolean(w.publish),
+      host: w.host ?? "",
+      access: w.access === "public" ? "public" : "panel",
+    };
+  }
+  return out;
+}
+
+/** The ports a stack opens in the firewall, as the form edits them, by port/protocol. */
+export function openingsOf(spec: StackSpec): Record<string, boolean> {
+  return Object.fromEntries(
+    (spec.openings ?? []).map((o) => [`${o.port}/${o.protocol ?? "tcp"}`, true]),
+  );
+}
+
+/**
+ * The web interfaces to publish, from what the compose file publishes,
+ * keeping what the stack had for each service and port: its host name and
+ * the local port the edge reaches it at.
+ */
+export function stackWeb(
+  summary: ComposeSummary,
+  web: Readonly<Record<string, WebChoice>>,
+  before: StackSpec["web"] = [],
+): NonNullable<StackSpec["web"]> {
+  return webChoices(summary).flatMap(({ service, port }) => {
+    const choice = web[`${service}:${port}`];
+    if (!choice?.publish) {
+      return [];
+    }
+    const old = (before ?? []).find((w) => w.service === service && w.port === port);
+    const host = choice.host.trim();
+    const out = {
+      ...(old ?? {}),
+      service,
+      port,
+      publish: true,
+      access: choice.access,
+      ...(host ? { host } : {}),
+    };
+    if (!host) {
+      delete out.host;
+    }
+    return [out];
+  });
+}
+
+/** The ports to open in the firewall, from what the compose file publishes. */
+export function stackOpenings(
+  summary: ComposeSummary,
+  openings: Readonly<Record<string, boolean>>,
+  before: StackSpec["openings"] = [],
+): NonNullable<StackSpec["openings"]> {
+  return publishedPorts(summary)
+    .filter((p) => openings[`${p.port}/${p.protocol}`])
+    .map((p) => {
+      const protocol = p.protocol === "udp" ? "udp" : "tcp";
+      const old = (before ?? []).find(
+        (o) => o.port === p.port && (o.protocol ?? "tcp") === protocol,
+      );
+      return { ...(old ?? {}), port: p.port, protocol };
+    });
+}
+
+/** Which of a compose file's web interfaces to publish, and how. */
+export function WebFields({
+  summary,
+  web,
+  onChange,
+  publishing,
+}: {
+  summary: ComposeSummary;
+  web: Readonly<Record<string, WebChoice>>;
+  onChange: (web: Record<string, WebChoice>) => void;
+  publishing: PublishingView | undefined;
+}) {
+  const intl = useIntl();
+  const choices = webChoices(summary);
+  if (choices.length === 0) {
+    return null;
+  }
+  const panelAccess = !publishing?.available || publishing.panelAccess;
+  return (
+    <fieldset className="flex flex-col gap-3">
+      <legend className="font-medium text-sm">{intl.formatMessage(m.composeWeb)}</legend>
+      <p className="-mt-2 text-muted-foreground text-xs">{intl.formatMessage(m.composeWebHelp)}</p>
+      {Object.values(web).some((c) => c.publish) ? <PublishNote publishing={publishing} /> : null}
+      {choices.map(({ service, port }) => {
+        const key = `${service}:${port}`;
+        const choice = web[key] ?? { publish: false, host: "", access: "panel" as const };
+        const update = (patch: Partial<WebChoice>) =>
+          onChange({ ...web, [key]: { ...choice, ...patch } });
+        return (
+          <div key={key} className="flex flex-col gap-3">
+            <CheckField
+              checked={choice.publish}
+              onChange={(publish) => update({ publish })}
+              label={intl.formatMessage(m.composeWebService, { service, port })}
+            />
+            {choice.publish ? (
+              <div className="flex flex-col gap-3 ps-6">
+                <Field
+                  label={intl.formatMessage(m.host)}
+                  description={intl.formatMessage(m.hostHelp)}
+                >
+                  <Input
+                    value={choice.host}
+                    onChange={(e) => update({ host: e.target.value })}
+                    spellCheck={false}
+                    translate="no"
+                    className="max-w-md"
+                  />
+                </Field>
+                <AccessChoice
+                  value={choice.access}
+                  onChange={(access) => update({ access })}
+                  panelAccess={panelAccess}
+                />
+              </div>
+            ) : null}
+          </div>
+        );
+      })}
+    </fieldset>
+  );
+}
+
+/** Which of the ports a compose file publishes the firewall lets others reach. */
+export function OpeningFields({
+  summary,
+  openings,
+  onChange,
+}: {
+  summary: ComposeSummary;
+  openings: Readonly<Record<string, boolean>>;
+  onChange: (openings: Record<string, boolean>) => void;
+}) {
+  const intl = useIntl();
+  const ports = publishedPorts(summary);
+  if (ports.length === 0) {
+    return null;
+  }
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="font-medium text-sm">{intl.formatMessage(m.composeOpenings)}</legend>
+      {ports.map((p) => {
+        const key = `${p.port}/${p.protocol}`;
+        return (
+          <CheckField
+            key={key}
+            checked={Boolean(openings[key])}
+            onChange={(on) => onChange({ ...openings, [key]: on })}
+            label={intl.formatMessage(m.composeOpenPort, p)}
+          />
+        );
+      })}
+    </fieldset>
+  );
+}
+
+/** Whether a choice of web interfaces asks for the panel's sign-in where it can't be had. */
+export function webRefused(
+  web: Readonly<Record<string, WebChoice>>,
+  publishing: PublishingView | undefined,
+): boolean {
+  return Object.values(web).some((c) => accessRefused(publishing, c.publish, c.access));
 }
 
 /** The services a compose file runs, as the panel read it. */
@@ -133,6 +307,7 @@ export function StackForm({
   const [tried, setTried] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [open, setOpen] = useState(false);
+  const publishing = usePublishing(owner);
   const flow = useChangeFlow({
     onApplied: (cs: ChangeSet) => {
       const id = cs.changes?.[0]?.id;
@@ -186,7 +361,7 @@ export function StackForm({
       return;
     }
     const risks = composeRisks(read);
-    if (risks.some((r) => !accepted.includes(r))) {
+    if (risks.some((r) => !accepted.includes(r)) || webRefused(web, publishing.data)) {
       return;
     }
     const spec: StackSpec = {
@@ -195,23 +370,8 @@ export function StackForm({
       compose,
       env: vars.values,
       ...(secretNames.length > 0 ? { secretEnvNames: secretNames } : {}),
-      web: webChoices(read).flatMap(({ service, port }) => {
-        const choice = web[`${service}:${port}`];
-        return choice?.publish
-          ? [
-              {
-                service,
-                port,
-                publish: true,
-                access: choice.access,
-                ...(choice.host.trim() ? { host: choice.host.trim() } : {}),
-              },
-            ]
-          : [];
-      }),
-      openings: publishedPorts(read)
-        .filter((p) => openings[`${p.port}/${p.protocol}`])
-        .map((p) => ({ port: p.port, protocol: p.protocol === "udp" ? "udp" : "tcp" })),
+      web: stackWeb(read, web),
+      openings: owner.level === "server" ? stackOpenings(read, openings) : [],
       updates: { policy },
       ...(risks.length > 0 ? { acceptRisks: risks } : {}),
     };
@@ -321,61 +481,11 @@ export function StackForm({
           <p className="text-muted-foreground text-sm">{intl.formatMessage(m.composeCheckFirst)}</p>
         ) : null}
       </div>
-      {summary && webChoices(summary).length > 0 ? (
-        <fieldset className="flex flex-col gap-3">
-          <legend className="font-medium text-sm">{intl.formatMessage(m.composeWeb)}</legend>
-          <p className="-mt-2 text-muted-foreground text-xs">
-            {intl.formatMessage(m.composeWebHelp)}
-          </p>
-          {webChoices(summary).map(({ service, port }) => {
-            const key = `${service}:${port}`;
-            const choice = web[key] ?? { publish: false, host: "", access: "panel" as const };
-            const update = (patch: Partial<WebChoice>) =>
-              setWeb((w) => ({ ...w, [key]: { ...choice, ...patch } }));
-            return (
-              <div key={key} className="flex flex-col gap-3">
-                <CheckField
-                  checked={choice.publish}
-                  onChange={(publish) => update({ publish })}
-                  label={intl.formatMessage(m.composeWebService, { service, port })}
-                />
-                {choice.publish ? (
-                  <div className="flex flex-col gap-3 ps-6">
-                    <Field
-                      label={intl.formatMessage(m.host)}
-                      description={intl.formatMessage(m.hostHelp)}
-                    >
-                      <Input
-                        value={choice.host}
-                        onChange={(e) => update({ host: e.target.value })}
-                        spellCheck={false}
-                        translate="no"
-                        className="max-w-md"
-                      />
-                    </Field>
-                    <AccessChoice value={choice.access} onChange={(access) => update({ access })} />
-                  </div>
-                ) : null}
-              </div>
-            );
-          })}
-        </fieldset>
+      {summary ? (
+        <WebFields summary={summary} web={web} onChange={setWeb} publishing={publishing.data} />
       ) : null}
-      {summary && owner.level === "server" && publishedPorts(summary).length > 0 ? (
-        <fieldset className="flex flex-col gap-2">
-          <legend className="font-medium text-sm">{intl.formatMessage(m.composeOpenings)}</legend>
-          {publishedPorts(summary).map((p) => {
-            const key = `${p.port}/${p.protocol}`;
-            return (
-              <CheckField
-                key={key}
-                checked={Boolean(openings[key])}
-                onChange={(on) => setOpenings((o) => ({ ...o, [key]: on }))}
-                label={intl.formatMessage(m.composeOpenPort, p)}
-              />
-            );
-          })}
-        </fieldset>
+      {summary && owner.level === "server" ? (
+        <OpeningFields summary={summary} openings={openings} onChange={setOpenings} />
       ) : null}
       <ChoiceField
         label={intl.formatMessage(m.policy)}

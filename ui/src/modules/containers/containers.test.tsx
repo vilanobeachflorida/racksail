@@ -3,13 +3,13 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ScreenMessages } from "@/app/screens/catalog";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
 import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, fakeLive, json, renderShell, renderWithProviders } from "@/test/render";
 import { changeSet } from "@/test/resources";
 import ConsoleTab from "./console-tab";
+import { ContainersScreen } from "./i18n";
 import containers from "./index";
 import LogsTab from "./logs-tab";
 import catalog from "./messages/en.json";
@@ -162,8 +162,12 @@ function panel(routes: Record<string, Route> = {}) {
     "GET /api/v1/containers/stacks": () => json({ items: [stack] }),
     "GET /api/v1/containers/networks": () => json({ items: [] }),
     "GET /api/v1/containers/engines": () => json({ items: [] }),
+    "GET /api/v1/containers/apps/app_01jq0000000000000000000001": () => json(app()),
+    "GET /api/v1/containers/stacks/stack_01jq0000000000000000000001": () => json(stack),
+    "GET /api/v1/containers/publishing": () => json({ available: true, panelAccess: true }),
     "GET /api/v1/jobs": () => json({ jobs: [] }),
     "GET /api/v1/changesets": () => json({ changeSets: [] }),
+    "GET /api/v1/events": () => json({ events: [] }),
     ...routes,
   };
   const api = fakeApi(
@@ -498,7 +502,7 @@ describe("adding a compose stack", () => {
 
 /** A tab as the detail screen shows it, with the screens' messages. */
 function renderTab(ui: ReactNode, api = panel().api, live = fakeLive()) {
-  renderWithProviders(<ScreenMessages>{ui}</ScreenMessages>, {
+  renderWithProviders(<ContainersScreen>{ui}</ContainersScreen>, {
     messages,
     api,
     live: live.live,
@@ -734,16 +738,313 @@ describe("the engine settings", () => {
   });
 });
 
+describe("an app's screen", () => {
+  it("shows what it runs and where, and leads with the update waiting", {
+    timeout: axeTimeout(1),
+  }, async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel({
+      "GET /api/v1/containers/apps/app_01jq0000000000000000000001": () =>
+        json(
+          app({
+            spec: {
+              name: "jellyfin",
+              image: "jellyfin/jellyfin:10.10",
+              ports: [
+                {
+                  host: 8920,
+                  container: 8920,
+                  protocol: "tcp",
+                  open: true,
+                  from: ["192.168.1.0/24"],
+                },
+              ],
+              volumes: [
+                { type: "data", name: "config", path: "/config" },
+                { type: "data", name: "cache", path: "/cache", excludeFromBackups: true },
+                {
+                  type: "host",
+                  source: "/mnt/racksail/tank/media",
+                  path: "/media",
+                  readOnly: true,
+                },
+              ],
+              web: { port: 8096, publish: true, access: "panel" },
+              gpu: true,
+            },
+            status: {
+              phase: "ready",
+              observedGeneration: 1,
+              engine: "docker",
+              container: {
+                name: "jellyfin",
+                state: "running",
+                health: "healthy",
+                addresses: { racksail: "172.30.0.5" },
+              },
+              image: { reference: "docker.io/jellyfin/jellyfin:10.10", digest: digest("a") },
+              update: { available: true, latest: digest("c") },
+              volumes: [
+                { name: "config", path: "/srv/racksail/apps/jellyfin/config" },
+                { name: "cache", path: "/srv/racksail/apps/jellyfin/cache" },
+                { name: "/media", path: "/mnt/racksail/tank/media" },
+              ],
+              web: { url: "https://media.example.com", local: "http://127.0.0.1:20001" },
+            },
+          } as Partial<Resource>),
+        ),
+      "POST /api/v1/containers/apps/app_01jq0000000000000000000001/actions/apply_update": () =>
+        json(changeSet({ id: "chg_update", title: "Update jellyfin" })),
+    });
+    render("/containers/apps/app_01jq0000000000000000000001", api);
+    expect(await screen.findByRole("heading", { level: 1, name: "jellyfin" })).toBeInTheDocument();
+    expect(screen.getByText("Update available")).toBeInTheDocument();
+    for (const tab of [
+      "Overview",
+      "Logs",
+      "Console",
+      "Usage",
+      "Updates",
+      "Settings",
+      "History",
+      "Events",
+    ]) {
+      expect(screen.getByRole("tab", { name: tab })).toBeInTheDocument();
+    }
+    expect(screen.getByText("Docker Engine")).toBeInTheDocument();
+    expect(
+      screen.getByText("The server's Intel or AMD graphics, through /dev/dri"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /media\.example\.com/ })).toHaveAttribute(
+      "href",
+      "https://media.example.com",
+    );
+    expect(screen.getByText("Open to 192.168.1.0/24")).toBeInTheDocument();
+    const volumes = screen.getByRole("table", { name: "Volumes" });
+    expect(within(volumes).getByText("/srv/racksail/apps/jellyfin/config")).toBeInTheDocument();
+    expect(within(volumes).getByText("Left out")).toBeInTheDocument();
+    expect(within(volumes).getByText("Not part of the app's backups")).toBeInTheDocument();
+    expect(screen.getByText("172.30.0.5")).toBeInTheDocument();
+    expect(await axeViolations(document.body)).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Update" }));
+    await waitFor(() =>
+      expect(
+        bodies(
+          sent,
+          "POST",
+          "/api/v1/containers/apps/app_01jq0000000000000000000001/actions/apply_update",
+        )[0]?.search,
+      ).toBe("?dryRun=true"),
+    );
+  });
+
+  it("leads with starting it again when it is stopped", async () => {
+    render(
+      "/containers/apps/app_01jq0000000000000000000001",
+      panel({
+        "GET /api/v1/containers/apps/app_01jq0000000000000000000001": () =>
+          json(
+            app({
+              spec: { name: "jellyfin", image: "jellyfin/jellyfin:10.10", stopped: true },
+              status: {
+                phase: "ready",
+                observedGeneration: 1,
+                container: { name: "jellyfin", state: "exited", exitCode: 0 },
+              },
+            } as Partial<Resource>),
+          ),
+      }).api,
+    );
+    expect(await screen.findByRole("button", { name: "Start" })).toBeInTheDocument();
+    expect(screen.getAllByText("Stopped").length).toBeGreaterThan(0);
+  });
+
+  it("changes its settings from the revision it opened with, keeping its secrets", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel({
+      "GET /api/v1/containers/apps/app_01jq0000000000000000000001": () =>
+        json(
+          app({
+            spec: {
+              name: "jellyfin",
+              image: "jellyfin/jellyfin:10.10",
+              secretEnv: "app_01jq0000000000000000000001/secretEnv.chg_1",
+              secretEnvNames: ["API_KEY"],
+              web: { port: 8096, publish: true, access: "panel", localPort: 20001 },
+            },
+          } as Partial<Resource>),
+        ),
+      "PUT /api/v1/containers/apps/app_01jq0000000000000000000001": () =>
+        json(changeSet({ id: "chg_change", title: "Change jellyfin" })),
+    });
+    render("/containers/apps/app_01jq0000000000000000000001/edit", api);
+    const name = await screen.findByRole("textbox", { name: /^Name/ });
+    expect(name).toHaveValue("jellyfin");
+    expect(name).toHaveAttribute("readonly");
+    expect(screen.getByText(/It has API_KEY/)).toBeInTheDocument();
+    const image = screen.getByRole("textbox", { name: /^Image/ });
+    await user.clear(image);
+    await user.type(image, "jellyfin/jellyfin:10.11");
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    expect(await screen.findByRole("dialog", { name: "Change jellyfin" })).toBeInTheDocument();
+    const [request] = bodies(sent, "PUT", "/api/v1/containers/apps/app_01jq0000000000000000000001");
+    expect(request?.search).toBe("?dryRun=true");
+    expect(request?.body).toMatchObject({
+      revision: 3,
+      spec: {
+        name: "jellyfin",
+        image: "jellyfin/jellyfin:10.11",
+        secretEnv: "app_01jq0000000000000000000001/secretEnv.chg_1",
+        secretEnvNames: ["API_KEY"],
+        web: { port: 8096, publish: true, access: "panel", localPort: 20001 },
+      },
+    });
+    expect(request?.body).not.toHaveProperty("secrets");
+  });
+
+  it("runs the action the inbox asked for through its preview", async () => {
+    const { api, sent } = panel({
+      "POST /api/v1/containers/apps/app_01jq0000000000000000000001/actions/apply_update": () =>
+        json(changeSet({ id: "chg_update", title: "Update jellyfin" })),
+    });
+    render("/containers/apps/app_01jq0000000000000000000001?action=apply_update", api);
+    await waitFor(() =>
+      expect(
+        bodies(
+          sent,
+          "POST",
+          "/api/v1/containers/apps/app_01jq0000000000000000000001/actions/apply_update",
+        ),
+      ).toHaveLength(1),
+    );
+  });
+
+  it("says when the app isn't there", async () => {
+    render("/containers/apps/app_01jq0000000000000000000002");
+    expect(
+      await screen.findByRole("heading", { name: "This app doesn't exist" }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("a stack's screen", () => {
+  it("shows its services and changes its settings beside the compose file", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel({
+      "POST /api/v1/containers/compose/parse": () =>
+        json({
+          services: [
+            { name: "app", image: "nextcloud", ports: ["8080:80/tcp"], webPorts: [80] },
+            { name: "db", image: "postgres:16" },
+          ],
+        }),
+      "PUT /api/v1/containers/stacks/stack_01jq0000000000000000000001": () =>
+        json(changeSet({ id: "chg_stack", title: "Change nextcloud" })),
+    });
+    render("/containers/stacks/stack_01jq0000000000000000000001", api);
+    expect(await screen.findByRole("heading", { level: 1, name: "nextcloud" })).toBeInTheDocument();
+    const services = screen.getByRole("table", { name: "Services" });
+    expect(within(services).getByText("app")).toBeInTheDocument();
+    expect(within(services).getByText("Stopped")).toBeInTheDocument();
+    expect(screen.getByText("1 of 2 running")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Compose file" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Settings" }));
+    await user.type(await screen.findByRole("textbox", { name: /^Variables/ }), "TZ=UTC");
+    await user.click(await screen.findByRole("checkbox", { name: "Publish app on port 80" }));
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    expect(
+      await screen.findByRole("dialog", { name: "Change the stack nextcloud" }),
+    ).toBeInTheDocument();
+    const [request] = bodies(
+      sent,
+      "PUT",
+      "/api/v1/containers/stacks/stack_01jq0000000000000000000001",
+    );
+    expect(request?.body).toMatchObject({
+      revision: 2,
+      spec: {
+        name: "nextcloud",
+        env: { TZ: "UTC" },
+        web: [{ service: "app", port: 80, publish: true, access: "panel" }],
+        openings: [],
+      },
+    });
+  });
+
+  it("starts a new stack from the compose file", async () => {
+    render("/containers/stacks/new");
+    expect(
+      await screen.findByRole("tab", { name: "From a compose file", selected: true }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("publishing a web interface", () => {
+  it("doesn't offer the panel's sign-in where the edge can't ask the panel", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel({
+      "GET /api/v1/containers/publishing": () => json({ available: true, panelAccess: false }),
+      "POST /api/v1/containers/apps": () => preview("chg_install"),
+    });
+    render("/containers/install", api);
+    await user.type(await screen.findByRole("textbox", { name: /^Image/ }), "nginx:1.27");
+    await user.click(screen.getByRole("switch", { name: "It has a web interface" }));
+    await user.type(screen.getByRole("textbox", { name: "Its port in the container" }), "80");
+    expect(
+      await screen.findByRole("radio", {
+        name: "Only people signed in to the panel who may use it",
+      }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText("Signing in through the panel isn't available on this server yet."),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    expect(bodies(sent, "POST", "/api/v1/containers/apps")).toEqual([]);
+    await user.click(
+      screen.getByRole("radio", { name: "Everyone, for interfaces with a sign-in of their own" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    await waitFor(() => expect(bodies(sent, "POST", "/api/v1/containers/apps")).toHaveLength(1));
+  });
+
+  it("says which module to turn on while none publishes", async () => {
+    const user = userEvent.setup();
+    render(
+      "/containers/install",
+      panel({
+        "GET /api/v1/containers/publishing": () =>
+          json({ available: false, panelAccess: false, module: "web", moduleName: "Web hosting" }),
+      }).api,
+    );
+    await user.type(await screen.findByRole("textbox", { name: /^Image/ }), "nginx:1.27");
+    await user.click(screen.getByRole("switch", { name: "It has a web interface" }));
+    expect(
+      await screen.findByText(/Web hosting is off, so the interface isn't published until it's on/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Turn on Web hosting" })).toHaveAttribute(
+      "href",
+      "/settings/modules",
+    );
+  });
+});
+
 describe("the module's entry", () => {
-  it("offers tabs on apps and stacks, and the compose file on stacks only", () => {
-    const tabs = containers.tabs ?? [];
-    expect(tabs.filter((t) => t.kinds.includes("containers.app")).map((t) => t.id)).toEqual([
-      "logs",
-      "console",
-      "usage",
-      "updates",
-    ]);
-    expect(tabs.find((t) => t.id === "compose")?.kinds).toEqual(["containers.stack"]);
+  it("gives apps and stacks screens of their own, and new ones the install screen", () => {
+    const paths = (containers.routes ?? []).map((r) => r.path);
+    expect(paths).toEqual(
+      expect.arrayContaining([
+        "/apps/new",
+        "/apps/$appId",
+        "/apps/$appId/edit",
+        "/stacks/new",
+        "/stacks/$stackId",
+        "/stacks/$stackId/edit",
+      ]),
+    );
+    // The screens show their own tabs, so the module adds none to its kinds.
+    expect(
+      (containers.tabs ?? []).filter((t) => t.kinds.some((k) => k.startsWith("containers."))),
+    ).toEqual([]);
   });
 
   it("lets an update waiting in the inbox be applied from there", () => {

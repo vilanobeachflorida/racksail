@@ -1,26 +1,58 @@
 import { Container, ExternalLink, FileCode, Layers, Plus, Upload } from "lucide-react";
+import { messageIds } from "@/lib/messages";
 import { defineModule } from "../types";
-import { messages as m } from "./messages";
+import type entry from "./messages/en.json";
 import type { AppStatus } from "./model";
+
+// Only the entry catalog's words: this file loads with the shell, and the
+// screens' words with the first screen.
+const m = messageIds<typeof entry>();
 
 const app = "containers.app";
 const stack = "containers.stack";
-const workloads = [app, stack] as const;
 
 export default defineModule({
   id: "containers",
-  name: m.name,
-  description: m.description,
+  name: m("containers.name"),
+  description: m("containers.description"),
   icon: Container,
-  nav: [{ id: "apps", label: m.nav, icon: Container, to: "/", permission: `${app}.read` }],
+  nav: [
+    {
+      id: "apps",
+      label: m("containers.nav.apps"),
+      icon: Container,
+      to: "/",
+      permission: `${app}.read`,
+    },
+  ],
+  // An app's and a stack's own screens take the paths of the generic ones,
+  // and their new forms the install screen.
   routes: [
-    { path: "/", title: m.routeApps, screen: () => import("./apps") },
-    { path: "/install", title: m.routeInstall, screen: () => import("./install") },
+    { path: "/", title: m("containers.route.apps"), screen: () => import("./apps") },
+    { path: "/install", title: m("containers.route.install"), screen: () => import("./install") },
+    { path: "/apps/new", title: m("containers.route.install"), screen: () => import("./install") },
+    { path: "/apps/$appId", title: m("containers.route.app"), screen: () => import("./app") },
+    { path: "/apps/$appId/edit", title: m("containers.route.app"), screen: () => import("./app") },
+    {
+      path: "/stacks/new",
+      title: m("containers.route.addStack"),
+      screen: () => import("./install"),
+    },
+    {
+      path: "/stacks/$stackId",
+      title: m("containers.route.stack"),
+      screen: () => import("./stack"),
+    },
+    {
+      path: "/stacks/$stackId/edit",
+      title: m("containers.route.stack"),
+      screen: () => import("./stack"),
+    },
   ],
   homeCards: [
     {
       id: "apps",
-      title: m.cardTitle,
+      title: m("containers.card.title"),
       card: () => import("./home-card"),
       size: "small",
       permission: `${app}.read`,
@@ -29,8 +61,8 @@ export default defineModule({
   settings: [
     {
       id: "engine",
-      title: m.settingsEngine,
-      description: m.settingsEngineHelp,
+      title: m("containers.settings.engine"),
+      description: m("containers.settings.engine.description"),
       page: () => import("./engine"),
       permission: "containers.engine.read",
     },
@@ -38,7 +70,7 @@ export default defineModule({
   commands: [
     {
       id: "install",
-      label: m.commandInstall,
+      label: m("containers.command.install"),
       icon: Plus,
       keywords: ["docker", "podman", "image", "container"],
       permission: `${app}.create`,
@@ -46,7 +78,7 @@ export default defineModule({
     },
     {
       id: "compose",
-      label: m.commandCompose,
+      label: m("containers.command.compose"),
       icon: Layers,
       keywords: ["docker-compose", "compose", "stack", "yaml"],
       permission: `${stack}.create`,
@@ -54,49 +86,11 @@ export default defineModule({
     },
     {
       id: "template",
-      label: m.commandTemplate,
+      label: m("containers.command.template"),
       icon: FileCode,
       keywords: ["unraid", "template", "xml", "community apps"],
       permission: `${app}.create`,
       run: ({ navigate }) => navigate("/containers/install?source=template"),
-    },
-  ],
-  tabs: [
-    {
-      id: "logs",
-      kinds: workloads,
-      title: m.tabLogs,
-      tab: () => import("./logs-tab"),
-      order: 10,
-    },
-    {
-      id: "console",
-      kinds: workloads,
-      title: m.tabConsole,
-      tab: () => import("./console-tab"),
-      order: 20,
-      permission: "containers.app.exec",
-    },
-    {
-      id: "usage",
-      kinds: workloads,
-      title: m.tabUsage,
-      tab: () => import("./usage-tab"),
-      order: 30,
-    },
-    {
-      id: "updates",
-      kinds: workloads,
-      title: m.tabUpdates,
-      tab: () => import("./updates-tab"),
-      order: 40,
-    },
-    {
-      id: "compose",
-      kinds: [stack],
-      title: m.tabCompose,
-      tab: () => import("./compose-tab"),
-      order: 5,
     },
   ],
   inbox: [
@@ -108,7 +102,7 @@ export default defineModule({
           ? [
               {
                 id: "update",
-                label: m.inboxUpdate,
+                label: m("containers.inbox.action.update"),
                 icon: Upload,
                 permission: `${kind}.apply_update`,
                 run: ({ navigate }) =>
@@ -125,7 +119,7 @@ export default defineModule({
     {
       id: "open-web",
       kinds: [app],
-      label: m.commandOpenWeb,
+      label: m("containers.command.openWeb"),
       icon: ExternalLink,
       keywords: ["web", "interface", "open", "url"],
       run: ({ resource, navigate }) => {
@@ -141,34 +135,39 @@ export default defineModule({
   assistantHints: [
     {
       id: "module",
-      description: m.hintModule,
-      examples: [m.hintModuleInstall, m.hintModuleUpdates],
+      description: m("containers.hint.module"),
+      examples: [m("containers.hint.module.install"), m("containers.hint.module.updates")],
     },
     {
       id: "app",
       kind: app,
-      description: m.hintApp,
-      examples: [m.hintAppRestarts, m.hintAppPublish],
+      description: m("containers.hint.app"),
+      examples: [m("containers.hint.app.restarts"), m("containers.hint.app.publish")],
     },
     {
       id: "update",
       kind: app,
       action: "apply_update",
-      description: m.hintUpdate,
-      examples: [m.hintUpdateExample],
+      description: m("containers.hint.update"),
+      examples: [m("containers.hint.update.example")],
     },
-    { id: "stack", kind: stack, description: m.hintStack, examples: [m.hintStackExample] },
+    {
+      id: "stack",
+      kind: stack,
+      description: m("containers.hint.stack"),
+      examples: [m("containers.hint.stack.example")],
+    },
     {
       id: "network",
       kind: "containers.network",
-      description: m.hintNetwork,
-      examples: [m.hintNetworkExample],
+      description: m("containers.hint.network"),
+      examples: [m("containers.hint.network.example")],
     },
     {
       id: "engine",
       kind: "containers.engine",
-      description: m.hintEngine,
-      examples: [m.hintEngineExample],
+      description: m("containers.hint.engine"),
+      examples: [m("containers.hint.engine.example")],
       permission: "containers.engine.read",
     },
   ],

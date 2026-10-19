@@ -9,6 +9,7 @@ import type {
   ImportedApp,
   LogLine,
   Owner,
+  PublishingView,
   UpdateCheck,
 } from "./model";
 import { scopeOf } from "./model";
@@ -116,7 +117,30 @@ export async function listEngines(api: ApiClient): Promise<EngineView[]> {
   return body.engines ?? [];
 }
 
+/** What publishing web interfaces can do for an owner's apps now. */
+export function getPublishing(api: ApiClient, owner: Owner): Promise<PublishingView> {
+  return unwrap(
+    api.GET("/api/v1/containers/publishing", {
+      params: { query: owner.level === "account" && owner.id ? { account: owner.id } : {} },
+    }),
+  );
+}
+
 export const containersKey = ["containers"] as const;
+
+/**
+ * Whether web interfaces can be published through the edge, and with the
+ * panel's sign-in in front, which change only when modules are turned on
+ * or off.
+ */
+export function usePublishing(owner: Owner) {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...containersKey, "publishing", owner.level, owner.id ?? ""],
+    queryFn: () => getPublishing(api, owner),
+    staleTime: 30_000,
+  });
+}
 
 /** The engines the person may see, which change rarely. */
 export function useEngines() {

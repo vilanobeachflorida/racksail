@@ -4,20 +4,19 @@ import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useIntl } from "react-intl";
 import { ChangeDialog } from "@/app/screens/changes/dialog";
 import { useChangeFlow } from "@/app/screens/changes/flow";
-import { createResource } from "@/app/screens/resources/api";
-import type { Kind } from "@/app/screens/resources/kinds";
+import { createResource, updateResource } from "@/app/screens/resources/api";
+import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import { resourcePath, resourceTitle } from "@/app/screens/resources/kinds";
 import { useKindLabels } from "@/app/screens/resources/labels";
 import { useResourceList } from "@/app/screens/resources/queries";
 import { Button } from "@/design/components/ui/button";
-import { RadioGroup, RadioGroupItem } from "@/design/components/ui/choice";
 import {
   Alert,
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/design/components/ui/display";
-import { Field, Label } from "@/design/components/ui/field";
+import { Field } from "@/design/components/ui/field";
 import { Input, Textarea } from "@/design/components/ui/input";
 import {
   Select,
@@ -28,12 +27,15 @@ import {
 } from "@/design/components/ui/select";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
+import { usePublishing } from "./api";
 import { CheckField, ChoiceField, ProblemAlert, RiskWarnings, VarsField } from "./components";
 import { messages as m, selectKey } from "./messages";
 import {
   type AppDraft,
+  type AppSpec,
   appRisks,
   checkDraft,
+  draftFromSpec,
   draftOK,
   type Owner,
   type PortRow,
@@ -43,6 +45,7 @@ import {
   suggestName,
   type VolumeRow,
 } from "./model";
+import { AccessChoice, accessRefused, PublishNote } from "./publishing";
 
 const policies = ["notify", "manual", "auto"] as const;
 const restarts = ["default", "unless-stopped", "always", "on-failure", "no"] as const;
@@ -298,11 +301,13 @@ function VolumeRows({
 }
 
 /**
- * An app's settings to install it: its image and name, ports, volumes,
- * variables, web interface and updates, with the settings that need care
- * under More settings and a warning to accept before they go ahead. The
- * change goes through its preview, and the app's screen opens once it's
- * applied.
+ * An app's settings: its image and name, ports, volumes, variables, web
+ * interface and updates, with the settings that need care under More
+ * settings and a warning to accept before they go ahead. A new app is
+ * created, and its screen opens once the change applies; the settings of
+ * an app that is there change from the revision the form started from,
+ * so someone else's change in between isn't quietly undone. Either way the
+ * change goes through its preview.
  */
 export function AppForm({
   kind,
@@ -311,6 +316,8 @@ export function AppForm({
   initial,
   onCancel,
   before,
+  existing,
+  onSaved,
 }: {
   kind: Kind;
   networkKind: Kind | undefined;
@@ -319,21 +326,33 @@ export function AppForm({
   onCancel: () => void;
   /** What shows above the fields, such as the template's warnings. */
   before?: ReactNode;
+  /** The app whose settings change, when the form isn't for a new one. */
+  existing?: Resource;
+  /** What happens once a change of an existing app applied. */
+  onSaved?: () => void;
 }) {
   const intl = useIntl();
   const api = useApi();
   const navigate = useNavigate();
   const labels = useKindLabels();
   const errorId = useId();
+  const editing = existing !== undefined;
   const [draft, setDraft] = useState<AppDraft>(initial);
-  const [named, setNamed] = useState(initial.name !== "");
+  const [named, setNamed] = useState(editing || initial.name !== "");
+  const [revision, setRevision] = useState(existing?.revision);
+  const [dropSecrets, setDropSecrets] = useState(false);
   const [tried, setTried] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [open, setOpen] = useState(false);
   const networks = useResourceList(networkKind);
+  const publishing = usePublishing(owner);
   const account = owner.level === "account";
   const flow = useChangeFlow({
     onApplied: (cs: ChangeSet) => {
+      if (existing) {
+        onSaved?.();
+        return;
+      }
       const id = cs.changes?.[0]?.id;
       if (id) {
         void navigate({ to: resourcePath(kind, id) });
@@ -341,8 +360,13 @@ export function AppForm({
     },
   });
   const set = (patch: Partial<AppDraft>) => setDraft((d) => ({ ...d, ...patch }));
+  const was = existing?.spec as AppSpec | undefined;
+  const keptSecrets = was?.secretEnv ? (was.secretEnvNames ?? []) : [];
+  const moved = existing !== undefined && revision !== existing.revision;
   const problems = checkDraft(draft);
   const shown = tried ? problems : { ...problems, name: undefined, image: undefined };
+  const refused =
+    draft.web.enabled && accessRefused(publishing.data, draft.web.publish, draft.web.access);
   const owned = (networks.data?.items ?? []).filter(
     (n) => n.scope.level === owner.level && (owner.level === "server" || n.scope.id === owner.id),
   );
@@ -352,11 +376,22 @@ export function AppForm({
     network: { mode: account && draft.networkMode === "host" ? "bridge" : draft.networkMode },
   });
 
+  // Starts again from the app's latest settings, as someone else left them.
+  const restart = () => {
+    if (!existing) {
+      return;
+    }
+    setDraft(draftFromSpec(existing.spec as AppSpec));
+    setRevision(existing.revision);
+    setDropSecrets(false);
+    setError(null);
+  };
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
     setError(null);
-    if (!draftOK(checkDraft(draft))) {
+    if (!draftOK(checkDraft(draft)) || refused) {
       return;
     }
     // The network the field shows when none was chosen yet.
@@ -365,21 +400,20 @@ export function AppForm({
         ? { ...draft, network: owned[0].id }
         : draft;
     const { spec, secretEnv } = specFromDraft(chosen, account);
+    // Secret variables nobody typed again stay as they are.
+    if (secretEnv === undefined && !dropSecrets && was?.secretEnv) {
+      spec.secretEnv = was.secretEnv;
+      spec.secretEnvNames = was.secretEnvNames ?? [];
+    }
+    const secrets = secretEnv !== undefined ? { secrets: { secretEnv } } : {};
     setOpen(true);
     try {
       await flow.preview({
         carriesSecrets: secretEnv !== undefined,
         send: (options) =>
-          createResource(
-            api,
-            kind,
-            {
-              spec,
-              scope: scopeOf(owner),
-              ...(secretEnv !== undefined ? { secrets: { secretEnv } } : {}),
-            },
-            options,
-          ),
+          existing
+            ? updateResource(api, kind, existing.id, { spec, revision, ...secrets }, options)
+            : createResource(api, kind, { spec, scope: scopeOf(owner), ...secrets }, options),
       });
     } catch (err) {
       setOpen(false);
@@ -391,6 +425,18 @@ export function AppForm({
   return (
     <form className="flex flex-col gap-6" onSubmit={(e) => void submit(e)} noValidate>
       {before}
+      {moved ? (
+        <Alert
+          tone="warning"
+          actions={
+            <Button type="button" variant="outline" size="sm" onClick={restart}>
+              {intl.formatMessage(m.editRestart)}
+            </Button>
+          }
+        >
+          {intl.formatMessage(m.editMoved)}
+        </Alert>
+      ) : null}
       {error ? <ProblemAlert error={error} id={errorId} /> : null}
       <div className="flex flex-col gap-4">
         <Field
@@ -415,7 +461,7 @@ export function AppForm({
         </Field>
         <Field
           label={intl.formatMessage(m.formName)}
-          description={intl.formatMessage(m.nameHelp)}
+          description={intl.formatMessage(editing ? m.nameFixed : m.nameHelp)}
           required
           requiredLabel={intl.formatMessage(m.required)}
           error={
@@ -432,6 +478,7 @@ export function AppForm({
               setNamed(true);
               set({ name: e.target.value });
             }}
+            readOnly={editing}
             spellCheck={false}
             autoComplete="off"
             translate="no"
@@ -475,11 +522,24 @@ export function AppForm({
         />
         <VarsField
           label={intl.formatMessage(m.secretEnv)}
-          description={intl.formatMessage(m.secretEnvHelp)}
+          description={
+            keptSecrets.length > 0
+              ? intl.formatMessage(m.secretEnvKept, {
+                  names: intl.formatList(keptSecrets, { type: "conjunction" }),
+                })
+              : intl.formatMessage(m.secretEnvHelp)
+          }
           value={draft.secretEnv}
           onChange={(secretEnv) => set({ secretEnv })}
           secret
         />
+        {keptSecrets.length > 0 && draft.secretEnv.trim() === "" ? (
+          <CheckField
+            checked={dropSecrets}
+            onChange={setDropSecrets}
+            label={intl.formatMessage(m.secretEnvRemove)}
+          />
+        ) : null}
       </div>
 
       <Group title={intl.formatMessage(m.web)}>
@@ -510,6 +570,7 @@ export function AppForm({
             />
             {draft.web.publish ? (
               <>
+                <PublishNote publishing={publishing.data} />
                 <Field
                   label={intl.formatMessage(m.host)}
                   description={intl.formatMessage(m.hostHelp)}
@@ -527,6 +588,7 @@ export function AppForm({
                 <AccessChoice
                   value={draft.web.access}
                   onChange={(access) => set({ web: { ...draft.web, access } })}
+                  panelAccess={!publishing.data?.available || publishing.data.panelAccess}
                 />
               </>
             ) : null}
@@ -654,41 +716,11 @@ export function AppForm({
       <ChangeDialog
         open={open}
         onOpenChange={setOpen}
-        title={intl.formatMessage(m.reviewApp, { name: draft.name })}
+        title={intl.formatMessage(editing ? m.reviewAppChange : m.reviewApp, { name: draft.name })}
         flow={flow}
         kindLabel={labels.kind}
         resourceName={labels.resourceName}
       />
     </form>
-  );
-}
-
-/** Who may reach a published web interface. */
-export function AccessChoice({
-  value,
-  onChange,
-}: {
-  value: "public" | "panel";
-  onChange: (value: "public" | "panel") => void;
-}) {
-  const intl = useIntl();
-  const id = useId();
-  return (
-    <fieldset className="flex flex-col gap-2">
-      <legend className="mb-1 font-medium text-sm">{intl.formatMessage(m.access)}</legend>
-      <RadioGroup
-        value={value}
-        onValueChange={(v) => onChange(v === "public" ? "public" : "panel")}
-      >
-        {(["panel", "public"] as const).map((v) => (
-          <div key={v} className="flex items-center gap-2">
-            <RadioGroupItem id={`${id}-${v}`} value={v} />
-            <Label htmlFor={`${id}-${v}`} className="font-normal">
-              {intl.formatMessage(v === "panel" ? m.accessPanel : m.accessPublic)}
-            </Label>
-          </div>
-        ))}
-      </RadioGroup>
-    </fieldset>
   );
 }

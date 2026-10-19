@@ -1,7 +1,10 @@
 import { messageIds } from "@/lib/messages";
-import type catalog from "./messages/en.json";
+import type entry from "./messages/en.json";
+import type screens from "./messages/screens/en.json";
 
-const m = messageIds<typeof catalog>();
+// The words of the entry catalog load with the shell, those of the screens'
+// catalog with the module's first screen (see i18n.tsx).
+const m = messageIds<typeof entry & typeof screens>();
 
 /** The words of the module's screens. */
 export const messages = {
@@ -10,6 +13,9 @@ export const messages = {
   nav: m("containers.nav.apps"),
   routeApps: m("containers.route.apps"),
   routeInstall: m("containers.route.install"),
+  routeApp: m("containers.route.app"),
+  routeStack: m("containers.route.stack"),
+  routeAddStack: m("containers.route.addStack"),
   settingsEngine: m("containers.settings.engine"),
   settingsEngineHelp: m("containers.settings.engine.description"),
   commandInstall: m("containers.command.install"),
@@ -22,6 +28,7 @@ export const messages = {
   tabUsage: m("containers.tab.usage"),
   tabUpdates: m("containers.tab.updates"),
   tabCompose: m("containers.tab.compose"),
+  tabSettings: m("containers.tab.settings"),
   hintModule: m("containers.hint.module"),
   hintModuleInstall: m("containers.hint.module.install"),
   hintModuleUpdates: m("containers.hint.module.updates"),
@@ -95,6 +102,8 @@ export const messages = {
   cancel: m("containers.install.cancel"),
   reviewApp: m("containers.install.reviewApp"),
   reviewStack: m("containers.install.reviewStack"),
+  reviewAppChange: m("containers.install.reviewAppChange"),
+  reviewStackChange: m("containers.install.reviewStackChange"),
   problem: m("containers.install.problem"),
   required: m("containers.form.required"),
 
@@ -105,6 +114,7 @@ export const messages = {
   nameHelp: m("containers.form.nameHelp"),
   nameMissing: m("containers.form.nameMissing"),
   nameInvalid: m("containers.form.nameInvalid"),
+  nameFixed: m("containers.form.nameFixed"),
   formDescription: m("containers.form.description"),
   ports: m("containers.form.ports"),
   portsHelp: m("containers.form.portsHelp"),
@@ -130,6 +140,8 @@ export const messages = {
   envHelp: m("containers.form.envHelp"),
   secretEnv: m("containers.form.secretEnv"),
   secretEnvHelp: m("containers.form.secretEnvHelp"),
+  secretEnvKept: m("containers.form.secretEnvKept"),
+  secretEnvRemove: m("containers.form.secretEnvRemove"),
   varsBad: m("containers.form.varsBad"),
   web: m("containers.form.web"),
   webEnabled: m("containers.form.webEnabled"),
@@ -141,6 +153,8 @@ export const messages = {
   access: m("containers.form.access"),
   accessPanel: m("containers.form.accessPanel"),
   accessPublic: m("containers.form.accessPublic"),
+  accessPanelUnavailable: m("containers.form.accessPanelUnavailable"),
+  accessChoose: m("containers.form.accessChoose"),
   updates: m("containers.form.updates"),
   policy: m("containers.form.policy"),
   policyName: m("containers.form.policyName"),
@@ -285,6 +299,42 @@ export const messages = {
   cardStacks: m("containers.card.stacks"),
   cardEmpty: m("containers.card.empty"),
   cardOpen: m("containers.card.open"),
+
+  editRestart: m("containers.edit.restart"),
+  editMoved: m("containers.edit.moved"),
+  publishUnavailable: m("containers.publish.unavailable"),
+  publishMissing: m("containers.publish.missing"),
+  publishTurnOn: m("containers.publish.turnOn"),
+  settingsReadOnly: m("containers.settings.readOnly"),
+  appSettingsHelp: m("containers.detail.appSettingsHelp"),
+  stackSettingsHelp: m("containers.detail.stackSettingsHelp"),
+  detailContainer: m("containers.detail.container"),
+  detailState: m("containers.detail.state"),
+  detailStarted: m("containers.detail.started"),
+  detailExitCode: m("containers.detail.exitCode"),
+  detailRestarts: m("containers.detail.restarts"),
+  detailUpdate: m("containers.detail.update"),
+  detailLimits: m("containers.detail.limits"),
+  detailNoLimits: m("containers.detail.noLimits"),
+  limitCPUs: m("containers.detail.cpus"),
+  detailGPU: m("containers.detail.gpu"),
+  detailGPUValue: m("containers.detail.gpuValue"),
+  detailCare: m("containers.detail.care"),
+  detailCareName: m("containers.detail.careName"),
+  detailWebAt: m("containers.detail.webAt"),
+  detailOnServer: m("containers.detail.onServer"),
+  detailFirewall: m("containers.detail.firewall"),
+  firewallValue: m("containers.detail.firewallValue"),
+  detailBackups: m("containers.detail.backups"),
+  detailBackupsValue: m("containers.detail.backupsValue"),
+  detailNetworkMode: m("containers.detail.networkMode"),
+  detailAddresses: m("containers.detail.addresses"),
+  detailNoAddresses: m("containers.detail.noAddresses"),
+  detailOpenWeb: m("containers.detail.openWeb"),
+  detailNoServices: m("containers.detail.noServices"),
+  detailData: m("containers.detail.data"),
+  detailDataDir: m("containers.detail.dataDir"),
+  detailNetworks: m("containers.detail.networks"),
 } as const;
 
 /** A message select's key for a value with dashes, which select keys can't have: unless-stopped is unlessStopped. */
