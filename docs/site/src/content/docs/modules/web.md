@@ -137,7 +137,7 @@ The **Logs** tab shows the application's log, PHP's errors, the edge's log of vi
 
 ## Suspending a site
 
-**Suspend** takes a site offline: nothing of it runs, and visitors get a page saying so, in the server's theme. **Bring back online** reverses it.
+**Suspend** takes a site offline: nothing of it runs, and visitors get a page saying so. **Bring back online** reverses it. That page and the maintenance page wear the theme of whoever hosts the site, its account's reseller or else the server, and follow when it changes.
 
 ## For administrators
 
