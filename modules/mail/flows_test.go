@@ -9,9 +9,11 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -252,6 +254,15 @@ func TestMailFlows(t *testing.T) {
 		}
 		if s.URL != "https://webmail.example.com/?_task=login" {
 			t.Errorf("webmail opens at %s", s.URL)
+		}
+		// Opening someone's mail in webmail is in the audit log.
+		e.mod.auditWebmail(auth.WithActor(ctx, e.Admin), mb, nil)
+		recs, _, err := e.Events.QueryAudit(ctx, events.Query{Subject: mb.ID, Types: []string{"mail.mailbox.webmail"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(recs) != 1 || recs[0].Outcome != events.OutcomeSuccess || recs[0].Actor.ID != e.Admin.ID || !strings.Contains(recs[0].Summary, "jo@example.com") {
+			t.Errorf("the audit log has %+v", recs)
 		}
 	})
 

@@ -34,6 +34,7 @@ var outsidePipeline = map[string]string{
 	"dismissInboxItem":     "hides an item from the signed-in person's own inbox; nothing Racksail manages changes",
 	"restoreInboxItem":     "shows a dismissed item in the signed-in person's own inbox again; nothing Racksail manages changes",
 	"uploadThemePackage":   "keeps the files of a theme's package; the theme changes when its core.theme resource does, through the pipeline",
+	"openMailWebmail":      "signs the caller in to a mailbox's webmail with a token that expires; nothing Racksail manages changes, and the audit log records it",
 
 	// How people sign in is kept apart from their users, in the identity
 	// service's own tables, and never goes through change sets; the audit

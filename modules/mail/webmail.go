@@ -8,7 +8,10 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -31,7 +34,7 @@ func webmailHost(w WebmailSpec, hostname string) string {
 	return "webmail." + hostname
 }
 
-// themeColors are the panel theme's colours webmail takes: the server's
+// themeColors are the panel theme's colors webmail takes: the server's
 // theme where an admin set one, the default theme otherwise.
 func (m *Module) themeColors(ctx context.Context, rd store.Reader) *render.Colors {
 	tokens := theme.Default().Tokens.Light
@@ -51,7 +54,7 @@ func (m *Module) themeColors(ctx context.Context, rd store.Reader) *render.Color
 			}
 		}
 	}
-	// The accent is what the panel colours primary actions, links and
+	// The accent is what the panel colors primary actions, links and
 	// selections with.
 	return &render.Colors{Brand: string(tokens.Accent), OnBrand: string(tokens.AccentText), Link: string(tokens.Accent)}
 }
@@ -193,4 +196,24 @@ func (m *Module) openWebmail(ctx context.Context, rd store.Reader, mb *store.Obj
 		host = "webmail." + domain
 	}
 	return &WebmailSession{URL: "https://" + host + "/?_task=login", Field: render.SSOField, Token: token, Expires: expires.UTC()}, nil
+}
+
+// auditWebmail records that someone opened a mailbox in webmail, which
+// lets them read its mail as its owner does, or that they tried to.
+func (m *Module) auditWebmail(ctx context.Context, mb *store.Object[MailboxSpec, MailboxStatus], cause error) {
+	svc := m.services()
+	actor, signedIn := auth.ActorFrom(ctx)
+	if svc == nil || svc.Audit == nil || !signedIn {
+		return
+	}
+	rec := events.AuditRecord{
+		Actor: *actor, Action: string(auth.KindPermission(kindMailbox, "webmail")), Kind: kindMailbox, Subject: mb.ID, Scope: mb.Scope,
+		Outcome: events.OutcomeSuccess, Summary: "Opened " + mb.Spec.Address + " in webmail",
+	}
+	if cause != nil {
+		rec.Outcome, rec.Reason = events.OutcomeFailed, i18n.From(cause).Message
+	}
+	if err := svc.Audit.Record(ctx, rec); err != nil && svc.Log != nil {
+		svc.Log.Error("writing an audit record", "action", rec.Action, "error", err)
+	}
 }

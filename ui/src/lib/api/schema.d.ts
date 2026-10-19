@@ -3871,7 +3871,7 @@ export interface paths {
         put?: never;
         /**
          * Open a mailbox in webmail
-         * @description Makes a sign-in token that opens the mailbox in webmail without its password, for as long as a webmail session lasts. Post it to the URL in the field named.
+         * @description Makes a sign-in token that opens the mailbox in webmail without its password, for as long as a webmail session lasts. Post it to the URL in the field named. The audit log records who opened it.
          */
         post: operations["openMailWebmail"];
         delete?: never;

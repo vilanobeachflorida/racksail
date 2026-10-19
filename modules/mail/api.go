@@ -449,7 +449,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 	huma.Register(a, reg(huma.Operation{
 		OperationID: "openMailWebmail", Method: http.MethodPost, Path: api.Prefix + "/mail/mailboxes/{id}/webmail",
 		Summary:     "Open a mailbox in webmail",
-		Description: "Makes a sign-in token that opens the mailbox in webmail without its password, for as long as a webmail session lasts. Post it to the URL in the field named.",
+		Description: "Makes a sign-in token that opens the mailbox in webmail without its password, for as long as a webmail session lasts. Post it to the URL in the field named. The audit log records who opened it.",
 	}, api.Info{Kind: kindMailbox, Operation: "webmail", Permission: string(auth.KindPermission(kindMailbox, "update")), Risk: store.RiskLow}),
 		func(ctx context.Context, in *mailboxInput) (*webmailOutput, error) {
 			mb, err := Mailbox.Get(ctx, svc.Store, in.ID)
@@ -463,6 +463,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 				return nil, err
 			}
 			s, err := m.openWebmail(ctx, svc.Store, mb)
+			m.auditWebmail(ctx, mb, err)
 			if err != nil {
 				return nil, err
 			}

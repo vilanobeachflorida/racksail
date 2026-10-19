@@ -39664,7 +39664,7 @@
     },
     "/api/v1/mail/mailboxes/{id}/webmail": {
       "post": {
-        "description": "Makes a sign-in token that opens the mailbox in webmail without its password, for as long as a webmail session lasts. Post it to the URL in the field named.",
+        "description": "Makes a sign-in token that opens the mailbox in webmail without its password, for as long as a webmail session lasts. Post it to the URL in the field named. The audit log records who opened it.",
         "operationId": "openMailWebmail",
         "parameters": [
           {
