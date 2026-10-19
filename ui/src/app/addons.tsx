@@ -1,7 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { ApiError, type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
+import type { paths } from "@/lib/api/schema";
+import { useLiveEvents } from "@/lib/live";
 
 /*
  * What add-ons add to the panel declaratively: navigation entries, tabs on
@@ -24,9 +26,8 @@ export type AddonEntry = Schemas["UIEntry"];
 export type AddonPoint = AddonEntry["point"];
 
 /**
- * The query of the add-ons' entries, which the columns' values go under:
- * read again once add-ons change, as installing, turning off or removing
- * one does, and as safe mode does.
+ * The query of the add-ons' entries, which the columns' values go under.
+ * The stream of entries keeps it current.
  */
 export const addonEntriesKey = ["addons", "entries"] as const;
 const noEntries: AddonEntry[] = [];
@@ -53,6 +54,29 @@ export function useAddonEntries(point?: AddonPoint): AddonEntry[] {
   });
   const all = entries.data ?? noEntries;
   return useMemo(() => (point ? all.filter((e) => e.point === point) : all), [all, point]);
+}
+
+/** Where the entries stream from as they change. */
+const entriesStream = "/api/v1/addons/entries/stream" satisfies keyof paths;
+
+/**
+ * Keeps the add-ons' entries current, however they change: an add-on
+ * installed, turned off or removed by anyone, the racksail command and
+ * automations included, one that stops by itself, and safe mode coming on
+ * or going off, on its own after a crash loop too. The stream sends the
+ * person's entries whole as it opens, so after every reconnect too, and
+ * whenever they change; a read still under way is dropped, since it may
+ * answer with what was there before. The shell mounts it once.
+ */
+export function AddonEntriesWatch() {
+  const queryClient = useQueryClient();
+  useLiveEvents<Schemas["EntriesChange"]>(entriesStream, ["entries"], (event) => {
+    const entries = event.data.entries ?? noEntries;
+    void queryClient
+      .cancelQueries({ queryKey: addonEntriesKey, exact: true })
+      .then(() => queryClient.setQueryData(addonEntriesKey, entries));
+  });
+  return null;
 }
 
 /** Tells an entry apart from every other, for keys and tab values. */

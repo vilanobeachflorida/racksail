@@ -8,6 +8,7 @@ import { Skeleton } from "@/design/components/ui/skeleton";
 import { Toaster } from "@/design/components/ui/toaster";
 import { jobDone } from "@/lib/changes";
 import { useMediaQuery } from "@/lib/media";
+import { AddonEntriesWatch } from "./addons";
 import { AssistantDock } from "./assistant-dock";
 import { BrandMark, useBrandName } from "./brand";
 import { ChangeTrackerProvider } from "./changes/tracker";
@@ -209,6 +210,7 @@ function Frame() {
         </Suspense>
       ) : null}
       <ShortcutsHelp />
+      <AddonEntriesWatch />
       <RouteAnnouncer text={announcement} />
       <Toaster />
     </div>

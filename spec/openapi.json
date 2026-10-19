@@ -5064,6 +5064,25 @@
         ],
         "type": "object"
       },
+      "EntriesChange": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "description": "The screen entries add-ons declare",
+            "items": {
+              "$ref": "#/components/schemas/UIEntry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "entries"
+        ],
+        "type": "object"
+      },
       "EntryListBody": {
         "additionalProperties": false,
         "properties": {
@@ -13006,6 +13025,77 @@
           "Extensions"
         ],
         "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/addons/entries/stream": {
+      "get": {
+        "description": "Streams the entries of the add-ons you may use, as Server-Sent Events: all of them once the stream opens, and all of them again whenever they change, as they do when an add-on is installed, turned off, removed or stops by itself, and when safe mode comes on or goes off.",
+        "operationId": "streamAddonEntries",
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "description": "Each item is one possible event of the stream.",
+                  "items": {
+                    "oneOf": [
+                      {
+                        "properties": {
+                          "data": {
+                            "$ref": "#/components/schemas/EntriesChange",
+                            "description": "What the event says, as JSON"
+                          },
+                          "event": {
+                            "const": "entries",
+                            "description": "The event's name",
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "Send it back as Last-Event-ID to resume after this event",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "event",
+                          "data"
+                        ],
+                        "title": "Event entries",
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "title": "Server-Sent Events",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "A stream of Server-Sent Events, one JSON document per event"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Follow add-ons' UI entries",
+        "tags": [
+          "Extensions"
+        ],
+        "x-racksail-risk": "read",
+        "x-racksail-stream": true
       }
     },
     "/api/v1/audit": {

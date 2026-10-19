@@ -24,6 +24,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/addons/entries/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow add-ons' UI entries
+         * @description Streams the entries of the add-ons you may use, as Server-Sent Events: all of them once the stream opens, and all of them again whenever they change, as they do when an add-on is installed, turned off, removed or stops by itself, and when safe mode comes on or goes off.
+         */
+        get: operations["streamAddonEntries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit": {
         parameters: {
             query?: never;
@@ -6452,6 +6472,10 @@ export interface components {
              */
             reason: string;
         };
+        EntriesChange: {
+            /** @description The screen entries add-ons declare */
+            entries: components["schemas"]["UIEntry"][] | null;
+        };
         EntryListBody: {
             /** @description The screen entries add-ons declare */
             entries: components["schemas"]["UIEntry"][] | null;
@@ -9724,6 +9748,45 @@ export interface operations {
                 };
             };
             /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    streamAddonEntries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A stream of Server-Sent Events, one JSON document per event */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": {
+                        /** @description What the event says, as JSON */
+                        data: components["schemas"]["EntriesChange"];
+                        /**
+                         * @description The event's name
+                         * @constant
+                         */
+                        event: "entries";
+                        /** @description Send it back as Last-Event-ID to resume after this event */
+                        id?: string;
+                    }[];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;

@@ -9,9 +9,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -33,7 +35,7 @@ const framePattern = api.Prefix + "/addons/{addon}/frames/{token}/{path...}"
 
 func init() {
 	api.RegisterExtension(api.Extension{
-		Name: "hooks", Operations: register, Reserved: []string{"hooks", "rules", "safe-mode", "addons"},
+		Name: "hooks", Operations: register, Streams: streams, Reserved: []string{"hooks", "rules", "safe-mode", "addons"},
 		Routes: map[string]func(svc *modules.Services) http.Handler{
 			api.Prefix + "/addons/{addon}/{path...}":             addonRoutes,
 			"GET " + api.Prefix + "/addons/{addon}/ui/{path...}": addonScreens,
@@ -329,24 +331,118 @@ func register(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
-		out := &entryList{}
-		out.Body.Entries = []UIEntry{}
 		points := uiPoints
 		if in.Point != "" {
 			points = []hooks.Point{in.Point}
 		}
-		for _, p := range points {
-			for _, reg := range r.Registry.Extensions(p) {
-				inst := strings.TrimPrefix(reg.Owner, hooks.OwnerAddon+":")
-				if reg.Extension == nil || reg.Extension.UI == nil || !mayUse(ctx, svc, actor, inst) {
-					continue
-				}
-				out.Body.Entries = append(out.Body.Entries, UIEntry{Addon: inst, Label: reg.Name(), Point: p, UI: *reg.Extension.UI})
-			}
-		}
-		sort.SliceStable(out.Body.Entries, func(i, j int) bool { return out.Body.Entries[i].Label < out.Body.Entries[j].Label })
+		out := &entryList{}
+		out.Body.Entries = entries(ctx, svc, r, actor, points)
 		return out, nil
 	})
+}
+
+// entries are the UI entries at some points of the add-ons an actor may
+// use, by label.
+func entries(ctx context.Context, svc *modules.Services, r *hooks.Runner, actor *auth.Actor, points []hooks.Point) []UIEntry {
+	out := []UIEntry{}
+	for _, p := range points {
+		for _, reg := range r.Registry.Extensions(p) {
+			inst := strings.TrimPrefix(reg.Owner, hooks.OwnerAddon+":")
+			if reg.Extension == nil || reg.Extension.UI == nil || !mayUse(ctx, svc, actor, inst) {
+				continue
+			}
+			out = append(out, UIEntry{Addon: inst, Label: reg.Name(), Point: p, UI: *reg.Extension.UI})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Label < out[j].Label })
+	return out
+}
+
+// EntriesChange is every UI entry of the add-ons someone may use, as they
+// are now.
+type EntriesChange struct {
+	Entries []UIEntry `json:"entries" doc:"The screen entries add-ons declare"`
+}
+
+// entriesSettle is how long the stream of entries waits once add-ons
+// start or stop, so a burst, as when safe mode goes off and every add-on
+// starts again, is sent once.
+const entriesSettle = 300 * time.Millisecond
+
+// streams are the extension system's streams.
+func streams(svc *modules.Services) []api.ExtensionStream {
+	op := huma.Operation{
+		OperationID: "streamAddonEntries", Method: http.MethodGet, Path: api.Prefix + "/addons/entries/stream", Tags: tags, Security: api.Protected,
+		Summary: "Follow add-ons' UI entries",
+		Description: "Streams the entries of the add-ons you may use, as Server-Sent Events: all of them once the stream opens, and all of them again " +
+			"whenever they change, as they do when an add-on is installed, turned off, removed or stops by itself, and when safe mode comes on or goes off.",
+	}
+	api.Describe(&op, api.Info{Risk: store.RiskRead, Stream: true})
+	return []api.ExtensionStream{{
+		Operation: op,
+		Events:    map[string]any{"entries": EntriesChange{}},
+		Open: func(ctx context.Context) (api.Follow, error) {
+			r, err := runner(svc)
+			if err != nil {
+				return nil, err
+			}
+			actor, err := api.Actor(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return func(ctx context.Context, send func(event, id string, data any) error, ready func() error) error {
+				return followEntries(ctx, svc, r, actor, send, ready)
+			}, nil
+		},
+	}}
+}
+
+// followEntries sends an actor's entries, and again whenever they change.
+// Add-ons starting or stopping are what changes them; an actor's entries
+// are sent again only when theirs are different, so nobody learns of the
+// add-ons of accounts they can't see.
+func followEntries(ctx context.Context, svc *modules.Services, r *hooks.Runner, actor *auth.Actor, send func(event, id string, data any) error, ready func() error) error {
+	var changes <-chan struct{}
+	if svc.Addons != nil {
+		ch, stop := svc.Addons.Changes()
+		defer stop()
+		changes = ch
+	}
+	if err := ready(); err != nil {
+		return err
+	}
+	last := entries(ctx, svc, r, actor, uiPoints)
+	if err := send("entries", "", EntriesChange{Entries: last}); err != nil {
+		return err
+	}
+	var timer *time.Timer
+	var fire <-chan time.Time
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-changes:
+			if timer == nil {
+				timer = time.NewTimer(entriesSettle)
+				fire = timer.C
+			}
+		case <-fire:
+			timer, fire = nil, nil
+			now := entries(ctx, svc, r, actor, uiPoints)
+			if reflect.DeepEqual(now, last) {
+				continue
+			}
+			last = now
+			if err := send("entries", "", EntriesChange{Entries: now}); err != nil {
+				return err
+			}
+		}
+	}
 }
 
 // mayUse reports whether an actor may use an add-on: everyone signed in

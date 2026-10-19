@@ -79,14 +79,15 @@ var coreCommands = map[string]string{
 
 	"openCoreAccount": "account open",
 
-	"listHooks":        "hook list",
-	"listHookPoints":   "hook points",
-	"enableHook":       "hook enable",
-	"testRule":         "policy test",
-	"listAddonEntries": "addon entries",
-	"getSafeMode":      "addon safe-mode",
-	"enterSafeMode":    "addon safe-mode-on",
-	"leaveSafeMode":    "addon safe-mode-off",
+	"listHooks":          "hook list",
+	"listHookPoints":     "hook points",
+	"enableHook":         "hook enable",
+	"testRule":           "policy test",
+	"listAddonEntries":   "addon entries",
+	"streamAddonEntries": "addon watch-entries",
+	"getSafeMode":        "addon safe-mode",
+	"enterSafeMode":      "addon safe-mode-on",
+	"leaveSafeMode":      "addon safe-mode-off",
 
 	"listModules":        "module status",
 	"getModule":          "module describe",
