@@ -85,14 +85,14 @@ func TestNetworkOperations(t *testing.T) {
 		t.Errorf("a dry run = %d %s", resp.Code, resp.Body)
 	}
 	resp = api.Post("/api/v1/network/changes/pending/confirm", map[string]string{"token": p.Token})
-	if resp.Code != http.StatusOK || !strings.Contains(resp.Body.String(), `"done":true`) || pending(t, e) != nil {
+	if resp.Code != http.StatusAccepted || !strings.Contains(resp.Body.String(), `"done":true`) || pending(t, e) != nil {
 		t.Errorf("keeping = %d %s", resp.Code, resp.Body)
 	}
 	if settingsOf(t, e).Status.Confirmed == "" {
 		t.Error("the kept configuration wasn't recorded")
 	}
 	resp = api.Post("/api/v1/network/changes/pending/confirm", map[string]string{"token": p.Token})
-	if resp.Code != http.StatusOK || !strings.Contains(resp.Body.String(), `"done":false`) {
+	if resp.Code != http.StatusAccepted || !strings.Contains(resp.Body.String(), `"done":false`) {
 		t.Errorf("keeping twice = %d %s", resp.Code, resp.Body)
 	}
 	resp = api.Post("/api/v1/network/changes/pending/undo", map[string]string{"token": strings.Repeat("a", 32)})

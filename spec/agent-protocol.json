@@ -53,6 +53,30 @@
         ],
         "type": "object"
       },
+      "AddressList": {
+        "additionalProperties": false,
+        "properties": {
+          "addresses": {
+            "description": "The addresses it resolves to",
+            "items": {
+              "format": "ip",
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "found": {
+            "description": "Whether the name exists",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "found"
+        ],
+        "type": "object"
+      },
       "AllocateAccountIDInput": {
         "additionalProperties": false,
         "properties": {
@@ -715,6 +739,63 @@
         },
         "required": [
           "device"
+        ],
+        "type": "object"
+      },
+      "DialMailInput": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The mail server's host and port: 25, 465 or 587",
+            "examples": [
+              "gmail-smtp-in.l.google.com:25"
+            ],
+            "type": "string"
+          },
+          "source": {
+            "description": "The server's address to connect from; the one routing picks when left out",
+            "format": "ip",
+            "type": "string"
+          },
+          "timeoutSeconds": {
+            "description": "How long to wait for the connection and the greeting, up to 30 seconds",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "type": "object"
+      },
+      "DialResult": {
+        "additionalProperties": false,
+        "properties": {
+          "connected": {
+            "description": "Whether the connection was made",
+            "type": "boolean"
+          },
+          "duration": {
+            "description": "How long it took, in nanoseconds",
+            "format": "int64",
+            "type": "integer"
+          },
+          "error": {
+            "description": "Why the connection failed",
+            "type": "string"
+          },
+          "greeting": {
+            "description": "The first line the other side sent",
+            "type": "string"
+          },
+          "remote": {
+            "description": "The address connected to",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connected",
+          "duration"
         ],
         "type": "object"
       },
@@ -1802,6 +1883,12 @@
           "name": {
             "type": "string"
           },
+          "networkFile": {
+            "type": "string"
+          },
+          "setupState": {
+            "type": "string"
+          },
           "speedMbps": {
             "format": "int64",
             "type": "integer"
@@ -2022,6 +2109,39 @@
           "one",
           "five",
           "fifteen"
+        ],
+        "type": "object"
+      },
+      "LookupAddressInput": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The address whose PTR records to look up",
+            "examples": [
+              "203.0.113.10"
+            ],
+            "format": "ip",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "type": "object"
+      },
+      "LookupNameInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The name to look up, such as the name a DNS blocklist answers for an address",
+            "examples": [
+              "10.113.0.203.zen.spamhaus.org"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
         ],
         "type": "object"
       },
@@ -2323,6 +2443,29 @@
         ],
         "type": "object"
       },
+      "NameList": {
+        "additionalProperties": false,
+        "properties": {
+          "found": {
+            "description": "Whether the address has PTR records",
+            "type": "boolean"
+          },
+          "names": {
+            "description": "The names its PTR records give",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "found"
+        ],
+        "type": "object"
+      },
       "NetIO": {
         "additionalProperties": false,
         "properties": {
@@ -2441,6 +2584,104 @@
         ],
         "type": "object"
       },
+      "NetworkIPCount": {
+        "additionalProperties": false,
+        "properties": {
+          "v4": {
+            "description": "IPv4 networks",
+            "format": "int64",
+            "type": "integer"
+          },
+          "v6": {
+            "description": "IPv6 networks",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "v4",
+          "v6"
+        ],
+        "type": "object"
+      },
+      "NetworkRefreshCountryDataResult": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "failed": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Registries whose list couldn't be downloaded, with why; what was kept of them before stays",
+            "type": "object"
+          },
+          "registries": {
+            "description": "The registries whose lists are kept",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "sizes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NetworkIPCount"
+            },
+            "description": "How many IPv4 and IPv6 networks each country has",
+            "type": "object"
+          },
+          "updatedAt": {
+            "description": "When the lists were read",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "updatedAt",
+          "registries",
+          "sizes",
+          "changed"
+        ],
+        "type": "object"
+      },
+      "NetworkSetHostsNameInput": {
+        "additionalProperties": false,
+        "properties": {
+          "fqdn": {
+            "description": "The fully qualified name; the host name alone when left out",
+            "examples": [
+              "server1.example.com"
+            ],
+            "type": "string"
+          },
+          "hostname": {
+            "description": "The host name",
+            "examples": [
+              "server1"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "hostname"
+        ],
+        "type": "object"
+      },
       "NetworkState": {
         "additionalProperties": false,
         "properties": {
@@ -2480,6 +2721,91 @@
             "$ref": "#/components/schemas/NetworkChange"
           }
         },
+        "type": "object"
+      },
+      "NetworkSyncCountrySetsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "countries": {
+            "description": "The countries to block, by ISO 3166 code",
+            "examples": [
+              [
+                "KP"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "countries"
+        ],
+        "type": "object"
+      },
+      "NetworkSyncCountrySetsResult": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": "How many networks are blocked for each country",
+            "type": "object"
+          },
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "missing": {
+            "description": "Countries the lists have no networks for",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "description": "When the lists used were downloaded",
+            "type": "string"
+          }
+        },
+        "required": [
+          "changed"
+        ],
+        "type": "object"
+      },
+      "NetworkUnbanAddressInput": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The banned address or network",
+            "examples": [
+              "203.0.113.66"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
         "type": "object"
       },
       "OSRelease": {
@@ -3187,6 +3513,19 @@
         ],
         "type": "object"
       },
+      "RollBackNetworkInput": {
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "description": "The token ApplyNetworkConfig returned",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "type": "object"
+      },
       "RollbackReleaseInput": {
         "additionalProperties": false,
         "properties": {
@@ -3208,16 +3547,20 @@
             "type": "string"
           },
           "gateway": {
+            "description": "The gateway traffic goes through; none for a network on the link",
             "type": "string"
           },
           "interface": {
+            "description": "The interface traffic leaves through",
             "type": "string"
           },
           "metric": {
+            "description": "The route's preference; lower wins",
             "format": "int64",
             "type": "integer"
           },
           "table": {
+            "description": "The routing table it is in; the main table when left out",
             "format": "int64",
             "type": "integer"
           }
@@ -6834,6 +7177,119 @@
           }
         },
         "summary": "Delete a user",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/DialMail": {
+      "post": {
+        "description": "Connects to a mail server's port 25, 465 or 587 from the server, optionally from one of its addresses, and reads the greeting. A connection that times out is reported, not refused: it is what a blocked port looks like. Only public hosts are tried.",
+        "operationId": "DialMail",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DialMailInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DialResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Try to reach a mail server",
         "tags": [
           "core"
         ]
@@ -10884,6 +11340,230 @@
         ]
       }
     },
+    "/v1/ops/LookupAddress": {
+      "post": {
+        "operationId": "LookupAddress",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookupAddressInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NameList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Look up an address's reverse DNS",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/LookupName": {
+      "post": {
+        "operationId": "LookupName",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LookupNameInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddressList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Look up a name",
+        "tags": [
+          "core"
+        ]
+      }
+    },
     "/v1/ops/LookupUser": {
       "post": {
         "operationId": "LookupUser",
@@ -11103,6 +11783,119 @@
           }
         },
         "summary": "Partition a disk",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/PersistFirewall": {
+      "post": {
+        "description": "Saves the ruleset ApplyFirewall last applied, with the addresses its sets hold for good, such as blocked countries, to /var/lib/racksail-agent/firewall-boot.nft, and installs and enables racksail-firewall.service, which loads it at boot before any network interface comes up. Bans that expire aren't saved. Before any ruleset was applied it changes nothing.",
+        "operationId": "PersistFirewall",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Keep the firewall across reboots",
         "tags": [
           "core"
         ]
@@ -13123,6 +13916,119 @@
           }
         },
         "summary": "Restore a Btrfs snapshot from a file",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/RollBackNetworkConfig": {
+      "post": {
+        "description": "Puts back the network configuration from before a change applied with confirmWithin, without waiting for its time to run out. A change that was already rolled back changes nothing; a change that was confirmed, or a token when no change is waiting, is a conflict.",
+        "operationId": "RollBackNetworkConfig",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RollBackNetworkInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Undo a network change now",
         "tags": [
           "core"
         ]
@@ -15935,6 +16841,458 @@
         "summary": "Write a file",
         "tags": [
           "core"
+        ]
+      }
+    },
+    "/v1/ops/network.RefreshCountryData": {
+      "post": {
+        "description": "Downloads the statistics files of AFRINIC, APNIC, ARIN, LACNIC and the RIPE NCC, checks each against its published MD5 checksum, and keeps the networks each country holds in the agent's state, for SyncCountrySets. A registry that can't be reached keeps what was downloaded from it before.",
+        "operationId": "network.RefreshCountryData",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkRefreshCountryDataResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Download the countries' address lists",
+        "tags": [
+          "network"
+        ]
+      }
+    },
+    "/v1/ops/network.SetHostsName": {
+      "post": {
+        "description": "Keeps the line for 127.0.1.1 in /etc/hosts as the fully qualified name followed by the host name, as Debian's installer writes it, so the full name resolves on the server. Every other line stays as it is.",
+        "operationId": "network.SetHostsName",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NetworkSetHostsNameInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Set the server's names in /etc/hosts",
+        "tags": [
+          "network"
+        ]
+      }
+    },
+    "/v1/ops/network.SyncCountrySets": {
+      "post": {
+        "description": "Puts the networks of the countries given, from the lists network.RefreshCountryData keeps, in the firewall's set of blocked countries, replacing what it held. It changes nothing when the set already holds them.",
+        "operationId": "network.SyncCountrySets",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NetworkSyncCountrySetsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkSyncCountrySetsResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Block countries' networks",
+        "tags": [
+          "network"
+        ]
+      }
+    },
+    "/v1/ops/network.Unban": {
+      "post": {
+        "description": "Removes an address or network from every ban set of the firewall it is in, so it gets in again. An address that isn't banned changes nothing.",
+        "operationId": "network.Unban",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NetworkUnbanAddressInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Lift a ban",
+        "tags": [
+          "network"
         ]
       }
     },

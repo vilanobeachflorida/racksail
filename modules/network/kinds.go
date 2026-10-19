@@ -293,6 +293,9 @@ type FirewallStatus struct {
 	Open []OpenPort `json:"open,omitempty" doc:"What is open, and why"`
 	// Countries is about the address lists of countries.
 	Countries *CountryData `json:"countries,omitempty" doc:"The country address lists, as last downloaded"`
+	// Jails are the brute-force watchers as they run, with the defaults
+	// for what the spec leaves out.
+	Jails []Jail `json:"jails,omitempty" doc:"The brute-force watchers as they run, defaults filled in"`
 }
 
 // OpenPort is one opening of the firewall as applied.

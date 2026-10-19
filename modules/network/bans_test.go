@@ -113,6 +113,18 @@ func TestWatchersBanAddressesThatKeepFailing(t *testing.T) {
 	next.Allow = []string{"198.51.100.0/24"}
 	next.Bans.Jails = []Jail{{Name: JailSSH, MaxRetry: 3, FindTime: 600, BanTime: 600}, {Name: JailSFTP, MaxRetry: 3}, {Name: JailMail, Disabled: true}}
 	e.MustApply(t, changeset.Request{Title: "Ban sooner", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Firewall.Name(), ID: fw.ID, Spec: spec(t, next)}}})
+	// The status says how every watcher runs, defaults filled in.
+	e.Settle(t)
+	want := []Jail{
+		{Name: JailSSH, MaxRetry: 3, FindTime: 600, BanTime: 600},
+		{Name: JailSFTP, MaxRetry: 3, FindTime: 600, BanTime: 3600},
+		{Name: JailPanel, MaxRetry: 10, FindTime: 900, BanTime: 1800},
+		{Name: JailMail, Disabled: true, MaxRetry: 8, FindTime: 900, BanTime: 3600},
+		{Name: JailWordPress, MaxRetry: 10, FindTime: 600, BanTime: 3600},
+	}
+	if got := firewallOf(t, e).Status.Jails; !slices.Equal(got, want) {
+		t.Errorf("jails in the status = %+v", got)
+	}
 	acct := e.Account(t)
 	acctObj, _ := e.Store.Get(ctx, acct.ID)
 	var slug struct {

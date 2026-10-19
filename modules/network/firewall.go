@@ -68,6 +68,18 @@ func (s FirewallSpec) jail(name string) Jail {
 	return j
 }
 
+// jails returns every watcher's settings as it runs, in the order screens
+// show them; turning bans off turns every watcher off.
+func (s FirewallSpec) jails() []Jail {
+	out := make([]Jail, 0, len(watchedJails))
+	for _, name := range watchedJails {
+		j := s.jail(name)
+		j.Disabled = j.Disabled || s.Bans.Disabled
+		out = append(out, j)
+	}
+	return out
+}
+
 // escalates reports whether repeat offenders get longer bans.
 func (s FirewallSpec) escalates() bool { return s.Bans.Escalate == nil || *s.Bans.Escalate }
 

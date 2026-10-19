@@ -330,10 +330,10 @@ type Address struct {
 // Route is an entry of a routing table.
 type Route struct {
 	Destination string `json:"destination" doc:"A prefix such as 0.0.0.0/0"`
-	Gateway     string `json:"gateway,omitempty"`
-	Interface   string `json:"interface,omitempty"`
-	Metric      int    `json:"metric,omitempty"`
-	Table       int    `json:"table,omitempty"`
+	Gateway     string `json:"gateway,omitempty" doc:"The gateway traffic goes through; none for a network on the link"`
+	Interface   string `json:"interface,omitempty" doc:"The interface traffic leaves through"`
+	Metric      int    `json:"metric,omitempty" doc:"The route's preference; lower wins"`
+	Table       int    `json:"table,omitempty" doc:"The routing table it is in; the main table when left out"`
 }
 
 // Sysctl reads and sets kernel parameters at runtime. Persistent values are

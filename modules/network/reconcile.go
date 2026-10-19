@@ -473,6 +473,7 @@ func (r firewallReconciler) Apply(ctx context.Context, obj *store.Object[Firewal
 	if obj.Deleted() {
 		return st, nil
 	}
+	st.Jails = obj.Spec.jails()
 	// What is open is worked out again from the store, which now holds
 	// what the plan was made from.
 	if cfg, err := loadConfig(ctx, r.m.svc.Store); err == nil {

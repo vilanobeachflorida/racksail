@@ -291,6 +291,15 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"getNotificationPreferences": {open: true},
 		"setNotificationPreferences": {open: true, body: map[string]any{"email": false}},
 		"sendTestNotification":       {open: true},
+
+		// The network module: the server's network is its admins'.
+		"getNetworkInventory":     {},
+		"getNetworkPendingChange": {},
+		"confirmNetworkChange":    {body: map[string]any{"token": strings.Repeat("a", 32)}},
+		"undoNetworkChange":       {body: map[string]any{"token": strings.Repeat("a", 32)}},
+		"listNetworkBans":         {},
+		"checkNetworkAddress":     {path: map[string]string{"id": string(store.NewID("netip"))}},
+		"checkNetworkMail":        {},
 	}
 
 	do := func(who, method, path string, body any) *http.Response {

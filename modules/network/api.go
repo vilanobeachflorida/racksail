@@ -3,6 +3,7 @@ package network
 import (
 	"context"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -75,33 +76,53 @@ type PendingChange struct {
 
 type inventoryOutput struct{ Body Inventory }
 
-type pendingOutput struct {
-	Body struct {
-		Pending *PendingChange `json:"pending,omitempty" doc:"The change waiting to be kept; none when nothing waits"`
-	}
+// PendingAnswer says whether a network change waits to be kept.
+type PendingAnswer struct {
+	Pending *PendingChange `json:"pending,omitempty" doc:"The change waiting to be kept; none when nothing waits"`
+}
+
+type pendingOutput struct{ Body PendingAnswer }
+
+// ChangeToken names the change to keep or undo.
+type ChangeToken struct {
+	Token string `json:"token" minLength:"32" maxLength:"32" doc:"The change's token, as the pending change says it"`
 }
 
 // pendingInput names the change to keep or undo.
 type pendingInput struct {
 	DryRun bool `query:"dryRun" doc:"Check that the change waits and could be kept or undone, without doing it"`
-	Body   struct {
-		Token string `json:"token" minLength:"32" maxLength:"32" doc:"The change's token, as the pending change says it"`
-	}
+	Body   ChangeToken
 }
 
+// ChangeOutcome says what keeping or undoing a change did.
+type ChangeOutcome struct {
+	// Done says the change was kept or undone now, rather than earlier by
+	// a request like this one.
+	Done bool `json:"done" doc:"Whether this request kept or undid the change, rather than an earlier one"`
+}
+
+// pendingResult answers 200 for a dry run and 202 once the change is kept or
+// undone, as every change does.
 type pendingResult struct {
-	Body struct {
-		// Done says the change was kept or undone now, rather than earlier
-		// by a request like this one.
-		Done bool `json:"done" doc:"Whether this request kept or undid the change, rather than an earlier one"`
-	}
+	Status int
+	Body   ChangeOutcome
 }
 
-type bansOutput struct {
-	Body struct {
-		Bans []Ban `json:"bans" doc:"The addresses banned now, those whose ban ends last first"`
+// outcome answers whether the change was, or would be, kept or undone.
+func outcome(dryRun, done bool) *pendingResult {
+	out := &pendingResult{Status: http.StatusAccepted, Body: ChangeOutcome{Done: done}}
+	if dryRun {
+		out.Status = http.StatusOK
 	}
+	return out
 }
+
+// BanList is the addresses banned now.
+type BanList struct {
+	Bans []Ban `json:"bans" doc:"The addresses banned now, those whose ban ends last first"`
+}
+
+type bansOutput struct{ Body BanList }
 
 type checkAddressInput struct {
 	ID store.ID `path:"id" doc:"The address's ID"`
@@ -160,6 +181,9 @@ func (m *Module) registerAPI(a huma.API, svc *modules.Services) {
 		Summary:     "Keep a network change",
 		Description: "Keeps the network change waiting to be kept, so the server doesn't go back to the configuration before it. Send it from the browser that made the change: that it arrives shows the panel can still be reached. Keeping it again changes nothing; a change that was already rolled back, or one that isn't waiting, is a conflict.",
 		Tags:        tags, Security: api.Protected,
+		Responses: api.ChangeResponses(a, reflect.TypeFor[ChangeOutcome](),
+			"Whether there is a change waiting that keeping it would keep, without keeping it, for a dry run",
+			"Whether the change was kept; false when it was kept already"),
 	}
 	api.Describe(&op, api.Info{Kind: Settings.Name(), Operation: "confirm", Permission: "network.settings.update", Risk: store.RiskMedium, DryRun: true})
 	huma.Register(a, op, func(ctx context.Context, in *pendingInput) (*pendingResult, error) {
@@ -174,9 +198,7 @@ func (m *Module) registerAPI(a huma.API, svc *modules.Services) {
 			m.recordOutcome(ctx, true)
 			m.audit(ctx, "network.settings.confirm", "Keep the network change")
 		}
-		out := &pendingResult{}
-		out.Body.Done = res.Changed
-		return out, nil
+		return outcome(in.DryRun, res.Changed), nil
 	})
 
 	op = huma.Operation{
@@ -184,6 +206,9 @@ func (m *Module) registerAPI(a huma.API, svc *modules.Services) {
 		Summary:     "Undo a network change now",
 		Description: "Puts the network configuration from before the change waiting to be kept back now, rather than when its time runs out. Undo the change itself afterwards, or apply it again, as the change set it came from offers.",
 		Tags:        tags, Security: api.Protected,
+		Responses: api.ChangeResponses(a, reflect.TypeFor[ChangeOutcome](),
+			"Whether there is a change waiting that undoing it would undo, without undoing it, for a dry run",
+			"Whether the configuration from before the change was put back"),
 	}
 	api.Describe(&op, api.Info{Kind: Settings.Name(), Operation: "undo_change", Permission: "network.settings.update", Risk: store.RiskMedium, DryRun: true})
 	huma.Register(a, op, func(ctx context.Context, in *pendingInput) (*pendingResult, error) {
@@ -198,9 +223,7 @@ func (m *Module) registerAPI(a huma.API, svc *modules.Services) {
 			m.recordOutcome(ctx, false)
 			m.audit(ctx, "network.settings.undo_change", "Undo the network change")
 		}
-		out := &pendingResult{}
-		out.Body.Done = res.Changed
-		return out, nil
+		return outcome(in.DryRun, res.Changed), nil
 	})
 
 	op = huma.Operation{
