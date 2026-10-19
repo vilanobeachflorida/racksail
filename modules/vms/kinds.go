@@ -906,6 +906,8 @@ var Template = store.Define[TemplateSpec, TemplateStatus](store.KindInfo{
 	Description: "A starting point for new machines, saved to use again: whether they are virtual machines or system containers, the image or ISO " +
 		"image they are made from, their hardware and what cloud-init sets up. The wizard offers it beside the templates Racksail comes with.",
 	Indexes: []store.Index{{Name: "name", Path: "name", Unique: true, PerScope: true, Fold: true}},
+	// A template is settings only; deleting one takes nothing from the server.
+	Risks: store.Risks{Create: store.RiskLow, Update: store.RiskLow, Delete: store.RiskMedium},
 	UI: store.UIHints{
 		Icon: "layout-template", TitleField: "name", SubtitleField: "description",
 		Columns: []store.Column{{Field: "spec.type", Format: "badge"}, {Field: "spec.image"}, {Field: "createdAt", Format: "date"}},

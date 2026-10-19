@@ -39114,7 +39114,7 @@
         "x-racksail-operation": "delete",
         "x-racksail-permission": "vms.template.delete",
         "x-racksail-reversible": true,
-        "x-racksail-risk": "high"
+        "x-racksail-risk": "medium"
       },
       "get": {
         "description": "Returns one machine template: its settings (spec), and what Racksail last saw of it (status). A starting point for new machines, saved to use again: whether they are virtual machines or system containers, the image or ISO image they are made from, their hardware and what cloud-init sets up. The wizard offers it beside the templates Racksail comes with.",
