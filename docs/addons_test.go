@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -261,5 +262,40 @@ func TestGoAddonRunsByHand(t *testing.T) {
 	})
 	if h := healthy(t, addons.NewClient("Webhook guard", sock)); h.Status != "ok" {
 		t.Errorf("health = %+v", h)
+	}
+}
+
+// TestSDKsPageListsCapabilityMethods keeps the SDKs page's table of what
+// add-ons answer for the capabilities they provide to the methods the
+// panel calls.
+func TestSDKsPageListsCapabilityMethods(t *testing.T) {
+	md := read(t, page("addons/sdks"))
+	methods := map[string][]string{
+		"dns":      {hooks.MethodDNSZones, hooks.MethodDNSRecords, hooks.MethodDNSSetRecords},
+		"importer": {hooks.MethodImportScan, hooks.MethodImportTransfers},
+	}
+	rows := map[string][]string{}
+	capability := ""
+	for line := range strings.SplitSeq(md, "\n") {
+		cells := strings.Split(line, "|")
+		if len(cells) < 4 || !strings.HasPrefix(line, "|") {
+			continue
+		}
+		if c := strings.Trim(strings.TrimSpace(cells[1]), "`"); c != "" {
+			capability = c
+		}
+		rows[capability] = append(rows[capability], strings.Trim(strings.TrimSpace(cells[2]), "`"))
+	}
+	for c, want := range methods {
+		for _, m := range want {
+			if !slices.Contains(rows[c], m) {
+				t.Errorf("the SDKs page doesn't say what %s's %s takes and answers", c, m)
+			}
+		}
+	}
+	for _, m := range hooks.TransferMethods {
+		if !strings.Contains(md, "`"+string(m)+"`") {
+			t.Errorf("the SDKs page doesn't describe the %s transfer", m)
+		}
 	}
 }

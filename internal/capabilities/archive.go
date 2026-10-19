@@ -2,26 +2,33 @@ package capabilities
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
+	"io"
+	"io/fs"
+	"path"
+	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/spec"
 )
 
 // Archive is accounts.archive: what each module puts in an account's
 // portable archive and takes back from one. Every module whose kinds hold
-// an account's things provides it for them. Backups export and import the
-// archives; migration imports what it reads from other panels in the same
-// items, so one importer per module serves both.
+// an account's things provides it for them. Backups and customer downloads
+// export and import the archives; migration imports what it reads from
+// other panels in the same items, so one importer per module serves both.
 var Archive = Define[AccountArchive](Info{
 	Name: "accounts.archive", Title: "Portable account archive", Many: true,
-	Description: "Turns an account's resources into the items of a portable archive, and items from an archive or a migration back into resources.",
+	Description: "Turns an account's resources into the items and contents of a portable archive, and items from an archive or a migration back into resources.",
 })
 
 // AccountArchive is one module's part of the portable account archive.
@@ -30,410 +37,527 @@ type AccountArchive interface {
 	Kinds() []string
 	// Types are the item types Import takes.
 	Types() []ItemType
-	// Export turns a resource of one of its kinds into the items an
-	// archive keeps of it, naming where their data comes from on the
-	// server in each item's Data, which the archive then copies.
-	Export(ctx context.Context, rd store.Reader, r *store.Resource) ([]ArchiveItem, error)
+	// Export turns a resource of one of its kinds into what an archive
+	// keeps of it while the archive is made in dir, a directory on the
+	// server: the items, the contents that hold their data with the steps
+	// that write those under dir, and the secret values the items need.
+	// The archive quiesces the resource's data around the steps, as
+	// core.data says.
+	Export(ctx context.Context, rd store.Reader, r *store.Resource, dir string) (ArchiveExport, error)
 	// Import returns the changes that recreate items of the types it takes
 	// in an account, and the steps that put their data in place once the
 	// changes have applied.
 	Import(ctx context.Context, rd store.Reader, req ArchiveImport) (ArchivePlan, error)
 }
 
-// ArchiveFormat is the version of the archive's layout and items this
-// binary writes and reads.
+// ArchiveFormat is the version of the archive's layout this binary writes
+// and reads, manifest.json's format.
 const ArchiveFormat = 1
 
-// ArchiveManifest is what a portable account archive holds, as
-// manifest.json at its top, beside the data directory its items' Data
-// paths are relative to. A migration describes what it read of an account
-// on another panel the same way.
+// The files at the top of an archive. Contents are under data/, at the
+// paths the manifest names.
+const (
+	ManifestFile = "manifest.json"
+	// SecretsFile holds the secret values the items need, as an
+	// ArchiveSecretsFile, and SecretsFileAge is that file encrypted with
+	// age to the manifest's recipients.
+	SecretsFile    = "secrets.json"
+	SecretsFileAge = "secrets.json.age"
+)
+
+// ArchiveManifest is manifest.json, as spec/schemas/archive.schema.json
+// describes it, which Validate checks: what made the archive, the account,
+// its resources with their settings, its items in terms every module and
+// migration source shares, the contents that hold the items' data with
+// their checksums, and how the secrets beside them are protected. Secret
+// values are never in the manifest.
 type ArchiveManifest struct {
-	Format  int       `json:"format" doc:"The version of the archive's layout and items"`
-	Created time.Time `json:"created" doc:"When the archive was made"`
-	// Source says where the items come from, such as "Racksail 1.0.0" or
-	// "CWP 0.9.8 on old.example.com".
-	Source  string          `json:"source" doc:"Where the items come from" example:"Racksail 1.0.0"`
-	Account ArchivedAccount `json:"account" doc:"The account the items belong to"`
-	Items   []ArchiveItem   `json:"items" doc:"What the account has, in the order it is imported"`
+	Format    int             `json:"format" doc:"The version of the archive's layout" example:"1"`
+	CreatedAt time.Time       `json:"createdAt" doc:"When the archive was made"`
+	Source    ArchiveSource   `json:"source" doc:"What made the archive"`
+	Account   ArchivedAccount `json:"account" doc:"The account the archive holds"`
+	// Resources are every resource of the account, with their settings,
+	// which an importer that knows a kind recreates as they were.
+	Resources []ArchivedResource `json:"resources" doc:"Every resource of the account, with its settings"`
+	// Items describe what the account has in terms every module and every
+	// migration source understands, in the order they are imported.
+	Items    []ArchiveItem    `json:"items,omitempty" doc:"What the account has, in terms every module and migration source shares"`
+	Contents []ArchiveContent `json:"contents" doc:"The files in the archive that hold the items' data"`
+	// Secrets is how the secrets file beside the manifest is protected;
+	// an archive without it carries no secret values.
+	Secrets *ArchiveSecrets `json:"secrets,omitempty" doc:"How the secrets beside the manifest are protected; none are in the archive when left out"`
+}
+
+// MarshalJSON writes empty lists as such, since the schema requires
+// resources and contents.
+func (m ArchiveManifest) MarshalJSON() ([]byte, error) {
+	type plain ArchiveManifest
+	if m.Resources == nil {
+		m.Resources = []ArchivedResource{}
+	}
+	if m.Contents == nil {
+		m.Contents = []ArchiveContent{}
+	}
+	return json.Marshal(plain(m))
+}
+
+// ArchiveSource is what made an archive, or holds what a migration reads.
+type ArchiveSource struct {
+	// Product is racksail, or the name of the migration source, such as
+	// cwp, cpanel, unraid or an add-on's.
+	Product  string `json:"product" doc:"racksail, or the migration source it comes from" example:"racksail"`
+	Version  string `json:"version,omitempty" doc:"The product's version" example:"1.0.0"`
+	Hostname string `json:"hostname,omitempty" doc:"The server it ran on" example:"old.example.com"`
+}
+
+// ProductRacksail is the source of the archives Racksail makes.
+const ProductRacksail = "racksail"
+
+var productPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+
+// Validate checks that a source names its product.
+func (s ArchiveSource) Validate() error {
+	if !productPattern.MatchString(s.Product) {
+		return fmt.Errorf("the source's product %q isn't a name like racksail or cwp", s.Product)
+	}
+	return nil
 }
 
 // ArchivedAccount is the account an archive's items belong to.
 type ArchivedAccount struct {
 	// Slug is the account's name on its server, which importing keeps when
-	// it is free.
+	// it is free. In an archive it is a Racksail slug; a migration's
+	// inventory has the source's own name, which its mapping may change.
 	Slug  string `json:"slug" doc:"The account's name on the server it comes from" example:"acme"`
 	Name  string `json:"name,omitempty" doc:"The account's display name"`
 	Email string `json:"email,omitempty" doc:"Its owner's email address"`
 	// Plan is the key of the plan item the account is on.
 	Plan string `json:"plan,omitempty" doc:"The key of the plan item the account is on"`
-	// DiskBytes is what its data takes on the source.
-	DiskBytes int64 `json:"diskBytes,omitempty" doc:"What its data takes, in bytes"`
 }
 
-// ItemType is what an archive item is.
-type ItemType string
+// ArchivedResource is a resource as an archive keeps it.
+type ArchivedResource struct {
+	Kind   string            `json:"kind" doc:"The resource's kind" example:"web.site"`
+	ID     store.ID          `json:"id" doc:"Its ID on the server it comes from"`
+	Labels map[string]string `json:"labels,omitempty" doc:"Its labels"`
+	// Spec is its settings with its secret fields emptied; their values
+	// travel in the archive's secrets, as spec.<field> of the item
+	// exported from it.
+	Spec json.RawMessage `json:"spec" doc:"Its settings, with the fields that hold secrets emptied"`
+}
 
-// Item types.
+// ContentType is what an archive's content, or an item's data, is.
+type ContentType string
+
+// Content types.
 const (
-	ItemPlan          ItemType = "plan"
-	ItemDNSZone       ItemType = "dns_zone"
-	ItemCertificate   ItemType = "certificate"
-	ItemDatabase      ItemType = "database"
-	ItemDatabaseUser  ItemType = "database_user"
-	ItemMailDomain    ItemType = "mail_domain"
-	ItemMailbox       ItemType = "mailbox"
-	ItemMailAlias     ItemType = "mail_alias"
-	ItemAutoresponder ItemType = "autoresponder"
-	ItemSite          ItemType = "site"
-	ItemCronJob       ItemType = "cron_job"
-	ItemSFTPUser      ItemType = "sftp_user"
-	ItemShareUser     ItemType = "share_user"
-	ItemShare         ItemType = "share"
-	ItemApp           ItemType = "app"
-	ItemVM            ItemType = "vm"
+	ContentFiles       ContentType = "files"
+	ContentDatabase    ContentType = "database"
+	ContentMailbox     ContentType = "mailbox"
+	ContentDNSZone     ContentType = "dns-zone"
+	ContentCertificate ContentType = "certificate"
+	ContentAppData     ContentType = "app-data"
+	ContentVMDisk      ContentType = "vm-disk"
 )
 
-// ItemOrder is the order items are imported in, so that what an item
-// refers to is there first: databases before the sites that use them,
-// mail domains before their mailboxes.
-var ItemOrder = []ItemType{
-	ItemPlan, ItemDNSZone, ItemCertificate, ItemDatabase, ItemDatabaseUser, ItemMailDomain, ItemMailbox,
-	ItemMailAlias, ItemAutoresponder, ItemSite, ItemCronJob, ItemSFTPUser, ItemShareUser, ItemShare, ItemApp, ItemVM,
+// ContentTypes lists every content type.
+var ContentTypes = []ContentType{ContentFiles, ContentDatabase, ContentMailbox, ContentDNSZone, ContentCertificate, ContentAppData, ContentVMDisk}
+
+// ContentFormat is how a content's file is written. Every content is one
+// file, so its checksum covers it whole.
+type ContentFormat string
+
+// Content formats.
+const (
+	// FormatTar is a tar of a directory, compressed as its name says
+	// (.tar, .tar.gz or .tar.zst), as system.FormatOf reads it.
+	FormatTar ContentFormat = "tar"
+	// FormatSQL is a dump a database engine loads, with the engine and
+	// its version in the content's Engine.
+	FormatSQL ContentFormat = "sql"
+	// FormatMaildir is a tar, as FormatTar, of a mailbox in Maildir
+	// layout.
+	FormatMaildir ContentFormat = "maildir"
+	// FormatZone is a zone file.
+	FormatZone ContentFormat = "zone"
+	// FormatPEM is certificates in PEM, never a private key, which is a
+	// secret.
+	FormatPEM ContentFormat = "pem"
+	// FormatRaw is a file as it is, such as a VM's raw or qcow2 disk.
+	FormatRaw ContentFormat = "raw"
+)
+
+// ContentFormats lists every content format.
+var ContentFormats = []ContentFormat{FormatTar, FormatSQL, FormatMaildir, FormatZone, FormatPEM, FormatRaw}
+
+// ItemData is some of an item's data: what an archive's content holds of
+// it, or what a migration's transfers fill. It says what the data is, never
+// where; ArchiveContent says where it is in an archive, and ImportData
+// where it is on the server for an import.
+type ItemData struct {
+	// Name tells the item's data apart, such as files, dump or disk0.
+	Name   string        `json:"name" doc:"What the data is, among the item's" example:"files"`
+	Type   ContentType   `json:"type" enum:"files,database,mailbox,dns-zone,certificate,app-data,vm-disk" doc:"What the data is"`
+	Format ContentFormat `json:"format" enum:"tar,sql,maildir,zone,pem,raw" doc:"How the data is written"`
+	// Engine is the database engine and version a dump comes from.
+	Engine string `json:"engine,omitempty" doc:"The database engine and version a dump comes from" example:"mariadb 11.4"`
+	// SizeBytes estimates the data, for plans and progress.
+	SizeBytes int64 `json:"sizeBytes,omitempty" doc:"About how much the data takes, in bytes"`
 }
 
-// SortItems orders items as ItemOrder imports them, keeping the order of
-// items of one type.
-func SortItems(items []ArchiveItem) {
-	slices.SortStableFunc(items, func(a, b ArchiveItem) int {
-		return slices.Index(ItemOrder, a.Type) - slices.Index(ItemOrder, b.Type)
-	})
-}
+var dataNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
 
-// ArchiveItem is one thing an account has, in terms every module and every
-// migration source understands. Exactly one of the typed fields is set,
-// the one Type names.
-type ArchiveItem struct {
-	Type ItemType `json:"type" enum:"plan,dns_zone,certificate,database,database_user,mail_domain,mailbox,mail_alias,autoresponder,site,cron_job,sftp_user,share_user,share,app,vm" doc:"What the item is"`
-	// Key identifies the item within the archive, and is how items refer
-	// to each other, such as "site:example.com" or "database:wp_main".
-	Key string `json:"key" doc:"What identifies the item in the archive, and how other items refer to it" example:"site:example.com"`
-	// Title names the item for people, such as in a migration's plan.
-	Title string `json:"title" doc:"What the item is called, for people" example:"example.com"`
-	// Resource is the resource the item was exported from, in archives
-	// Racksail made: an importer that knows its kind recreates it as it
-	// was, with the settings the typed fields don't carry.
-	Resource *ArchivedResource `json:"resource,omitempty" doc:"The resource the item was exported from, when Racksail made the archive"`
-	// Secrets are values the item needs to work again elsewhere, by name,
-	// such as passwordHash, never shown. Password hashes keep the scheme
-	// they were made with, written as {SCHEME}hash the way Dovecot writes
-	// them, or in a database engine's own form for database users.
-	Secrets map[string]string `json:"secrets,omitempty" doc:"Values the item needs to work again, such as a password hash, by name"`
-	// Data are the item's files and dumps.
-	Data []ItemData `json:"data,omitempty" doc:"Where the item's files and dumps are"`
-
-	Plan          *PlanItem          `json:"plan,omitempty" doc:"A hosting plan"`
-	DNSZone       *DNSZoneItem       `json:"dnsZone,omitempty" doc:"A DNS zone with its records"`
-	Certificate   *CertificateItem   `json:"certificate,omitempty" doc:"A certificate with its key"`
-	Database      *DatabaseItem      `json:"database,omitempty" doc:"A database"`
-	DatabaseUser  *DatabaseUserItem  `json:"databaseUser,omitempty" doc:"A database user with its grants"`
-	MailDomain    *MailDomainItem    `json:"mailDomain,omitempty" doc:"A domain that receives mail"`
-	Mailbox       *MailboxItem       `json:"mailbox,omitempty" doc:"A mailbox"`
-	MailAlias     *MailAliasItem     `json:"mailAlias,omitempty" doc:"An alias or forwarder"`
-	Autoresponder *AutoresponderItem `json:"autoresponder,omitempty" doc:"An automatic reply"`
-	Site          *SiteItem          `json:"site,omitempty" doc:"A website"`
-	CronJob       *CronJobItem       `json:"cronJob,omitempty" doc:"A scheduled job"`
-	SFTPUser      *SFTPUserItem      `json:"sftpUser,omitempty" doc:"A user who reaches files over SFTP"`
-	ShareUser     *ShareUserItem     `json:"shareUser,omitempty" doc:"A user of file shares"`
-	Share         *ShareItem         `json:"share,omitempty" doc:"A file share"`
-	App           *AppItem           `json:"app,omitempty" doc:"A container app"`
-	VM            *VMItem            `json:"vm,omitempty" doc:"A virtual machine"`
-}
-
-// payloads maps item types to the field of ArchiveItem that holds them.
-var payloads = map[ItemType]string{
-	ItemPlan: "Plan", ItemDNSZone: "DNSZone", ItemCertificate: "Certificate", ItemDatabase: "Database",
-	ItemDatabaseUser: "DatabaseUser", ItemMailDomain: "MailDomain", ItemMailbox: "Mailbox", ItemMailAlias: "MailAlias",
-	ItemAutoresponder: "Autoresponder", ItemSite: "Site", ItemCronJob: "CronJob", ItemSFTPUser: "SFTPUser",
-	ItemShareUser: "ShareUser", ItemShare: "Share", ItemApp: "App", ItemVM: "VM",
-}
-
-// Validate checks that an item has a key and a title, and that the typed
-// field set is the one its type names.
-func (it ArchiveItem) Validate() error {
-	field, ok := payloads[it.Type]
+// Validate checks that data has a name, a type and a format.
+func (d ItemData) Validate() error {
 	switch {
-	case !ok:
-		return fmt.Errorf("item %q: type %q", it.Key, it.Type)
-	case it.Key == "":
-		return fmt.Errorf("a %s item has no key", it.Type)
-	case it.Title == "":
-		return fmt.Errorf("item %s has no title", it.Key)
+	case !dataNamePattern.MatchString(d.Name):
+		return fmt.Errorf("data name %q isn't lowercase letters, digits, - and _", d.Name)
+	case !slices.Contains(ContentTypes, d.Type):
+		return fmt.Errorf("data %s has the type %q", d.Name, d.Type)
+	case !slices.Contains(ContentFormats, d.Format):
+		return fmt.Errorf("data %s has the format %q", d.Name, d.Format)
+	case d.SizeBytes < 0:
+		return fmt.Errorf("data %s has a negative size", d.Name)
 	}
-	v := reflect.ValueOf(it)
+	return nil
+}
+
+// ArchiveContent is one file of an archive and what it holds: data of an
+// item, by its key and the data's name, or of a resource.
+type ArchiveContent struct {
+	Type ContentType `json:"type" enum:"files,database,mailbox,dns-zone,certificate,app-data,vm-disk" doc:"What the content is"`
+	// Resource is the ID of the resource the data belongs to, among the
+	// manifest's resources.
+	Resource store.ID `json:"resource,omitempty" doc:"The resource the data belongs to"`
+	// Item and Name are the key of the item whose data it is, and that
+	// data's name; Racksail's archives always set them.
+	Item string `json:"item,omitempty" doc:"The key of the item whose data it is" example:"site:example.com"`
+	Name string `json:"name,omitempty" doc:"The name of the item's data it is" example:"files"`
+	// Path is where the file is in the archive, relative to its top and
+	// under data/, such as data/web/example.com.tar.zst.
+	Path   string        `json:"path" doc:"Where the file is in the archive" example:"data/web/example.com.tar.zst"`
+	Format ContentFormat `json:"format,omitempty" enum:"tar,sql,maildir,zone,pem,raw" doc:"How the file is written"`
+	Engine string        `json:"engine,omitempty" doc:"The database engine and version a dump comes from" example:"mariadb 11.4"`
+	// SHA256 and Size are the file's checksum, in hex, and its size in
+	// bytes, which Verify checks before anything is imported from it.
+	SHA256 string `json:"sha256" doc:"The SHA-256 of the file, in hex"`
+	Size   int64  `json:"size" doc:"The file's size, in bytes"`
+}
+
+var sha256Pattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// CleanArchivePath checks a path inside an archive: relative, clean, and
+// made of the characters the schema allows, so it can't leave the archive
+// or the directory it is unpacked in.
+func CleanArchivePath(name string) error {
+	clean, err := CleanRelativePath(name)
+	switch {
+	case err != nil:
+		return err
+	case clean == "" || clean != name:
+		return fmt.Errorf("%q isn't a clean path inside the archive: %w", name, ErrLeavesDirectory)
+	case !archivePathPattern.MatchString(name):
+		return fmt.Errorf("%q has characters an archive's paths can't have: %w", name, fs.ErrInvalid)
+	}
+	return nil
+}
+
+// archivePathPattern is the schema's pattern for contents' paths.
+var archivePathPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$`)
+
+// Validate checks a content on its own: its type, format, path and
+// checksum.
+func (c ArchiveContent) Validate() error {
 	var errs []error
-	for _, t := range ItemOrder {
-		name := payloads[t]
-		set := !v.FieldByName(name).IsNil()
-		switch {
-		case name == field && !set:
-			errs = append(errs, fmt.Errorf("item %s is a %s without its %s", it.Key, it.Type, t))
-		case name != field && set:
-			errs = append(errs, fmt.Errorf("item %s is a %s, but has a %s too", it.Key, it.Type, t))
+	if !slices.Contains(ContentTypes, c.Type) {
+		errs = append(errs, fmt.Errorf("content %s has the type %q", c.Path, c.Type))
+	}
+	if c.Format != "" && !slices.Contains(ContentFormats, c.Format) {
+		errs = append(errs, fmt.Errorf("content %s has the format %q", c.Path, c.Format))
+	}
+	if err := CleanArchivePath(c.Path); err != nil {
+		errs = append(errs, err)
+	}
+	if !sha256Pattern.MatchString(c.SHA256) || c.Size < 0 {
+		errs = append(errs, fmt.Errorf("content %s needs its SHA-256 in hex and its size", c.Path))
+	}
+	if (c.Item == "") != (c.Name == "") {
+		errs = append(errs, fmt.Errorf("content %s names an item without its data, or the other way round", c.Path))
+	}
+	if c.Item == "" && c.Resource == "" {
+		errs = append(errs, fmt.Errorf("content %s belongs to no item or resource", c.Path))
+	}
+	return errors.Join(errs...)
+}
+
+// ErrContentChanged is what Verify answers for a file that isn't the one
+// the manifest describes.
+var ErrContentChanged = errors.New("the file isn't the one the archive's manifest describes")
+
+// Verify reads a content's file and checks its size and checksum against
+// the manifest's, reading no more than one byte past the size it should
+// have.
+func (c ArchiveContent) Verify(r io.Reader) error {
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(r, c.Size+1))
+	if err != nil {
+		return fmt.Errorf("reading %s: %w", c.Path, err)
+	}
+	if n != c.Size || hex.EncodeToString(h.Sum(nil)) != c.SHA256 {
+		return fmt.Errorf("%s: %w", c.Path, ErrContentChanged)
+	}
+	return nil
+}
+
+// SecretEncryption is how an archive's secrets file is protected.
+type SecretEncryption string
+
+// Secret encryptions.
+const (
+	// SecretsNone keeps secrets.json in plain text, for archives that stay
+	// on the server, such as a migration's staging, or that a person
+	// downloads asking for it.
+	SecretsNone SecretEncryption = "none"
+	// SecretsAge encrypts it with age to the recipients, as
+	// secrets.json.age: backups to their repository's keys, downloads to
+	// the person's own.
+	SecretsAge SecretEncryption = "age"
+)
+
+// ArchiveSecrets says how the secrets beside an archive's manifest are
+// protected.
+type ArchiveSecrets struct {
+	Encryption SecretEncryption `json:"encryption" enum:"none,age" doc:"none, or age to the recipients"`
+	// Recipients are the age recipients the secrets file is encrypted to:
+	// X25519 keys (age1...) or SSH public keys.
+	Recipients []string `json:"recipients,omitempty" doc:"The age recipients the secrets are encrypted to"`
+}
+
+var agePattern = regexp.MustCompile(`^(age1[02-9ac-hj-np-z]{20,}|ssh-ed25519 [A-Za-z0-9+/=]+|ssh-rsa [A-Za-z0-9+/=]+)( .*)?$`)
+
+// File is the name of the secrets file the encryption keeps.
+func (s ArchiveSecrets) File() string {
+	if s.Encryption == SecretsAge {
+		return SecretsFileAge
+	}
+	return SecretsFile
+}
+
+// Validate checks the encryption, and that age has recipients to encrypt
+// to.
+func (s ArchiveSecrets) Validate() error {
+	switch s.Encryption {
+	case SecretsNone:
+		if len(s.Recipients) > 0 {
+			return errors.New("secrets kept in plain text have no recipients")
+		}
+	case SecretsAge:
+		if len(s.Recipients) == 0 {
+			return errors.New("secrets encrypted with age need a recipient")
+		}
+		for _, r := range s.Recipients {
+			if !agePattern.MatchString(r) {
+				return fmt.Errorf("%q isn't an age recipient or an SSH public key", r)
+			}
+		}
+	default:
+		return fmt.Errorf("secrets encryption %q", s.Encryption)
+	}
+	return nil
+}
+
+// ArchiveSecretsFile is secrets.json: the secret values an archive's items
+// need to work again elsewhere.
+type ArchiveSecretsFile struct {
+	Format  int             `json:"format" doc:"The version of the archive's layout" example:"1"`
+	Secrets []ArchiveSecret `json:"secrets" doc:"The secret values, by item"`
+}
+
+// ArchiveSecret is a secret value an item needs to work again elsewhere.
+type ArchiveSecret struct {
+	// Item is the key of the item it belongs to.
+	Item string `json:"item" doc:"The key of the item it belongs to" example:"mailbox:jo@example.com"`
+	// Name is which of the item's secrets it is: passwordHash or key, as
+	// the item types say, or spec.<field path> for a secret field of the
+	// resource the item was exported from.
+	Name string `json:"name" doc:"Which of the item's secrets it is" example:"passwordHash"`
+	// Value is the secret. Password hashes keep the scheme they were made
+	// with, written as {SCHEME}hash the way Dovecot writes them, or in a
+	// database engine's own form for database users.
+	Value string `json:"value" doc:"The secret's value"`
+}
+
+var secretNamePattern = regexp.MustCompile(`^(passwordHash|key|spec(\.[A-Za-z][A-Za-z0-9_-]*)+)$`)
+
+// Validate checks every item, content and secret of a manifest against
+// spec/schemas/archive.schema.json and against each other: unique item
+// keys and content paths, contents that are the data an item says it has,
+// and items and contents that belong to the resources listed.
+func (m *ArchiveManifest) Validate() error {
+	raw, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	if err := spec.ValidateJSON(spec.Archive, raw); err != nil {
+		return err
+	}
+	var errs []error
+	if m.Format != ArchiveFormat {
+		errs = append(errs, fmt.Errorf("archive format %d; this server reads %d", m.Format, ArchiveFormat))
+	}
+	if err := m.Source.Validate(); err != nil {
+		errs = append(errs, err)
+	}
+	resources := map[store.ID]bool{}
+	for _, r := range m.Resources {
+		if resources[r.ID] {
+			errs = append(errs, fmt.Errorf("the archive has the resource %s twice", r.ID))
+		}
+		resources[r.ID] = true
+	}
+	items := map[string]ArchiveItem{}
+	for _, it := range m.Items {
+		if err := it.Validate(); err != nil {
+			errs = append(errs, err)
+		}
+		if _, dup := items[it.Key]; dup {
+			errs = append(errs, fmt.Errorf("two items are %s", it.Key))
+		}
+		items[it.Key] = it
+		if it.Resource != "" && !resources[it.Resource] {
+			errs = append(errs, fmt.Errorf("item %s comes from %s, which isn't among the archive's resources", it.Key, it.Resource))
 		}
 	}
-	for _, d := range it.Data {
-		if d.Name == "" || d.Path == "" {
-			errs = append(errs, fmt.Errorf("item %s has data without a name or a path", it.Key))
+	paths := map[string]bool{}
+	for _, c := range m.Contents {
+		if err := c.Validate(); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if paths[c.Path] {
+			errs = append(errs, fmt.Errorf("two contents are at %s", c.Path))
+		}
+		paths[c.Path] = true
+		if !strings.HasPrefix(c.Path, "data/") {
+			errs = append(errs, fmt.Errorf("content %s isn't under data/", c.Path))
+		}
+		if c.Resource != "" && !resources[c.Resource] {
+			errs = append(errs, fmt.Errorf("content %s belongs to %s, which isn't among the archive's resources", c.Path, c.Resource))
+		}
+		if c.Item == "" {
+			continue
+		}
+		it, ok := items[c.Item]
+		if !ok {
+			errs = append(errs, fmt.Errorf("content %s is data of %s, which isn't among the archive's items", c.Path, c.Item))
+			continue
+		}
+		d, ok := it.DataNamed(c.Name)
+		switch {
+		case !ok:
+			errs = append(errs, fmt.Errorf("content %s is the %s data of %s, which has none of that name", c.Path, c.Name, c.Item))
+		case d.Type != c.Type || d.Format != c.Format || d.Engine != c.Engine:
+			errs = append(errs, fmt.Errorf("content %s isn't written as the %s data of %s says", c.Path, c.Name, c.Item))
+		}
+	}
+	if m.Secrets != nil {
+		if err := m.Secrets.Validate(); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// ArchivedResource is a resource as an archive keeps it.
-type ArchivedResource struct {
-	Kind string   `json:"kind" doc:"The resource's kind"`
-	ID   store.ID `json:"id" doc:"Its ID on the server it comes from"`
-	// Spec is its settings with secret fields left out; their values
-	// travel in the item's Secrets.
-	Spec   json.RawMessage   `json:"spec" doc:"Its settings, without the fields that refer to secrets"`
-	Labels map[string]string `json:"labels,omitempty" doc:"Its labels"`
+// ValidateSecrets checks the secrets file read beside the manifest: every
+// secret belongs to one of its items, once, by a name items use.
+func (m *ArchiveManifest) ValidateSecrets(f ArchiveSecretsFile) error {
+	if m.Secrets == nil {
+		return errors.New("the manifest says the archive carries no secrets")
+	}
+	if f.Format != m.Format {
+		return fmt.Errorf("the secrets file has the format %d, and the manifest %d", f.Format, m.Format)
+	}
+	keys := map[string]bool{}
+	for _, it := range m.Items {
+		keys[it.Key] = true
+	}
+	seen := map[string]bool{}
+	var errs []error
+	for _, s := range f.Secrets {
+		switch id := s.Item + " " + s.Name; {
+		case !keys[s.Item]:
+			errs = append(errs, fmt.Errorf("a secret belongs to %q, which isn't among the archive's items", s.Item))
+		case !secretNamePattern.MatchString(s.Name):
+			errs = append(errs, fmt.Errorf("item %s has a secret called %q", s.Item, s.Name))
+		case seen[id]:
+			errs = append(errs, fmt.Errorf("item %s has its %s twice", s.Item, s.Name))
+		default:
+			seen[id] = true
+		}
+	}
+	return errors.Join(errs...)
 }
 
-// DataFormat is how an item's data is kept.
-type DataFormat string
-
-// Data formats.
-const (
-	// DataFiles is a directory tree, kept as it is.
-	DataFiles DataFormat = "files"
-	// DataMaildir is a mailbox in Maildir layout.
-	DataMaildir DataFormat = "maildir"
-	// DataMySQLDump and DataPostgreSQLDump are SQL dumps of a database.
-	DataMySQLDump      DataFormat = "mysql-dump"
-	DataPostgreSQLDump DataFormat = "postgresql-dump"
-	// DataDiskImage is a VM's disk, raw or qcow2.
-	DataDiskImage DataFormat = "disk-image"
-)
-
-// ItemData is some of an item's data.
-type ItemData struct {
-	// Name tells the item's data apart, such as files, dump or disk0.
-	Name string `json:"name" doc:"What the data is, among the item's" example:"files"`
-	// Path is where the data is, relative to the archive's data directory,
-	// or on the server when Export names it.
-	Path      string     `json:"path" doc:"Where the data is, relative to the archive's data directory" example:"sites/example.com"`
-	Format    DataFormat `json:"format" enum:"files,maildir,mysql-dump,postgresql-dump,disk-image" doc:"How the data is kept"`
-	SizeBytes int64      `json:"sizeBytes,omitempty" doc:"What the data takes, in bytes"`
+// ImportData returns where the contents of the manifest are once the
+// archive is unpacked in dir, an absolute directory on the server. Each
+// content's path is checked again before it is joined, so none leaves dir.
+func (m *ArchiveManifest) ImportData(dir string) ([]ImportData, error) {
+	if !path.IsAbs(dir) || path.Clean(dir) != dir {
+		return nil, fmt.Errorf("the archive's directory %q isn't a clean absolute path", dir)
+	}
+	out := make([]ImportData, 0, len(m.Contents))
+	for _, c := range m.Contents {
+		if err := CleanArchivePath(c.Path); err != nil {
+			return nil, err
+		}
+		out = append(out, ImportData{
+			Item: c.Item, Name: c.Name, Resource: c.Resource, Type: c.Type, Format: c.Format, Engine: c.Engine,
+			Path: path.Join(dir, c.Path),
+		})
+	}
+	return out, nil
 }
 
-// PlanItem is a hosting plan.
-type PlanItem struct {
-	Name string `json:"name" doc:"The plan's name" example:"Starter"`
-	// Limits are by the name of the hosting.usage meter they cap, such as
-	// web.sites or mail.storage.
-	Limits map[string]int64 `json:"limits,omitempty" doc:"Its limits, by the name of the meter each caps"`
-	// Features are what the plan turns on, such as shell access.
-	Features []string `json:"features,omitempty" doc:"What the plan turns on, such as shell access"`
-}
-
-// DNSZoneItem is a DNS zone.
-type DNSZoneItem struct {
-	Name string `json:"name" doc:"The zone's name" example:"example.com"`
-	// TTL is the zone's default, in seconds.
-	TTL     uint32      `json:"ttl,omitempty" doc:"The zone's default TTL, in seconds"`
-	Records []DNSRecord `json:"records" doc:"The zone's records, those Racksail makes for what it serves left out"`
-}
-
-// CertificateItem is a certificate, whose chain and key travel in the
-// item's Secrets as chain and key, in PEM.
-type CertificateItem struct {
-	Hosts    []string  `json:"hosts" doc:"The names it is for"`
-	NotAfter time.Time `json:"notAfter,omitzero" doc:"When it expires"`
-}
-
-// DatabaseItem is a database, whose dump is the item's Data.
-type DatabaseItem struct {
-	// Engine is mariadb, mysql, percona or postgresql.
-	Engine  string `json:"engine" doc:"The engine it ran on" example:"mariadb"`
-	Version string `json:"version,omitempty" doc:"The engine's version it ran on"`
-	Name    string `json:"name" doc:"The database's name" example:"acme_wp"`
-	Charset string `json:"charset,omitempty" doc:"Its default character set"`
-}
-
-// DatabaseUserItem is a database user, whose password hash travels in the
-// item's Secrets as passwordHash.
-type DatabaseUserItem struct {
-	Engine   string `json:"engine" doc:"The engine it is a user of" example:"mariadb"`
-	Username string `json:"username" doc:"The user's name" example:"acme_wp"`
-	// Hosts are where it may connect from, as the engine writes them.
-	Hosts  []string        `json:"hosts,omitempty" doc:"Where it may connect from"`
-	Grants []DatabaseGrant `json:"grants,omitempty" doc:"What it may do in which databases"`
-}
-
-// DatabaseGrant is what a database user may do in one database.
-type DatabaseGrant struct {
-	// Database is the key of the database item.
-	Database   string   `json:"database" doc:"The key of the database item" example:"database:acme_wp"`
-	Privileges []string `json:"privileges" doc:"The privileges, as the engine names them, or ALL" example:"ALL"`
-}
-
-// MailDomainItem is a domain that receives mail.
-type MailDomainItem struct {
-	Domain string `json:"domain" doc:"The domain" example:"example.com"`
-	// CatchAll is where mail to addresses nobody has goes; refused when
-	// empty.
-	CatchAll string `json:"catchAll,omitempty" doc:"Where mail to addresses nobody has goes"`
-}
-
-// MailboxItem is a mailbox, whose password hash travels in the item's
-// Secrets as passwordHash and whose mail is its maildir Data.
-type MailboxItem struct {
-	Address    string `json:"address" doc:"The mailbox's address" example:"jo@example.com"`
-	Name       string `json:"name,omitempty" doc:"Its owner's name"`
-	QuotaBytes int64  `json:"quotaBytes,omitempty" doc:"Its quota in bytes; none when left out"`
-}
-
-// MailAliasItem is an alias, or a forwarder when its destinations are
-// elsewhere.
-type MailAliasItem struct {
-	Address      string   `json:"address" doc:"The address mail comes to" example:"sales@example.com"`
-	Destinations []string `json:"destinations" doc:"Where it goes on to"`
-}
-
-// AutoresponderItem is an automatic reply.
-type AutoresponderItem struct {
-	Address string    `json:"address" doc:"The address that replies" example:"jo@example.com"`
-	Subject string    `json:"subject" doc:"The reply's subject"`
-	Body    string    `json:"body" doc:"The reply's text"`
-	Start   time.Time `json:"start,omitzero" doc:"When it starts replying"`
-	End     time.Time `json:"end,omitzero" doc:"When it stops"`
-}
-
-// SiteItem is a website, whose files are its files Data.
-type SiteItem struct {
-	Domain  string   `json:"domain" doc:"The site's main domain" example:"example.com"`
-	Aliases []string `json:"aliases,omitempty" doc:"Other names it answers on"`
-	// Root is the document root, relative to the site's files.
-	Root string `json:"root,omitempty" doc:"The document root, within the site's files" example:"public_html"`
-	// Runtime is static, php, node, python or ruby, with RuntimeVersion
-	// such as 8.2.
-	Runtime        string `json:"runtime" enum:"static,php,node,python,ruby" doc:"What runs the site"`
-	RuntimeVersion string `json:"runtimeVersion,omitempty" doc:"The runtime's version" example:"8.2"`
-	// Htaccess says the site relies on .htaccess files, which the
-	// Apache-compatible stack serves.
-	Htaccess bool `json:"htaccess,omitempty" doc:"Whether the site relies on .htaccess files"`
-	// Databases and Certificate are keys of the items it uses.
-	Databases   []string `json:"databases,omitempty" doc:"The keys of the database items it uses"`
-	Certificate string   `json:"certificate,omitempty" doc:"The key of its certificate item"`
-}
-
-// CronJobItem is a command run on a schedule, which becomes a timer.
-type CronJobItem struct {
-	// Schedule is the five fields of a crontab line.
-	Schedule string `json:"schedule" doc:"When it runs, as the five fields of a crontab line" example:"*/15 * * * *"`
-	Command  string `json:"command" doc:"The command it runs"`
-	// Site is the key of the site it belongs to, when there is one.
-	Site string `json:"site,omitempty" doc:"The key of the site it belongs to"`
-}
-
-// SFTPUserItem is a user who reaches files over SFTP, or FTP on the
-// panel it comes from; its password hash travels as passwordHash.
-type SFTPUserItem struct {
-	Username string `json:"username" doc:"The user's name" example:"acme-designer"`
-	// Home is the directory it is kept to, relative to the account's.
-	Home    string   `json:"home,omitempty" doc:"The directory it is kept to, within the account's"`
-	SSHKeys []string `json:"sshKeys,omitempty" doc:"Its SSH public keys"`
-}
-
-// ShareUserItem is a user of file shares, whose password hash travels as
-// passwordHash.
-type ShareUserItem struct {
-	Username string `json:"username" doc:"The user's name" example:"jo"`
-}
-
-// ShareItem is a file share, whose files are its files Data.
-type ShareItem struct {
-	Name string `json:"name" doc:"The share's name" example:"media"`
-	// Protocols are smb, nfs and webdav.
-	Protocols []string `json:"protocols" doc:"How it is shared: smb, nfs or webdav"`
-	ReadOnly  bool     `json:"readOnly,omitempty" doc:"Whether nobody may write to it"`
-	Guest     bool     `json:"guest,omitempty" doc:"Whether people reach it without signing in"`
-	// Users are by the key of the share user item, read or write.
-	Users       map[string]string `json:"users,omitempty" doc:"Who may reach it, read or write, by the key of their share user item"`
-	TimeMachine bool              `json:"timeMachine,omitempty" doc:"Whether Macs back up to it"`
-}
-
-// AppItem is a container app, whose volumes are its Data.
-type AppItem struct {
-	Name  string `json:"name" doc:"The app's name" example:"jellyfin"`
-	Image string `json:"image" doc:"The container image" example:"docker.io/jellyfin/jellyfin:10.10"`
-	// Ports, Volumes and Env are as the container was run.
-	Ports   []AppPort         `json:"ports,omitempty" doc:"The ports it publishes"`
-	Volumes []AppVolume       `json:"volumes,omitempty" doc:"What it mounts"`
-	Env     map[string]string `json:"env,omitempty" doc:"Its environment, secrets left out"`
-	// Network is bridge, host or the name of a custom network.
-	Network string `json:"network,omitempty" doc:"The network it attaches to"`
-	// WebPort is the container port of its web interface.
-	WebPort uint16 `json:"webPort,omitempty" doc:"The container port its web interface listens on"`
-}
-
-// AppPort is a port a container app publishes.
-type AppPort struct {
-	Host      uint16 `json:"host" doc:"The port on the server" example:"8096"`
-	Container uint16 `json:"container" doc:"The port in the container" example:"8096"`
-	Protocol  string `json:"protocol,omitempty" enum:"tcp,udp" doc:"tcp or udp; tcp when left out"`
-}
-
-// AppVolume is something a container app mounts.
-type AppVolume struct {
-	// Data names the item's data mounted, or Share the key of a share
-	// item.
-	Data     string `json:"data,omitempty" doc:"The name of the item's data mounted"`
-	Share    string `json:"share,omitempty" doc:"The key of the share item mounted"`
-	Path     string `json:"path" doc:"Where it is mounted in the container" example:"/config"`
-	ReadOnly bool   `json:"readOnly,omitempty" doc:"Whether it is mounted read-only"`
-}
-
-// VMItem is a virtual machine, whose disks are its disk-image Data.
-type VMItem struct {
-	Name     string `json:"name" doc:"The VM's name" example:"windows11"`
-	CPUs     int    `json:"cpus" doc:"Its virtual CPUs"`
-	MemoryMB int    `json:"memoryMB" doc:"Its memory, in MB"`
-	// Firmware is bios or uefi.
-	Firmware   string   `json:"firmware" enum:"bios,uefi" doc:"How it boots"`
-	SecureBoot bool     `json:"secureBoot,omitempty" doc:"Whether Secure Boot is on"`
-	TPM        bool     `json:"tpm,omitempty" doc:"Whether it has a virtual TPM"`
-	Disks      []VMDisk `json:"disks" doc:"Its disks, in boot order"`
-	// Networks are the bridge modes of its network cards: lan, nat or
-	// isolated.
-	Networks []string `json:"networks,omitempty" doc:"How each of its network cards reaches the network: lan, nat or isolated"`
-	// Definition is the source's own description of the VM, such as
-	// libvirt's XML, kept for what the other fields don't carry.
-	Definition string `json:"definition,omitempty" doc:"The source's own description of the VM, such as libvirt's XML"`
-}
-
-// VMDisk is a virtual machine's disk.
-type VMDisk struct {
-	// Data names the item's disk image.
-	Data      string `json:"data" doc:"The name of the item's disk image" example:"disk0"`
-	SizeBytes int64  `json:"sizeBytes" doc:"The disk's size, in bytes"`
-	// Bus is virtio, sata or scsi.
-	Bus string `json:"bus,omitempty" enum:"virtio,sata,scsi" doc:"How it is attached"`
+// ArchiveExport is what Export answers for a resource. The archive lists
+// the resource itself among its resources.
+type ArchiveExport struct {
+	// Items are what the archive keeps of the resource, each with the
+	// resource's ID in Resource.
+	Items []ArchiveItem
+	// Contents hold the items' data at paths under data/ that Steps write
+	// them to under the archive's directory; the archive fills in their
+	// SHA256 and Size once the steps have run.
+	Contents []ArchiveContent
+	// Steps write the contents, such as packing a site's files with
+	// CreateArchive or dumping its database.
+	Steps []agent.Step
+	// Secrets are the values the items need to work again elsewhere,
+	// which the archive keeps in its secrets file, or leaves out of an
+	// archive without secrets.
+	Secrets []ArchiveSecret
 }
 
 // ArchiveImport asks a module to import items.
 type ArchiveImport struct {
 	// Account is the account the items go to.
 	Account store.ID
+	// Source is what the items come from.
+	Source ArchiveSource
 	// Items are those of the types the module takes, in ItemOrder.
 	Items []ArchiveItem
+	// Resources are the resources the items were exported from, by ID, in
+	// archives Racksail made, for importers that recreate their kinds'
+	// settings as they were.
+	Resources map[store.ID]ArchivedResource
+	// Data is where the items' data is on the server.
+	Data []ImportData
+	// Secrets are the values the items need, from the archive's secrets
+	// file or what a migration read; an importer that finds none for an
+	// item makes new ones, such as a password people then set.
+	Secrets []ArchiveSecret
 	// IDs are the resources earlier importers make for the items they
 	// took, by key, so an item refers to them: a site to its database.
 	IDs map[string]store.ID
-	// DataDir is where the items' data is on the server, which their Data
-	// paths are relative to.
-	DataDir string
 	// Domains renames domains of the items, for an import under other
 	// names; a domain it doesn't name keeps its name.
 	Domains map[string]string
@@ -447,6 +571,51 @@ func (req ArchiveImport) Domain(name string) string {
 	return name
 }
 
+// DataOf returns where an item's data of a name is.
+func (req ArchiveImport) DataOf(item, name string) (ImportData, bool) {
+	i := slices.IndexFunc(req.Data, func(d ImportData) bool { return d.Item == item && d.Name == name })
+	if i < 0 {
+		return ImportData{}, false
+	}
+	return req.Data[i], true
+}
+
+// Secret returns the value of an item's secret of a name.
+func (req ArchiveImport) Secret(item, name string) (string, bool) {
+	i := slices.IndexFunc(req.Secrets, func(s ArchiveSecret) bool { return s.Item == item && s.Name == name })
+	if i < 0 {
+		return "", false
+	}
+	return req.Secrets[i].Value, true
+}
+
+// ImportData is where some of an item's data is on the server for an
+// import. Whoever builds the import resolves it from paths it checked, so
+// importers use Path as it is.
+type ImportData struct {
+	// Item and Name are the key of the item and the name of its data, or
+	// Resource the resource it belongs to, for a content of an archive
+	// that names no item.
+	Item     string
+	Name     string
+	Resource store.ID
+	Type     ContentType
+	Format   ContentFormat
+	Engine   string
+	// Path is the data's absolute path on the server: a file in Format in
+	// the unpacked archive or the migration's staging directory, or,
+	// Unpacked, a directory holding what such a file holds.
+	Path string
+	// Unpacked says Path is a directory of what the format holds, such as
+	// a site's files or a Maildir that a migration copied over, rather
+	// than a file of it.
+	Unpacked bool
+	// InPlace says the data stays where it is, as data a migration adopts
+	// on disks that become this server's does: the import takes it there,
+	// such as a share at its directory, rather than copying or moving it.
+	InPlace bool
+}
+
 // ArchivePlan is what Import answers.
 type ArchivePlan struct {
 	Changes []changeset.Change
@@ -454,7 +623,7 @@ type ArchivePlan struct {
 	// is for, for later importers to refer to.
 	IDs map[string]store.ID
 	// Steps put the items' data in place once the changes have applied:
-	// files copied in, dumps loaded, maildirs moved.
+	// files unpacked, dumps loaded, maildirs moved.
 	Steps []agent.Step
 	// Skipped are the items it didn't import, with why.
 	Skipped []SkippedItem

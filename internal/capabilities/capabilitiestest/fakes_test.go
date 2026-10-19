@@ -195,6 +195,22 @@ func TestAddressesAndBridgesAndFirewall(t *testing.T) {
 		t.Errorf("a bridge nothing uses stayed: %+v", list)
 	}
 
+	// A bridge made after another went never takes the name or subnet of
+	// one still in use.
+	b.Ensure(ctx, nil, capabilities.BridgeRequest{Owner: vm1, Mode: capabilities.BridgeNAT})
+	isolated, _ := b.Ensure(ctx, nil, capabilities.BridgeRequest{Owner: vm2, Mode: capabilities.BridgeIsolated})
+	b.Release(ctx, nil, vm1.ID)
+	again, err := b.Ensure(ctx, nil, capabilities.BridgeRequest{Owner: vm1, Mode: capabilities.BridgeNAT})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.Bridge.Name == isolated.Bridge.Name || again.Bridge.Subnets[0].Overlaps(isolated.Bridge.Subnets[0]) {
+		t.Errorf("a new bridge %+v clashes with %+v", again.Bridge, isolated.Bridge)
+	}
+	if _, err := b.Ensure(ctx, nil, capabilities.BridgeRequest{Owner: vm1, Mode: "wifi"}); err == nil {
+		t.Error("a bridge of an unknown mode was made")
+	}
+
 	f := NewFirewall()
 	mail := owner("mail.domain")
 	if _, err := f.Open(ctx, nil, capabilities.OpeningsRequest{Owner: mail, Openings: []capabilities.FirewallOpening{
@@ -410,15 +426,19 @@ func TestFiles(t *testing.T) {
 func TestArchiveAndImporter(t *testing.T) {
 	a := NewArchive([]string{"web.site"}, capabilities.ItemSite)
 	res := &store.Resource{Meta: store.Meta{ID: store.NewID("site"), Kind: "web.site"}, Spec: []byte(`{"domains":["example.com"]}`)}
-	items, err := a.Export(ctx, nil, res)
-	if err != nil || len(items) != 1 || items[0].Resource.ID != res.ID {
-		t.Fatalf("Export = %+v, %v", items, err)
+	export, err := a.Export(ctx, nil, res, "/srv/racksail/archives/arc_1")
+	if err != nil || len(export.Items) != 1 || export.Items[0].Resource != res.ID {
+		t.Fatalf("Export = %+v, %v", export, err)
 	}
+	items := export.Items
 	if err := items[0].Validate(); err != nil {
 		t.Error(err)
 	}
-	if _, err := a.Export(ctx, nil, &store.Resource{Meta: store.Meta{Kind: "mail.mailbox"}}); err == nil {
+	if _, err := a.Export(ctx, nil, &store.Resource{Meta: store.Meta{Kind: "mail.mailbox"}}, "/srv/racksail/archives/arc_1"); err == nil {
 		t.Error("a kind it doesn't export was exported")
+	}
+	if _, err := a.Export(ctx, nil, res, "archives/arc_1"); err == nil {
+		t.Error("an export into a relative directory was taken")
 	}
 	mailbox := capabilities.ArchiveItem{Type: capabilities.ItemMailbox, Key: "mailbox:jo@example.com", Title: "jo@example.com", Mailbox: &capabilities.MailboxItem{Address: "jo@example.com"}}
 	plan, err := a.Import(ctx, nil, capabilities.ArchiveImport{Account: store.NewID("acct"), Items: append(items, mailbox)})
@@ -428,20 +448,36 @@ func TestArchiveAndImporter(t *testing.T) {
 	if !plan.IDs[items[0].Key].Valid() || len(plan.Skipped) != 1 || plan.Skipped[0].Key != mailbox.Key || len(a.Imports()) != 1 {
 		t.Errorf("plan = %+v", plan)
 	}
+	if _, err := a.Import(ctx, nil, capabilities.ArchiveImport{Items: items, Data: []capabilities.ImportData{{Item: items[0].Key, Name: "files", Path: "../files"}}}); err == nil {
+		t.Error("data at a relative path was imported")
+	}
 
+	// The fake source answers what it is given, and the migration's checks
+	// refuse what isn't right.
+	site := capabilities.ArchiveItem{Type: capabilities.ItemSite, Key: "site:example.com", Title: "example.com",
+		Site: &capabilities.SiteItem{Domain: "example.com", Runtime: "php"},
+		Data: []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar}}}
 	imp := &Importer{
-		Inventory: hooks.ImportInventory{Source: "Test panel", Accounts: []capabilities.ArchiveManifest{{Account: capabilities.ArchivedAccount{Slug: "acme"}, Items: items}}},
+		Inventory: hooks.ImportInventory{Source: capabilities.ArchiveSource{Product: "cwp"}, Accounts: []hooks.ImportAccount{{Account: capabilities.ArchivedAccount{Slug: "acme"}, Items: []capabilities.ArchiveItem{site}}}},
 		Transfer: func(it capabilities.ArchiveItem) []hooks.ImportTransfer {
 			return []hooks.ImportTransfer{{Item: it.Key, Data: "files", Method: hooks.TransferArchive, Path: "homedir/public_html"}}
 		},
 	}
-	inv, err := imp.Scan(ctx)
+	scoped := hooks.ScopedImporter(imp, hooks.ImportScope{Migration: store.NewID("mig")})
+	inv, err := scoped.Scan(ctx)
 	if err != nil || len(inv.Accounts) != 1 {
 		t.Fatalf("Scan = %+v, %v", inv, err)
 	}
-	transfers, err := imp.Transfers(ctx, items)
+	transfers, err := scoped.Transfers(ctx, []capabilities.ArchiveItem{site})
 	if err != nil || len(transfers) != 1 {
 		t.Errorf("Transfers = %+v, %v", transfers, err)
+	}
+	imp.Inventory.Accounts[0].Items = append(imp.Inventory.Accounts[0].Items, site)
+	if _, err := scoped.Scan(ctx); err == nil {
+		t.Error("an inventory with two items of one key passed")
+	}
+	if _, err := scoped.Transfers(ctx, []capabilities.ArchiveItem{mailbox}); err == nil {
+		t.Error("a transfer of data the item doesn't have passed")
 	}
 
 	p := NewDNSProvider("example.com")

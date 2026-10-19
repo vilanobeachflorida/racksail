@@ -2,20 +2,30 @@ package hooks
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
+	"net/url"
 	"path"
+	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
 // Importer is what provide.importer providers implement: a source that
 // migrations import from, such as another panel reached over SSH or its
-// API, or its backup archives. The migration module provides the sources it
-// comes with, and add-ons can provide more. Open connects one with the
-// settings saved for a migration, whose secret fields hold references.
+// API, its backup archives, or a home server's disks. The migration module
+// provides the sources it comes with, and add-ons can provide more. Open
+// connects one with the settings saved for a migration: a built-in
+// importer gets them with references in their secret fields, an add-on
+// with the values filled in. The migration uses every importer through
+// ScopedImporter, which RemoteImporter is for add-ons.
 //
 // What a source holds is described in the items of the portable account
 // archive, so the modules that import archives import migrations too.
@@ -23,19 +33,16 @@ type Importer interface {
 	// Scan reads what the source holds, changing nothing there.
 	Scan(ctx context.Context) (*ImportInventory, error)
 	// Transfers says how the data of the items chosen for import comes
-	// over. The migration copies it into its staging directory, where the
-	// items' Data paths then point, and copies what changed again just
-	// before cutover.
+	// over. The migration copies it into its staging directory, or takes
+	// it where it is, and copies what changed again just before cutover.
 	Transfers(ctx context.Context, items []capabilities.ArchiveItem) ([]ImportTransfer, error)
 }
 
 // ImportInventory is what a source holds.
 type ImportInventory struct {
-	// Source describes it, such as "CWP 0.9.8 on old.example.com".
-	Source string `json:"source" doc:"What the source is" example:"CWP 0.9.8 on old.example.com"`
-	// Accounts are its accounts, each described as a portable archive's
-	// manifest describes one.
-	Accounts []capabilities.ArchiveManifest `json:"accounts" doc:"The source's accounts with what each has"`
+	Source capabilities.ArchiveSource `json:"source" doc:"What the source is"`
+	// Accounts are its accounts, each with what it has.
+	Accounts []ImportAccount `json:"accounts" doc:"The source's accounts with what each has"`
 	// Items are what it holds besides its accounts, such as its plans, or
 	// a home server's shares, apps and VMs.
 	Items []capabilities.ArchiveItem `json:"items,omitempty" doc:"What the source holds besides its accounts, such as plans, shares, apps and VMs"`
@@ -43,12 +50,24 @@ type ImportInventory struct {
 	Warnings []ImportWarning `json:"warnings,omitempty" doc:"What won't come over as it is"`
 }
 
-// Validate checks every item of the inventory, and that keys are unique
-// within each account and among the source's own items.
+// ImportAccount is an account of a source and what it has.
+type ImportAccount struct {
+	// Account's Slug is the account's name on the source, which the
+	// migration keeps when it is free and a valid slug here, and has
+	// people choose another otherwise.
+	Account capabilities.ArchivedAccount `json:"account" doc:"The account, by its name on the source"`
+	Items   []capabilities.ArchiveItem   `json:"items" doc:"What the account has"`
+}
+
+// Validate checks the source and every item of the inventory, and that
+// item keys are unique in it, since transfers refer to items by key alone.
 func (inv *ImportInventory) Validate() error {
 	var errs []error
+	if err := inv.Source.Validate(); err != nil {
+		errs = append(errs, err)
+	}
+	seen := map[string]bool{}
 	check := func(where string, items []capabilities.ArchiveItem) {
-		seen := map[string]bool{}
 		for _, it := range items {
 			if err := it.Validate(); err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", where, err))
@@ -60,7 +79,7 @@ func (inv *ImportInventory) Validate() error {
 		}
 	}
 	for _, acct := range inv.Accounts {
-		if acct.Account.Slug == "" {
+		if strings.TrimSpace(acct.Account.Slug) == "" {
 			errs = append(errs, errors.New("an account of the source has no name"))
 			continue
 		}
@@ -89,28 +108,58 @@ const (
 	TransferDump TransferMethod = "dump"
 	// TransferIMAP copies a mailbox from an IMAP server.
 	TransferIMAP TransferMethod = "imap"
-	// TransferArchive takes a file out of an archive a person uploaded.
+	// TransferDownload fetches a file over HTTPS, such as the backup of an
+	// account a cPanel server makes through its WHM API token: as an
+	// item's data, or, with an ID, as an archive the archive transfers
+	// take data out of.
+	TransferDownload TransferMethod = "download"
+	// TransferArchive takes a directory or file out of an archive: one a
+	// person uploaded, or one a download fetched.
 	TransferArchive TransferMethod = "archive"
+	// TransferMounted copies from the source's disks, which the migration
+	// mounts read-only on this server, such as an Unraid server's data
+	// disks moved into it.
+	TransferMounted TransferMethod = "mounted"
+	// TransferAdopt takes data where it is on the source's disks mounted on
+	// this server, without copying it, for disks that stay and become this
+	// server's own, as an imported Unraid array's do: the import gets it
+	// as capabilities.ImportData with InPlace.
+	TransferAdopt TransferMethod = "adopt"
 )
+
+// TransferMethods lists every transfer method.
+var TransferMethods = []TransferMethod{TransferRsync, TransferDump, TransferIMAP, TransferDownload, TransferArchive, TransferMounted, TransferAdopt}
 
 // ImportTransfer says how some of an item's data comes over.
 type ImportTransfer struct {
 	// Item and Data are the key of the item and the name of its data the
-	// transfer fills.
-	Item   string         `json:"item" doc:"The key of the item whose data it is"`
-	Data   string         `json:"data" doc:"The name of the item's data it fills" example:"files"`
-	Method TransferMethod `json:"method" enum:"rsync,dump,imap,archive" doc:"How the data comes over"`
+	// transfer fills. A download that archive transfers take data out of
+	// fills none and has an ID instead.
+	Item string `json:"item,omitempty" doc:"The key of the item whose data it is"`
+	Data string `json:"data,omitempty" doc:"The name of the item's data it fills" example:"files"`
+	// ID names a download, for the archive transfers that take data out
+	// of it.
+	ID     string         `json:"id,omitempty" doc:"The name of a download that archive transfers take data out of" example:"acme-backup"`
+	Method TransferMethod `json:"method" enum:"rsync,dump,imap,download,archive,mounted,adopt" doc:"How the data comes over"`
 	// SSH is how rsync and dump transfers reach the source.
 	SSH *SSHEndpoint `json:"ssh,omitempty" doc:"How the source is reached over SSH"`
-	// Path is the directory or file on the source for rsync, or in the
-	// uploaded archive.
-	Path string `json:"path,omitempty" doc:"The directory or file on the source, or in the uploaded archive"`
-	// Exclude are rsync patterns left out, such as caches.
-	Exclude []string `json:"exclude,omitempty" doc:"Patterns of what rsync leaves out"`
-	// Command is what a dump runs on the source, as an argument vector.
-	Command []string `json:"command,omitempty" doc:"What a dump runs on the source, as an argument vector"`
+	// HTTP is what a download fetches.
+	HTTP *HTTPEndpoint `json:"http,omitempty" doc:"What a download fetches over HTTPS"`
 	// IMAP is the server and user a mailbox is copied from.
 	IMAP *IMAPEndpoint `json:"imap,omitempty" doc:"The IMAP server and user a mailbox is copied from"`
+	// Path is, for rsync, the absolute path on the source; for archive,
+	// the path inside the archive; and for mounted and adopt, the path
+	// below where the migration mounted the source's disks, each at a
+	// directory of its name, such as disk1/appdata/jellyfin.
+	Path string `json:"path,omitempty" doc:"The path on the source, inside the archive, or below the source's mounted disks" example:"/home/acme/public_html"`
+	// Archive is the ID of the download an archive transfer takes data
+	// out of; the archive a person uploaded when empty.
+	Archive string `json:"archive,omitempty" doc:"The download an archive transfer takes data out of; the uploaded archive when left out"`
+	// Exclude are patterns of what rsync and copies leave out, such as
+	// caches.
+	Exclude []string `json:"exclude,omitempty" doc:"Patterns of what is left out"`
+	// Command is what a dump runs on the source, as an argument vector.
+	Command []string `json:"command,omitempty" doc:"What a dump runs on the source, as an argument vector"`
 	// SizeBytes estimates what comes over, for the plan.
 	SizeBytes int64 `json:"sizeBytes,omitempty" doc:"About how much comes over, in bytes"`
 }
@@ -123,51 +172,363 @@ type SSHEndpoint struct {
 	// HostKey is the SHA256 fingerprint of the source's host key, which
 	// every connection checks.
 	HostKey string `json:"hostKey" doc:"The SHA256 fingerprint of the source's host key" example:"SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8"`
-	// Key and Password refer to the secret the transfer signs in with.
-	Key      secrets.Ref `json:"key,omitempty" doc:"A reference to the private key it signs in with"`
-	Password secrets.Ref `json:"password,omitempty" doc:"A reference to the password it signs in with"`
+	// Key and Password name the secret setting it signs in with.
+	Key      SecretSetting `json:"key,omitempty" doc:"The secret setting that holds the private key it signs in with" example:"ssh.key"`
+	Password SecretSetting `json:"password,omitempty" doc:"The secret setting that holds the password it signs in with" example:"ssh.password"`
+}
+
+// HTTPEndpoint is a file a download fetches over HTTPS.
+type HTTPEndpoint struct {
+	URL string `json:"url" doc:"What is fetched, over HTTPS" example:"https://old.example.com:2087/download?file=backup-acme.tar.gz"`
+	// CertSHA256 pins the source's certificate by the SHA-256 of its DER,
+	// in hex, for sources whose certificates no authority signed, such as
+	// WHM on its own port; the system's roots check it otherwise.
+	CertSHA256 string `json:"certSha256,omitempty" doc:"The SHA-256 of the source's certificate, for one no authority signed"`
+	// Header, Prefix and Secret sign the request in: the header holds
+	// Prefix followed by the secret's value, such as Authorization with
+	// "whm root:" and the WHM API token.
+	Header string        `json:"header,omitempty" doc:"The header that signs the request in" example:"Authorization"`
+	Prefix string        `json:"prefix,omitempty" doc:"What the header holds before the secret" example:"whm root:"`
+	Secret SecretSetting `json:"secret,omitempty" doc:"The secret setting whose value the header holds" example:"apiToken"`
 }
 
 // IMAPEndpoint is an IMAP server a mailbox is copied from.
 type IMAPEndpoint struct {
-	Host     string      `json:"host" doc:"The IMAP server" example:"mail.example.com"`
-	Port     int         `json:"port,omitempty" doc:"Its port; 993 when left out"`
-	Username string      `json:"username" doc:"The mailbox's user"`
-	Password secrets.Ref `json:"password" doc:"A reference to its password"`
+	Host     string `json:"host" doc:"The IMAP server" example:"mail.example.com"`
+	Port     int    `json:"port,omitempty" doc:"Its port; 993 when left out"`
+	Username string `json:"username" doc:"The mailbox's user"`
+	// Password names the secret setting of the mailbox's password. When it
+	// is left out, people type the password on the migration's mapping
+	// screen, and the migration keeps it as its own secret.
+	Password SecretSetting `json:"password,omitempty" doc:"The secret setting that holds the mailbox's password; people type it when left out"`
 }
 
-// Validate checks that a transfer says what it fills and has what its
-// method needs.
+// SecretSetting names one of an importer's secret settings by its path in
+// the settings, such as "password" or "ssh.key". Transfers sign in with
+// secrets named this way, never by value or reference, so a source only
+// ever reaches the migration's own secrets: ImportScope.Ref resolves the
+// name against the settings the migration saved, whose secret fields the
+// change pipeline only lets hold references to the migration's own
+// secrets, and refuses anything else. Add-ons, which get their settings
+// with the values filled in, name them the same way.
+type SecretSetting string
+
+var secretSettingPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z][A-Za-z0-9_-]*)*$`)
+
+// Valid reports whether s is a settings path.
+func (s SecretSetting) Valid() bool { return secretSettingPattern.MatchString(string(s)) }
+
+var (
+	transferIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+	headerPattern     = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+	certPattern       = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	hostPattern       = regexp.MustCompile(`^[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9])?(\.[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9])?)*\.?$`)
+)
+
+// what names the transfer in messages.
+func (t ImportTransfer) what() string {
+	if t.Item != "" {
+		return t.Item
+	}
+	return t.ID
+}
+
+// SecretSettings lists the secret settings the transfer signs in with.
+func (t ImportTransfer) SecretSettings() []SecretSetting {
+	var out []SecretSetting
+	add := func(s SecretSetting) {
+		if s != "" {
+			out = append(out, s)
+		}
+	}
+	if t.SSH != nil {
+		add(t.SSH.Key)
+		add(t.SSH.Password)
+	}
+	if t.HTTP != nil {
+		add(t.HTTP.Secret)
+	}
+	if t.IMAP != nil {
+		add(t.IMAP.Password)
+	}
+	return out
+}
+
+// Validate checks that a transfer says what it fills, has what its method
+// needs and nothing it doesn't, and that its paths stay where its method
+// keeps them.
 func (t ImportTransfer) Validate() error {
-	if t.Item == "" || t.Data == "" {
+	if !slices.Contains(TransferMethods, t.Method) {
+		return fmt.Errorf("the transfer of %s has the method %q", t.what(), t.Method)
+	}
+	if t.Method == TransferDownload && t.ID != "" {
+		if t.Item != "" || t.Data != "" || !transferIDPattern.MatchString(t.ID) {
+			return fmt.Errorf("the download %q is an archive for other transfers, so it fills no item's data itself", t.ID)
+		}
+	} else if t.Item == "" || t.Data == "" || t.ID != "" {
 		return errors.New("a transfer needs the item and the data it fills")
+	}
+	if (t.SSH != nil) != (t.Method == TransferRsync || t.Method == TransferDump) ||
+		(t.HTTP != nil) != (t.Method == TransferDownload) || (t.IMAP != nil) != (t.Method == TransferIMAP) ||
+		(len(t.Command) > 0) != (t.Method == TransferDump) || t.Archive != "" && t.Method != TransferArchive {
+		return fmt.Errorf("the %s transfer of %s has what another method needs, or lacks its own", t.Method, t.what())
+	}
+	for _, s := range t.SecretSettings() {
+		if !s.Valid() {
+			return fmt.Errorf("the %s transfer of %s signs in with %q, which isn't the path of a setting", t.Method, t.what(), s)
+		}
+	}
+	for _, x := range t.Exclude {
+		if strings.TrimSpace(x) == "" || strings.ContainsAny(x, "\r\n\x00") {
+			return fmt.Errorf("the %s transfer of %s leaves out %q, which isn't a pattern", t.Method, t.what(), x)
+		}
 	}
 	switch t.Method {
 	case TransferRsync, TransferDump:
-		if t.SSH == nil || t.SSH.Host == "" || t.SSH.User == "" || t.SSH.HostKey == "" {
-			return fmt.Errorf("the %s transfer of %s needs the source's address, user and host key", t.Method, t.Item)
+		if t.SSH.Host == "" || t.SSH.User == "" || t.SSH.HostKey == "" {
+			return fmt.Errorf("the %s transfer of %s needs the source's address, user and host key", t.Method, t.what())
+		}
+		if err := remoteHost(t.SSH.Host); err != nil {
+			return fmt.Errorf("the %s transfer of %s: %w", t.Method, t.what(), err)
 		}
 		if t.SSH.Key == "" && t.SSH.Password == "" {
-			return fmt.Errorf("the %s transfer of %s needs a key or a password to sign in with", t.Method, t.Item)
+			return fmt.Errorf("the %s transfer of %s needs a key or a password to sign in with", t.Method, t.what())
 		}
-		if t.Method == TransferRsync && (t.Path == "" || !path.IsAbs(t.Path)) {
-			return fmt.Errorf("the rsync transfer of %s needs an absolute path on the source", t.Item)
+		if t.Method == TransferRsync && (!path.IsAbs(t.Path) || path.Clean(t.Path) != t.Path) {
+			return fmt.Errorf("the rsync transfer of %s needs a clean absolute path on the source", t.what())
 		}
-		if t.Method == TransferDump && (len(t.Command) == 0 || !path.IsAbs(t.Command[0])) {
-			return fmt.Errorf("the dump of %s needs a command starting with an absolute path", t.Item)
+		if t.Method == TransferDump && !path.IsAbs(t.Command[0]) {
+			return fmt.Errorf("the dump of %s needs a command starting with an absolute path", t.what())
 		}
 	case TransferIMAP:
-		if t.IMAP == nil || t.IMAP.Host == "" || t.IMAP.Username == "" || t.IMAP.Password == "" {
-			return fmt.Errorf("the IMAP transfer of %s needs the server, the user and its password", t.Item)
+		if t.IMAP.Host == "" || t.IMAP.Username == "" {
+			return fmt.Errorf("the IMAP transfer of %s needs the server and the user", t.what())
+		}
+		if err := remoteHost(t.IMAP.Host); err != nil {
+			return fmt.Errorf("the IMAP transfer of %s: %w", t.what(), err)
+		}
+	case TransferDownload:
+		if err := t.HTTP.validate(); err != nil {
+			return fmt.Errorf("the download of %s: %w", t.what(), err)
 		}
 	case TransferArchive:
-		if clean, err := capabilities.CleanRelativePath(t.Path); err != nil || clean == "" {
-			return fmt.Errorf("the archive transfer of %s needs a path inside the archive", t.Item)
+		if clean, err := capabilities.CleanRelativePath(t.Path); err != nil || clean == "" || clean != t.Path {
+			return fmt.Errorf("the archive transfer of %s needs a clean path inside the archive", t.what())
 		}
-	default:
-		return fmt.Errorf("the transfer of %s has the method %q", t.Item, t.Method)
+		if t.Archive != "" && !transferIDPattern.MatchString(t.Archive) {
+			return fmt.Errorf("the archive transfer of %s takes data out of %q, which isn't a download's name", t.what(), t.Archive)
+		}
+	case TransferMounted, TransferAdopt:
+		if clean, err := capabilities.CleanRelativePath(t.Path); err != nil || clean == "" || clean != t.Path {
+			return fmt.Errorf("the %s transfer of %s needs a clean path below the source's mounted disks", t.Method, t.what())
+		}
 	}
 	return nil
+}
+
+// Under returns where a mounted or adopt transfer's data is on this
+// server, below mounts, the directory the migration mounted the source's
+// disks in.
+func (t ImportTransfer) Under(mounts string) (string, error) {
+	if t.Method != TransferMounted && t.Method != TransferAdopt {
+		return "", fmt.Errorf("the %s transfer of %s isn't of the source's mounted disks", t.Method, t.what())
+	}
+	if !path.IsAbs(mounts) || path.Clean(mounts) != mounts {
+		return "", fmt.Errorf("the mounted disks' directory %q isn't a clean absolute path", mounts)
+	}
+	clean, err := capabilities.CleanRelativePath(t.Path)
+	if err != nil || clean == "" {
+		return "", fmt.Errorf("the %s transfer of %s needs a path below the source's mounted disks", t.Method, t.what())
+	}
+	return path.Join(mounts, clean), nil
+}
+
+func (h *HTTPEndpoint) validate() error {
+	u, err := url.Parse(h.URL)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" {
+		return fmt.Errorf("%q isn't an https URL without credentials in it", h.URL)
+	}
+	if err := remoteHost(u.Hostname()); err != nil {
+		return err
+	}
+	switch {
+	case h.CertSHA256 != "" && !certPattern.MatchString(h.CertSHA256):
+		return errors.New("the certificate's SHA-256 isn't 64 hex digits")
+	case (h.Header == "") != (h.Secret == ""):
+		return errors.New("a header signs the request in with a secret setting, and a secret setting needs its header")
+	case h.Header != "" && !headerPattern.MatchString(h.Header):
+		return fmt.Errorf("%q isn't a header name", h.Header)
+	case strings.ContainsAny(h.Prefix, "\r\n\x00"):
+		return errors.New("the header's prefix has a line break")
+	case h.Prefix != "" && h.Header == "":
+		return errors.New("a prefix needs the header it goes in")
+	}
+	return nil
+}
+
+// remoteHost refuses hosts that are this server itself rather than a
+// source: loopback and unspecified addresses, and link-local ones, where
+// cloud machines answer metadata. Names are checked again by the migration
+// when it connects.
+func remoteHost(host string) error {
+	if addr, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
+		addr = addr.Unmap()
+		if addr.IsLoopback() || addr.IsUnspecified() || addr.IsLinkLocalUnicast() || addr.IsMulticast() {
+			return fmt.Errorf("%s isn't an address a source is reached at", host)
+		}
+		return nil
+	}
+	name := strings.ToLower(strings.TrimSuffix(host, "."))
+	switch {
+	case !hostPattern.MatchString(host):
+		return fmt.Errorf("%q isn't a host name or an address", host)
+	case name == "localhost" || strings.HasSuffix(name, ".localhost"):
+		return fmt.Errorf("%s is this server", host)
+	}
+	return nil
+}
+
+// ValidateTransfers checks transfers on their own and together: each item's
+// data is filled once, downloads have names of their own, and archive
+// transfers take data out of downloads among them.
+func ValidateTransfers(ts []ImportTransfer) error {
+	var errs []error
+	filled := map[string]bool{}
+	downloads := map[string]bool{}
+	for _, t := range ts {
+		if t.Method == TransferDownload && t.ID != "" {
+			if downloads[t.ID] {
+				errs = append(errs, fmt.Errorf("two downloads are called %s", t.ID))
+			}
+			downloads[t.ID] = true
+		}
+	}
+	for _, t := range ts {
+		if err := t.Validate(); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if t.Item != "" {
+			key := t.Item + " " + t.Data
+			if filled[key] {
+				errs = append(errs, fmt.Errorf("two transfers fill the %s data of %s", t.Data, t.Item))
+			}
+			filled[key] = true
+		}
+		if t.Archive != "" && !downloads[t.Archive] {
+			errs = append(errs, fmt.Errorf("the archive transfer of %s takes data out of %s, which no download fetches", t.Item, t.Archive))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// ImportScope is the migration an importer was opened for, which owns
+// every secret the importer's transfers may sign in with.
+type ImportScope struct {
+	// Migration is the ID of the migration resource.
+	Migration store.ID
+	// Settings are the importer's settings as the migration saved them,
+	// with references in their secret fields.
+	Settings json.RawMessage
+}
+
+// Ref returns the reference the saved settings hold at a secret setting's
+// path, refusing a setting that holds none, and a reference to a secret of
+// anything but the migration.
+func (s ImportScope) Ref(setting SecretSetting) (secrets.Ref, error) {
+	if !setting.Valid() {
+		return "", fmt.Errorf("%q isn't the path of a setting", setting)
+	}
+	var doc any
+	if len(s.Settings) > 0 {
+		if err := json.Unmarshal(s.Settings, &doc); err != nil {
+			return "", fmt.Errorf("the importer's settings: %w", err)
+		}
+	}
+	for part := range strings.SplitSeq(string(setting), ".") {
+		obj, ok := doc.(map[string]any)
+		if !ok {
+			doc = nil
+			break
+		}
+		doc = obj[part]
+	}
+	value, ok := doc.(string)
+	if !ok || value == "" {
+		return "", fmt.Errorf("the importer's settings hold no secret at %s", setting)
+	}
+	ref := secrets.Ref(value)
+	if owner, _, err := ref.Parse(); err != nil || owner != s.Migration {
+		return "", fmt.Errorf("the setting %s doesn't refer to a secret of the migration", setting)
+	}
+	return ref, nil
+}
+
+// Check checks that every secret a transfer signs in with is one of the
+// migration's own.
+func (s ImportScope) Check(t ImportTransfer) error {
+	for _, setting := range t.SecretSettings() {
+		if _, err := s.Ref(setting); err != nil {
+			return fmt.Errorf("the %s transfer of %s: %w", t.Method, t.what(), err)
+		}
+	}
+	return nil
+}
+
+// ScopedImporter checks what an importer opened for a migration answers: an
+// inventory that validates, and transfers that fill only data the items
+// asked about have, and sign in with the migration's own secrets alone. The
+// migration uses every importer through it, built-in or an add-on's.
+func ScopedImporter(imp Importer, scope ImportScope) Importer {
+	return scopedImporter{imp: imp, scope: scope}
+}
+
+type scopedImporter struct {
+	imp   Importer
+	scope ImportScope
+}
+
+func (s scopedImporter) Scan(ctx context.Context) (*ImportInventory, error) {
+	inv, err := s.imp.Scan(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if inv == nil {
+		return nil, errors.New("the source answered with no inventory")
+	}
+	if err := inv.Validate(); err != nil {
+		return nil, fmt.Errorf("the source's inventory isn't valid: %w", err)
+	}
+	return inv, nil
+}
+
+func (s scopedImporter) Transfers(ctx context.Context, items []capabilities.ArchiveItem) ([]ImportTransfer, error) {
+	out, err := s.imp.Transfers(ctx, items)
+	if err != nil {
+		return nil, err
+	}
+	if err := ValidateTransfers(out); err != nil {
+		return nil, fmt.Errorf("the source answered with transfers that aren't valid: %w", err)
+	}
+	asked := map[string]capabilities.ArchiveItem{}
+	for _, it := range items {
+		asked[it.Key] = it
+	}
+	for _, t := range out {
+		if t.Item != "" {
+			it, ok := asked[t.Item]
+			if !ok {
+				return nil, fmt.Errorf("the source answered with a transfer for %s, which wasn't asked about", t.Item)
+			}
+			if _, ok := it.DataNamed(t.Data); !ok {
+				return nil, fmt.Errorf("the source answered with a transfer of the %s data of %s, which has none of that name", t.Data, t.Item)
+			}
+		}
+		if err := s.scope.Check(t); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // The methods of provide.importer, as add-ons answer them at
@@ -190,9 +551,12 @@ type ImportTransferList struct {
 	Transfers []ImportTransfer `json:"transfers"`
 }
 
-// RemoteImporter returns a Caller, as an add-on's provider opens to, as
-// an Importer speaking the methods above, checking what it answers.
-func RemoteImporter(c auth.Caller) Importer { return remoteImporter{c} }
+// RemoteImporter returns a Caller, as an add-on's provider opens to, as an
+// Importer speaking the methods above, opened for the migration scope
+// names and checked as ScopedImporter checks.
+func RemoteImporter(c auth.Caller, scope ImportScope) Importer {
+	return ScopedImporter(remoteImporter{c}, scope)
+}
 
 type remoteImporter struct{ c auth.Caller }
 
@@ -201,9 +565,6 @@ func (r remoteImporter) Scan(ctx context.Context) (*ImportInventory, error) {
 	if err := r.c.Call(ctx, MethodImportScan, struct{}{}, &inv); err != nil {
 		return nil, err
 	}
-	if err := inv.Validate(); err != nil {
-		return nil, fmt.Errorf("the source's inventory isn't valid: %w", err)
-	}
 	return &inv, nil
 }
 
@@ -211,11 +572,6 @@ func (r remoteImporter) Transfers(ctx context.Context, items []capabilities.Arch
 	var out ImportTransferList
 	if err := r.c.Call(ctx, MethodImportTransfers, ImportItems{Items: items}, &out); err != nil {
 		return nil, err
-	}
-	for _, t := range out.Transfers {
-		if err := t.Validate(); err != nil {
-			return nil, fmt.Errorf("the source answered with a transfer that isn't valid: %w", err)
-		}
 	}
 	return out.Transfers, nil
 }

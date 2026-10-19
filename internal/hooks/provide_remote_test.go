@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/secrets"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
 // caller answers capability methods from a table, as an add-on would over
@@ -92,20 +94,23 @@ func TestRemoteDNSProvider(t *testing.T) {
 
 func TestRemoteImporter(t *testing.T) {
 	ctx := context.Background()
+	mig := store.NewID("mig")
+	scope := ImportScope{Migration: mig, Settings: json.RawMessage(`{"host":"old.example.com","ssh":{"key":"` + string(mig) + `/ssh.key.chg_1"},"other":"acct_01jq0000000000000000000001/password"}`)}
 	site := capabilities.ArchiveItem{Type: capabilities.ItemSite, Key: "site:example.com", Title: "example.com",
-		Site: &capabilities.SiteItem{Domain: "example.com", Runtime: "php", RuntimeVersion: "8.2", Root: "public_html"}}
-	inv := ImportInventory{Source: "CWP 0.9.8 on old.example.com", Accounts: []capabilities.ArchiveManifest{{
-		Format: capabilities.ArchiveFormat, Account: capabilities.ArchivedAccount{Slug: "acme"}, Items: []capabilities.ArchiveItem{site},
+		Site: &capabilities.SiteItem{Domain: "example.com", Runtime: "php", RuntimeVersion: "8.2", Root: "public_html"},
+		Data: []capabilities.ItemData{{Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar}}}
+	inv := ImportInventory{Source: capabilities.ArchiveSource{Product: "cwp", Version: "0.9.8", Hostname: "old.example.com"}, Accounts: []ImportAccount{{
+		Account: capabilities.ArchivedAccount{Slug: "acme"}, Items: []capabilities.ArchiveItem{site},
 	}}}
 	transfer := ImportTransfer{
 		Item: "site:example.com", Data: "files", Method: TransferRsync, Path: "/home/acme/public_html",
-		SSH: &SSHEndpoint{Host: "old.example.com", User: "root", HostKey: "SHA256:abc", Key: "mig_01/key"},
+		SSH: &SSHEndpoint{Host: "old.example.com", User: "root", HostKey: "SHA256:abc", Key: "ssh.key"},
 	}
 	c := &caller{answers: map[string]any{
 		MethodImportScan:      inv,
 		MethodImportTransfers: ImportTransferList{Transfers: []ImportTransfer{transfer}},
 	}}
-	imp := RemoteImporter(c)
+	imp := RemoteImporter(c, scope)
 	got, err := imp.Scan(ctx)
 	if err != nil || len(got.Accounts) != 1 || got.Accounts[0].Items[0].Site.RuntimeVersion != "8.2" {
 		t.Fatalf("Scan = %+v, %v", got, err)
@@ -114,53 +119,143 @@ func TestRemoteImporter(t *testing.T) {
 	if err != nil || len(transfers) != 1 || transfers[0].SSH.HostKey != "SHA256:abc" {
 		t.Fatalf("Transfers = %+v, %v", transfers, err)
 	}
+	if ref, err := scope.Ref(transfers[0].SSH.Key); err != nil || ref != secrets.NewRef(mig, "ssh.key.chg_1") {
+		t.Errorf("the key resolves to %q, %v", ref, err)
+	}
 	var sent ImportItems
 	if err := json.Unmarshal(c.sent[MethodImportTransfers], &sent); err != nil || len(sent.Items) != 1 || sent.Items[0].Key != site.Key {
 		t.Errorf("transfers asked with %s", c.sent[MethodImportTransfers])
 	}
 
-	// An inventory with two items of one key, or a transfer without a host
-	// key, isn't taken.
-	dup := inv
-	dup.Accounts = []capabilities.ArchiveManifest{{Account: capabilities.ArchivedAccount{Slug: "acme"}, Items: []capabilities.ArchiveItem{site, site}}}
-	c.answers[MethodImportScan] = dup
-	if _, err := imp.Scan(ctx); err == nil || !strings.Contains(err.Error(), "two items") {
-		t.Errorf("a duplicated key: %v", err)
+	for name, answer := range map[string]any{
+		"two items of one key": ImportInventory{Source: inv.Source, Accounts: []ImportAccount{{Account: capabilities.ArchivedAccount{Slug: "acme"}, Items: []capabilities.ArchiveItem{site, site}}}},
+		"one key in two accounts": ImportInventory{Source: inv.Source, Accounts: []ImportAccount{
+			{Account: capabilities.ArchivedAccount{Slug: "acme"}, Items: []capabilities.ArchiveItem{site}},
+			{Account: capabilities.ArchivedAccount{Slug: "beta"}, Items: []capabilities.ArchiveItem{site}},
+		}},
+		"no product":          ImportInventory{Accounts: inv.Accounts},
+		"an unnamed account":  ImportInventory{Source: inv.Source, Accounts: []ImportAccount{{Items: []capabilities.ArchiveItem{site}}}},
+		"data named oddly":    ImportInventory{Source: inv.Source, Items: []capabilities.ArchiveItem{withData(site, capabilities.ItemData{Name: "../../etc", Type: capabilities.ContentFiles, Format: capabilities.FormatTar})}},
+		"an add-on's failure": errors.New("the source is down"),
+	} {
+		c.answers[MethodImportScan] = answer
+		if _, err := imp.Scan(ctx); err == nil {
+			t.Errorf("an inventory with %s passed", name)
+		}
 	}
-	bad := transfer
-	bad.SSH = &SSHEndpoint{Host: "old.example.com", User: "root", Key: "mig_01/key"}
-	c.answers[MethodImportTransfers] = ImportTransferList{Transfers: []ImportTransfer{bad}}
-	if _, err := imp.Transfers(ctx, []capabilities.ArchiveItem{site}); err == nil || !strings.Contains(err.Error(), "host key") {
-		t.Errorf("a transfer without a host key: %v", err)
+
+	// Transfers sign in only with the migration's own secrets, and fill
+	// only data of the items asked about.
+	for name, bad := range map[string]func(t *ImportTransfer){
+		"no host key":                   func(t *ImportTransfer) { t.SSH = &SSHEndpoint{Host: "old.example.com", User: "root", Key: "ssh.key"} },
+		"another resource's secret":     func(t *ImportTransfer) { t.SSH.Key = "other" },
+		"a setting that isn't there":    func(t *ImportTransfer) { t.SSH.Key = "ssh.password" },
+		"a setting that holds no ref":   func(t *ImportTransfer) { t.SSH.Key = "host" },
+		"a reference rather than a set": func(t *ImportTransfer) { t.SSH.Key = SecretSetting(mig) + "/ssh.key.chg_1" },
+		"an item not asked about":       func(t *ImportTransfer) { t.Item = "site:other.example" },
+		"data the item doesn't have":    func(t *ImportTransfer) { t.Data = "logs" },
+		"this server":                   func(t *ImportTransfer) { t.SSH.Host = "127.0.0.1" },
+	} {
+		tr := transfer
+		ssh := *transfer.SSH
+		tr.SSH = &ssh
+		bad(&tr)
+		c.answers[MethodImportTransfers] = ImportTransferList{Transfers: []ImportTransfer{tr}}
+		if _, err := imp.Transfers(ctx, []capabilities.ArchiveItem{site}); err == nil {
+			t.Errorf("a transfer with %s passed", name)
+		}
+	}
+	c.answers[MethodImportTransfers] = ImportTransferList{Transfers: []ImportTransfer{transfer, transfer}}
+	if _, err := imp.Transfers(ctx, []capabilities.ArchiveItem{site}); err == nil {
+		t.Error("two transfers filling one item's data passed")
 	}
 }
 
+func withData(it capabilities.ArchiveItem, data ...capabilities.ItemData) capabilities.ArchiveItem {
+	it.Data = data
+	return it
+}
+
 func TestImportTransferValidate(t *testing.T) {
-	ssh := &SSHEndpoint{Host: "old.example.com", User: "root", HostKey: "SHA256:abc", Password: "mig_01/password"}
+	ssh := &SSHEndpoint{Host: "old.example.com", User: "root", HostKey: "SHA256:abc", Password: "ssh.password"}
+	whm := &HTTPEndpoint{URL: "https://old.example.com:2087/download?file=backup-acme.tar.gz", CertSHA256: strings.Repeat("ab", 32),
+		Header: "Authorization", Prefix: "whm root:", Secret: "apiToken"}
 	good := []ImportTransfer{
 		{Item: "site:a", Data: "files", Method: TransferRsync, SSH: ssh, Path: "/home/a/public_html"},
 		{Item: "database:a", Data: "dump", Method: TransferDump, SSH: ssh, Command: []string{"/usr/bin/mysqldump", "--single-transaction", "a"}},
-		{Item: "mailbox:jo@a.example", Data: "maildir", Method: TransferIMAP, IMAP: &IMAPEndpoint{Host: "mail.a.example", Username: "jo@a.example", Password: "mig_01/jo"}},
+		{Item: "mailbox:jo@a.example", Data: "mail", Method: TransferIMAP, IMAP: &IMAPEndpoint{Host: "mail.a.example", Username: "jo@a.example", Password: "imap.password"}},
+		{Item: "mailbox:al@a.example", Data: "mail", Method: TransferIMAP, IMAP: &IMAPEndpoint{Host: "mail.a.example", Username: "al@a.example"}},
 		{Item: "site:a", Data: "files", Method: TransferArchive, Path: "homedir/public_html"},
+		{ID: "acme-backup", Method: TransferDownload, HTTP: whm},
+		{Item: "database:a", Data: "dump", Method: TransferDownload, HTTP: &HTTPEndpoint{URL: "https://192.0.2.10/dump.sql"}},
+		{Item: "site:a", Data: "files", Method: TransferArchive, Archive: "acme-backup", Path: "cpmove-acme/homedir/public_html"},
+		{Item: "share:media", Data: "files", Method: TransferMounted, Path: "disk1/media", Exclude: []string{".Trash-*"}},
+		{Item: "share:media", Data: "files", Method: TransferAdopt, Path: "user/media"},
 	}
 	for _, tr := range good {
 		if err := tr.Validate(); err != nil {
 			t.Errorf("%s: %v", tr.Method, err)
 		}
 	}
-	bad := []ImportTransfer{
-		{Data: "files", Method: TransferRsync, SSH: ssh, Path: "/home/a"},
-		{Item: "site:a", Data: "files", Method: TransferRsync, SSH: ssh, Path: "home/a"},
-		{Item: "site:a", Data: "files", Method: TransferRsync, SSH: &SSHEndpoint{Host: "h", User: "u", HostKey: "k"}, Path: "/home/a"},
-		{Item: "database:a", Data: "dump", Method: TransferDump, SSH: ssh, Command: []string{"mysqldump"}},
-		{Item: "mailbox:a", Data: "maildir", Method: TransferIMAP, IMAP: &IMAPEndpoint{Host: "h", Username: "u"}},
-		{Item: "site:a", Data: "files", Method: TransferArchive, Path: "../etc/passwd"},
-		{Item: "site:a", Data: "files", Method: TransferArchive, Path: "/etc/passwd"},
-		{Item: "site:a", Data: "files", Method: "ftp", Path: "/home/a"},
+	if err := ValidateTransfers(good[5:6]); err != nil {
+		t.Error(err)
 	}
-	for _, tr := range bad {
+	if err := ValidateTransfers(good[7:8]); err == nil {
+		t.Error("an archive transfer out of a download that isn't there passed")
+	}
+	if err := ValidateTransfers([]ImportTransfer{good[5], good[5]}); err == nil {
+		t.Error("two downloads of one name passed")
+	}
+	if err := ValidateTransfers([]ImportTransfer{good[5], good[7]}); err != nil {
+		t.Errorf("an archive transfer out of a download: %v", err)
+	}
+	bad := map[string]ImportTransfer{
+		"no item":                  {Data: "files", Method: TransferRsync, SSH: ssh, Path: "/home/a"},
+		"a relative rsync path":    {Item: "site:a", Data: "files", Method: TransferRsync, SSH: ssh, Path: "home/a"},
+		"an unclean rsync path":    {Item: "site:a", Data: "files", Method: TransferRsync, SSH: ssh, Path: "/home/a/../b"},
+		"no secret":                {Item: "site:a", Data: "files", Method: TransferRsync, SSH: &SSHEndpoint{Host: "h", User: "u", HostKey: "k"}, Path: "/home/a"},
+		"a secret value":           {Item: "site:a", Data: "files", Method: TransferRsync, SSH: &SSHEndpoint{Host: "h", User: "u", HostKey: "k", Password: "hunter 2"}, Path: "/home/a"},
+		"a relative dump command":  {Item: "database:a", Data: "dump", Method: TransferDump, SSH: ssh, Command: []string{"mysqldump"}},
+		"a dump without a command": {Item: "database:a", Data: "dump", Method: TransferDump, SSH: ssh},
+		"IMAP without a server":    {Item: "mailbox:a", Data: "mail", Method: TransferIMAP, IMAP: &IMAPEndpoint{Username: "u"}},
+		"IMAP on loopback":         {Item: "mailbox:a", Data: "mail", Method: TransferIMAP, IMAP: &IMAPEndpoint{Host: "::1", Username: "u"}},
+		"an archive path out":      {Item: "site:a", Data: "files", Method: TransferArchive, Path: "../etc/passwd"},
+		"an absolute archive path": {Item: "site:a", Data: "files", Method: TransferArchive, Path: "/etc/passwd"},
+		"a mounted path out":       {Item: "share:a", Data: "files", Method: TransferMounted, Path: "disk1/../../etc"},
+		"an adopt path out":        {Item: "share:a", Data: "files", Method: TransferAdopt, Path: "/mnt/user/media"},
+		"an unknown method":        {Item: "site:a", Data: "files", Method: "ftp", Path: "/home/a"},
+		"a download over HTTP":     {Item: "database:a", Data: "dump", Method: TransferDownload, HTTP: &HTTPEndpoint{URL: "http://old.example.com/dump.sql"}},
+		"a download with a login":  {Item: "database:a", Data: "dump", Method: TransferDownload, HTTP: &HTTPEndpoint{URL: "https://root:pw@old.example.com/dump.sql"}},
+		"a download of metadata":   {Item: "database:a", Data: "dump", Method: TransferDownload, HTTP: &HTTPEndpoint{URL: "https://169.254.169.254/latest"}},
+		"a download of localhost":  {Item: "database:a", Data: "dump", Method: TransferDownload, HTTP: &HTTPEndpoint{URL: "https://localhost/x"}},
+		"a header without secret":  {Item: "database:a", Data: "dump", Method: TransferDownload, HTTP: &HTTPEndpoint{URL: "https://old.example.com/x", Header: "Authorization"}},
+		"a header with a newline":  {Item: "database:a", Data: "dump", Method: TransferDownload, HTTP: &HTTPEndpoint{URL: "https://old.example.com/x", Header: "Authorization", Prefix: "x\r\nHost: evil", Secret: "token"}},
+		"a bad certificate pin":    {Item: "database:a", Data: "dump", Method: TransferDownload, HTTP: &HTTPEndpoint{URL: "https://old.example.com/x", CertSHA256: "abc"}},
+		"a download both ways":     {ID: "backup", Item: "site:a", Data: "files", Method: TransferDownload, HTTP: whm},
+		"an ID elsewhere":          {ID: "backup", Item: "site:a", Data: "files", Method: TransferArchive, Path: "x"},
+		"rsync without SSH":        {Item: "site:a", Data: "files", Method: TransferRsync, Path: "/home/a"},
+		"SSH for an archive":       {Item: "site:a", Data: "files", Method: TransferArchive, SSH: ssh, Path: "x"},
+		"an archive of a mount":    {Item: "share:a", Data: "files", Method: TransferMounted, Archive: "backup", Path: "disk1/a"},
+		"an empty exclusion":       {Item: "share:a", Data: "files", Method: TransferMounted, Path: "disk1/a", Exclude: []string{""}},
+	}
+	for name, tr := range bad {
 		if err := tr.Validate(); err == nil {
-			t.Errorf("%+v passed", tr)
+			t.Errorf("%s passed", name)
 		}
+	}
+
+	mounted := ImportTransfer{Item: "share:media", Data: "files", Method: TransferAdopt, Path: "disk1/media"}
+	if got, err := mounted.Under("/srv/racksail/migrations/mig_1/disks"); err != nil || got != "/srv/racksail/migrations/mig_1/disks/disk1/media" {
+		t.Errorf("Under = %q, %v", got, err)
+	}
+	if _, err := mounted.Under("disks"); err == nil {
+		t.Error("a relative mount directory was taken")
+	}
+	mounted.Path = "../../../etc"
+	if _, err := mounted.Under("/srv/racksail/migrations/mig_1/disks"); err == nil {
+		t.Error("a path out of the mounted disks was joined")
+	}
+	if _, err := good[0].Under("/srv"); err == nil {
+		t.Error("an rsync transfer was taken for mounted disks")
 	}
 }

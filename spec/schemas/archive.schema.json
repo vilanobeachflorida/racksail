@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/vilanobeachflorida/racksail/main/spec/schemas/archive.schema.json",
   "title": "Racksail portable account archive manifest",
-  "description": "manifest.json at the root of a portable account archive. Backups, customer downloads and migrations all produce and read this format.",
+  "description": "manifest.json at the root of a portable account archive. Backups, customer downloads and migrations all produce and read this format. The data is in files under data/ that contents describe, and the secret values the items need are never here: they are in secrets.json beside it, or secrets.json.age when encrypted.",
   "type": "object",
   "additionalProperties": false,
   "required": ["format", "createdAt", "source", "account", "resources", "contents"],
@@ -16,7 +16,9 @@
       "required": ["product"],
       "properties": {
         "product": {
-          "enum": ["racksail", "cwp", "cpanel", "directadmin", "hestiacp", "vestacp", "plesk", "unraid", "ssh"]
+          "description": "racksail, or the migration source the account comes from: cwp, cpanel, directadmin, hestiacp, vestacp, plesk, unraid, ssh or an add-on's.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
         },
         "version": { "type": "string" },
         "hostname": { "type": "string" }
@@ -29,11 +31,12 @@
       "properties": {
         "slug": { "type": "string", "pattern": "^[a-z][a-z0-9]{2,15}$" },
         "name": { "type": "string" },
-        "plan": { "type": "string" }
+        "email": { "description": "The email address of the account's owner.", "type": "string" },
+        "plan": { "description": "The key of the plan item the account is on.", "type": "string" }
       }
     },
     "resources": {
-      "description": "Every resource of the account, with its spec.",
+      "description": "Every resource of the account, with its spec, the fields that hold secrets emptied.",
       "type": "array",
       "items": {
         "type": "object",
@@ -47,24 +50,74 @@
         }
       }
     },
+    "items": {
+      "description": "What the account has, in terms every module and migration source shares: each item has the one field its type names, and says what its data is, which contents hold.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "key", "title"],
+        "properties": {
+          "type": {
+            "enum": ["plan", "dns_zone", "certificate", "database", "database_user", "mail_domain", "mailbox", "mail_alias", "autoresponder", "site", "cron_job", "sftp_user", "share_user", "share", "app", "vm"]
+          },
+          "key": { "description": "What identifies the item, and how items, contents and secrets refer to it.", "type": "string", "minLength": 1 },
+          "title": { "type": "string", "minLength": 1 },
+          "resource": { "description": "The resource the item was exported from.", "type": "string" },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "type", "format"],
+              "properties": {
+                "name": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,62}$" },
+                "type": { "$ref": "#/$defs/contentType" },
+                "format": { "$ref": "#/$defs/contentFormat" },
+                "engine": { "type": "string" },
+                "sizeBytes": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "plan": { "type": "object" },
+          "dnsZone": { "type": "object" },
+          "certificate": { "type": "object" },
+          "database": { "type": "object" },
+          "databaseUser": { "type": "object" },
+          "mailDomain": { "type": "object" },
+          "mailbox": { "type": "object" },
+          "mailAlias": { "type": "object" },
+          "autoresponder": { "type": "object" },
+          "site": { "type": "object" },
+          "cronJob": { "type": "object" },
+          "sftpUser": { "type": "object" },
+          "shareUser": { "type": "object" },
+          "share": { "type": "object" },
+          "app": { "type": "object" },
+          "vm": { "type": "object" }
+        }
+      }
+    },
     "contents": {
-      "description": "The data in the archive, by resource.",
+      "description": "The files in the archive that hold the data, by item and resource.",
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": ["type", "path", "sha256", "size"],
         "properties": {
-          "type": { "enum": ["files", "database", "mailbox", "dns-zone", "certificate", "app-data", "vm-disk"] },
+          "type": { "$ref": "#/$defs/contentType" },
           "resource": { "description": "The resource the data belongs to.", "type": "string" },
+          "item": { "description": "The key of the item whose data it is.", "type": "string" },
+          "name": { "description": "The name of the item's data it is.", "type": "string" },
           "path": {
             "description": "Path inside the archive.",
             "type": "string",
             "pattern": "^[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)*$"
           },
           "format": {
-            "description": "tar, sql, maildir, zone or raw.",
-            "enum": ["tar", "sql", "maildir", "zone", "pem", "raw"]
+            "description": "tar of a directory, sql dump, maildir as a tar of a Maildir, zone file, pem certificates, or raw.",
+            "$ref": "#/$defs/contentFormat"
           },
           "engine": { "description": "Database engine and version for database dumps.", "type": "string" },
           "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
@@ -73,13 +126,18 @@
       }
     },
     "secrets": {
-      "description": "How secrets in the archive are protected.",
+      "description": "How the secrets beside the manifest are protected: none keeps secrets.json in plain text, age encrypts it to the recipients as secrets.json.age. An archive without it carries no secret values.",
       "type": "object",
       "additionalProperties": false,
+      "required": ["encryption"],
       "properties": {
         "encryption": { "enum": ["none", "age"] },
-        "recipients": { "type": "array", "items": { "type": "string" } }
+        "recipients": { "description": "age recipients: X25519 keys or SSH public keys.", "type": "array", "items": { "type": "string" } }
       }
     }
+  },
+  "$defs": {
+    "contentType": { "enum": ["files", "database", "mailbox", "dns-zone", "certificate", "app-data", "vm-disk"] },
+    "contentFormat": { "enum": ["tar", "sql", "maildir", "zone", "pem", "raw"] }
   }
 }

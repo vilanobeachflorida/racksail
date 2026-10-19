@@ -150,6 +150,10 @@ type Bridges struct {
 
 	mu      sync.Mutex
 	bridges []capabilities.NetworkBridge
+	// next numbers the next bridge, never one a bridge had before, so a
+	// bridge made after another went never takes a name or subnet still
+	// in use.
+	next int
 }
 
 var _ capabilities.BridgeAllocation = (*Bridges)(nil)
@@ -191,19 +195,26 @@ func (b *Bridges) Ensure(ctx context.Context, rd store.Reader, req capabilities.
 			return capabilities.BridgePlan{Bridge: br}, nil
 		}
 	}
-	n := len(b.bridges)
+	switch req.Mode {
+	case capabilities.BridgeLAN, capabilities.BridgeNAT, capabilities.BridgeIsolated:
+	default:
+		return capabilities.BridgePlan{}, fmt.Errorf("bridge mode %q", req.Mode)
+	}
+	// Subnets come from 10.64.0.0/10, a /24 for each bridge.
+	if b.next >= 64*256 {
+		return capabilities.BridgePlan{}, errors.New("the fake made every bridge it has subnets for")
+	}
+	n := b.next
+	b.next++
 	br := capabilities.NetworkBridge{
 		ID: store.NewID("br"), Name: fmt.Sprintf("rsbr%d", n), Mode: req.Mode, Uplink: uplink, Users: []store.ID{req.Owner.ID},
 	}
 	switch req.Mode {
 	case capabilities.BridgeNAT, capabilities.BridgeIsolated:
-		br.Subnets = []netip.Prefix{netip.MustParsePrefix(fmt.Sprintf("10.64.%d.0/24", n))}
+		br.Subnets = []netip.Prefix{netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(64 + n/256), byte(n % 256), 0}), 24)}
 		if req.IPv6 {
-			br.Subnets = append(br.Subnets, netip.MustParsePrefix(fmt.Sprintf("fd00:64:%d::/64", n)))
+			br.Subnets = append(br.Subnets, netip.MustParsePrefix(fmt.Sprintf("fd00:64:%x::/64", n)))
 		}
-	case capabilities.BridgeLAN:
-	default:
-		return capabilities.BridgePlan{}, fmt.Errorf("bridge mode %q", req.Mode)
 	}
 	b.bridges = append(b.bridges, br)
 	return capabilities.BridgePlan{Bridge: br}, nil

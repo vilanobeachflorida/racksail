@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -25,7 +26,7 @@ type Archive struct {
 	types []capabilities.ItemType
 
 	mu       sync.Mutex
-	exported map[store.ID][]capabilities.ArchiveItem
+	exported map[store.ID]capabilities.ArchiveExport
 	imports  []capabilities.ArchiveImport
 }
 
@@ -34,14 +35,14 @@ var _ capabilities.AccountArchive = (*Archive)(nil)
 // NewArchive returns a fake exporting resources of kinds and importing
 // items of types.
 func NewArchive(kinds []string, types ...capabilities.ItemType) *Archive {
-	return &Archive{kinds: kinds, types: types, exported: map[store.ID][]capabilities.ArchiveItem{}}
+	return &Archive{kinds: kinds, types: types, exported: map[store.ID]capabilities.ArchiveExport{}}
 }
 
-// Exported sets the items Export answers with for a resource.
-func (a *Archive) Exported(id store.ID, items ...capabilities.ArchiveItem) {
+// Exported sets what Export answers for a resource.
+func (a *Archive) Exported(id store.ID, export capabilities.ArchiveExport) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.exported[id] = items
+	a.exported[id] = export
 }
 
 // Imports lists what Import was asked, in order.
@@ -58,29 +59,31 @@ func (a *Archive) Kinds() []string { return slices.Clone(a.kinds) }
 func (a *Archive) Types() []capabilities.ItemType { return slices.Clone(a.types) }
 
 // Export implements capabilities.AccountArchive.
-func (a *Archive) Export(ctx context.Context, rd store.Reader, r *store.Resource) ([]capabilities.ArchiveItem, error) {
+func (a *Archive) Export(ctx context.Context, rd store.Reader, r *store.Resource, dir string) (capabilities.ArchiveExport, error) {
 	if a.Err != nil {
-		return nil, a.Err
+		return capabilities.ArchiveExport{}, a.Err
 	}
 	if !slices.Contains(a.kinds, r.Kind) {
-		return nil, fmt.Errorf("%s isn't a kind this archive exports", r.Kind)
+		return capabilities.ArchiveExport{}, fmt.Errorf("%s isn't a kind this archive exports", r.Kind)
+	}
+	if !path.IsAbs(dir) {
+		return capabilities.ArchiveExport{}, fmt.Errorf("the archive's directory %q isn't absolute", dir)
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if items, ok := a.exported[r.ID]; ok {
-		return slices.Clone(items), nil
+	if export, ok := a.exported[r.ID]; ok {
+		return export, nil
 	}
 	if len(a.types) == 0 {
-		return nil, nil
+		return capabilities.ArchiveExport{}, nil
 	}
 	it := capabilities.ArchiveItem{
-		Type: a.types[0], Key: string(a.types[0]) + ":" + string(r.ID), Title: string(r.ID),
-		Resource: &capabilities.ArchivedResource{Kind: r.Kind, ID: r.ID, Spec: r.Spec, Labels: r.Labels},
+		Type: a.types[0], Key: string(a.types[0]) + ":" + string(r.ID), Title: string(r.ID), Resource: r.ID,
 	}
 	if err := setPayload(&it); err != nil {
-		return nil, err
+		return capabilities.ArchiveExport{}, err
 	}
-	return []capabilities.ArchiveItem{it}, nil
+	return capabilities.ArchiveExport{Items: []capabilities.ArchiveItem{it}}, nil
 }
 
 // setPayload gives an item an empty payload of its type, as an export of
@@ -125,13 +128,20 @@ func setPayload(it *capabilities.ArchiveItem) error {
 	return nil
 }
 
-// Import implements capabilities.AccountArchive.
+// Import implements capabilities.AccountArchive. Every item's data the
+// import names must be at an absolute path, as whoever builds an import
+// resolves it.
 func (a *Archive) Import(ctx context.Context, rd store.Reader, req capabilities.ArchiveImport) (capabilities.ArchivePlan, error) {
 	if a.Err != nil {
 		return capabilities.ArchivePlan{}, a.Err
 	}
 	plan := capabilities.ArchivePlan{IDs: map[string]store.ID{}}
 	var errs []error
+	for _, d := range req.Data {
+		if !path.IsAbs(d.Path) || path.Clean(d.Path) != d.Path {
+			errs = append(errs, fmt.Errorf("the %s data of %s is at %q, which isn't a clean absolute path", d.Name, d.Item, d.Path))
+		}
+	}
 	for _, it := range req.Items {
 		if err := it.Validate(); err != nil {
 			errs = append(errs, err)
@@ -153,6 +163,8 @@ func (a *Archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 }
 
 // Importer is a fake of a provide.importer source holding an inventory.
+// Use it through hooks.ScopedImporter, as the migration does, to see what
+// the checks there refuse.
 type Importer struct {
 	// Err, when set, is what every call answers.
 	Err       error
@@ -169,9 +181,6 @@ func (i *Importer) Scan(ctx context.Context) (*hooks.ImportInventory, error) {
 		return nil, i.Err
 	}
 	inv := i.Inventory
-	if err := inv.Validate(); err != nil {
-		return nil, err
-	}
 	return &inv, nil
 }
 
@@ -182,14 +191,8 @@ func (i *Importer) Transfers(ctx context.Context, items []capabilities.ArchiveIt
 	}
 	var out []hooks.ImportTransfer
 	for _, it := range items {
-		if i.Transfer == nil {
-			continue
-		}
-		for _, t := range i.Transfer(it) {
-			if err := t.Validate(); err != nil {
-				return nil, err
-			}
-			out = append(out, t)
+		if i.Transfer != nil {
+			out = append(out, i.Transfer(it)...)
 		}
 	}
 	return out, nil
