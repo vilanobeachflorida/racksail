@@ -77,6 +77,12 @@ type Machine struct {
 	programs  map[string]Program
 	calls     []Call
 	failures  map[string][]error
+	// engines are the container engines' state, by engine; registry the
+	// versions of images PublishImage released, by tag; and rootless the
+	// accounts whose rootless Podman runs, since when.
+	engines  map[string]*simEngine
+	registry map[string]int
+	rootless map[string]time.Time
 	// store keeps the machine on disk when it was opened from a
 	// directory; nil for machines that live in memory only.
 	store *store
@@ -135,6 +141,9 @@ func New(opts Options) *Machine {
 		programs:  map[string]Program{},
 		failures:  map[string][]error{},
 		hostname:  opts.Hostname,
+		engines:   map[string]*simEngine{},
+		registry:  map[string]int{},
+		rootless:  map[string]time.Time{},
 	}
 	m.seed(opts)
 	return m
@@ -160,6 +169,8 @@ func (m *Machine) Backend() *system.Backend {
 		Journal:   simJournal{m},
 		Metrics:   simMetrics{m},
 		Exec:      simExec{m},
+		// Containers simulates Docker Engine and Podman.
+		Containers: simContainers{m},
 	}
 }
 

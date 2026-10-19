@@ -1,0 +1,1127 @@
+package linux
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// The engines' API version Racksail speaks: Docker Engine 20.10 and later,
+// and Podman's compatible API, all answer it.
+const engineAPI = "/v1.41"
+
+// Programs the rootless engines need.
+const (
+	progLoginctl = "/usr/bin/loginctl"
+	progPodman   = "/usr/bin/podman"
+)
+
+// Bounds on what is read from an engine.
+const (
+	maxEngineAnswer = 32 << 20
+	maxLogBytes     = 8 << 20
+)
+
+// containers speaks the Docker Engine API, which Podman answers as well,
+// over the engines' Unix sockets.
+type containers struct {
+	h     *host
+	units *units
+	// dial connects to a socket on the machine; tests answer it themselves.
+	dial func(ctx context.Context, socket string) (net.Conn, error)
+}
+
+func newContainers(h *host, u *units) *containers {
+	c := &containers{h: h, units: u}
+	c.dial = func(ctx context.Context, socket string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "unix", h.path(socket))
+	}
+	return c
+}
+
+// engineError is what an engine answered when it refused a call.
+type engineError struct {
+	Status  int
+	Message string
+}
+
+func (e *engineError) Error() string { return e.Message }
+
+func (e *engineError) Unwrap() error {
+	switch e.Status {
+	case http.StatusNotFound:
+		return system.ErrNotFound
+	case http.StatusConflict:
+		return system.ErrExists
+	case http.StatusBadRequest:
+		return system.ErrInvalid
+	}
+	return nil
+}
+
+func (c *containers) client(e system.EngineRef, timeout time.Duration) *http.Client {
+	socket := e.Socket()
+	return &http.Client{
+		Timeout: timeout,
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return c.dial(ctx, socket) },
+			// One connection per call: engines hijack some of them.
+			DisableKeepAlives: true,
+		},
+	}
+}
+
+// call sends one request to an engine and decodes its JSON answer into out,
+// unless out is nil. A 304 answer counts as done.
+func (c *containers) call(ctx context.Context, e system.EngineRef, method, path string, q url.Values, body []byte, header http.Header, out any) error {
+	resp, err := c.send(ctx, e, method, path, q, body, header, 10*time.Minute)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if out == nil || resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusNotModified {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxEngineAnswer))
+		return nil
+	}
+	dec := json.NewDecoder(io.LimitReader(resp.Body, maxEngineAnswer))
+	if err := dec.Decode(out); err != nil {
+		return fmt.Errorf("%s %s: reading the answer: %w", method, path, err)
+	}
+	return nil
+}
+
+// send sends a request and returns the answer once it is known to be good.
+func (c *containers) send(ctx context.Context, e system.EngineRef, method, path string, q url.Values, body []byte, header http.Header, timeout time.Duration) (*http.Response, error) {
+	if err := e.Validate(); err != nil {
+		return nil, err
+	}
+	target := "http://engine" + engineAPI + path
+	if len(q) > 0 {
+		target += "?" + q.Encode()
+	}
+	var r io.Reader
+	if body != nil {
+		r = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, r)
+	if err != nil {
+		return nil, err
+	}
+	for k, v := range header {
+		req.Header[k] = v
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.client(e, timeout).Do(req)
+	if err != nil {
+		var errno syscall.Errno
+		if errors.As(err, &errno) && (errno == syscall.ENOENT || errno == syscall.ECONNREFUSED) {
+			return nil, fmt.Errorf("%s: %w", e, system.ErrEngineStopped)
+		}
+		return nil, fmt.Errorf("%s: %w", e, err)
+	}
+	if resp.StatusCode >= 400 {
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		var p struct {
+			Message string `json:"message"`
+		}
+		msg := strings.TrimSpace(string(raw))
+		if json.Unmarshal(raw, &p) == nil && p.Message != "" {
+			msg = p.Message
+		}
+		if msg == "" {
+			msg = resp.Status
+		}
+		return nil, fmt.Errorf("%s: %w", e, &engineError{Status: resp.StatusCode, Message: msg})
+	}
+	return resp, nil
+}
+
+func (c *containers) Ping(ctx context.Context, e system.EngineRef) (system.EngineInfo, error) {
+	var v struct {
+		Version    string `json:"Version"`
+		APIVersion string `json:"ApiVersion"`
+	}
+	if err := c.call(ctx, e, http.MethodGet, "/version", nil, nil, nil, &v); err != nil {
+		return system.EngineInfo{}, err
+	}
+	var info struct {
+		Containers        int      `json:"Containers"`
+		ContainersRunning int      `json:"ContainersRunning"`
+		Images            int      `json:"Images"`
+		Driver            string   `json:"Driver"`
+		DockerRootDir     string   `json:"DockerRootDir"`
+		CgroupDriver      string   `json:"CgroupDriver"`
+		SecurityOptions   []string `json:"SecurityOptions"`
+	}
+	if err := c.call(ctx, e, http.MethodGet, "/info", nil, nil, nil, &info); err != nil {
+		return system.EngineInfo{}, err
+	}
+	out := system.EngineInfo{
+		Runtime: e.Runtime, Version: v.Version, APIVersion: v.APIVersion, Containers: info.Containers, Running: info.ContainersRunning,
+		Images: info.Images, StorageDriver: info.Driver, DataRoot: info.DockerRootDir, CgroupDriver: info.CgroupDriver, Rootless: e.Rootless(),
+	}
+	for _, o := range info.SecurityOptions {
+		if strings.Contains(o, "rootless") {
+			out.Rootless = true
+		}
+	}
+	return out, nil
+}
+
+// rootlessDropIn is where the account's slice is given to its user's
+// systemd instance, so the account's limits cover its containers.
+func rootlessDropIn(uid int) string {
+	return fmt.Sprintf("%s/user@%d.service.d/racksail-slice.conf", system.UnitDir, uid)
+}
+
+func lingerFile(user string) string { return "/var/lib/systemd/linger/" + user }
+
+func (c *containers) EnableRootless(ctx context.Context, s system.RootlessSetup) (bool, error) {
+	ref := system.EngineRef{Runtime: system.RuntimePodman, User: s.User, UID: s.UID}
+	if err := ref.Validate(); err != nil {
+		return false, err
+	}
+	if s.UID == 0 || !strings.HasPrefix(s.Slice, system.AccountSlice("")) || !strings.HasSuffix(s.Slice, ".slice") {
+		return false, fmt.Errorf("rootless Podman of %s needs its user ID and its account's slice: %w", s.User, system.ErrInvalid)
+	}
+	f := &files{c.h}
+	changed := false
+	dropIn := rootlessDropIn(s.UID)
+	content := []byte("[Service]\nSlice=" + s.Slice + "\n")
+	if current, err := f.ReadFile(ctx, dropIn, 4096); err != nil || !bytes.Equal(current, content) {
+		if err := f.Mkdir(ctx, dropIn[:strings.LastIndexByte(dropIn, '/')], 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			return false, err
+		}
+		if err := f.WriteFile(ctx, dropIn, content, 0o644, system.Owner{}); err != nil {
+			return false, err
+		}
+		if err := c.units.systemd.DaemonReload(ctx); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+	if _, err := f.Stat(ctx, lingerFile(s.User)); err != nil {
+		if _, err := c.h.exec(ctx, progLoginctl, "enable-linger", s.User); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+	manager := fmt.Sprintf("user@%d.service", s.UID)
+	if st, err := c.units.Status(ctx, manager); err != nil {
+		return false, err
+	} else if !st.Active() {
+		if err := c.units.systemd.Start(ctx, manager); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+	machine := "--machine=" + s.User + "@"
+	if _, err := c.h.exec(ctx, progSystemctl, "--user", machine, "is-active", "--quiet", "podman.socket"); err != nil {
+		if _, err := c.h.exec(ctx, progSystemctl, "--user", machine, "enable", "--now", "podman.socket"); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+	return changed, nil
+}
+
+func (c *containers) DisableRootless(ctx context.Context, user string, purge bool) (bool, error) {
+	u, err := (&users{c.h}).LookupUser(ctx, user)
+	if err != nil {
+		return false, err
+	}
+	ref := system.EngineRef{Runtime: system.RuntimePodman, User: user, UID: u.UID}
+	if err := ref.Validate(); err != nil {
+		return false, err
+	}
+	f := &files{c.h}
+	changed := false
+	machine := "--machine=" + user + "@"
+	if _, err := c.h.exec(ctx, progSystemctl, "--user", machine, "is-enabled", "--quiet", "podman.socket"); err == nil {
+		if _, err := c.h.exec(ctx, progSystemctl, "--user", machine, "disable", "--now", "podman.socket", "podman.service"); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+	if purge {
+		// The user's own Podman removes its images and containers, which
+		// it stores as the user's subordinate IDs.
+		cmd := system.Command{
+			Path: progPodman, Args: []string{"system", "reset", "--force"}, User: user, Dir: u.Home,
+			Env: []string{"HOME=" + u.Home, "XDG_RUNTIME_DIR=/run/user/" + strconv.Itoa(u.UID)}, Timeout: 30 * time.Minute,
+		}
+		if _, err := c.h.run.Run(ctx, cmd); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+	if _, err := f.Stat(ctx, lingerFile(user)); err == nil {
+		if _, err := c.h.exec(ctx, progLoginctl, "disable-linger", user); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+	dropIn := rootlessDropIn(u.UID)
+	if _, err := f.Stat(ctx, dropIn); err == nil {
+		if err := f.RemoveAll(ctx, dropIn[:strings.LastIndexByte(dropIn, '/')]); err != nil {
+			return false, err
+		}
+		if err := c.units.systemd.DaemonReload(ctx); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+	return changed, nil
+}
+
+// engineData are where the server's engines keep their images, containers
+// and settings.
+var engineData = map[string][]string{
+	system.RuntimeDocker: {"/var/lib/docker", "/etc/docker"},
+	system.RuntimePodman: {"/var/lib/containers", "/etc/containers/containers.conf.d/racksail.conf", "/etc/containers/registries.conf.d/racksail.conf"},
+}
+
+// engineUnits are the units that run the server's engines.
+var engineUnits = map[string][]string{
+	system.RuntimeDocker: {"docker.service", "docker.socket"},
+	system.RuntimePodman: {"podman.service", "podman.socket"},
+}
+
+func (c *containers) RemoveEngineData(ctx context.Context, e system.EngineRef) (bool, error) {
+	if err := e.Validate(); err != nil {
+		return false, err
+	}
+	if e.Rootless() {
+		return false, fmt.Errorf("an account's Podman keeps its data in the account: %w", system.ErrInvalid)
+	}
+	for _, u := range engineUnits[e.Runtime] {
+		st, err := c.units.Status(ctx, u)
+		if err != nil {
+			return false, err
+		}
+		if st.Active() {
+			return false, fmt.Errorf("%s is running; stop it first: %w", u, system.ErrInvalid)
+		}
+	}
+	f := &files{c.h}
+	changed := false
+	for _, p := range engineData[e.Runtime] {
+		if _, err := f.Stat(ctx, p); err != nil {
+			continue
+		}
+		if err := f.RemoveAll(ctx, p); err != nil {
+			return changed, err
+		}
+		changed = true
+	}
+	return changed, nil
+}
+
+// registryAuthHeader encodes credentials the way engines take them.
+func registryAuthHeader(auth *system.RegistryAuth) http.Header {
+	if auth == nil {
+		return nil
+	}
+	raw, _ := json.Marshal(map[string]string{"username": auth.Username, "password": auth.Password, "serveraddress": auth.Server})
+	return http.Header{"X-Registry-Auth": {base64.URLEncoding.EncodeToString(raw)}}
+}
+
+func (c *containers) PullImage(ctx context.Context, e system.EngineRef, ref string, auth *system.RegistryAuth) (system.ImageInfo, error) {
+	r, err := system.ParseImageRef(ref)
+	if err != nil {
+		return system.ImageInfo{}, err
+	}
+	q := url.Values{"fromImage": {r.Repository()}}
+	if r.Digest != "" {
+		q.Set("tag", r.Digest)
+	} else {
+		q.Set("tag", r.Tag)
+	}
+	resp, err := c.send(ctx, e, http.MethodPost, "/images/create", q, nil, registryAuthHeader(auth), 2*time.Hour)
+	if err != nil {
+		return system.ImageInfo{}, err
+	}
+	defer resp.Body.Close()
+	// The answer is a stream of progress messages; a failure part way is
+	// one of them.
+	dec := json.NewDecoder(io.LimitReader(resp.Body, maxEngineAnswer))
+	for {
+		var msg struct {
+			Error       string `json:"error"`
+			ErrorDetail struct {
+				Message string `json:"message"`
+			} `json:"errorDetail"`
+		}
+		if err := dec.Decode(&msg); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			return system.ImageInfo{}, fmt.Errorf("pulling %s: %w", ref, err)
+		}
+		if msg.Error != "" {
+			return system.ImageInfo{}, fmt.Errorf("pulling %s: %w", ref, &engineError{Status: http.StatusBadGateway, Message: msg.Error})
+		}
+	}
+	name := r.Tagged()
+	if r.Digest != "" {
+		name = r.WithDigest(r.Digest)
+	}
+	return c.InspectImage(ctx, e, name)
+}
+
+type engineImage struct {
+	ID          string   `json:"Id"`
+	RepoTags    []string `json:"RepoTags"`
+	RepoDigests []string `json:"RepoDigests"`
+	Size        int64    `json:"Size"`
+	Created     any      `json:"Created"`
+	Containers  *int     `json:"Containers"`
+}
+
+func (i engineImage) info() system.ImageInfo {
+	out := system.ImageInfo{ID: i.ID, RepoTags: i.RepoTags, RepoDigests: i.RepoDigests, SizeBytes: i.Size, Containers: -1}
+	switch v := i.Created.(type) {
+	case string:
+		out.Created, _ = time.Parse(time.RFC3339Nano, v)
+	case float64:
+		out.Created = time.Unix(int64(v), 0).UTC()
+	}
+	if i.Containers != nil {
+		out.Containers = *i.Containers
+	}
+	return out
+}
+
+func (c *containers) InspectImage(ctx context.Context, e system.EngineRef, ref string) (system.ImageInfo, error) {
+	var img engineImage
+	if err := c.call(ctx, e, http.MethodGet, "/images/"+url.PathEscape(ref)+"/json", nil, nil, nil, &img); err != nil {
+		return system.ImageInfo{}, err
+	}
+	return img.info(), nil
+}
+
+func (c *containers) TagImage(ctx context.Context, e system.EngineRef, image, ref string) error {
+	r, err := system.ParseImageRef(ref)
+	if err != nil {
+		return err
+	}
+	q := url.Values{"repo": {r.Repository()}, "tag": {r.Tag}}
+	return c.call(ctx, e, http.MethodPost, "/images/"+url.PathEscape(image)+"/tag", q, nil, nil, nil)
+}
+
+func (c *containers) Images(ctx context.Context, e system.EngineRef) ([]system.ImageInfo, error) {
+	var list []engineImage
+	if err := c.call(ctx, e, http.MethodGet, "/images/json", nil, nil, nil, &list); err != nil {
+		return nil, err
+	}
+	out := make([]system.ImageInfo, 0, len(list))
+	for _, i := range list {
+		out = append(out, i.info())
+	}
+	return out, nil
+}
+
+func (c *containers) RemoveImage(ctx context.Context, e system.EngineRef, image string) error {
+	return c.call(ctx, e, http.MethodDelete, "/images/"+url.PathEscape(image), nil, nil, nil, nil)
+}
+
+// The media types of manifests and indexes, which registries answer with
+// the digest Racksail compares against what an engine pulled.
+var manifestTypes = strings.Join([]string{
+	"application/vnd.oci.image.index.v1+json",
+	"application/vnd.docker.distribution.manifest.list.v2+json",
+	"application/vnd.oci.image.manifest.v1+json",
+	"application/vnd.docker.distribution.manifest.v2+json",
+}, ", ")
+
+// RegistryDigest asks the registry for the digest a tag points to, with a
+// HEAD request of the distribution API, which Docker Hub doesn't count as a
+// pull. Registries that want a token say where to get one.
+func (c *containers) RegistryDigest(ctx context.Context, e system.EngineRef, ref string, auth *system.RegistryAuth) (string, error) {
+	r, err := system.ParseImageRef(ref)
+	if err != nil {
+		return "", err
+	}
+	host := r.Domain
+	if host == system.DockerHub {
+		host = "registry-1.docker.io"
+	}
+	ident := r.Tag
+	if r.Digest != "" {
+		ident = r.Digest
+	}
+	target := "https://" + host + "/v2/" + r.Path + "/manifests/" + url.PathEscape(ident)
+	hc := &http.Client{Timeout: time.Minute, Transport: c.h.http.Transport}
+	ask := func(method, authz string) (*http.Response, error) {
+		req, err := http.NewRequestWithContext(ctx, method, target, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Accept", manifestTypes)
+		if authz != "" {
+			req.Header.Set("Authorization", authz)
+		}
+		return hc.Do(req)
+	}
+	resp, err := ask(http.MethodHead, "")
+	if err != nil {
+		return "", fmt.Errorf("asking %s about %s: %w", host, ref, err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		authz, err := c.registryAuthorization(ctx, hc, resp.Header.Get("WWW-Authenticate"), auth)
+		if err != nil {
+			return "", fmt.Errorf("signing in to %s: %w", host, err)
+		}
+		if resp, err = ask(http.MethodHead, authz); err != nil {
+			return "", fmt.Errorf("asking %s about %s: %w", host, ref, err)
+		}
+		resp.Body.Close()
+		if d := resp.Header.Get("Docker-Content-Digest"); resp.StatusCode == http.StatusOK && d != "" {
+			return d, nil
+		}
+		if resp.StatusCode == http.StatusOK {
+			return c.digestByGet(ask, authz)
+		}
+	} else if resp.StatusCode == http.StatusOK {
+		if d := resp.Header.Get("Docker-Content-Digest"); d != "" {
+			return d, nil
+		}
+		return c.digestByGet(ask, "")
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return "", fmt.Errorf("%s has no %s: %w", host, ref, system.ErrNotFound)
+	}
+	return "", fmt.Errorf("%s answered %s about %s", host, resp.Status, ref)
+}
+
+// digestByGet works the digest out of the manifest itself, for registries
+// that don't say it.
+func (c *containers) digestByGet(ask func(method, authz string) (*http.Response, error), authz string) (string, error) {
+	resp, err := ask(http.MethodGet, authz)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("the registry answered %s", resp.Status)
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, io.LimitReader(resp.Body, 4<<20)); err != nil {
+		return "", err
+	}
+	return "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// registryAuthorization follows a registry's challenge: a bearer token
+// from the realm it names, with the credentials when there are some, or
+// basic authentication.
+func (c *containers) registryAuthorization(ctx context.Context, hc *http.Client, challenge string, auth *system.RegistryAuth) (string, error) {
+	scheme, params := parseChallenge(challenge)
+	switch strings.ToLower(scheme) {
+	case "basic":
+		if auth == nil {
+			return "", errors.New("the registry needs credentials")
+		}
+		return "Basic " + base64.StdEncoding.EncodeToString([]byte(auth.Username+":"+auth.Password)), nil
+	case "bearer":
+	default:
+		return "", fmt.Errorf("the registry asks for %q authentication", scheme)
+	}
+	realm, err := url.Parse(params["realm"])
+	if err != nil || realm.Scheme != "https" {
+		return "", fmt.Errorf("the registry's token service %q isn't an https address", params["realm"])
+	}
+	q := realm.Query()
+	if s := params["service"]; s != "" {
+		q.Set("service", s)
+	}
+	if s := params["scope"]; s != "" {
+		q.Set("scope", s)
+	}
+	realm.RawQuery = q.Encode()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, realm.String(), nil)
+	if err != nil {
+		return "", err
+	}
+	if auth != nil {
+		req.SetBasicAuth(auth.Username, auth.Password)
+	}
+	resp, err := hc.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("the token service answered %s", resp.Status)
+	}
+	var tok struct {
+		Token       string `json:"token"`
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&tok); err != nil {
+		return "", err
+	}
+	if tok.Token == "" {
+		tok.Token = tok.AccessToken
+	}
+	if tok.Token == "" {
+		return "", errors.New("the token service gave no token")
+	}
+	return "Bearer " + tok.Token, nil
+}
+
+// parseChallenge reads a WWW-Authenticate header: its scheme and its
+// parameters, whose values may be quoted.
+func parseChallenge(h string) (string, map[string]string) {
+	scheme, rest, _ := strings.Cut(strings.TrimSpace(h), " ")
+	params := map[string]string{}
+	for rest != "" {
+		rest = strings.TrimLeft(rest, " ,")
+		key, after, ok := strings.Cut(rest, "=")
+		if !ok {
+			break
+		}
+		key = strings.ToLower(strings.TrimSpace(key))
+		var value string
+		if strings.HasPrefix(after, `"`) {
+			end := strings.IndexByte(after[1:], '"')
+			if end < 0 {
+				value, rest = after[1:], ""
+			} else {
+				value, rest = after[1:end+1], after[end+2:]
+			}
+		} else {
+			value, rest, _ = strings.Cut(after, ",")
+		}
+		params[key] = strings.TrimSpace(value)
+	}
+	return scheme, params
+}
+
+type engineNetwork struct {
+	ID         string            `json:"Id"`
+	Name       string            `json:"Name"`
+	Driver     string            `json:"Driver"`
+	EnableIPv6 bool              `json:"EnableIPv6"`
+	Internal   bool              `json:"Internal"`
+	Options    map[string]string `json:"Options"`
+	Labels     map[string]string `json:"Labels"`
+	IPAM       struct {
+		Config []struct {
+			Subnet  string `json:"Subnet"`
+			Gateway string `json:"Gateway"`
+			IPRange string `json:"IPRange"`
+		} `json:"Config"`
+	} `json:"IPAM"`
+	Containers map[string]struct {
+		Name string `json:"Name"`
+	} `json:"Containers"`
+}
+
+func (n engineNetwork) info() system.NetworkInfo {
+	out := system.NetworkInfo{ID: n.ID, Name: n.Name, Driver: n.Driver, IPv6: n.EnableIPv6, Internal: n.Internal, Options: n.Options, Labels: n.Labels}
+	for _, cfg := range n.IPAM.Config {
+		out.Subnets = append(out.Subnets, system.NetworkSubnet{Subnet: cfg.Subnet, Gateway: cfg.Gateway, IPRange: cfg.IPRange})
+	}
+	for _, ctr := range n.Containers {
+		out.Containers = append(out.Containers, ctr.Name)
+	}
+	return out
+}
+
+func (c *containers) Networks(ctx context.Context, e system.EngineRef) ([]system.NetworkInfo, error) {
+	var list []engineNetwork
+	if err := c.call(ctx, e, http.MethodGet, "/networks", nil, nil, nil, &list); err != nil {
+		return nil, err
+	}
+	out := make([]system.NetworkInfo, 0, len(list))
+	for _, n := range list {
+		// Lists leave out who is attached; the network's own answer says.
+		var full engineNetwork
+		if err := c.call(ctx, e, http.MethodGet, "/networks/"+url.PathEscape(n.ID), nil, nil, nil, &full); err == nil {
+			n = full
+		}
+		out = append(out, n.info())
+	}
+	return out, nil
+}
+
+func (c *containers) CreateNetwork(ctx context.Context, e system.EngineRef, spec system.ContainerNetworkSpec) error {
+	body, err := spec.CreateBody()
+	if err != nil {
+		return err
+	}
+	return c.call(ctx, e, http.MethodPost, "/networks/create", nil, body, nil, nil)
+}
+
+func (c *containers) RemoveNetwork(ctx context.Context, e system.EngineRef, name string) error {
+	return c.call(ctx, e, http.MethodDelete, "/networks/"+url.PathEscape(name), nil, nil, nil, nil)
+}
+
+func (c *containers) ConnectNetwork(ctx context.Context, e system.EngineRef, network, container string, att system.NetworkAttachment) error {
+	ep := map[string]any{}
+	if len(att.Aliases) > 0 {
+		ep["Aliases"] = att.Aliases
+	}
+	if att.IPv4 != "" || att.IPv6 != "" {
+		ipam := map[string]string{}
+		if att.IPv4 != "" {
+			ipam["IPv4Address"] = att.IPv4
+		}
+		if att.IPv6 != "" {
+			ipam["IPv6Address"] = att.IPv6
+		}
+		ep["IPAMConfig"] = ipam
+	}
+	body, _ := json.Marshal(map[string]any{"Container": container, "EndpointConfig": ep})
+	return c.call(ctx, e, http.MethodPost, "/networks/"+url.PathEscape(network)+"/connect", nil, body, nil, nil)
+}
+
+type engineContainer struct {
+	ID     string `json:"Id"`
+	Name   string `json:"Name"`
+	Image  string `json:"Image"`
+	Config struct {
+		Image  string            `json:"Image"`
+		Labels map[string]string `json:"Labels"`
+		Tty    bool              `json:"Tty"`
+	} `json:"Config"`
+	State struct {
+		Status     string `json:"Status"`
+		StartedAt  string `json:"StartedAt"`
+		FinishedAt string `json:"FinishedAt"`
+		ExitCode   int    `json:"ExitCode"`
+		Health     *struct {
+			Status string `json:"Status"`
+		} `json:"Health"`
+	} `json:"State"`
+	RestartCount    int `json:"RestartCount"`
+	NetworkSettings struct {
+		Ports map[string][]struct {
+			HostIP   string `json:"HostIp"`
+			HostPort string `json:"HostPort"`
+		} `json:"Ports"`
+		Networks map[string]struct {
+			IPAddress         string `json:"IPAddress"`
+			GlobalIPv6Address string `json:"GlobalIPv6Address"`
+			MacAddress        string `json:"MacAddress"`
+		} `json:"Networks"`
+	} `json:"NetworkSettings"`
+}
+
+func engineTime(s string) time.Time {
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil || t.Year() < 2000 {
+		return time.Time{}
+	}
+	return t.UTC()
+}
+
+func (c engineContainer) info() system.ContainerInfo {
+	out := system.ContainerInfo{
+		ID: c.ID, Name: strings.TrimPrefix(c.Name, "/"), Image: c.Config.Image, ImageID: c.Image, State: c.State.Status,
+		StartedAt: engineTime(c.State.StartedAt), FinishedAt: engineTime(c.State.FinishedAt), ExitCode: c.State.ExitCode,
+		RestartCount: c.RestartCount, Labels: c.Config.Labels,
+	}
+	if c.State.Health != nil {
+		out.Health = c.State.Health.Status
+	}
+	for key, bindings := range c.NetworkSettings.Ports {
+		port, proto, _ := strings.Cut(key, "/")
+		cp, _ := strconv.Atoi(port)
+		for _, b := range bindings {
+			hp, _ := strconv.Atoi(b.HostPort)
+			out.Ports = append(out.Ports, system.PortBinding{HostIP: b.HostIP, HostPort: uint16(hp), ContainerPort: uint16(cp), Protocol: proto})
+		}
+	}
+	if len(c.NetworkSettings.Networks) > 0 {
+		out.Networks = map[string]system.NetworkEndpoint{}
+		for name, n := range c.NetworkSettings.Networks {
+			out.Networks[name] = system.NetworkEndpoint{IPv4: n.IPAddress, IPv6: n.GlobalIPv6Address, MAC: n.MacAddress}
+		}
+	}
+	return out
+}
+
+func (c *containers) ListContainers(ctx context.Context, e system.EngineRef, labels map[string]string) ([]system.ContainerInfo, error) {
+	q := url.Values{"all": {"true"}}
+	if len(labels) > 0 {
+		var filter []string
+		for _, k := range system.SortedLabels(labels) {
+			filter = append(filter, k+"="+labels[k])
+		}
+		raw, _ := json.Marshal(map[string][]string{"label": filter})
+		q.Set("filters", string(raw))
+	}
+	var list []struct {
+		ID string `json:"Id"`
+	}
+	if err := c.call(ctx, e, http.MethodGet, "/containers/json", q, nil, nil, &list); err != nil {
+		return nil, err
+	}
+	out := make([]system.ContainerInfo, 0, len(list))
+	for _, l := range list {
+		info, err := c.InspectContainer(ctx, e, l.ID)
+		if errors.Is(err, system.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, info)
+	}
+	return out, nil
+}
+
+func (c *containers) inspect(ctx context.Context, e system.EngineRef, name string) (engineContainer, error) {
+	var ctr engineContainer
+	err := c.call(ctx, e, http.MethodGet, "/containers/"+url.PathEscape(name)+"/json", nil, nil, nil, &ctr)
+	return ctr, err
+}
+
+func (c *containers) InspectContainer(ctx context.Context, e system.EngineRef, name string) (system.ContainerInfo, error) {
+	ctr, err := c.inspect(ctx, e, name)
+	if err != nil {
+		return system.ContainerInfo{}, err
+	}
+	return ctr.info(), nil
+}
+
+func (c *containers) CreateContainer(ctx context.Context, e system.EngineRef, spec system.ContainerSpec) (string, error) {
+	body, err := spec.CreateBody(spec.Image)
+	if err != nil {
+		return "", err
+	}
+	var created struct {
+		ID string `json:"Id"`
+	}
+	if err := c.call(ctx, e, http.MethodPost, "/containers/create", url.Values{"name": {spec.Name}}, body, nil, &created); err != nil {
+		return "", err
+	}
+	for _, n := range spec.LaterNetworks() {
+		if err := c.ConnectNetwork(ctx, e, n.Network, created.ID, n); err != nil {
+			return created.ID, err
+		}
+	}
+	return created.ID, nil
+}
+
+func (c *containers) control(ctx context.Context, e system.EngineRef, name, verb string, timeout time.Duration) error {
+	var q url.Values
+	if timeout > 0 {
+		q = url.Values{"t": {strconv.Itoa(int(timeout / time.Second))}}
+	}
+	return c.call(ctx, e, http.MethodPost, "/containers/"+url.PathEscape(name)+"/"+verb, q, nil, nil, nil)
+}
+
+func (c *containers) StartContainer(ctx context.Context, e system.EngineRef, name string) error {
+	return c.control(ctx, e, name, "start", 0)
+}
+
+func (c *containers) StopContainer(ctx context.Context, e system.EngineRef, name string, timeout time.Duration) error {
+	return c.control(ctx, e, name, "stop", timeout)
+}
+
+func (c *containers) RestartContainer(ctx context.Context, e system.EngineRef, name string, timeout time.Duration) error {
+	return c.control(ctx, e, name, "restart", timeout)
+}
+
+func (c *containers) PauseContainer(ctx context.Context, e system.EngineRef, name string) error {
+	return c.control(ctx, e, name, "pause", 0)
+}
+
+func (c *containers) UnpauseContainer(ctx context.Context, e system.EngineRef, name string) error {
+	return c.control(ctx, e, name, "unpause", 0)
+}
+
+func (c *containers) RemoveContainer(ctx context.Context, e system.EngineRef, name string) error {
+	return c.call(ctx, e, http.MethodDelete, "/containers/"+url.PathEscape(name), url.Values{"force": {"true"}}, nil, nil, nil)
+}
+
+func (c *containers) Logs(ctx context.Context, e system.EngineRef, name string, opts system.LogOptions) ([]system.LogLine, error) {
+	ctr, err := c.inspect(ctx, e, name)
+	if err != nil {
+		return nil, err
+	}
+	q := url.Values{"stdout": {"true"}, "stderr": {"true"}, "timestamps": {"true"}}
+	if opts.Tail > 0 {
+		q.Set("tail", strconv.Itoa(opts.Tail))
+	}
+	if !opts.Since.IsZero() {
+		q.Set("since", strconv.FormatFloat(float64(opts.Since.UnixNano())/1e9, 'f', 9, 64))
+	}
+	resp, err := c.send(ctx, e, http.MethodGet, "/containers/"+url.PathEscape(name)+"/logs", q, nil, nil, time.Minute)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	return readLogs(io.LimitReader(resp.Body, maxLogBytes), ctr.Config.Tty, opts.Since)
+}
+
+// readLogs reads an engine's log answer: lines with timestamps in front,
+// as frames that say which stream they come from, or as they are for
+// containers with a terminal.
+func readLogs(r io.Reader, tty bool, since time.Time) ([]system.LogLine, error) {
+	var out []system.LogLine
+	add := func(stream string, data []byte) {
+		for _, line := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
+			line = strings.TrimSuffix(line, "\r")
+			ts, text, _ := strings.Cut(line, " ")
+			t, err := time.Parse(time.RFC3339Nano, ts)
+			if err != nil {
+				t, text = time.Time{}, line
+			}
+			if !since.IsZero() && !t.IsZero() && !t.After(since) {
+				continue
+			}
+			out = append(out, system.LogLine{Time: t.UTC(), Stream: stream, Text: text})
+		}
+	}
+	if tty {
+		data, err := io.ReadAll(r)
+		if err != nil {
+			return nil, err
+		}
+		if len(data) > 0 {
+			add("stdout", data)
+		}
+		return out, nil
+	}
+	br := bufio.NewReader(r)
+	var partial = map[string][]byte{}
+	for {
+		var header [8]byte
+		if _, err := io.ReadFull(br, header[:]); errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			break
+		} else if err != nil {
+			return nil, err
+		}
+		size := binary.BigEndian.Uint32(header[4:])
+		frame := make([]byte, size)
+		if _, err := io.ReadFull(br, frame); err != nil {
+			break
+		}
+		stream := "stdout"
+		if header[0] == 2 {
+			stream = "stderr"
+		}
+		data := append(partial[stream], frame...)
+		if i := bytes.LastIndexByte(data, '\n'); i >= 0 {
+			add(stream, data[:i+1])
+			partial[stream] = append([]byte(nil), data[i+1:]...)
+		} else {
+			partial[stream] = data
+		}
+	}
+	for stream, rest := range partial {
+		if len(rest) > 0 {
+			add(stream, rest)
+		}
+	}
+	return out, nil
+}
+
+func (c *containers) Stats(ctx context.Context, e system.EngineRef, name string) (system.ContainerStats, error) {
+	var s struct {
+		Read     string `json:"read"`
+		CPUStats struct {
+			CPUUsage struct {
+				TotalUsage uint64 `json:"total_usage"`
+			} `json:"cpu_usage"`
+			SystemUsage uint64 `json:"system_cpu_usage"`
+			OnlineCPUs  int    `json:"online_cpus"`
+		} `json:"cpu_stats"`
+		PreCPUStats struct {
+			CPUUsage struct {
+				TotalUsage uint64 `json:"total_usage"`
+			} `json:"cpu_usage"`
+			SystemUsage uint64 `json:"system_cpu_usage"`
+		} `json:"precpu_stats"`
+		MemoryStats struct {
+			Usage int64            `json:"usage"`
+			Limit int64            `json:"limit"`
+			Stats map[string]int64 `json:"stats"`
+		} `json:"memory_stats"`
+		Networks map[string]struct {
+			RxBytes int64 `json:"rx_bytes"`
+			TxBytes int64 `json:"tx_bytes"`
+		} `json:"networks"`
+		BlkioStats struct {
+			IOServiceBytesRecursive []struct {
+				Op    string `json:"op"`
+				Value int64  `json:"value"`
+			} `json:"io_service_bytes_recursive"`
+		} `json:"blkio_stats"`
+		PidsStats struct {
+			Current int64 `json:"current"`
+		} `json:"pids_stats"`
+	}
+	q := url.Values{"stream": {"false"}}
+	if err := c.call(ctx, e, http.MethodGet, "/containers/"+url.PathEscape(name)+"/stats", q, nil, nil, &s); err != nil {
+		return system.ContainerStats{}, err
+	}
+	out := system.ContainerStats{Time: engineTime(s.Read), MemoryLimitBytes: s.MemoryStats.Limit, PIDs: s.PidsStats.Current}
+	if out.Time.IsZero() {
+		out.Time = time.Now().UTC()
+	}
+	cpu := float64(s.CPUStats.CPUUsage.TotalUsage) - float64(s.PreCPUStats.CPUUsage.TotalUsage)
+	sys := float64(s.CPUStats.SystemUsage) - float64(s.PreCPUStats.SystemUsage)
+	if cpu > 0 && sys > 0 {
+		cpus := s.CPUStats.OnlineCPUs
+		if cpus == 0 {
+			cpus = 1
+		}
+		out.CPUPercent = cpu / sys * float64(cpus) * 100
+	}
+	// Memory the kernel can take back at once isn't counted, as docker
+	// stats doesn't.
+	out.MemoryBytes = s.MemoryStats.Usage - s.MemoryStats.Stats["inactive_file"]
+	if out.MemoryBytes < 0 {
+		out.MemoryBytes = s.MemoryStats.Usage
+	}
+	for _, n := range s.Networks {
+		out.NetRxBytes += n.RxBytes
+		out.NetTxBytes += n.TxBytes
+	}
+	for _, b := range s.BlkioStats.IOServiceBytesRecursive {
+		switch strings.ToLower(b.Op) {
+		case "read":
+			out.BlockReadBytes += b.Value
+		case "write":
+			out.BlockWriteBytes += b.Value
+		}
+	}
+	return out, nil
+}
+
+func (c *containers) Exec(ctx context.Context, e system.EngineRef, name string, spec system.ExecSpec) (system.ExecSession, error) {
+	if len(spec.Cmd) == 0 {
+		return nil, fmt.Errorf("exec needs a command: %w", system.ErrInvalid)
+	}
+	create := map[string]any{
+		"AttachStdin": true, "AttachStdout": true, "AttachStderr": true, "Tty": spec.Tty, "Cmd": spec.Cmd,
+	}
+	if spec.User != "" {
+		create["User"] = spec.User
+	}
+	if len(spec.Env) > 0 {
+		create["Env"] = spec.Env
+	}
+	if spec.Cols > 0 && spec.Rows > 0 {
+		create["ConsoleSize"] = []uint16{spec.Rows, spec.Cols}
+	}
+	body, _ := json.Marshal(create)
+	var made struct {
+		ID string `json:"Id"`
+	}
+	if err := c.call(ctx, e, http.MethodPost, "/containers/"+url.PathEscape(name)+"/exec", nil, body, nil, &made); err != nil {
+		return nil, err
+	}
+	start, _ := json.Marshal(map[string]any{"Detach": false, "Tty": spec.Tty})
+	header := http.Header{"Connection": {"Upgrade"}, "Upgrade": {"tcp"}}
+	resp, err := c.send(ctx, e, http.MethodPost, "/exec/"+url.PathEscape(made.ID)+"/start", nil, start, header, 0)
+	if err != nil {
+		return nil, err
+	}
+	rwc, ok := resp.Body.(io.ReadWriteCloser)
+	if resp.StatusCode != http.StatusSwitchingProtocols || !ok {
+		resp.Body.Close()
+		return nil, fmt.Errorf("%s didn't hand over the connection to the command (%s)", e, resp.Status)
+	}
+	s := &execSession{c: c, e: e, id: made.ID, conn: rwc, tty: spec.Tty}
+	if !spec.Tty {
+		s.reader = &demuxReader{r: bufio.NewReader(rwc)}
+	}
+	return s, nil
+}
+
+// execSession is a command running in a container, over the connection the
+// engine handed over.
+type execSession struct {
+	c      *containers
+	e      system.EngineRef
+	id     string
+	conn   io.ReadWriteCloser
+	tty    bool
+	reader io.Reader
+}
+
+func (s *execSession) Read(p []byte) (int, error) {
+	if s.reader != nil {
+		return s.reader.Read(p)
+	}
+	return s.conn.Read(p)
+}
+
+func (s *execSession) Write(p []byte) (int, error) { return s.conn.Write(p) }
+
+func (s *execSession) Close() error { return s.conn.Close() }
+
+func (s *execSession) Resize(ctx context.Context, cols, rows uint16) error {
+	q := url.Values{"h": {strconv.Itoa(int(rows))}, "w": {strconv.Itoa(int(cols))}}
+	return s.c.call(ctx, s.e, http.MethodPost, "/exec/"+url.PathEscape(s.id)+"/resize", q, nil, nil, nil)
+}
+
+func (s *execSession) ExitCode(ctx context.Context) (int, error) {
+	for {
+		var st struct {
+			Running  bool `json:"Running"`
+			ExitCode int  `json:"ExitCode"`
+		}
+		if err := s.c.call(ctx, s.e, http.MethodGet, "/exec/"+url.PathEscape(s.id)+"/json", nil, nil, nil, &st); err != nil {
+			return -1, err
+		}
+		if !st.Running {
+			return st.ExitCode, nil
+		}
+		select {
+		case <-ctx.Done():
+			return -1, ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+// demuxReader reads the output of a command without a terminal, which the
+// engine sends in frames that say which stream they come from.
+type demuxReader struct {
+	r    *bufio.Reader
+	left uint32
+}
+
+func (d *demuxReader) Read(p []byte) (int, error) {
+	for d.left == 0 {
+		var header [8]byte
+		if _, err := io.ReadFull(d.r, header[:]); err != nil {
+			return 0, err
+		}
+		d.left = binary.BigEndian.Uint32(header[4:])
+	}
+	if uint32(len(p)) > d.left {
+		p = p[:d.left]
+	}
+	n, err := d.r.Read(p)
+	d.left -= uint32(n)
+	return n, err
+}

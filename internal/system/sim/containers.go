@@ -1,0 +1,1166 @@
+package sim
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"maps"
+	"net/netip"
+	"path"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// The simulated server's container engines answer like Docker Engine and
+// Podman would: images pulled from a registry whose digests change when
+// PublishImage says a new version is out, containers that start, stop and
+// restart by their policies, networks, logs, statistics and a small shell
+// for exec. An engine only answers while it would run: Docker while
+// docker.service is active, Podman as root while podman.socket is, and an
+// account's rootless Podman while EnableRootless left it on.
+
+// simEngine is one engine's state.
+type simEngine struct {
+	Images     map[string]*simImage         `json:"images"`
+	Containers map[string]*simContainer     `json:"containers"`
+	Networks   map[string]*simEngineNetwork `json:"networks"`
+	// Boot is when the engine last started; containers whose restart
+	// policy says so start again when it does.
+	Boot time.Time `json:"boot,omitzero"`
+}
+
+type simImage struct {
+	ID          string    `json:"id"`
+	RepoTags    []string  `json:"repoTags,omitempty"`
+	RepoDigests []string  `json:"repoDigests,omitempty"`
+	Size        int64     `json:"size"`
+	Created     time.Time `json:"created"`
+}
+
+type simContainer struct {
+	ID         string                            `json:"id"`
+	Spec       system.ContainerSpec              `json:"spec"`
+	ImageID    string                            `json:"imageId"`
+	State      string                            `json:"state"`
+	StartedAt  time.Time                         `json:"startedAt,omitzero"`
+	FinishedAt time.Time                         `json:"finishedAt,omitzero"`
+	ExitCode   int                               `json:"exitCode,omitempty"`
+	Restarts   int                               `json:"restarts,omitempty"`
+	Stopped    bool                              `json:"stopped,omitempty"`
+	Networks   map[string]system.NetworkEndpoint `json:"networks,omitempty"`
+	Logs       []system.LogLine                  `json:"logs,omitempty"`
+	// Logged is when the running container last wrote a line.
+	Logged time.Time `json:"logged,omitzero"`
+}
+
+type simEngineNetwork struct {
+	system.NetworkInfo
+	// Next is the last host number given out on the network.
+	Next int `json:"next"`
+}
+
+// maxContainerLogs bounds what a simulated container keeps of its output.
+const maxContainerLogs = 2000
+
+// The images every simulated registry has, by repository and tag, are
+// all of them: any name pulls. PublishImage moves a tag to a new digest.
+func (m *Machine) registryDigest(repoTag string) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s#%d", repoTag, m.registry[repoTag]))
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// PublishImage simulates the publisher of an image releasing a new version
+// under the reference's tag, and returns the tag's new digest.
+func (m *Machine) PublishImage(ref string) (string, error) {
+	r, err := system.ParseImageRef(ref)
+	if err != nil {
+		return "", err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.registry[r.Tagged()]++
+	m.changed()
+	return m.registryDigest(r.Tagged()), nil
+}
+
+// RegistryDigest returns the digest the simulated registry answers for an
+// image's tag.
+func (m *Machine) RegistryDigest(ref string) (string, error) {
+	r, err := system.ParseImageRef(ref)
+	if err != nil {
+		return "", err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.registryDigest(r.Tagged()), nil
+}
+
+// ContainerState returns how a simulated engine's container is, for tests.
+func (m *Machine) ContainerState(e system.EngineRef, name string) (system.ContainerInfo, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	eng := m.engines[e.String()]
+	if eng == nil {
+		return system.ContainerInfo{}, false
+	}
+	c, ok := eng.Containers[name]
+	if !ok {
+		return system.ContainerInfo{}, false
+	}
+	return m.containerInfo(e, eng, c), true
+}
+
+// engineUp reports whether an engine would answer. The caller holds m.mu.
+func (m *Machine) engineUp(e system.EngineRef) (time.Time, bool) {
+	if _, ok := m.packages["podman"]; e.Runtime == system.RuntimePodman && !ok {
+		return time.Time{}, false
+	}
+	switch {
+	case e.User != "":
+		since, ok := m.rootless[e.User]
+		return since, ok
+	case e.Runtime == system.RuntimeDocker:
+		if _, ok := m.packages["docker.io"]; !ok {
+			return time.Time{}, false
+		}
+		st := m.unitState("docker.service")
+		return st.ActiveSince, st.Active()
+	}
+	for _, u := range []string{"podman.socket", "podman.service"} {
+		if st := m.unitState(u); st.Active() {
+			return st.ActiveSince, true
+		}
+	}
+	return time.Time{}, false
+}
+
+// engine returns an engine that answers, starting what its restart
+// policies say to once it has started again. The caller holds m.mu.
+func (m *Machine) engine(e system.EngineRef) (*simEngine, error) {
+	if err := e.Validate(); err != nil {
+		return nil, err
+	}
+	since, up := m.engineUp(e)
+	if !up {
+		return nil, fmt.Errorf("%s: %w", e, system.ErrEngineStopped)
+	}
+	key := e.String()
+	eng := m.engines[key]
+	if eng == nil {
+		eng = &simEngine{Images: map[string]*simImage{}, Containers: map[string]*simContainer{}, Networks: map[string]*simEngineNetwork{}, Boot: since}
+		m.engines[key] = eng
+	}
+	if since.After(eng.Boot) {
+		eng.Boot = since
+		for _, c := range eng.Containers {
+			wasRunning := c.State == "running" || c.State == "paused"
+			c.State, c.FinishedAt = "exited", since
+			if !c.Stopped && (c.Spec.Restart == "always" || c.Spec.Restart == "unless-stopped" || wasRunning && c.Spec.Restart == "on-failure") {
+				m.startContainer(eng, c)
+			}
+		}
+	}
+	return eng, nil
+}
+
+type simContainers struct{ m *Machine }
+
+func (s simContainers) Ping(ctx context.Context, e system.EngineRef) (system.EngineInfo, error) {
+	m := s.m
+	if err := m.lock(ctx); err != nil {
+		return system.EngineInfo{}, err
+	}
+	defer m.mu.Unlock()
+	eng, err := m.engine(e)
+	if err != nil {
+		return system.EngineInfo{}, err
+	}
+	info := system.EngineInfo{Runtime: e.Runtime, Rootless: e.Rootless(), Containers: len(eng.Containers), Images: len(eng.Images), StorageDriver: "overlay2", CgroupDriver: "systemd"}
+	switch e.Runtime {
+	case system.RuntimeDocker:
+		info.Version, info.APIVersion, info.DataRoot = m.packages["docker.io"].Version, "1.45", "/var/lib/docker"
+	default:
+		info.Version, info.APIVersion, info.DataRoot = m.packages["podman"].Version, "1.41", "/var/lib/containers/storage"
+		if e.Rootless() {
+			info.DataRoot = path.Join(m.homeOf(e.User), ".local/share/containers/storage")
+		}
+	}
+	info.Version, _, _ = strings.Cut(info.Version, "+")
+	for _, c := range eng.Containers {
+		if c.State == "running" {
+			info.Running++
+		}
+	}
+	return info, nil
+}
+
+func (m *Machine) homeOf(user string) string {
+	if u, ok := m.users[user]; ok {
+		return u.Home
+	}
+	return "/home/" + user
+}
+
+func (s simContainers) EnableRootless(ctx context.Context, setup system.RootlessSetup) (bool, error) {
+	m := s.m
+	if err := m.lock(ctx); err != nil {
+		return false, err
+	}
+	defer m.mu.Unlock()
+	if err := m.record("containers", "enable_rootless", setup.User); err != nil {
+		return false, err
+	}
+	u, ok := m.users[setup.User]
+	if !ok {
+		return false, notFound("user " + setup.User)
+	}
+	if u.UID < system.AccountUIDMin || u.UID > system.AccountUIDMax || u.UID != setup.UID {
+		return false, invalid("%s isn't the account user with ID %d", setup.User, setup.UID)
+	}
+	if _, ok := m.packages["podman"]; !ok {
+		return false, fmt.Errorf("podman isn't installed: %w", system.ErrNotFound)
+	}
+	if _, on := m.rootless[setup.User]; on {
+		return false, nil
+	}
+	m.rootless[setup.User] = m.now()
+	m.logSystemd(fmt.Sprintf("user@%d.service", u.UID), system.PriorityInfo, "Started podman.socket - Podman API Socket for %s.", setup.User)
+	return true, nil
+}
+
+func (s simContainers) DisableRootless(ctx context.Context, user string, purge bool) (bool, error) {
+	m := s.m
+	if err := m.lock(ctx); err != nil {
+		return false, err
+	}
+	defer m.mu.Unlock()
+	if err := m.record("containers", "disable_rootless", user); err != nil {
+		return false, err
+	}
+	changed := false
+	if _, on := m.rootless[user]; on {
+		delete(m.rootless, user)
+		changed = true
+	}
+	key := system.EngineRef{Runtime: system.RuntimePodman, User: user}.String()
+	if eng := m.engines[key]; eng != nil {
+		for _, c := range eng.Containers {
+			if c.State == "running" || c.State == "paused" {
+				c.State, c.FinishedAt = "exited", m.now()
+			}
+		}
+		if purge {
+			delete(m.engines, key)
+			changed = true
+		}
+	}
+	return changed, nil
+}
+
+// pull fetches an image from the simulated registry. The caller holds m.mu.
+func (m *Machine) pull(eng *simEngine, ref string) (*simImage, error) {
+	r, err := system.ParseImageRef(ref)
+	if err != nil {
+		return nil, err
+	}
+	digest := r.Digest
+	if digest == "" {
+		digest = m.registryDigest(r.Tagged())
+	}
+	sum := sha256.Sum256([]byte(digest + " config"))
+	id := "sha256:" + hex.EncodeToString(sum[:])
+	img := eng.Images[id]
+	if img == nil {
+		img = &simImage{ID: id, Size: int64(20<<20) + int64(hash(r.Repository())%(480<<20)), Created: m.now().Add(-time.Duration(hash(digest)%(30*24)) * time.Hour)}
+		eng.Images[id] = img
+	}
+	if rd := r.WithDigest(digest); !slices.Contains(img.RepoDigests, rd) {
+		img.RepoDigests = append(img.RepoDigests, rd)
+	}
+	if r.Digest == "" {
+		m.tag(eng, img, r.Tagged())
+	}
+	return img, nil
+}
+
+// tag points a tag at an image, taking it from whichever image had it.
+// The caller holds m.mu.
+func (m *Machine) tag(eng *simEngine, img *simImage, tag string) {
+	for _, other := range eng.Images {
+		other.RepoTags = slices.DeleteFunc(other.RepoTags, func(t string) bool { return t == tag })
+	}
+	img.RepoTags = append(img.RepoTags, tag)
+	sort.Strings(img.RepoTags)
+}
+
+// findImage resolves an image ID, tag or repository@digest. The caller
+// holds m.mu.
+func (eng *simEngine) findImage(ref string) (*simImage, bool) {
+	if img, ok := eng.Images[ref]; ok {
+		return img, true
+	}
+	if r, err := system.ParseImageRef(ref); err == nil {
+		for _, img := range eng.Images {
+			if r.Digest != "" && slices.Contains(img.RepoDigests, r.WithDigest(r.Digest)) {
+				return img, true
+			}
+			if r.Digest == "" && slices.Contains(img.RepoTags, r.Tagged()) {
+				return img, true
+			}
+		}
+	}
+	return nil, false
+}
+
+func (s simContainers) PullImage(ctx context.Context, e system.EngineRef, ref string, auth *system.RegistryAuth) (system.ImageInfo, error) {
+	m := s.m
+	if r, err := system.ParseImageRef(ref); err == nil && m.realistic {
+		// About a hundred megabytes a second.
+		m.delay(ctx, "", time.Duration(int64(20<<20)+int64(hash(r.Repository())%(480<<20)))/(100<<20)*time.Second)
+	}
+	if err := m.lock(ctx); err != nil {
+		return system.ImageInfo{}, err
+	}
+	defer m.mu.Unlock()
+	if err := m.record("containers", "pull", ref); err != nil {
+		return system.ImageInfo{}, err
+	}
+	eng, err := m.engine(e)
+	if err != nil {
+		return system.ImageInfo{}, err
+	}
+	img, err := m.pull(eng, ref)
+	if err != nil {
+		return system.ImageInfo{}, err
+	}
+	return eng.imageInfo(img), nil
+}
+
+func (eng *simEngine) imageInfo(img *simImage) system.ImageInfo {
+	used := 0
+	for _, c := range eng.Containers {
+		if c.ImageID == img.ID {
+			used++
+		}
+	}
+	return system.ImageInfo{ID: img.ID, RepoTags: slices.Clone(img.RepoTags), RepoDigests: slices.Clone(img.RepoDigests), SizeBytes: img.Size, Created: img.Created, Containers: used}
+}
+
+func (s simContainers) InspectImage(ctx context.Context, e system.EngineRef, ref string) (system.ImageInfo, error) {
+	m := s.m
+	if err := m.lock(ctx); err != nil {
+		return system.ImageInfo{}, err
+	}
+	defer m.mu.Unlock()
+	eng, err := m.engine(e)
+	if err != nil {
+		return system.ImageInfo{}, err
+	}
+	img, ok := eng.findImage(ref)
+	if !ok {
+		return system.ImageInfo{}, notFound("image " + ref)
+	}
+	return eng.imageInfo(img), nil
+}
+
+func (s simContainers) TagImage(ctx context.Context, e system.EngineRef, image, ref string) error {
+	m := s.m
+	r, err := system.ParseImageRef(ref)
+	if err != nil {
+		return err
+	}
+	if err := m.lock(ctx); err != nil {
+		return err
+	}
+	defer m.mu.Unlock()
+	if err := m.record("containers", "tag", ref); err != nil {
+		return err
+	}
+	eng, err := m.engine(e)
+	if err != nil {
+		return err
+	}
+	img, ok := eng.findImage(image)
+	if !ok {
+		return notFound("image " + image)
+	}
+	m.tag(eng, img, r.Tagged())
+	return nil
+}
+
+func (s simContainers) Images(ctx context.Context, e system.EngineRef) ([]system.ImageInfo, error) {
+	m := s.m
+	if err := m.lock(ctx); err != nil {
+		return nil, err
+	}
+	defer m.mu.Unlock()
+	eng, err := m.engine(e)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]system.ImageInfo, 0, len(eng.Images))
+	for _, img := range eng.Images {
+		out = append(out, eng.imageInfo(img))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+func (s simContainers) RemoveImage(ctx context.Context, e system.EngineRef, image string) error {
+	m := s.m
+	if err := m.lock(ctx); err != nil {
+		return err
+	}
+	defer m.mu.Unlock()
+	if err := m.record("containers", "remove_image", image); err != nil {
+		return err
+	}
+	eng, err := m.engine(e)
+	if err != nil {
+		return err
+	}
+	img, ok := eng.findImage(image)
+	if !ok {
+		return notFound("image " + image)
+	}
+	for _, c := range eng.Containers {
+		if c.ImageID == img.ID {
+			return fmt.Errorf("image %s is used by %s: %w", image, c.Spec.Name, system.ErrExists)
+		}
+	}
+	delete(eng.Images, img.ID)
+	return nil
+}
+
+func (s simContainers) RegistryDigest(ctx context.Context, e system.EngineRef, ref string, auth *system.RegistryAuth) (string, error) {
+	m := s.m
+	r, err := system.ParseImageRef(ref)
+	if err != nil {
+		return "", err
+	}
+	if err := m.lock(ctx); err != nil {
+		return "", err
+	}
+	defer m.mu.Unlock()
+	if err := m.record("containers", "registry_digest", ref); err != nil {
+		return "", err
+	}
+	if r.Digest != "" {
+		return r.Digest, nil
+	}
+	return m.registryDigest(r.Tagged()), nil
+}
+
+func (s simContainers) Networks(ctx context.Context, e system.EngineRef) ([]system.NetworkInfo, error) {
+	m := s.m
+	if err := m.lock(ctx); err != nil {
+		return nil, err
+	}
+	defer m.mu.Unlock()
+	eng, err := m.engine(e)
+	if err != nil {
+		return nil, err
+	}
+	var out []system.NetworkInfo
+	for _, n := range eng.Networks {
+		info := n.NetworkInfo
+		info.Containers = nil
+		for _, c := range eng.Containers {
+			if _, on := c.Networks[n.Name]; on {
+				info.Containers = append(info.Containers, c.Spec.Name)
+			}
+		}
+		sort.Strings(info.Containers)
+		out = append(out, info)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+func (s simContainers) CreateNetwork(ctx context.Context, e system.EngineRef, spec system.ContainerNetworkSpec) error {
+	m := s.m
+	if err := spec.Validate(); err != nil {
+		return fmt.Errorf("%w: %w", err, system.ErrInvalid)
+	}
+	if err := m.lock(ctx); err != nil {
+		return err
+	}
+	defer m.mu.Unlock()
+	if err := m.record("containers", "create_network", spec.Name); err != nil {
+		return err
+	}
+	eng, err := m.engine(e)
+	if err != nil {
+		return err
+	}
+	if _, ok := eng.Networks[spec.Name]; ok {
+		return fmt.Errorf("network %s: %w", spec.Name, system.ErrExists)
+	}
+	if spec.Driver != "bridge" {
+		if e.Rootless() {
+			return invalid("rootless Podman can't make %s networks", spec.Driver)
+		}
+		parent := spec.Options["parent"]
+		if !slices.ContainsFunc(m.ifaces, func(i system.Interface) bool { return i.Name == parent }) {
+			return fmt.Errorf("the parent interface %q of network %s: %w", parent, spec.Name, system.ErrNotFound)
+		}
+	}
+	n := &simEngineNetwork{NetworkInfo: system.NetworkInfo{
+		ID: fmt.Sprintf("%016x%016x", hash(e.String()+spec.Name), hash(spec.Name+m.now().String())), Name: spec.Name, Driver: spec.Driver,
+		Subnets: slices.Clone(spec.Subnets), IPv6: spec.IPv6, Internal: spec.Internal, Options: maps.Clone(spec.Options), Labels: maps.Clone(spec.Labels),
+	}}
+	if len(n.Subnets) == 0 {
+		third := 18 + len(eng.Networks)
+		n.Subnets = []system.NetworkSubnet{{Subnet: fmt.Sprintf("172.%d.0.0/16", third), Gateway: fmt.Sprintf("172.%d.0.1", third)}}
+	}
+	eng.Networks[spec.Name] = n
+	return nil
+}
+
+func (s simContainers) RemoveNetwork(ctx context.Context, e system.EngineRef, name string) error {
+	m := s.m
+	if err := m.lock(ctx); err != nil {
+		return err
+	}
+	defer m.mu.Unlock()
+	if err := m.record("containers", "remove_network", name); err != nil {
+		return err
+	}
+	eng, err := m.engine(e)
+	if err != nil {
+		return err
+	}
+	if _, ok := eng.Networks[name]; !ok {
+		return notFound("network " + name)
+	}
+	for _, c := range eng.Containers {
+		if _, on := c.Networks[name]; on {
+			return fmt.Errorf("network %s has %s on it: %w", name, c.Spec.Name, system.ErrExists)
+		}
+	}
+	delete(eng.Networks, name)
+	return nil
+}
+
+// address hands out the next address of a network. The caller holds m.mu.
+func (n *simEngineNetwork) address() system.NetworkEndpoint {
+	n.Next++
+	ep := system.NetworkEndpoint{MAC: fmt.Sprintf("02:42:%02x:%02x:%02x:%02x", byte(hash(n.Name)), byte(hash(n.Name)>>8), byte(n.Next>>8), byte(n.Next))}
+	for _, s := range n.Subnets {
+		p, err := netip.ParsePrefix(s.Subnet)
+		if err != nil {
+			continue
+		}
+		a := p.Addr()
+		for range n.Next + 1 {
+			a = a.Next()
+		}
+		if a.Is4() {
+			ep.IPv4 = a.String()
+		} else {
+			ep.IPv6 = a.String()
+		}
+	}
+	return ep
+}
+
+func (s simContainers) ConnectNetwork(ctx context.Context, e system.EngineRef, network, container string, att system.NetworkAttachment) error {
+	m := s.m
+	if err := m.lock(ctx); err != nil {
+		return err
+	}
+	defer m.mu.Unlock()
+	if err := m.record("containers", "connect", container); err != nil {
+		return err
+	}
+	eng, err := m.engine(e)
+	if err != nil {
+		return err
+	}
+	c := eng.container(container)
+	if c == nil {
+		return notFound("container " + container)
+	}
+	return eng.join(c, network, att)
+}
+
+// join puts a container on a network. The caller holds m.mu.
+func (eng *simEngine) join(c *simContainer, network string, att system.NetworkAttachment) error {
+	n, ok := eng.Networks[network]
+	if !ok {
+		return notFound("network " + network)
+	}
+	ep := n.address()
+	if att.IPv4 != "" {
+		ep.IPv4 = att.IPv4
+	}
+	if att.IPv6 != "" {
+		ep.IPv6 = att.IPv6
+	}
+	if c.Networks == nil {
+		c.Networks = map[string]system.NetworkEndpoint{}
+	}
+	c.Networks[network] = ep
+	return nil
+}
+
+// container finds a container by name or ID. The caller holds m.mu.
+func (eng *simEngine) container(name string) *simContainer {
+	if c, ok := eng.Containers[name]; ok {
+		return c
+	}
+	for _, c := range eng.Containers {
+		if c.ID == name || len(name) >= 12 && strings.HasPrefix(c.ID, name) {
+			return c
+		}
+	}
+	return nil
+}
+
+func (m *Machine) containerInfo(e system.EngineRef, eng *simEngine, c *simContainer) system.ContainerInfo {
+	info := system.ContainerInfo{
+		ID: c.ID, Name: c.Spec.Name, Image: c.Spec.Image, ImageID: c.ImageID, State: c.State, StartedAt: c.StartedAt,
+		FinishedAt: c.FinishedAt, ExitCode: c.ExitCode, RestartCount: c.Restarts, Labels: maps.Clone(c.Spec.Labels),
+		Networks: maps.Clone(c.Networks),
+	}
+	if c.Spec.Health != nil && (len(c.Spec.Health.Test) == 0 || c.Spec.Health.Test[0] != "NONE") && c.State == "running" {
+		info.Health = "healthy"
+		if m.now().Sub(c.StartedAt) < c.Spec.Health.StartPeriod {
+			info.Health = "starting"
+		}
+	}
+	if c.State == "running" || c.State == "paused" {
+		info.Ports = slices.Clone(c.Spec.Ports)
+	}
+	return info
+}
+
+func (s simContainers) ListContainers(ctx context.Context, e system.EngineRef, labels map[string]string) ([]system.ContainerInfo, error) {
+	m := s.m
+	if err := m.lock(ctx); err != nil {
+		return nil, err
+	}
+	defer m.mu.Unlock()
+	eng, err := m.engine(e)
+	if err != nil {
+		return nil, err
+	}
+	var out []system.ContainerInfo
+	for _, c := range eng.Containers {
+		match := true
+		for k, v := range labels {
+			if c.Spec.Labels[k] != v {
+				match = false
+			}
+		}
+		if match {
+			m.logActivity(c)
+			out = append(out, m.containerInfo(e, eng, c))
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
+func (s simContainers) InspectContainer(ctx context.Context, e system.EngineRef, name string) (system.ContainerInfo, error) {
+	m := s.m
+	if err := m.lock(ctx); err != nil {
+		return system.ContainerInfo{}, err
+	}
+	defer m.mu.Unlock()
+	eng, err := m.engine(e)
+	if err != nil {
+		return system.ContainerInfo{}, err
+	}
+	c := eng.container(name)
+	if c == nil {
+		return system.ContainerInfo{}, notFound("container " + name)
+	}
+	return m.containerInfo(e, eng, c), nil
+}
+
+func (s simContainers) CreateContainer(ctx context.Context, e system.EngineRef, spec system.ContainerSpec) (string, error) {
+	m := s.m
+	if err := spec.Validate(); err != nil {
+		return "", fmt.Errorf("%w: %w", err, system.ErrInvalid)
+	}
+	if err := m.lock(ctx); err != nil {
+		return "", err
+	}
+	defer m.mu.Unlock()
+	if err := m.record("containers", "create", spec.Name); err != nil {
+		return "", err
+	}
+	eng, err := m.engine(e)
+	if err != nil {
+		return "", err
+	}
+	if _, ok := eng.Containers[spec.Name]; ok {
+		return "", fmt.Errorf("container %s: %w", spec.Name, system.ErrExists)
+	}
+	img, ok := eng.findImage(spec.Image)
+	if !ok {
+		return "", fmt.Errorf("image %s: %w", spec.Image, system.ErrNotFound)
+	}
+	for _, mnt := range spec.Mounts {
+		if mnt.Type != "bind" {
+			continue
+		}
+		n, ok := m.files[mnt.Source]
+		if !ok {
+			return "", fmt.Errorf("bind source path %s doesn't exist: %w", mnt.Source, system.ErrInvalid)
+		}
+		if e.Rootless() && !n.mode.IsDir() && !n.mode.IsRegular() {
+			return "", invalid("%s can't be mounted", mnt.Source)
+		}
+	}
+	if spec.Privileged && e.Rootless() {
+		// Rootless Podman takes it, but it only has the user's privileges.
+		m.logLocked("", "podman", 0, system.PriorityWarning, "privileged in a rootless container only grants the user's own privileges")
+	}
+	sum := sha256.Sum256(fmt.Appendf(nil, "%s %s %s", e, spec.Name, m.now().Format(time.RFC3339Nano)))
+	c := &simContainer{ID: hex.EncodeToString(sum[:]), Spec: spec, ImageID: img.ID, State: "created"}
+	if spec.Network != "host" && spec.Network != "none" {
+		if err := eng.join(c, spec.Network, *spec.FirstNetwork()); err != nil {
+			return "", err
+		}
+		for _, att := range spec.LaterNetworks() {
+			if err := eng.join(c, att.Network, att); err != nil {
+				return "", err
+			}
+		}
+	}
+	eng.Containers[spec.Name] = c
+	return c.ID, nil
+}
+
+// portTaken finds a running container that publishes a port another wants.
+// The caller holds m.mu.
+func (eng *simEngine) portTaken(c *simContainer) (string, bool) {
+	for _, other := range eng.Containers {
+		if other == c || (other.State != "running" && other.State != "paused") {
+			continue
+		}
+		for _, p := range c.Spec.Ports {
+			for _, q := range other.Spec.Ports {
+				sameIP := p.HostIP == q.HostIP || p.HostIP == "" || q.HostIP == ""
+				if p.HostPort != 0 && p.HostPort == q.HostPort && p.Protocol == q.Protocol && sameIP {
+					return fmt.Sprintf("%d/%s (%s has it)", p.HostPort, p.Protocol, other.Spec.Name), true
+				}
+			}
+		}
+	}
+	return "", false
+}
+
+// startContainer runs a container. The caller holds m.mu.
+func (m *Machine) startContainer(eng *simEngine, c *simContainer) {
+	c.State, c.StartedAt, c.ExitCode = "running", m.now(), 0
+	c.Logged = c.StartedAt
+	c.write(c.StartedAt, "stdout", fmt.Sprintf("Starting %s", c.Spec.Image))
+	for _, p := range c.Spec.Ports {
+		c.write(c.StartedAt, "stdout", fmt.Sprintf("Listening on port %d/%s", p.ContainerPort, p.Protocol))
+	}
+}
+
+// write adds a line to a container's output.
+func (c *simContainer) write(t time.Time, stream, text string) {
+	c.Logs = append(c.Logs, system.LogLine{Time: t.UTC(), Stream: stream, Text: text})
+	if len(c.Logs) > maxContainerLogs {
+		c.Logs = slices.Clone(c.Logs[len(c.Logs)-maxContainerLogs:])
+	}
+}
+
+// logActivity writes what a running container said since it last wrote:
+// a line every half minute. The caller holds m.mu.
+func (m *Machine) logActivity(c *simContainer) {
+	if c.State != "running" {
+		return
+	}
+	now := m.now()
+	for t := c.Logged.Add(30 * time.Second); !t.After(now); t = t.Add(30 * time.Second) {
+		c.write(t, "stdout", fmt.Sprintf("GET /health 200 %dms", 1+hash(c.ID+t.String())%40))
+		c.Logged = t
+	}
+}
+
+func (s simContainers) StartContainer(ctx context.Context, e system.EngineRef, name string) error {
+	m := s.m
+	m.delay(ctx, opStart, 0)
+	return s.change(ctx, e, name, "start", func(eng *simEngine, c *simContainer) error {
+		switch c.State {
+		case "running":
+			return nil
+		case "paused":
+			return invalid("container %s is paused", name)
+		}
+		if p, taken := eng.portTaken(c); taken {
+			return fmt.Errorf("the port %s is already allocated: %w", p, system.ErrExists)
+		}
+		c.Stopped = false
+		m.startContainer(eng, c)
+		return nil
+	})
+}
+
+// change runs fn on a container of an engine that answers.
+func (s simContainers) change(ctx context.Context, e system.EngineRef, name, op string, fn func(eng *simEngine, c *simContainer) error) error {
+	m := s.m
+	if err := m.lock(ctx); err != nil {
+		return err
+	}
+	defer m.mu.Unlock()
+	if err := m.record("containers", op, name); err != nil {
+		return err
+	}
+	eng, err := m.engine(e)
+	if err != nil {
+		return err
+	}
+	c := eng.container(name)
+	if c == nil {
+		return notFound("container " + name)
+	}
+	m.logActivity(c)
+	return fn(eng, c)
+}
+
+func (s simContainers) StopContainer(ctx context.Context, e system.EngineRef, name string, timeout time.Duration) error {
+	m := s.m
+	m.delay(ctx, opStop, 0)
+	return s.change(ctx, e, name, "stop", func(eng *simEngine, c *simContainer) error {
+		c.Stopped = true
+		if c.State != "running" && c.State != "paused" {
+			return nil
+		}
+		c.State, c.FinishedAt, c.ExitCode = "exited", m.now(), 0
+		c.write(c.FinishedAt, "stdout", "Received SIGTERM, shutting down")
+		return nil
+	})
+}
+
+func (s simContainers) RestartContainer(ctx context.Context, e system.EngineRef, name string, timeout time.Duration) error {
+	m := s.m
+	m.delay(ctx, opRestart, 0)
+	return s.change(ctx, e, name, "restart", func(eng *simEngine, c *simContainer) error {
+		if c.State == "running" || c.State == "paused" {
+			c.write(m.now(), "stdout", "Received SIGTERM, shutting down")
+		}
+		if p, taken := eng.portTaken(c); taken {
+			c.State = "exited"
+			return fmt.Errorf("the port %s is already allocated: %w", p, system.ErrExists)
+		}
+		c.Stopped = false
+		c.Restarts++
+		m.startContainer(eng, c)
+		return nil
+	})
+}
+
+func (s simContainers) PauseContainer(ctx context.Context, e system.EngineRef, name string) error {
+	return s.change(ctx, e, name, "pause", func(eng *simEngine, c *simContainer) error {
+		if c.State != "running" {
+			return invalid("container %s isn't running", name)
+		}
+		c.State = "paused"
+		return nil
+	})
+}
+
+func (s simContainers) UnpauseContainer(ctx context.Context, e system.EngineRef, name string) error {
+	return s.change(ctx, e, name, "unpause", func(eng *simEngine, c *simContainer) error {
+		if c.State != "paused" {
+			return invalid("container %s isn't paused", name)
+		}
+		c.State = "running"
+		return nil
+	})
+}
+
+func (s simContainers) RemoveContainer(ctx context.Context, e system.EngineRef, name string) error {
+	return s.change(ctx, e, name, "remove", func(eng *simEngine, c *simContainer) error {
+		delete(eng.Containers, c.Spec.Name)
+		return nil
+	})
+}
+
+func (s simContainers) Logs(ctx context.Context, e system.EngineRef, name string, opts system.LogOptions) ([]system.LogLine, error) {
+	var out []system.LogLine
+	err := s.change(ctx, e, name, "logs", func(eng *simEngine, c *simContainer) error {
+		for _, l := range c.Logs {
+			if opts.Since.IsZero() || l.Time.After(opts.Since) {
+				out = append(out, l)
+			}
+		}
+		if opts.Tail > 0 && len(out) > opts.Tail {
+			out = out[len(out)-opts.Tail:]
+		}
+		out = slices.Clone(out)
+		return nil
+	})
+	return out, err
+}
+
+func (s simContainers) Stats(ctx context.Context, e system.EngineRef, name string) (system.ContainerStats, error) {
+	m := s.m
+	var out system.ContainerStats
+	err := s.change(ctx, e, name, "stats", func(eng *simEngine, c *simContainer) error {
+		now := m.now()
+		out.Time = now
+		if c.State != "running" {
+			return nil
+		}
+		minute := now.Truncate(time.Minute).String()
+		up := int64(now.Sub(c.StartedAt) / time.Second)
+		out.CPUPercent = float64(hash(c.ID+minute)%800) / 100
+		out.MemoryBytes = int64(40<<20) + int64(hash(c.ID)%(300<<20)) + int64(hash(minute+c.ID)%(8<<20))
+		out.MemoryLimitBytes = c.Spec.MemoryBytes
+		if out.MemoryLimitBytes > 0 && out.MemoryBytes > out.MemoryLimitBytes {
+			out.MemoryBytes = out.MemoryLimitBytes * 9 / 10
+		}
+		if out.MemoryLimitBytes == 0 {
+			out.MemoryLimitBytes = m.facts.MemoryBytes
+		}
+		out.NetRxBytes, out.NetTxBytes = up*int64(2048+hash(c.ID)%4096), up*int64(512+hash(c.ID)%2048)
+		out.BlockReadBytes, out.BlockWriteBytes = int64(hash(c.ID)%(64<<20)), up*int64(128+hash(c.ID)%512)
+		out.PIDs = int64(1 + hash(c.ID)%30)
+		return nil
+	})
+	return out, err
+}
+
+// engineFiles are where the server's engines keep their images,
+// containers and settings, as on a real server.
+var engineFiles = map[string][]string{
+	system.RuntimeDocker: {"/var/lib/docker", "/etc/docker"},
+	system.RuntimePodman: {"/var/lib/containers", "/etc/containers/containers.conf.d/racksail.conf", "/etc/containers/registries.conf.d/racksail.conf"},
+}
+
+// removeEngineData forgets what an engine kept, its state and its files,
+// as removing its software's data does. The caller holds m.mu.
+func (m *Machine) removeEngineData(e system.EngineRef) bool {
+	changed := false
+	if _, ok := m.engines[e.String()]; ok {
+		delete(m.engines, e.String())
+		changed = true
+	}
+	for _, root := range engineFiles[e.Runtime] {
+		for p := range m.files {
+			if p == root || strings.HasPrefix(p, root+"/") {
+				delete(m.files, p)
+				changed = true
+			}
+		}
+	}
+	return changed
+}
+
+func (s simContainers) RemoveEngineData(ctx context.Context, e system.EngineRef) (bool, error) {
+	m := s.m
+	if err := e.Validate(); err != nil {
+		return false, err
+	}
+	if err := m.lock(ctx); err != nil {
+		return false, err
+	}
+	defer m.mu.Unlock()
+	if err := m.record("containers", "remove_engine_data", e.String()); err != nil {
+		return false, err
+	}
+	if _, up := m.engineUp(e); up {
+		return false, invalid("%s is running; stop it first", e)
+	}
+	return m.removeEngineData(e), nil
+}
+
+func (s simContainers) Exec(ctx context.Context, e system.EngineRef, name string, spec system.ExecSpec) (system.ExecSession, error) {
+	m := s.m
+	if len(spec.Cmd) == 0 {
+		return nil, invalid("exec needs a command")
+	}
+	var info system.ContainerInfo
+	err := s.change(ctx, e, name, "exec", func(eng *simEngine, c *simContainer) error {
+		if c.State != "running" {
+			return invalid("container %s isn't running", name)
+		}
+		info = m.containerInfo(e, eng, c)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return newSimShell(info, spec), nil
+}
+
+// simShell is the shell a simulated container runs for exec: it echoes
+// what is typed, as a terminal does, and answers a few commands.
+type simShell struct {
+	info system.ContainerInfo
+	spec system.ExecSpec
+
+	mu     sync.Mutex
+	line   []byte
+	out    *io.PipeReader
+	w      *io.PipeWriter
+	done   chan struct{}
+	exit   int
+	closed bool
+}
+
+func newSimShell(info system.ContainerInfo, spec system.ExecSpec) *simShell {
+	r, w := io.Pipe()
+	s := &simShell{info: info, spec: spec, out: r, w: w, done: make(chan struct{})}
+	shell := slices.Contains([]string{"/bin/sh", "/bin/bash", "sh", "bash", "/bin/ash", "ash"}, spec.Cmd[0])
+	go func() {
+		if shell && len(spec.Cmd) == 1 {
+			_, _ = io.WriteString(w, s.prompt())
+			return
+		}
+		// A command, or a shell given one with -c, runs once and ends.
+		line := strings.Join(spec.Cmd, " ")
+		if shell && len(spec.Cmd) == 3 && spec.Cmd[1] == "-c" {
+			line = spec.Cmd[2]
+		}
+		s.mu.Lock()
+		out, code := "", 0
+		if strings.TrimSpace(line) != "" {
+			out, code = s.run(line)
+		}
+		s.mu.Unlock()
+		_, _ = io.WriteString(w, out)
+		s.finish(code)
+	}()
+	return s
+}
+
+func (s *simShell) prompt() string {
+	if s.spec.User != "" && s.spec.User != "root" && s.spec.User != "0" {
+		return "/ $ "
+	}
+	return "/ # "
+}
+
+func (s *simShell) Read(p []byte) (int, error) { return s.out.Read(p) }
+
+func (s *simShell) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return 0, io.ErrClosedPipe
+	}
+	var echo bytes.Buffer
+	for _, b := range p {
+		switch b {
+		case '\r', '\n':
+			echo.WriteString("\r\n")
+			cmd := strings.TrimSpace(string(s.line))
+			s.line = s.line[:0]
+			if cmd == "exit" {
+				_, _ = s.w.Write(echo.Bytes())
+				go s.finish(0)
+				return len(p), nil
+			}
+			if cmd != "" {
+				out, code := s.run(cmd)
+				echo.WriteString(out)
+				s.exit = code
+			}
+			echo.WriteString(s.prompt())
+		case 0x7f, 0x08:
+			if len(s.line) > 0 {
+				s.line = s.line[:len(s.line)-1]
+				echo.WriteString("\b \b")
+			}
+		case 0x03:
+			s.line = s.line[:0]
+			echo.WriteString("^C\r\n" + s.prompt())
+		case 0x04:
+			_, _ = s.w.Write(echo.Bytes())
+			go s.finish(0)
+			return len(p), nil
+		default:
+			if b >= 0x20 {
+				s.line = append(s.line, b)
+				echo.WriteByte(b)
+			}
+		}
+	}
+	if s.spec.Tty || echo.Len() > 0 {
+		if _, err := s.w.Write(echo.Bytes()); err != nil {
+			return 0, err
+		}
+	}
+	return len(p), nil
+}
+
+// run answers one command line. The caller holds s.mu.
+func (s *simShell) run(line string) (string, int) {
+	fields := strings.Fields(line)
+	user := s.spec.User
+	if user == "" {
+		user = "root"
+	}
+	switch fields[0] {
+	case "echo":
+		return strings.Join(fields[1:], " ") + "\r\n", 0
+	case "pwd":
+		return "/\r\n", 0
+	case "whoami", "id":
+		return user + "\r\n", 0
+	case "hostname":
+		return s.info.ID[:12] + "\r\n", 0
+	case "ls":
+		return "bin    config  dev    etc    home   lib    proc   root   run    srv    sys    tmp    usr    var\r\n", 0
+	case "uname":
+		return "Linux " + s.info.ID[:12] + " 6.12.48+deb13-amd64 #1 SMP x86_64 GNU/Linux\r\n", 0
+	case "true":
+		return "", 0
+	case "false":
+		return "", 1
+	case "env":
+		return "HOSTNAME=" + s.info.ID[:12] + "\r\nHOME=/root\r\nPATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\r\n", 0
+	}
+	return "sh: " + fields[0] + ": not found\r\n", 127
+}
+
+func (s *simShell) finish(code int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return
+	}
+	s.closed, s.exit = true, code
+	_ = s.w.Close()
+	close(s.done)
+}
+
+func (s *simShell) Close() error {
+	s.finish(s.exit)
+	return s.out.Close()
+}
+
+func (s *simShell) Resize(ctx context.Context, cols, rows uint16) error {
+	if cols == 0 || rows == 0 {
+		return invalid("a terminal needs a size")
+	}
+	return nil
+}
+
+func (s *simShell) ExitCode(ctx context.Context) (int, error) {
+	select {
+	case <-s.done:
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.exit, nil
+	case <-ctx.Done():
+		return -1, ctx.Err()
+	}
+}

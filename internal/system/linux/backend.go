@@ -75,12 +75,13 @@ func NewWith(opts Options) *system.Backend {
 	}
 	h := &host{root: opts.Root, run: opts.Runner, http: opts.HTTP}
 	files := &files{h}
+	unitsAdapter := &units{h: h, systemd: opts.Systemd}
 	return &system.Backend{
 		Name:      "linux",
 		Facts:     &facts{h},
 		Users:     &users{h},
 		Files:     files,
-		Units:     &units{h: h, systemd: opts.Systemd},
+		Units:     unitsAdapter,
 		Packages:  &packages{h},
 		Btrfs:     &btrfs{h},
 		Mounts:    &mounts{h},
@@ -93,6 +94,8 @@ func NewWith(opts Options) *system.Backend {
 		Journal:   &journal{h},
 		Metrics:   &metrics{h: h, systemd: opts.Systemd},
 		Exec:      opts.Runner,
+		// The engines are reached over their own sockets.
+		Containers: newContainers(h, unitsAdapter),
 	}
 }
 

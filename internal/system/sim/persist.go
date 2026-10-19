@@ -300,6 +300,11 @@ type snapshot struct {
 	NextLog  uint64                          `json:"nextLog"`
 	Activity map[string]time.Time            `json:"activity"`
 	Stats    *statsState                     `json:"stats,omitempty"`
+	// The container engines, the simulated registry and the accounts whose
+	// rootless Podman runs.
+	Engines  map[string]*simEngine `json:"engines,omitempty"`
+	Registry map[string]int        `json:"registry,omitempty"`
+	Rootless map[string]time.Time  `json:"rootless,omitempty"`
 }
 
 type fileJSON struct {
@@ -338,6 +343,7 @@ func (m *Machine) snapshot() snapshot {
 		Ruleset: m.ruleset, Sets: m.sets, Ifaces: m.ifaces, Routes: m.routes, Hostname: m.hostname, Sysctl: m.sysctl,
 		Procs: m.procs, NextPID: m.nextPID, Holds: m.holds, Smart: m.smart, Journal: m.journal, NextLog: m.nextLog,
 		Activity: m.activity, Stats: m.stats,
+		Engines: m.engines, Registry: m.registry, Rootless: m.rootless,
 	}
 	for p, n := range m.files {
 		s.Files[p] = fileJSON{Mode: n.mode, UID: n.uid, GID: n.gid, Data: n.data, Target: n.target, ModTime: n.modTime, NoCOW: n.noCOW}
@@ -416,6 +422,16 @@ func load(data []byte, opts Options) (*Machine, error) {
 	}
 	if m.activity == nil {
 		m.activity = map[string]time.Time{}
+	}
+	m.engines, m.registry, m.rootless = s.Engines, s.Registry, s.Rootless
+	if m.engines == nil {
+		m.engines = map[string]*simEngine{}
+	}
+	if m.registry == nil {
+		m.registry = map[string]int{}
+	}
+	if m.rootless == nil {
+		m.rootless = map[string]time.Time{}
 	}
 	return m, nil
 }

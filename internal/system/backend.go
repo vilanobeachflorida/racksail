@@ -27,6 +27,8 @@ type Backend struct {
 	Journal   Journal
 	Metrics   Metrics
 	Exec      Exec
+	// Containers reaches the container engines.
+	Containers Containers
 }
 
 // Check reports areas the backend doesn't provide. The agent refuses to start
