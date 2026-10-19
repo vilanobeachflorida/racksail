@@ -42,8 +42,6 @@ func obj[S, T any](kind *store.KindOf[S, T], id string, spec S) *store.Object[S,
 	return &store.Object[S, T]{Meta: store.Meta{ID: store.ID(kind.Info().Prefix + "_" + id), Kind: kind.Name(), Scope: store.ServerScope()}, Spec: spec}
 }
 
-func boolPtr(b bool) *bool { return &b }
-
 // sampleConfig is a server with a bond, a VLAN, a LAN bridge over the
 // bond, a NAT bridge, extra addresses, a block of addresses with a gateway
 // of its own, and an account with its own outbound address.
@@ -163,8 +161,8 @@ func TestDHCPPool(t *testing.T) {
 
 func TestComment(t *testing.T) {
 	for in, want := range map[string]string{
-		`Office's "monitoring"`:   "Office s monitoring",
-		"Mail":                    "Mail",
+		`Office's "monitoring"`:  "Office s monitoring",
+		"Mail":                   "Mail",
 		strings.Repeat("x ", 50): strings.TrimSpace(strings.Repeat("x ", 32)),
 	} {
 		if got := comment(in); got != want {

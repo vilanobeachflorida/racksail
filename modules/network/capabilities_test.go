@@ -1,0 +1,197 @@
+package network
+
+import (
+	"context"
+	"net/netip"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+func TestAddressAllocation(t *testing.T) {
+	e, _ := started(t, modulestest.Options{})
+	ctx := context.Background()
+	addrs, err := capabilities.Addresses.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	acct := e.Account(t)
+	site := capabilities.Owner{ID: store.NewID("site"), Kind: "web.site", Scope: acct}
+	shared, err := addrs.For(ctx, e.Store, site)
+	if err != nil || len(shared) != 2 || shared[0].IP != mustAddr("203.0.113.10") || shared[1].IP != mustAddr("2001:db8::10") {
+		t.Fatalf("a site without its own = %+v, %v", shared, err)
+	}
+	if _, err := addrs.Assign(ctx, e.Store, capabilities.AddressRequest{Owner: capabilities.Owner{ID: acct.ID, Kind: "core.account", Scope: acct}}); !ErrNoFreeAddress.Is(err) {
+		t.Errorf("nothing free: %v", err)
+	}
+	// Another address, recorded as configured elsewhere and free.
+	e.MustApply(t, changeset.Request{Title: "Add an address", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Address.Name(), Scope: store.ServerScope(),
+		Spec: spec(t, AddressSpec{Address: "203.0.113.30", Prefix: 24, Interface: "enp1s0", External: true, Role: capabilities.AddressDedicated, Public: "198.51.100.30"}),
+	}}})
+	owner := capabilities.Owner{ID: acct.ID, Kind: "core.account", Scope: acct}
+	plan, err := addrs.Assign(ctx, e.Store, capabilities.AddressRequest{Owner: owner, Family: 4})
+	if err != nil || len(plan.Changes) != 1 || len(plan.Addresses) != 1 || plan.Addresses[0].Owner != acct.ID || plan.Addresses[0].Reached() != mustAddr("198.51.100.30") {
+		t.Fatalf("assign = %+v, %v", plan, err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Dedicate", Changes: plan.Changes})
+	got, err := addrs.For(ctx, e.Store, site)
+	if err != nil || len(got) != 1 || got[0].IP != mustAddr("203.0.113.30") || got[0].Public != mustAddr("198.51.100.30") {
+		t.Errorf("a site of the account = %+v, %v", got, err)
+	}
+	// Asking again for the same owner keeps what it has.
+	again, err := addrs.Assign(ctx, e.Store, capabilities.AddressRequest{Owner: owner, Family: 4})
+	if err != nil || len(again.Changes) != 0 || again.Addresses[0].IP != mustAddr("203.0.113.30") {
+		t.Errorf("assigning again = %+v, %v", again, err)
+	}
+	if _, err := addrs.Assign(ctx, e.Store, capabilities.AddressRequest{Owner: capabilities.Owner{ID: store.NewID("acct"), Kind: "core.account", Scope: store.AccountScope(store.NewID("acct"))}, Address: mustAddr("203.0.113.30")}); !ErrNotFree.Is(err) {
+		t.Errorf("an address dedicated to someone else: %v", err)
+	}
+	free, _ := addrs.Addresses(ctx, e.Store, capabilities.AddressFilter{Free: true, Family: 4})
+	if len(free) != 1 || free[0].IP != mustAddr("203.0.113.10") {
+		t.Errorf("free = %+v", free)
+	}
+	release, err := addrs.Release(ctx, e.Store, acct.ID)
+	if err != nil || len(release) != 1 {
+		t.Fatalf("release = %+v, %v", release, err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Release", Changes: release})
+	if a := addressOf(t, e, "203.0.113.30"); a.Spec.Owner != "" || a.Spec.Role != capabilities.AddressDedicated {
+		t.Errorf("after release = %+v", a.Spec)
+	}
+}
+
+func TestBridgeAllocation(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	ctx := context.Background()
+	bridges, err := capabilities.Bridges.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vm1 := capabilities.Owner{ID: store.NewID("vm"), Kind: "vms.machine", Scope: store.ServerScope()}
+	vm2 := capabilities.Owner{ID: store.NewID("vm"), Kind: "vms.machine", Scope: store.ServerScope()}
+	plan, err := bridges.Ensure(ctx, e.Store, capabilities.BridgeRequest{Owner: vm1, Mode: capabilities.BridgeNAT, IPv6: true})
+	if err != nil || len(plan.Changes) != 1 || plan.Bridge.Name != "rsbr0" || len(plan.Bridge.Subnets) != 2 || plan.Bridge.Subnets[0].String() != "10.64.0.0/24" {
+		t.Fatalf("ensure = %+v, %v", plan, err)
+	}
+	if !strings.HasPrefix(plan.Bridge.Subnets[1].String(), "fd") || plan.Bridge.Subnets[1].Bits() != 64 {
+		t.Errorf("the IPv6 network = %s", plan.Bridge.Subnets[1])
+	}
+	e.MustApply(t, changeset.Request{Title: "Bridge for vm1", Changes: plan.Changes})
+	keep(t, e, m)
+	files, _ := e.Machine.Backend().Network.Config(ctx)
+	if !strings.Contains(string(files["50-racksail-rsbr0.network"]), "DHCPServer=yes") {
+		t.Errorf("networkd files = %v", files)
+	}
+	ruleset, _ := e.Machine.Backend().Firewall.Ruleset(ctx)
+	if !strings.Contains(string(ruleset), "ip saddr 10.64.0.0/24 ip daddr != 10.64.0.0/24 masquerade") || !strings.Contains(string(ruleset), `iifname "rsbr0" accept`) {
+		t.Errorf("the firewall doesn't masquerade for the bridge:\n%s", ruleset)
+	}
+	if fwd, _ := e.Machine.Backend().Sysctl.Get(ctx, "net.ipv4.ip_forward"); fwd != "1" {
+		t.Errorf("forwarding = %q", fwd)
+	}
+
+	plan2, err := bridges.Ensure(ctx, e.Store, capabilities.BridgeRequest{Owner: vm2, Mode: capabilities.BridgeNAT})
+	if err != nil || plan2.Bridge.Name != "rsbr0" || len(plan2.Changes) != 1 || !slices.Contains(plan2.Bridge.Users, vm2.ID) {
+		t.Fatalf("a second user = %+v, %v", plan2, err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Bridge for vm2", Changes: plan2.Changes})
+	isolated, err := bridges.Ensure(ctx, e.Store, capabilities.BridgeRequest{Owner: vm2, Mode: capabilities.BridgeIsolated})
+	if err != nil || isolated.Bridge.Name != "rsbr1" || isolated.Bridge.Subnets[0].String() != "10.64.1.0/24" {
+		t.Errorf("an isolated bridge = %+v, %v", isolated, err)
+	}
+	if _, err := bridges.Ensure(ctx, e.Store, capabilities.BridgeRequest{Owner: vm2, Mode: capabilities.BridgeLAN}); !ErrNoUplink.Is(err) {
+		t.Errorf("a LAN bridge on a server whose network Racksail doesn't configure: %v", err)
+	}
+
+	for _, vm := range []capabilities.Owner{vm1, vm2} {
+		changes, err := bridges.Release(ctx, e.Store, vm.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.MustApply(t, changeset.Request{Title: "Release", Changes: changes})
+	}
+	keep(t, e, m)
+	list, _ := bridges.Bridges(ctx, e.Store)
+	if len(list) != 0 {
+		t.Errorf("a bridge made for its users stayed after the last: %+v", list)
+	}
+	if files, _ := e.Machine.Backend().Network.Config(ctx); len(files) != 0 {
+		t.Errorf("networkd files after the bridges went = %v", files)
+	}
+}
+
+func TestFirewallOpenings(t *testing.T) {
+	e, _ := started(t, modulestest.Options{})
+	ctx := context.Background()
+	fw, err := capabilities.Firewall.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := capabilities.Owner{ID: store.NewID("app"), Kind: "containers.app", Scope: store.ServerScope()}
+	openings := []capabilities.FirewallOpening{
+		{Name: "game", Protocol: "tcp", Port: 25565, Description: "Game server"},
+		{Name: "rcon", Protocol: "tcp", Port: 25575, From: []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24")}, Description: "Remote console"},
+	}
+	changes, err := fw.Open(ctx, e.Store, capabilities.OpeningsRequest{Owner: app, Openings: openings})
+	if err != nil || len(changes) != 1 || changes[0].Labels[capabilities.OwnerLabel] != string(app.ID) {
+		t.Fatalf("open = %+v, %v", changes, err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Open", Changes: changes})
+	ruleset, _ := e.Machine.Backend().Firewall.Ruleset(ctx)
+	if !strings.Contains(string(ruleset), `tcp dport 25565 accept comment "game"`) || !strings.Contains(string(ruleset), `ip saddr { 198.51.100.0/24 } tcp dport 25575 accept`) {
+		t.Errorf("the ruleset lacks the openings:\n%s", ruleset)
+	}
+	waitFor(t, "the firewall's status to list them", func() bool {
+		return slices.ContainsFunc(firewallOf(t, e).Status.Open, func(o OpenPort) bool { return o.Owner == app.ID && o.Ports == "25565" })
+	})
+	got, err := fw.Openings(ctx, e.Store, app.ID)
+	if err != nil || len(got) != 2 {
+		t.Errorf("openings = %+v, %v", got, err)
+	}
+	if again, _ := fw.Open(ctx, e.Store, capabilities.OpeningsRequest{Owner: app, Openings: openings}); len(again) != 0 {
+		t.Errorf("asking for the same openings = %+v", again)
+	}
+	if _, err := fw.Open(ctx, e.Store, capabilities.OpeningsRequest{Owner: app, Openings: []capabilities.FirewallOpening{{Name: "x", Protocol: "sctp", Port: 1}}}); err == nil {
+		t.Error("an opening for sctp was taken")
+	}
+	closing, err := fw.Close(ctx, e.Store, app.ID)
+	if err != nil || len(closing) != 1 || closing[0].Op != changeset.OpDelete {
+		t.Fatalf("close = %+v, %v", closing, err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Close", Changes: closing})
+	ruleset, _ = e.Machine.Backend().Firewall.Ruleset(ctx)
+	if strings.Contains(string(ruleset), "25565") {
+		t.Error("the port is still open after the opening went")
+	}
+}
+
+// The DNS module keeps an address's reverse DNS and its nameserver's
+// address record, through dns.records.
+func TestAddressDNSRecords(t *testing.T) {
+	dns := capabilitiestest.NewDNS("example.com", "113.0.203.in-addr.arpa")
+	e, _ := started(t, modulestest.Options{}, modulestest.StandIn("dns", capabilities.DNS.Provide(dns)))
+	e.SetAvailable(t, "dns", true)
+	e.MustApply(t, changeset.Request{Title: "A nameserver address", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Address.Name(), Scope: store.ServerScope(),
+		Spec: spec(t, AddressSpec{Address: "203.0.113.53", Prefix: 24, Interface: "enp1s0", External: true, Role: capabilities.AddressNameserver,
+			Nameserver: "ns1.example.com", ReverseName: "ns1.example.com"}),
+	}}})
+	a := addressOf(t, e, "203.0.113.53")
+	owned := dns.Owned(a.ID)
+	slices.SortFunc(owned, func(x, y capabilities.DNSRecord) int { return strings.Compare(string(x.Type), string(y.Type)) })
+	if len(owned) != 2 || owned[0].Type != capabilities.DNSA || owned[0].Name != "ns1.example.com" || owned[0].Value != "203.0.113.53" ||
+		owned[1].Type != capabilities.DNSPTR || owned[1].Name != "53.113.0.203.in-addr.arpa" || owned[1].Value != "ns1.example.com" {
+		t.Errorf("records = %+v", owned)
+	}
+	e.MustApply(t, changeset.Request{Title: "Remove it", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Address.Name(), ID: a.ID}}})
+	if left := dns.Owned(a.ID); len(left) != 0 {
+		t.Errorf("records left = %+v", left)
+	}
+}

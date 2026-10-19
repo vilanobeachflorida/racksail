@@ -76,7 +76,9 @@ func TestNetworkdChangesTheInterfaces(t *testing.T) {
 	routes, _ := b.Network.Routes(ctx)
 	if !slices.ContainsFunc(routes, func(r system.Route) bool {
 		return r.Destination == "0.0.0.0/0" && r.Gateway == "192.168.100.1" && r.Table == 1000 && r.Interface == "vlan100"
-	}) || !slices.ContainsFunc(routes, func(r system.Route) bool { return r.Destination == "0.0.0.0/0" && r.Gateway == "203.0.113.1" && r.Interface == "rsbr0" }) {
+	}) || !slices.ContainsFunc(routes, func(r system.Route) bool {
+		return r.Destination == "0.0.0.0/0" && r.Gateway == "203.0.113.1" && r.Interface == "rsbr0"
+	}) {
 		t.Errorf("routes = %+v", routes)
 	}
 

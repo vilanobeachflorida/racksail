@@ -229,6 +229,11 @@ func (r addressReconciler) Plan(ctx context.Context, obj *store.Object[AddressSp
 func (r addressReconciler) Apply(ctx context.Context, obj *store.Object[AddressSpec, AddressStatus], plan reconcile.Plan, ex reconcile.Executor) (AddressStatus, error) {
 	st := obj.Status
 	state, err := r.m.applyNetworkd(ctx, plan, ex, obj.Generation, &st.Status)
+	// What the checks found meanwhile comes from the store, read last,
+	// since they write it while reconciles run.
+	if latest, ok := latestStatus(ctx, r.m, Address, obj.ID); ok {
+		st.ReverseNames, st.Blocklists, st.Listed, st.CheckedAt, st.RoutedHere = latest.ReverseNames, latest.Blocklists, latest.Listed, latest.CheckedAt, latest.RoutedHere
+	}
 	if err == nil {
 		st.Present = false
 		if addr, perr := netip.ParseAddr(obj.Spec.Address); perr == nil && state != nil {
@@ -476,6 +481,9 @@ func (r firewallReconciler) Apply(ctx context.Context, obj *store.Object[Firewal
 		}
 	}
 	countries := st.Countries
+	if latest, ok := latestStatus(ctx, r.m, Firewall, obj.ID); ok && latest.Countries != nil {
+		countries = latest.Countries
+	}
 	if countries == nil {
 		countries = &CountryData{}
 	}
@@ -637,16 +645,15 @@ func (r settingsReconciler) Plan(ctx context.Context, obj *store.Object[Settings
 
 func (r settingsReconciler) Apply(ctx context.Context, obj *store.Object[SettingsSpec, SettingsStatus], plan reconcile.Plan, ex reconcile.Executor) (SettingsStatus, error) {
 	st := obj.Status
-	// What the network watchers recorded meanwhile, such as a change that
-	// was kept, comes from the store rather than from the request's copy.
-	if r.m.svc != nil {
-		if latest, err := Settings.Get(ctx, r.m.svc.Store, obj.ID); err == nil {
-			st.Confirmed, st.ConfirmedAt = latest.Status.Confirmed, latest.Status.ConfirmedAt
-			st.RolledBack, st.RolledBackAt = latest.Status.RolledBack, latest.Status.RolledBackAt
-			st.Mail = latest.Status.Mail
-		}
-	}
 	err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now())
+	// What the network watchers recorded meanwhile, such as a change that
+	// was kept, comes from the store, read last, rather than from the
+	// request's copy.
+	if latest, ok := latestStatus(ctx, r.m, Settings, obj.ID); ok {
+		st.Confirmed, st.ConfirmedAt = latest.Confirmed, latest.ConfirmedAt
+		st.RolledBack, st.RolledBackAt = latest.RolledBack, latest.RolledBackAt
+		st.Mail = latest.Mail
+	}
 	if err == nil && !obj.Deleted() {
 		st.FQDN = obj.Spec.Hostname
 		if obj.Spec.Domain != "" {
@@ -744,6 +751,21 @@ func (m *Module) reconcilers() []reconcile.Reconciler {
 		reconcile.Typed(Opening, openingReconciler{m}),
 		reconcile.Typed(FailoverProvider, failoverReconciler{m}),
 	}
+}
+
+// latestStatus reads a resource's status as the store holds it now, for
+// the fields that work outside the reconciler writes, such as checks.
+func latestStatus[S, T any](ctx context.Context, m *Module, kind *store.KindOf[S, T], id store.ID) (T, bool) {
+	var zero T
+	svc := m.services()
+	if svc == nil {
+		return zero, false
+	}
+	obj, err := kind.Get(ctx, svc.Store, id)
+	if err != nil {
+		return zero, false
+	}
+	return obj.Status, true
 }
 
 // errNoServices is what work that needs the panel answers before the
