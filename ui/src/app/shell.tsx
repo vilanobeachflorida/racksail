@@ -177,7 +177,7 @@ function Frame() {
         <main
           id="content"
           tabIndex={-1}
-          className="min-w-0 flex-1 overflow-y-auto px-4 py-6 outline-none sm:px-6"
+          className="relative min-w-0 flex-1 overflow-y-auto px-4 py-6 outline-none sm:px-6"
         >
           <Outlet />
         </main>

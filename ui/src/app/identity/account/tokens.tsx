@@ -249,7 +249,7 @@ function NewToken({
             {intl.formatMessage(t.tokenAccounts)}
           </legend>
           <p className="text-muted-foreground text-xs">{intl.formatMessage(t.tokenAccountsHelp)}</p>
-          <ul className="flex max-h-40 flex-col gap-2 overflow-y-auto">
+          <ul className="relative flex max-h-40 flex-col gap-2 overflow-y-auto">
             {(accounts.data?.items ?? []).map((a) => (
               <li key={a.id} className="flex items-center gap-2">
                 <Checkbox
