@@ -65,6 +65,16 @@ export default defineModule({
       run: ({ navigate }) => navigate("/web"),
     },
   ],
+  tabs: [
+    {
+      id: "sites",
+      kinds: ["core.account"],
+      title: m("web.tabs.sites"),
+      tab: () => import("./screens/account-sites"),
+      order: 10,
+      permission: "web.site.read",
+    },
+  ],
   resourceCommands: [
     {
       id: "deploy",
@@ -132,6 +142,21 @@ export default defineModule({
       description: m("web.hints.runtimes"),
       examples: [m("web.hints.runtimesLegacy")],
       permission: "web.runtime.read",
+    },
+    {
+      id: "previews",
+      kind: "web.preview",
+      description: m("web.hints.previews"),
+      examples: [m("web.hints.previewsWhere")],
+      permission: "web.preview.read",
+    },
+    {
+      id: "run",
+      kind: "web.site",
+      action: "run",
+      description: m("web.hints.run"),
+      examples: [m("web.hints.runPlugins")],
+      permission: "web.site.run",
     },
   ],
 });

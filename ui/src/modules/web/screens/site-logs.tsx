@@ -12,6 +12,7 @@ import {
 } from "@/design/components/ui/select";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
+import { useLiveEvents } from "@/lib/live";
 import { cn } from "@/lib/utils";
 import { type LogLine, type LogSource, type Site, useSiteLogs } from "../api";
 import { m } from "../messages";
@@ -56,21 +57,20 @@ export function Logs({ site }: { site: Site }) {
     return () => clearTimeout(t);
   }, [typed]);
 
-  useEffect(() => {
-    setFollowed([]);
-    if (!following) {
-      return;
-    }
-    const params = new URLSearchParams({ source, ...(grep ? { grep } : {}) });
-    const events = new EventSource(
-      `/api/v1/web/sites/${encodeURIComponent(site.id)}/logs/stream?${params}`,
-    );
-    events.addEventListener("line", (e) => {
-      const line = JSON.parse((e as MessageEvent<string>).data) as LogLine;
-      setFollowed((lines) => [...lines, line].slice(-keep));
-    });
-    return () => events.close();
-  }, [following, source, grep, site.id]);
+  // What was followed belongs to one log, filtered one way.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new log or filter starts over
+  useEffect(() => setFollowed([]), [following, source, grep, site.id]);
+  const params = new URLSearchParams({ source, ...(grep ? { grep } : {}) });
+  useLiveEvents<LogLine>(
+    following ? `/api/v1/web/sites/${encodeURIComponent(site.id)}/logs/stream?${params}` : null,
+    ["line"],
+    (event) => setFollowed((lines) => [...lines, event.data].slice(-keep)),
+    // Lines may have been missed while the stream was away: read the log again.
+    () => {
+      setFollowed([]);
+      void logs.refetch();
+    },
+  );
 
   // Lines are told apart by where they are in what was read, since a log
   // can say the same thing twice in the same second.

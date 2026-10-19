@@ -1,9 +1,19 @@
-import { FileArchive, GitCommitHorizontal, KeyRound, Undo2, Webhook } from "lucide-react";
+import {
+  ExternalLink,
+  FileArchive,
+  GitBranch,
+  GitCommitHorizontal,
+  KeyRound,
+  RefreshCw,
+  Trash2,
+  Undo2,
+  Webhook,
+} from "lucide-react";
 import { type ChangeEvent, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
-import { runAction } from "@/app/screens/resources/api";
-import type { Kind } from "@/app/screens/resources/kinds";
+import { deleteResource, runAction } from "@/app/screens/resources/api";
+import { type Kind, phaseOf, type Resource } from "@/app/screens/resources/kinds";
 import { ChangeDialog, useChangeFlow } from "@/app/settings/change-flow";
 import { Button } from "@/design/components/ui/button";
 import {
@@ -15,15 +25,16 @@ import {
 } from "@/design/components/ui/dialog";
 import { Badge } from "@/design/components/ui/display";
 import { Input } from "@/design/components/ui/input";
-import { EmptyState } from "@/design/components/ui/states";
+import { Skeleton } from "@/design/components/ui/skeleton";
+import { EmptyState, StatusDot } from "@/design/components/ui/states";
 import { toast } from "@/design/components/ui/toaster";
 import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { errorMessage } from "@/lib/errors";
 import { useFormat } from "@/lib/format";
-import { releasesOf, type Site, useSiteLogs } from "../api";
+import { type Preview, releasesOf, type Site, usePreviews, useSiteLogs } from "../api";
 import { m } from "../messages";
-import { Section } from "../parts";
+import { phaseStatus, Section } from "../parts";
 
 /** The site's releases, going back to one, and how deploys reach it. */
 export function Deploys({ site, kind }: { site: Site; kind: Kind }) {
@@ -53,6 +64,7 @@ export function Deploys({ site, kind }: { site: Site; kind: Kind }) {
     <div className="flex flex-col gap-8">
       {type === "upload" && mayDeploy ? <Upload site={site} kind={kind} /> : null}
       {type === "git" ? <GitSetup site={site} /> : null}
+      {type === "git" ? <Previews site={site} /> : null}
 
       <Section
         title={intl.formatMessage(m("web.deploys.releases"))}
@@ -347,5 +359,135 @@ function GitSetup({ site }: { site: Site }) {
       </Dialog>
       <ChangeDialog flow={flow} />
     </Section>
+  );
+}
+
+/** The previews of the site's branches: where each is, how it is doing, and redeploying or removing it. */
+function Previews({ site }: { site: Site }) {
+  const intl = useIntl();
+  const format = useFormat();
+  const api = useApi();
+  const allowed = usePermission();
+  const flow = useChangeFlow();
+  const { kind, previews, isPending } = usePreviews(site.id);
+  const enabled = Boolean(site.spec.previews?.enabled);
+  if (!enabled && previews.length === 0) {
+    return (
+      <Section
+        title={intl.formatMessage(m("web.previews.title"))}
+        description={intl.formatMessage(m("web.previews.off"))}
+      >
+        {null}
+      </Section>
+    );
+  }
+  const sorted = [...previews].sort((a, b) => a.spec.branch.localeCompare(b.spec.branch));
+  return (
+    <Section
+      title={intl.formatMessage(m("web.previews.title"))}
+      description={intl.formatMessage(m("web.previews.help"), {
+        days: site.spec.previews?.expireDays || 14,
+      })}
+    >
+      {isPending || !kind ? (
+        <Skeleton className="h-16 w-full" />
+      ) : sorted.length === 0 ? (
+        <p className="text-muted-foreground text-sm">
+          {intl.formatMessage(m("web.previews.none"))}
+        </p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
+          {sorted.map((p) => (
+            <PreviewRow
+              key={p.id}
+              preview={p}
+              format={format}
+              mayDeploy={allowed(`${kind.name}.deploy`)}
+              mayDelete={allowed(`${kind.name}.delete`)}
+              onRedeploy={() =>
+                void flow.preview((dryRun) =>
+                  runAction(api, kind, p.id, "deploy", undefined, { dryRun }),
+                )
+              }
+              onRemove={() =>
+                void flow.preview((dryRun) =>
+                  deleteResource(api, kind, p.id, p.revision, { dryRun }),
+                )
+              }
+            />
+          ))}
+        </ul>
+      )}
+      <ChangeDialog flow={flow} />
+    </Section>
+  );
+}
+
+function PreviewRow({
+  preview,
+  format,
+  mayDeploy,
+  mayDelete,
+  onRedeploy,
+  onRemove,
+}: {
+  preview: Preview;
+  format: ReturnType<typeof useFormat>;
+  mayDeploy: boolean;
+  mayDelete: boolean;
+  onRedeploy: () => void;
+  onRemove: () => void;
+}) {
+  const intl = useIntl();
+  const st = preview.status;
+  const phase = phaseOf(preview as unknown as Resource);
+  return (
+    <li className="flex flex-wrap items-center gap-3 p-3">
+      <GitBranch className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate font-medium font-mono text-sm">{preview.spec.branch}</span>
+        <span className="text-muted-foreground text-xs">
+          {[
+            st?.commit?.slice(0, 7),
+            st?.deployed
+              ? intl.formatMessage(m("web.previews.deployed"), {
+                  when: format.relative(new Date(st.deployed)),
+                })
+              : undefined,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+      </span>
+      <StatusDot
+        status={phaseStatus[phase] ?? "unknown"}
+        label={intl.formatMessage(m("web.state.phase"), { phase })}
+      />
+      {st?.url ? (
+        <Button variant="ghost" size="sm" asChild>
+          <a href={st.url} target="_blank" rel="noreferrer">
+            <ExternalLink aria-hidden="true" />
+            {intl.formatMessage(m("web.previews.open"))}
+            <span className="sr-only">{intl.formatMessage(m("web.site.opensNewTab"))}</span>
+          </a>
+        </Button>
+      ) : null}
+      {mayDeploy ? (
+        <Button variant="outline" size="sm" onClick={onRedeploy}>
+          <RefreshCw aria-hidden="true" />
+          {intl.formatMessage(m("web.previews.redeploy"))}
+        </Button>
+      ) : null}
+      {mayDelete ? (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={intl.formatMessage(m("web.previews.remove"), { branch: preview.spec.branch })}
+          onClick={onRemove}
+        >
+          <Trash2 aria-hidden="true" />
+        </Button>
+      ) : null}
+    </li>
   );
 }

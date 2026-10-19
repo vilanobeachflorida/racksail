@@ -1,12 +1,12 @@
 import { Link } from "@tanstack/react-router";
-import { Copy } from "lucide-react";
+import { Copy, Play } from "lucide-react";
 import { useState } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
+import { runAction } from "@/app/screens/resources/api";
 import type { Kind } from "@/app/screens/resources/kinds";
 import { ChangeDialog, useChangeFlow } from "@/app/settings/change-flow";
 import { Button } from "@/design/components/ui/button";
-import { Card, CardContent } from "@/design/components/ui/card";
 import { Checkbox } from "@/design/components/ui/choice";
 import { Alert } from "@/design/components/ui/display";
 import { Label } from "@/design/components/ui/field";
@@ -14,15 +14,21 @@ import { Skeleton } from "@/design/components/ui/skeleton";
 import { unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
-import { type Site, useSites, useSiteUsage } from "../api";
+import {
+  cpuShare,
+  requestRate,
+  type Site,
+  type SiteUsage,
+  useLiveSiteUsage,
+  usePresets,
+  useSites,
+} from "../api";
 import { m } from "../messages";
-import { Fact, Section, UptimeStrip } from "../parts";
+import { Fact, Meter, Section, UptimeStrip } from "../parts";
 
-/** How the site is doing now, what it runs on, and its staging copy. */
+/** How the site is doing now, what it runs on, its scheduled jobs and its staging copy. */
 export function Overview({ site, kind }: { site: Site; kind: Kind }) {
   const intl = useIntl();
-  const format = useFormat();
-  const usage = useSiteUsage(site.id);
   const st = site.status;
   const runtime = st?.runtime;
   return (
@@ -44,64 +50,7 @@ export function Overview({ site, kind }: { site: Site; kind: Kind }) {
         </Alert>
       ) : null}
 
-      <Section title={intl.formatMessage(m("web.overview.now"))}>
-        {usage.isPending ? (
-          <Skeleton className="h-20 w-full" />
-        ) : usage.data ? (
-          <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            <Card>
-              <CardContent className="flex flex-col gap-1 p-4">
-                <dt className="text-muted-foreground text-xs">
-                  {intl.formatMessage(m("web.overview.memory"))}
-                </dt>
-                <dd className="font-semibold text-lg">{format.bytes(usage.data.memoryBytes)}</dd>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="flex flex-col gap-1 p-4">
-                <dt className="text-muted-foreground text-xs">
-                  {intl.formatMessage(m("web.overview.requests"))}
-                </dt>
-                <dd className="font-semibold text-lg">{format.compact(usage.data.requests)}</dd>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="flex flex-col gap-1 p-4">
-                <dt className="text-muted-foreground text-xs">
-                  {intl.formatMessage(m("web.overview.running"))}
-                </dt>
-                <dd className="font-semibold text-lg">
-                  {usage.data.units === 0
-                    ? intl.formatMessage(m("web.overview.nothingRuns"))
-                    : intl.formatMessage(m("web.overview.units"), {
-                        running: usage.data.running,
-                        units: usage.data.units,
-                      })}
-                </dd>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardContent className="flex flex-col gap-1 p-4">
-                <dt className="text-muted-foreground text-xs">
-                  {intl.formatMessage(m("web.overview.disk"))}
-                </dt>
-                <dd className="font-semibold text-lg">{format.bytes(usage.data.diskBytes)}</dd>
-              </CardContent>
-            </Card>
-          </dl>
-        ) : (
-          <p className="text-muted-foreground text-sm">
-            {intl.formatMessage(m("web.overview.noUsage"))}
-          </p>
-        )}
-        {usage.data?.lastRequest ? (
-          <p className="text-muted-foreground text-sm">
-            {intl.formatMessage(m("web.overview.lastRequest"), {
-              when: format.relative(new Date(usage.data.lastRequest)),
-            })}
-          </p>
-        ) : null}
-      </Section>
+      <Usage site={site} />
 
       <Section
         title={intl.formatMessage(m("web.overview.uptime"))}
@@ -109,6 +58,8 @@ export function Overview({ site, kind }: { site: Site; kind: Kind }) {
       >
         <UptimeStrip site={site} />
       </Section>
+
+      <Jobs site={site} kind={kind} />
 
       <Section title={intl.formatMessage(m("web.overview.about"))}>
         <dl className="grid gap-4 sm:grid-cols-3">
@@ -139,7 +90,11 @@ export function Overview({ site, kind }: { site: Site; kind: Kind }) {
             {st?.release ?? intl.formatMessage(m("web.overview.inPlace"))}
           </Fact>
           <Fact label={intl.formatMessage(m("web.overview.framework"))}>
-            {st?.framework || st?.detected || intl.formatMessage(m("web.overview.noFramework"))}
+            {st?.framework || st?.detected
+              ? intl.formatMessage(m("web.framework.name"), {
+                  framework: st?.framework || st?.detected || "",
+                })
+              : intl.formatMessage(m("web.overview.noFramework"))}
           </Fact>
           <Fact label={intl.formatMessage(m("web.overview.directory"))}>
             <span className="break-all font-mono text-xs">{st?.dir ?? "—"}</span>
@@ -154,6 +109,175 @@ export function Overview({ site, kind }: { site: Site; kind: Kind }) {
 
       <Staging site={site} kind={kind} />
     </div>
+  );
+}
+
+/** The limit that applies to a site: its own, or else its account's. */
+function limitOf(own: number | undefined, account: number | undefined): number | undefined {
+  return own && own > 0 ? own : account && account > 0 ? account : undefined;
+}
+
+/** What the site uses now, with how it went over the last minutes. */
+function Usage({ site }: { site: Site }) {
+  const intl = useIntl();
+  const format = useFormat();
+  const usage = useLiveSiteUsage(site.id);
+  const u = usage.latest;
+  const samples = usage.samples;
+  const before = samples.length > 1 ? samples[samples.length - 2] : undefined;
+  const cpu = cpuShare(before, u);
+  const rate = requestRate(before, u);
+  const memoryLimit = u ? limitOf(u.memoryLimitBytes, u.accountMemoryMax) : undefined;
+  const cpuLimit = u ? limitOf(u.cpuLimitPercent, u.accountCpuPercent) : undefined;
+  const pairs = samples.slice(1).map((s, i) => [samples[i], s] as [SiteUsage, SiteUsage]);
+  return (
+    <Section
+      title={intl.formatMessage(m("web.overview.now"))}
+      description={intl.formatMessage(m("web.overview.nowHelp"))}
+    >
+      {usage.isPending ? (
+        <Skeleton className="h-24 w-full" />
+      ) : !u ? (
+        <p className="text-muted-foreground text-sm">
+          {intl.formatMessage(m("web.overview.noUsage"))}
+        </p>
+      ) : (
+        <>
+          <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Meter
+              label={intl.formatMessage(m("web.overview.memory"))}
+              value={format.bytes(u.memoryBytes, { binary: true })}
+              detail={
+                memoryLimit
+                  ? intl.formatMessage(m("web.overview.of"), {
+                      limit: format.bytes(memoryLimit, { binary: true }),
+                    })
+                  : intl.formatMessage(m("web.overview.noLimit"))
+              }
+              values={samples.map((s) => s.memoryBytes)}
+              chartLabel={intl.formatMessage(m("web.overview.memoryChart"), {
+                now: format.bytes(u.memoryBytes, { binary: true }),
+              })}
+            />
+            <Meter
+              label={intl.formatMessage(m("web.overview.cpu"))}
+              value={cpu === undefined ? "—" : format.percent(cpu)}
+              detail={
+                cpuLimit
+                  ? intl.formatMessage(m("web.overview.of"), {
+                      limit: format.percent(cpuLimit / 100, 0),
+                    })
+                  : intl.formatMessage(m("web.overview.cpuHelp"))
+              }
+              values={pairs.map(([a, b]) => cpuShare(a, b) ?? null)}
+              series={1}
+              chartLabel={intl.formatMessage(m("web.overview.cpuChart"), {
+                now: cpu === undefined ? "—" : format.percent(cpu),
+              })}
+            />
+            <Meter
+              label={intl.formatMessage(m("web.overview.requests"))}
+              value={
+                rate === undefined
+                  ? format.compact(u.requests)
+                  : intl.formatMessage(m("web.overview.perMinute"), {
+                      rate: format.number(rate, { maximumFractionDigits: 1 }),
+                    })
+              }
+              detail={
+                u.lastRequest
+                  ? intl.formatMessage(m("web.overview.lastRequest"), {
+                      when: format.relative(new Date(u.lastRequest)),
+                    })
+                  : intl.formatMessage(m("web.overview.noRequests"))
+              }
+              values={pairs.map(([a, b]) => requestRate(a, b) ?? null)}
+              series={2}
+              chartLabel={intl.formatMessage(m("web.overview.requestsChart"), {
+                total: format.compact(u.requests),
+              })}
+            />
+            <Meter
+              label={intl.formatMessage(m("web.overview.running"))}
+              value={
+                u.units === 0
+                  ? intl.formatMessage(m("web.overview.nothingRuns"))
+                  : intl.formatMessage(m("web.overview.units"), {
+                      running: u.running,
+                      units: u.units,
+                    })
+              }
+              detail={intl.formatMessage(m("web.overview.disk"), {
+                size: format.bytes(u.diskBytes),
+              })}
+            />
+          </dl>
+          {site.spec.alwaysOn || u.units === 0 ? null : (
+            <p className="text-muted-foreground text-xs">
+              {intl.formatMessage(m("web.overview.sleeps"), {
+                minutes: site.spec.idleMinutes || 15,
+              })}
+            </p>
+          )}
+        </>
+      )}
+    </Section>
+  );
+}
+
+const jobTimer = /-job-([a-z][a-z0-9-]*)\.timer$/;
+
+/** The site's scheduled jobs as they run, its own and its framework's, with running one now. */
+function Jobs({ site, kind }: { site: Site; kind: Kind }) {
+  const intl = useIntl();
+  const api = useApi();
+  const allowed = usePermission();
+  const presets = usePresets();
+  const flow = useChangeFlow();
+  const preset = presets.data?.presets?.find((p) => p.id === (site.status?.framework ?? ""));
+  const names = (site.status?.units ?? [])
+    .map((u) => jobTimer.exec(u)?.[1])
+    .filter((n): n is string => Boolean(n));
+  if (names.length === 0) {
+    return null;
+  }
+  const when = (name: string) =>
+    site.spec.schedules?.find((j) => j.name === name)?.when ??
+    preset?.schedules?.find((j) => j.name === name)?.when ??
+    "";
+  const mayRun = allowed(`${kind.name}.run_schedule`) && !site.spec.suspended;
+  return (
+    <Section
+      title={intl.formatMessage(m("web.jobs.title"))}
+      description={intl.formatMessage(m("web.jobs.help"))}
+    >
+      <ul className="flex flex-col divide-y divide-border rounded-lg border border-border">
+        {names.map((name) => (
+          <li key={name} className="flex flex-wrap items-center gap-3 p-3">
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="font-medium text-sm">{name}</span>
+              <span className="font-mono text-muted-foreground text-xs">{when(name)}</span>
+            </span>
+            {mayRun ? (
+              <Button
+                variant="outline"
+                size="sm"
+                busy={flow.busy}
+                onClick={() =>
+                  void flow.preview((dryRun) =>
+                    runAction(api, kind, site.id, "run_schedule", { name }, { dryRun }),
+                  )
+                }
+              >
+                <Play aria-hidden="true" />
+                {intl.formatMessage(m("web.jobs.run"), { name })}
+              </Button>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      <ChangeDialog flow={flow} />
+    </Section>
   );
 }
 

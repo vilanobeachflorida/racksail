@@ -30,8 +30,9 @@ import {
 } from "../api";
 import { m } from "../messages";
 import { withScreenMessages } from "../parts";
+import { CatalogApps } from "./catalog-apps";
 
-type Source = "git" | "upload" | "direct";
+type Source = "git" | "upload" | "direct" | "catalog";
 
 /** The stacks people pick from, simplest first. */
 const stacks: Stack[] = [
@@ -159,6 +160,24 @@ function NewSite() {
     return null;
   }
 
+  const accountPicker =
+    accountChoices.length > 1 || (accounts.isSuccess && accountChoices.length === 0) ? (
+      <Field label={intl.formatMessage(m("web.new.account"))} error={show("account")}>
+        <Select value={account} onValueChange={setAccount}>
+          <SelectTrigger>
+            <SelectValue placeholder={intl.formatMessage(m("web.new.accountPick"))} />
+          </SelectTrigger>
+          <SelectContent>
+            {accountChoices.map((a) => (
+              <SelectItem key={a.id} value={a.id}>
+                {String((a.spec as { name?: string; slug?: string }).name ?? a.id)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </Field>
+    ) : null;
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
@@ -174,7 +193,7 @@ function NewSite() {
       ...(preset ? { framework: preset.id } : { stack: effectiveStack }),
       ...(runtime && chosenVersion ? { runtime: { version: chosenVersion } } : {}),
       source: {
-        type: source,
+        type: source === "catalog" ? "direct" : source,
         ...(source === "git" ? { git: { url, ...(branch ? { branch } : {}) } } : {}),
       },
     };
@@ -188,7 +207,9 @@ function NewSite() {
     );
   };
 
-  const show = (field: string) => (tried ? problems[field] : undefined);
+  function show(field: string) {
+    return tried ? problems[field] : undefined;
+  }
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6">
@@ -202,7 +223,13 @@ function NewSite() {
         </Link>
         <h1 className="font-semibold text-2xl">{intl.formatMessage(m("web.new.title"))}</h1>
         <p className="text-muted-foreground">
-          {intl.formatMessage(step === 1 ? m("web.new.sourceHelp") : m("web.new.detailsHelp"))}
+          {intl.formatMessage(
+            step === 1
+              ? m("web.new.sourceHelp")
+              : source === "catalog"
+                ? m("web.new.catalogStepHelp")
+                : m("web.new.detailsHelp"),
+          )}
         </p>
       </div>
 
@@ -230,23 +257,25 @@ function NewSite() {
               selected={source === "direct"}
               onSelect={() => setSource("direct")}
             />
-            <Link
-              to="/marketplace"
-              className="flex items-start gap-3 rounded-lg border border-border bg-card p-4 text-start hover:bg-accent focus-visible:focus-ring"
-            >
-              <Store className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span className="flex flex-col gap-0.5">
-                <span className="font-medium">{intl.formatMessage(m("web.new.catalog"))}</span>
-                <span className="text-muted-foreground text-sm">
-                  {intl.formatMessage(m("web.new.catalogHelp"))}
-                </span>
-              </span>
-            </Link>
+            <SourceChoice
+              icon={Store}
+              title={intl.formatMessage(m("web.new.catalog"))}
+              description={intl.formatMessage(m("web.new.catalogHelp"))}
+              selected={source === "catalog"}
+              onSelect={() => setSource("catalog")}
+            />
           </div>
           <div className="flex justify-end">
             <Button onClick={() => setStep(2)}>{intl.formatMessage(m("web.new.next"))}</Button>
           </div>
         </div>
+      ) : source === "catalog" ? (
+        <CatalogApps
+          account={chosenAccount}
+          accountPicker={accountPicker}
+          onBack={() => setStep(1)}
+          onInstalled={() => void navigate({ to: "/web" })}
+        />
       ) : (
         <form className="flex flex-col gap-5" onSubmit={submit} noValidate>
           <Field
@@ -285,22 +314,7 @@ function NewSite() {
               }}
             />
           </Field>
-          {accountChoices.length > 1 || (accounts.isSuccess && accountChoices.length === 0) ? (
-            <Field label={intl.formatMessage(m("web.new.account"))} error={show("account")}>
-              <Select value={account} onValueChange={setAccount}>
-                <SelectTrigger>
-                  <SelectValue placeholder={intl.formatMessage(m("web.new.accountPick"))} />
-                </SelectTrigger>
-                <SelectContent>
-                  {accountChoices.map((a) => (
-                    <SelectItem key={a.id} value={a.id}>
-                      {String((a.spec as { name?: string; slug?: string }).name ?? a.id)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
-          ) : null}
+          {accountPicker}
           {source === "git" ? (
             <div className="grid gap-4 sm:grid-cols-[1fr_12rem]">
               <Field

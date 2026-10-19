@@ -1,5 +1,6 @@
 import { Link, useNavigate, useParams, useRouterState, useSearch } from "@tanstack/react-router";
 import { ArrowLeft, ExternalLink, MoreHorizontal, Rocket } from "lucide-react";
+import { useState } from "react";
 import { useIntl } from "react-intl";
 import { DetailTabContent, useDetailTabs, useShowOnScreen } from "@/app/contributions";
 import { usePermission } from "@/app/modules";
@@ -24,6 +25,7 @@ import { Domains } from "./site-domains";
 import { Logs } from "./site-logs";
 import { Overview } from "./site-overview";
 import { Settings } from "./site-settings";
+import { ToolRunner, toolsOf } from "./tools";
 
 const tabs = ["overview", "deploys", "logs", "domains", "settings"] as const;
 
@@ -37,6 +39,7 @@ function SiteScreen() {
   const last = useRouterState({ select: (s) => s.location.pathname.split("/").pop() ?? "" });
   const { kind, site, isPending, isError, error, refetch } = useSite(siteId);
   const changes = useResourceChanges();
+  const [toolsOpen, setToolsOpen] = useState(false);
   const moduleTabs = useDetailTabs(kind?.name);
   useShowOnScreen(kind && site ? { kind: kind.name, resource: asResource(site) } : null);
 
@@ -144,6 +147,7 @@ function SiteScreen() {
                 site={site}
                 may={may}
                 launch={launch}
+                onTools={() => setToolsOpen(true)}
                 onSettings={() => void navigate({ to: `/web/sites/${site.id}/edit` })}
                 onDelete={() =>
                   changes.launch({
@@ -203,6 +207,9 @@ function SiteScreen() {
         ))}
       </Tabs>
       {changes.dialog}
+      {toolsOpen ? (
+        <ToolRunner site={site} kind={kind} open={toolsOpen} onOpenChange={setToolsOpen} />
+      ) : null}
     </div>
   );
 }
@@ -212,12 +219,14 @@ function SiteMenu({
   site,
   may,
   launch,
+  onTools,
   onSettings,
   onDelete,
 }: {
   site: Site;
   may: (action: string) => boolean;
   launch: (action: string) => void;
+  onTools: () => void;
   onSettings: () => void;
   onDelete: () => void;
 }) {
@@ -239,6 +248,11 @@ function SiteMenu({
         {may("purge_cache") ? (
           <DropdownMenuItem onSelect={() => launch("purge_cache")}>
             {intl.formatMessage(m("web.site.purge"))}
+          </DropdownMenuItem>
+        ) : null}
+        {may("run") && toolsOf(site).length > 0 && !site.spec.suspended ? (
+          <DropdownMenuItem onSelect={onTools}>
+            {intl.formatMessage(m("web.site.tools"))}
           </DropdownMenuItem>
         ) : null}
         {staging && may("push") ? (
