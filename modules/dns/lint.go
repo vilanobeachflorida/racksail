@@ -180,11 +180,18 @@ func Lint(z LintZone, records []LintRecord) []Finding {
 		if target := targetOf(r.Type, r.Value); target != "" && inZone(target, z.Name) {
 			rel, _ := relativeName(target, z.Name)
 			there, wildcard := recordsAt(byName, rel)
+			cnames := countType(there, TypeCNAME)
+			addressed := countType(there, TypeA)+countType(there, TypeAAAA)+countType(there, TypeALIAS) > 0
 			switch {
-			case len(there) == 0 && !wildcard && !slices.Contains(z.Managed, target):
+			case wildcard || slices.Contains(z.Managed, target):
+			// The zone's own name always has its SOA and NS records, so it
+			// is there even with no record people added.
+			case len(there) == 0 && rel != Apex:
 				add(r, "dangling", SeverityWarning, fmt.Sprintf("%s points at %s, which has no records in this zone.", r.Name, target), "target", target)
-			case r.Type != TypeCNAME && r.Type != TypeALIAS && countType(there, TypeCNAME) > 0:
+			case r.Type != TypeCNAME && r.Type != TypeALIAS && cnames > 0:
 				add(r, "target_cname", SeverityWarning, fmt.Sprintf("%s points at %s, which is a CNAME; %s records must point at a name with addresses.", r.Name, target, r.Type), "target", target)
+			case !addressed && cnames == 0 && (needsAddress(r.Type) || (r.Type == TypeCNAME && len(there) == 0)):
+				add(r, "target_no_address", SeverityWarning, fmt.Sprintf("%s points at %s, which has no address in this zone.", r.Name, target), "target", target)
 			}
 		}
 	}
@@ -203,6 +210,16 @@ func Lint(z LintZone, records []LintRecord) []Finding {
 		}
 	}
 	return out
+}
+
+// needsAddress reports whether a record only works when the name it points
+// at has addresses, as a mail server or a service's host must.
+func needsAddress(t RecordType) bool {
+	switch t {
+	case TypeALIAS, TypeMX, TypeSRV, TypeHTTPS, TypeSVCB:
+		return true
+	}
+	return false
 }
 
 func countSPF(rs []LintRecord) int {

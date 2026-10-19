@@ -293,6 +293,7 @@ export const lintCodes = [
   "ttl_mismatch",
   "dangling",
   "target_cname",
+  "target_no_address",
   "ns_no_address",
 ] as const;
 

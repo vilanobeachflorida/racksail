@@ -143,6 +143,7 @@
   "dns.lint.occluded": "{delegation} is delegated to other name servers, so this record isn't served.",
   "dns.lint.spf_multiple": "{name} has more than one SPF record, which makes mail servers ignore all of them.",
   "dns.lint.target_cname": "{name} points at {target}, which is a CNAME; {type} records must point at a name with addresses.",
+  "dns.lint.target_no_address": "{name} points at {target}, which has no address in this zone.",
   "dns.lint.ttl_mismatch": "The {type} records of {name} have different TTLs; resolvers keep the set with one.",
   "dns.lint.warnings": "{count, plural, one {# warning} other {# warnings}}",
   "dns.mode.external": "An outside DNS service",

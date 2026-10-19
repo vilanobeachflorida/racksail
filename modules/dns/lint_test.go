@@ -53,6 +53,16 @@ func TestLint(t *testing.T) {
 		{"a wildcard covers a target", []LintRecord{
 			lr("1", "www", TypeCNAME, "web.example.com"), lr("2", "*", TypeA, "203.0.113.10"), lr("3", "ns1", TypeA, "192.0.2.1"),
 		}, nil},
+		{"targets without addresses", []LintRecord{
+			lr("1", "www", TypeCNAME, "example.com"), lr("2", "@", TypeMX, "10 mail.example.com"), lr("3", "mail", TypeTXT, "v=spf1 -all"),
+			lr("4", "_imaps._tcp", TypeSRV, "0 1 993 mail.example.com"), lr("5", "ns1", TypeA, "192.0.2.1"),
+		}, []string{"2:target_no_address", "4:target_no_address"}},
+		{"a CNAME to a zone's name with nothing there", []LintRecord{
+			lr("1", "www", TypeCNAME, "example.com"), lr("2", "ns1", TypeA, "192.0.2.1"),
+		}, []string{"1:target_no_address"}},
+		{"a CNAME to a name with other records", []LintRecord{
+			lr("1", "www", TypeCNAME, "info.example.com"), lr("2", "info", TypeTXT, "hello"), lr("3", "ns1", TypeA, "192.0.2.1"),
+		}, nil},
 		{"MX at a CNAME", []LintRecord{
 			lr("1", "@", TypeMX, "10 mail.example.com"), lr("2", "mail", TypeCNAME, "ghs.example.net"), lr("3", "ns1", TypeA, "192.0.2.1"),
 		}, []string{"1:target_cname"}},

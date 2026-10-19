@@ -61,7 +61,7 @@ The editor checks the records as you type, the way Knot DNS and resolvers would 
 
 - a CNAME at the zone's own name, or a CNAME beside other records of the same name
 - the same record twice
-- records that point at a name the zone doesn't have, or at a CNAME
+- records that point at a name the zone doesn't have, at a CNAME, or at a name without an address where one is needed, such as a mail server
 - more than one SPF record at a name, which makes mail servers ignore all of them
 - a DMARC record anywhere but `_dmarc`
 - records below a delegated name, which aren't served
