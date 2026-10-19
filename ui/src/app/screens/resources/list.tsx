@@ -362,7 +362,7 @@ export default function KindList() {
           empty={
             <EmptyState
               title={intl.formatMessage(m.empty, { kinds: kindNouns(intl, kind) })}
-              description={intl.formatMessage(m.emptyHelp, { kind: kindNoun(intl, kind) })}
+              description={intl.formatMessage(m.emptyHelp)}
               action={create}
             />
           }

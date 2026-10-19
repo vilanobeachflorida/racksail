@@ -56,7 +56,7 @@
   "app.resource.truncated": "Only the first {count, number} show here. Search or filter to find the rest.",
   "app.resource.listFailed": "The {kinds} couldn't load",
   "app.resource.empty": "No {kinds} yet",
-  "app.resource.emptyHelp": "When you add a {kind}, it shows up here.",
+  "app.resource.emptyHelp": "When you add one, it shows up here.",
   "app.resource.actions": "Actions",
   "app.resource.copyID": "Copy the ID",
   "app.resource.copied": "Copied",
