@@ -218,5 +218,19 @@ export default defineModule({
       examples: [m("dns.hint.rolloverExample")],
       permission: "dns.zone.roll_ksk",
     },
+    {
+      id: "delegation",
+      kind: "dns.zone",
+      description: m("dns.hint.delegation"),
+      examples: [m("dns.hint.delegationExample1"), m("dns.hint.delegationExample2")],
+      permission: "dns.zone.read",
+    },
+    {
+      id: "templates",
+      kind: "dns.zone",
+      description: m("dns.hint.templates"),
+      examples: [m("dns.hint.templatesExample")],
+      permission: "dns.record.create",
+    },
   ],
 });

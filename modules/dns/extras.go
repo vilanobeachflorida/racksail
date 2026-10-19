@@ -168,6 +168,28 @@ func (m *Module) Hints() []modules.Hint {
 			Examples: []string{"Let Hurricane Electric's secondary DNS copy my zones"}},
 		{Kind: Connection.Name(), Description: "A connection to an outside DNS service an add-on provides, which external zones keep their records at.",
 			Examples: []string{"Keep example.com's records at my DNS provider"}},
+		// The module's own operations, by the operation names they are
+		// described with.
+		{Kind: Zone.Name(), Action: "import", Description: "Creates a zone with the records a preview of an import read from a zone file, a zone transfer from the current host, a scan of the public records or an outside DNS service. Preview first, then import the records chosen.",
+			Examples: []string{"Move example.com's DNS here from my old host", "Import this zone file for example.com"}},
+		{Kind: Zone.Name(), Action: "propagation", Description: "Asks the zone's name servers and public resolvers what they answer for a name and type, to see whether a change reached them. It sends queries to outside servers, so use it when the person asks.",
+			Examples: []string{"Has the new MX record of example.com propagated yet?"}},
+		{Kind: Zone.Name(), Action: "delegation", Description: "Asks the parent zone which name servers, host records and DS records it has for the zone, and compares them with the zone's. It sends queries to outside servers, so use it when the person asks.",
+			Examples: []string{"Is example.com delegated to this server yet?", "Does the registrar have the DS record of example.com?"}},
+		{Kind: Zone.Name(), Action: "lint", Description: "Checks a zone's records together, or records before they are saved: CNAMEs at the zone's name or beside other records, duplicates, records pointing at names without records or addresses, more than one SPF record.",
+			Examples: []string{"Is anything wrong with the records of example.com?"}},
+		{Kind: Zone.Name(), Action: "reverse", Description: "Creates the reverse zone of an address block the server owns, optionally with PTR records for the server's own addresses in it.",
+			Examples: []string{"Set up reverse DNS for 203.0.113.0/24"}},
+		{Kind: Zone.Name(), Action: "export", Description: "Writes a zone as a zone file, as Knot DNS loads it before signing, which another server can import.",
+			Examples: []string{"Give me the zone file of example.com"}},
+		{Kind: Zone.Name(), Action: "notify", Description: "Tells a zone's secondary name servers it changed, so they copy it now rather than at their next check.",
+			Examples: []string{"Make the secondaries of example.com pick up the change now"}},
+		{Kind: Zone.Name(), Action: "sync", Description: "Sends every record Racksail keeps for an external zone to the outside DNS service that serves it, replacing what differs there.",
+			Examples: []string{"Send example.com's records to my DNS provider again"}},
+		{Kind: Nameservers.Name(), Description: "The name servers zones name: the server's own, such as ns1 and ns2 of its domain with their addresses, or a reseller's vanity name servers. Name servers inside a zone served here need host records, glue, at the registrar.",
+			Examples: []string{"Use ns1.example.net and ns2.example.net as the server's name servers", "Which glue records does my registrar need?"}},
+		{Kind: Settings.Name(), Description: "How the server's DNS works: the TTL, contact and signing algorithm zones have unless they choose their own, the records new zones get, where Knot DNS answers, and the local resolver.",
+			Examples: []string{"Give new zones an MX record for mail.example.net", "Forward the server's DNS questions to 9.9.9.9"}},
 	}
 }
 
