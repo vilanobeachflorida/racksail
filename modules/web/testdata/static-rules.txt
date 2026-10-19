@@ -13,7 +13,7 @@ TMPDIR="/srv/racksail/accounts/acme/sites/docs/tmp"
 [
   {
     "id": "main",
-    "owner": "",
+    "owner": "site_01k70000000000000000000006",
     "hosts": [
       "docs.example.com"
     ],
@@ -99,7 +99,7 @@ TMPDIR="/srv/racksail/accounts/acme/sites/docs/tmp"
   },
   {
     "id": "main-ask",
-    "owner": "",
+    "owner": "site_01k70000000000000000000006",
     "hosts": [
       "docs-acme.web1.racksail.com"
     ],

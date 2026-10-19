@@ -4932,6 +4932,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/web/sites/{id}/usage/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow what a site uses
+         * @description Sends what a site's processes use, its files' space and its requests every few seconds, as Server-Sent Events. The stream ends after a few minutes; reconnect to carry on.
+         */
+        get: operations["streamWebSiteUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/sites/{id}/webhook-secret": {
         parameters: {
             query?: never;
@@ -4946,6 +4966,26 @@ export interface paths {
          * @description Makes a new secret Git hosts sign pushes to the site's webhook with, and answers with the webhook's address and the secret, which is shown this once.
          */
         post: operations["makeWebSiteWebhookSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/web/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Measure an account's sites
+         * @description Returns what each of an account's sites uses now, next to what the account's processes use together and the account's limits.
+         */
+        get: operations["getWebAccountUsage"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -10877,6 +10917,40 @@ export interface components {
             /** @description The path it applies to; the whole site when left out */
             path?: string;
         };
+        WebAccountUsage: {
+            /**
+             * Format: date-time
+             * @description When it was measured
+             */
+            at: string;
+            /**
+             * Format: int64
+             * @description The CPU time the account may use, as a percentage of one CPU; no limit when left out
+             */
+            cpuPercent?: number;
+            /**
+             * Format: int64
+             * @description The CPU time all of them used since they started, in nanoseconds
+             */
+            cpuTime: number;
+            /**
+             * Format: int64
+             * @description The memory all of the account's processes use now
+             */
+            memoryBytes: number;
+            /**
+             * Format: int64
+             * @description The memory the account may use; no limit when left out
+             */
+            memoryMax?: number;
+            /** @description The account's sites, by name */
+            sites: components["schemas"]["WebSiteUsageOf"][] | null;
+            /**
+             * Format: int64
+             * @description How many processes and threads the account runs
+             */
+            tasks: number;
+        };
         WebBotRules: {
             /**
              * @description AI crawlers, which collect pages for training and answering questions
@@ -12081,6 +12155,13 @@ export interface components {
             version: string;
         };
         WebRuntimeStatusFull: {
+            /** @description Why the vendor's releases couldn't be checked last time */
+            checkError?: string;
+            /**
+             * Format: date-time
+             * @description When the vendor's releases were last checked
+             */
+            checkedAt?: string;
             /** @description The error code that translates the message, when it has one */
             code?: string;
             /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
@@ -12094,6 +12175,8 @@ export interface components {
              * @description When it was installed
              */
             installedAt?: string;
+            /** @description The newest patch release its vendor offers that sites move to, for runtimes that follow their vendor's releases */
+            latest?: string;
             /** @description Whether its line is past its end of life */
             legacy?: boolean;
             /** @description English summary of the current state */
@@ -12467,6 +12550,8 @@ export interface components {
             suspended?: boolean;
             /** @description The systemd units that run the site */
             units?: string[] | null;
+            /** @description Whether what answers the site's visitors wasn't running at the last check */
+            unreachable?: boolean;
             /** @description Whether the site ran, by hour, for the last days */
             uptime?: components["schemas"]["WebUptimeSample"][] | null;
             /** @description The site's temporary address, which works before any domain points here */
@@ -12501,6 +12586,11 @@ export interface components {
              * @description The memory the whole account may use
              */
             accountMemoryMax?: number;
+            /**
+             * Format: date-time
+             * @description When it was measured
+             */
+            at: string;
             /**
              * Format: int64
              * @description The CPU time the site may use, as a percentage of one CPU
@@ -12551,6 +12641,16 @@ export interface components {
              * @description How many units it has
              */
             units: number;
+        };
+        WebSiteUsageOf: {
+            /** @description Its main domain */
+            domain?: string;
+            /** @description The site's short name */
+            name: string;
+            /** @description The site's ID */
+            site: string;
+            /** @description What it uses */
+            usage: components["schemas"]["WebSiteUsage"];
         };
         WebStackInfo: {
             /** @description The runtime it runs on */
@@ -25810,7 +25910,7 @@ export interface operations {
                          * @constant
                          */
                         event: "line";
-                        /** @description Send it back as Last-Event-ID to resume after this line */
+                        /** @description Send it back as Last-Event-ID to resume after this event */
                         id?: string;
                     }[];
                 };
@@ -26104,6 +26204,48 @@ export interface operations {
             };
         };
     };
+    streamWebSiteUsage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The site's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A stream of Server-Sent Events, one measurement per event */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": {
+                        /** @description What the site uses */
+                        data: components["schemas"]["WebSiteUsage"];
+                        /**
+                         * @description The event's name
+                         * @constant
+                         */
+                        event: "usage";
+                        /** @description Send it back as Last-Event-ID to resume after this event */
+                        id?: string;
+                    }[];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     makeWebSiteWebhookSecret: {
         parameters: {
             query?: {
@@ -26141,6 +26283,38 @@ export interface operations {
                 };
             };
             /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getWebAccountUsage: {
+        parameters: {
+            query: {
+                /** @description The account whose sites to measure */
+                account: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebAccountUsage"];
+                };
+            };
+            /** @description Error */
             default: {
                 headers: {
                     [name: string]: unknown;

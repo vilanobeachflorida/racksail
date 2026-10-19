@@ -16,6 +16,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -58,23 +59,30 @@ var Publication = store.Define[PublicationSpec, PublicationStatus](store.KindInf
 var publicationName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,30}$`)
 
 func validatePublication(_ context.Context, obj, _ *store.Object[PublicationSpec, PublicationStatus]) error {
+	var fields []i18n.FieldError
+	bad := func(path, reason string, args ...any) {
+		fields = append(fields, i18n.Field("spec."+path, i18n.ErrBadValue, "reason", fmt.Sprintf(reason, args...)))
+	}
 	names := map[string]bool{}
-	for _, p := range obj.Spec.Publications {
+	for i, p := range obj.Spec.Publications {
 		if !publicationName.MatchString(p.Name) || names[p.Name] {
-			return fmt.Errorf("publication name %q must be unique, lowercase letters, digits and dashes", p.Name)
+			bad(fmt.Sprintf("publications[%d].name", i), "names are unique, of lowercase letters, digits and dashes, starting with a letter")
 		}
 		names[p.Name] = true
 		if p.Host != "" {
 			if err := checkHost(p.Host); err != nil {
-				return err
+				bad(fmt.Sprintf("publications[%d].host", i), "%v", err)
 			}
 		}
 		if p.Access != "" && p.Access != capabilities.EdgePublic {
 			return capabilities.ErrPanelAccessUnavailable.New("publication", p.Name)
 		}
 		if p.Upstream.Network != "tcp" && p.Upstream.Network != "unix" {
-			return fmt.Errorf("publication %s: upstream network %q", p.Name, p.Upstream.Network)
+			bad(fmt.Sprintf("publications[%d].upstream.network", i), "use tcp or unix")
 		}
+	}
+	if len(fields) > 0 {
+		return i18n.Invalid(fields...)
 	}
 	return nil
 }
@@ -114,24 +122,31 @@ var Certificate = store.Define[CertificateSpec, CertificateStatus](store.KindInf
 }).WithValidator(validateCertificate)
 
 func validateCertificate(_ context.Context, obj, old *store.Object[CertificateSpec, CertificateStatus]) error {
+	var fields []i18n.FieldError
+	bad := func(path, reason string, args ...any) {
+		fields = append(fields, i18n.Field("spec."+path, i18n.ErrBadValue, "reason", fmt.Sprintf(reason, args...)))
+	}
 	if !system.ValidCertName(obj.Spec.Name) {
-		return fmt.Errorf("certificate name %q", obj.Spec.Name)
+		bad("name", "use lowercase letters, digits, dots, dashes and underscores")
 	}
 	if old != nil && old.Spec.Name != obj.Spec.Name {
-		return fmt.Errorf("a certificate's name can't change")
+		fields = append(fields, i18n.Field("spec.name", i18n.ErrImmutable))
 	}
 	if len(obj.Spec.Hosts) == 0 {
-		return fmt.Errorf("a certificate needs a name it is for")
+		bad("hosts", "name at least one host the certificate is for")
 	}
-	for _, h := range obj.Spec.Hosts {
+	for i, h := range obj.Spec.Hosts {
 		if err := checkHost(h); err != nil {
-			return err
+			bad(fmt.Sprintf("hosts[%d]", i), "%v", err)
 		}
 	}
-	for _, u := range obj.Spec.Reload {
+	for i, u := range obj.Spec.Reload {
 		if !system.ValidUnitName(u) {
-			return fmt.Errorf("unit %q", u)
+			bad(fmt.Sprintf("reload[%d]", i), "%q isn't a unit's name", u)
 		}
+	}
+	if len(fields) > 0 {
+		return i18n.Invalid(fields...)
 	}
 	return nil
 }

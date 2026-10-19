@@ -224,6 +224,11 @@ type RuntimeStatusFull struct {
 	InstalledAt *time.Time `json:"installedAt,omitempty" doc:"When it was installed"`
 	EOL         string     `json:"eol,omitempty" doc:"When its line stops getting security fixes"`
 	Legacy      bool       `json:"legacy,omitempty" doc:"Whether its line is past its end of life"`
+	// Latest is the newest patch release the vendor offers that sites may
+	// move to, for runtimes that follow their vendor's releases.
+	Latest     string     `json:"latest,omitempty" doc:"The newest patch release its vendor offers that sites move to, for runtimes that follow their vendor's releases"`
+	CheckedAt  *time.Time `json:"checkedAt,omitempty" doc:"When the vendor's releases were last checked"`
+	CheckError string     `json:"checkError,omitempty" doc:"Why the vendor's releases couldn't be checked last time"`
 }
 
 // Runtime is web.runtime.

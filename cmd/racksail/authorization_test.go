@@ -299,6 +299,8 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"getWebSiteLogs":           {path: ids},
 		"streamWebSiteLogs":        {path: ids},
 		"getWebSiteUsage":          {path: ids},
+		"streamWebSiteUsage":       {path: ids},
+		"getWebAccountUsage":       {query: url.Values{"account": {string(store.NewID("acct"))}}},
 		"detectWebSite":            {path: ids},
 		"uploadWebSiteArchive":     {path: ids, body: map[string]any{}},
 		"makeWebSiteDeployKey":     {path: ids},

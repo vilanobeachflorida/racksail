@@ -5217,6 +5217,73 @@
         ],
         "type": "object"
       },
+      "WebNodeRelease": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "description": "When it came out",
+            "examples": [
+              "2026-10-14"
+            ],
+            "type": "string"
+          },
+          "security": {
+            "description": "Whether it fixes security problems",
+            "type": "boolean"
+          },
+          "version": {
+            "description": "The patch release",
+            "examples": [
+              "24.22.1"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "date"
+        ],
+        "type": "object"
+      },
+      "WebNodeReleaseList": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "description": "Why nodejs.org's list couldn't be read",
+            "type": "string"
+          },
+          "releases": {
+            "description": "The line's releases, newest first, ten at most",
+            "items": {
+              "$ref": "#/components/schemas/WebNodeRelease"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "releases"
+        ],
+        "type": "object"
+      },
+      "WebNodeReleasesInput": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "description": "The release line, such as 24",
+            "examples": [
+              "24"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "line"
+        ],
+        "type": "object"
+      },
       "WebPackSiteInput": {
         "additionalProperties": false,
         "properties": {
@@ -18565,6 +18632,119 @@
           }
         },
         "summary": "Measure a site's files",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.NodeReleases": {
+      "post": {
+        "description": "Reads the list of releases nodejs.org publishes and returns those of one line, newest first, with when each came out and whether it fixes security problems. It changes nothing; the releases are checked against their signed checksums when installed.",
+        "operationId": "web.NodeReleases",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebNodeReleasesInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebNodeReleaseList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "List a Node.js line's releases",
         "tags": [
           "web"
         ]

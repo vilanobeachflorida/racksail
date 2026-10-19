@@ -36,6 +36,26 @@ func init() {
 			DownloadBytes: 2 << 20, InstalledBytes: 7 << 20, Units: []string{fpm + ".service"}})
 	}
 	sim.RegisterPackage("apache2", sim.PackageInfo{Version: "2.4.65-2", DownloadBytes: 300 << 10, InstalledBytes: 2 << 20, Units: []string{"apache2.service"}})
+	sim.RegisterDownload(nodeIndexURL, simNodeIndex())
+}
+
+// simNodeIndex is nodejs.org's list of releases as a simulated server
+// reads it: the releases Racksail pins, each out long enough to move to.
+func simNodeIndex() []byte {
+	type release struct {
+		Version  string `json:"version"`
+		Date     string `json:"date"`
+		Security bool   `json:"security"`
+	}
+	var index []release
+	for i := len(nodeLines) - 1; i >= 0; i-- {
+		index = append(index, release{Version: "v" + nodeLines[i].Patch, Date: "2026-01-06"})
+	}
+	data, err := json.Marshal(index)
+	if err != nil {
+		panic(err)
+	}
+	return data
 }
 
 // SimCommit is a commit of a simulated repository.

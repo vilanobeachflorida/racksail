@@ -8,7 +8,6 @@ import (
 	"slices"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
@@ -34,16 +33,24 @@ type testEnv struct {
 	dns   *capabilitiestest.DNS
 	scope store.Scope
 	slug  string
+	// accounts counts the accounts made, which take user IDs in turn.
+	accounts int
 }
 
 // newTestEnv builds the panel. The network module is a stand-in with the
 // firewall and the server's address.
 func newTestEnv(t *testing.T, extra ...modules.Module) *testEnv {
 	t.Helper()
+	return newTestEnvZones(t, nil, extra...)
+}
+
+// newTestEnvZones builds the panel with the DNS fake serving some zones.
+func newTestEnvZones(t *testing.T, zones []string, extra ...modules.Module) *testEnv {
+	t.Helper()
 	mod := New()
 	mod.checker = fakeChecker{}
 	fe := newFakeEdge()
-	dns := capabilitiestest.NewDNS()
+	dns := capabilitiestest.NewDNS(zones...)
 	addrs := capabilitiestest.NewAddresses(capabilities.NetworkAddress{ID: "addr_test", IP: serverIP, Prefix: 24, Interface: "eth0", Role: capabilities.AddressShared})
 	mods := append([]modules.Module{
 		modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall()), capabilities.Addresses.Provide(addrs)),
@@ -70,7 +77,8 @@ func (e *testEnv) account(t *testing.T) (store.Scope, string) {
 	if err := json.Unmarshal(r.Spec, &spec); err != nil {
 		t.Fatal(err)
 	}
-	steps, err := account.Steps(spec, system.AccountUIDMin+1)
+	e.accounts++
+	steps, err := account.Steps(spec, system.AccountUIDMin+e.accounts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,16 +246,4 @@ func (f *fakeEdge) routesOf(owner store.ID) []edge.Route {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.routes[owner])
-}
-
-// waitFor polls until cond holds.
-func waitFor(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
 }

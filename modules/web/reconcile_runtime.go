@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -25,14 +26,18 @@ func (r *runtimeReconciler) Kind() string { return Runtime.Name() }
 // Installing runs package managers, which take one change at a time.
 func (r *runtimeReconciler) Concurrency() int { return 1 }
 
-// patchOf is the patch release a runtime installs: the one it pins, or the
-// newest Racksail knows.
-func patchOf(spec RuntimeSpec) string {
+// patchOf is the patch release a runtime installs: the one it pins, or
+// else the newest of Racksail's pin and, for Node.js, the release
+// nodejs.org offers that sites may move to.
+func patchOf(spec RuntimeSpec, st RuntimeStatusFull) string {
 	if spec.Patch != "" {
 		return spec.Patch
 	}
 	info, _ := runtimeInfo(spec.Name)
 	line, _ := info.line(spec.Version)
+	if spec.Name == RuntimeNode && strings.HasPrefix(st.Latest, spec.Version+".") && comparePatch(st.Latest, line.Patch) > 0 {
+		return st.Latest
+	}
 	return line.Patch
 }
 
@@ -148,7 +153,7 @@ func (r *runtimeReconciler) Plan(ctx context.Context, req reconcile.Request) (re
 			steps = append(steps, QuietUnits.Step(QuietUnitsInput{Units: quiet}))
 		}
 	case "archive":
-		patch := patchOf(spec)
+		patch := patchOf(spec, obj.Status)
 		archive, err := archiveFor(spec.Name, patch, arch)
 		if err != nil {
 			return reconcile.Plan{}, err
@@ -159,6 +164,11 @@ func (r *runtimeReconciler) Plan(ctx context.Context, req reconcile.Request) (re
 		)
 		if old := obj.Status.Patch; old != "" && old != patch {
 			steps = append(steps, agent.RemovePath.Titled("Remove "+info.Title+" "+old, agent.RemovePathInput{Path: runtimeDir(spec.Name, old), Recursive: true}))
+		}
+		// A line that follows its vendor looks for new patch releases once
+		// it is installed; one that pins a patch stays on it.
+		if spec.Name == RuntimeNode && spec.Patch == "" && obj.Status.Installed && nodeCheckDue(obj.Status, time.Now()) {
+			steps = append(steps, NodeReleases.Titled("Look for new releases of "+info.Title+" "+spec.Version, NodeReleasesInput{Line: spec.Version}))
 		}
 	case "uv":
 		uvLine := runtimesUV()
@@ -172,7 +182,7 @@ func (r *runtimeReconciler) Plan(ctx context.Context, req reconcile.Request) (re
 			InstallPython.Titled("Install Python "+spec.Version, InstallPythonInput{UV: path.Join(runtimeDir(RuntimeUV, uvLine.Patch), "uv"), Line: spec.Version}),
 		)
 	case "file":
-		patch := patchOf(spec)
+		patch := patchOf(spec, obj.Status)
 		f, ok := pinnedFiles[spec.Name][patch]
 		if !ok {
 			return reconcile.Plan{}, fmt.Errorf("%s %s isn't available", info.Title, patch)
@@ -233,7 +243,7 @@ func (r *runtimeReconciler) planRemove(ctx context.Context, obj *store.Object[Ru
 	case "archive", "file":
 		patch := obj.Status.Patch
 		if patch == "" {
-			patch = patchOf(spec)
+			patch = patchOf(spec, obj.Status)
 		}
 		steps = append(steps,
 			agent.RemovePath.Step(agent.RemovePathInput{Path: runtimeDir(spec.Name, spec.Version)}),
@@ -276,6 +286,9 @@ func (r *runtimeReconciler) Apply(ctx context.Context, req reconcile.Request, pl
 	line, _ := info.line(obj.Spec.Version)
 	st.EOL, st.Legacy = line.EOL, line.Legacy(now)
 	previous := st.Patch
+	// What the plan installed, worked out from the status it was planned
+	// with, before what this apply learns of new releases.
+	installed := patchOf(obj.Spec, obj.Status)
 	if runErr == nil {
 		switch {
 		case obj.Spec.Build != "":
@@ -299,28 +312,58 @@ func (r *runtimeReconciler) Apply(ctx context.Context, req reconcile.Request, pl
 			}
 			st.Path, st.Installed = runtimeDir(RuntimePython, obj.Spec.Version), true
 		default:
-			st.Patch, st.Path, st.Installed = patchOf(obj.Spec), runtimeDir(obj.Spec.Name, obj.Spec.Version), true
+			st.Patch, st.Path, st.Installed = installed, runtimeDir(obj.Spec.Name, obj.Spec.Version), true
 		}
 		if st.Installed && st.InstalledAt == nil {
 			t := now.UTC()
 			st.InstalledAt = &t
 		}
+		learnReleases(&st, results, now)
 	}
 	err = reconcile.ApplySteps(ctx, obj.Generation, reconcile.Plan{}, failedRun{runErr}, &st.Status, now)
-	if err == nil && previous != "" && previous != st.Patch {
-		r.restartSites(ctx, req.Read, obj.Spec)
+	if err != nil {
+		return st, err
 	}
-	return st, err
+	if previous != "" && previous != st.Patch {
+		sites := r.restartSites(ctx, req.Read, obj.Spec)
+		r.m.publish(ctx, eventRuntimeUpdated, events.Event{Subject: obj.ID, Kind: Runtime.Name(), Scope: obj.Scope,
+			Message: info.Title + " " + obj.Spec.Version + " moved from " + previous + " to " + st.Patch + "."},
+			RuntimeUpdated{Runtime: obj.Spec.Name, Version: obj.Spec.Version, From: previous, To: st.Patch, Sites: sites})
+	}
+	if next := patchOf(obj.Spec, st); st.Installed && st.Patch != "" && next != st.Patch {
+		// A newer release is there to move to; the next reconcile installs it.
+		r.m.svc().Modules.Enqueue(obj.ID, info.Title+" "+next+" is out")
+	}
+	return st, nil
+}
+
+// learnReleases records what the vendor's list of releases said.
+func learnReleases(st *RuntimeStatusFull, results []agent.StepResult, now time.Time) {
+	for _, res := range results {
+		if res.Step.Op != NodeReleases.Name() {
+			continue
+		}
+		var list NodeReleaseList
+		if json.Unmarshal(res.Output, &list) != nil {
+			continue
+		}
+		t := now.UTC()
+		st.CheckedAt, st.CheckError = &t, list.Error
+		if p := eligiblePatch(list.Releases, now); p != "" && (st.Latest == "" || comparePatch(p, st.Latest) > 0) {
+			st.Latest = p
+		}
+	}
 }
 
 // restartSites has every site on a runtime reconciled again, which
-// restarts them on its new patch release.
-func (r *runtimeReconciler) restartSites(ctx context.Context, rd store.Reader, spec RuntimeSpec) {
+// restarts them on its new patch release, and says how many there are.
+func (r *runtimeReconciler) restartSites(ctx context.Context, rd store.Reader, spec RuntimeSpec) int {
+	n := 0
 	q := store.Query{Kind: Site.Name(), Limit: store.MaxLimit}
 	for {
 		page, err := rd.List(ctx, q)
 		if err != nil {
-			return
+			return n
 		}
 		for _, res := range page.Items {
 			s, err := Site.Decode(res)
@@ -329,10 +372,11 @@ func (r *runtimeReconciler) restartSites(ctx context.Context, rd store.Reader, s
 			}
 			if runtimeNameOf(s.Spec) == spec.Name && s.Spec.Runtime.Version == spec.Version && s.Spec.Runtime.Build == spec.Build {
 				r.m.svc().Modules.Enqueue(s.ID, spec.Name+" moved to a new patch release")
+				n++
 			}
 		}
 		if page.Next == "" {
-			return
+			return n
 		}
 		q.Cursor = page.Next
 	}

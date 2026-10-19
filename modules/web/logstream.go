@@ -40,21 +40,22 @@ type logStreamInput struct {
 // logEvent names the stream's one event.
 const logEvent = "line"
 
-// logStreamResponse documents the stream's events.
-func logStreamResponse(a huma.API) *huma.Response {
-	data := a.OpenAPI().Components.Schemas.Schema(reflect.TypeFor[LogLine](), true, "WebLogLine")
+// streamResponse documents a stream of Server-Sent Events that sends one
+// kind of event, carrying a value of type T.
+func streamResponse[T any](a huma.API, event, schema, description, data string) *huma.Response {
+	ref := a.OpenAPI().Components.Schemas.Schema(reflect.TypeFor[T](), true, schema)
 	return &huma.Response{
-		Description: "A stream of Server-Sent Events, one line of the log per event",
+		Description: description,
 		Content: map[string]*huma.MediaType{"text/event-stream": {Schema: &huma.Schema{
 			Title:       "Server-Sent Events",
 			Description: "Each item is one possible event of the stream.",
 			Type:        huma.TypeArray,
 			Items: &huma.Schema{
-				Title: "Event " + logEvent, Type: huma.TypeObject,
+				Title: "Event " + event, Type: huma.TypeObject,
 				Properties: map[string]*huma.Schema{
-					"event": {Type: huma.TypeString, Description: "The event's name", Extensions: map[string]any{"const": logEvent}},
-					"id":    {Type: huma.TypeString, Description: "Send it back as Last-Event-ID to resume after this line"},
-					"data":  {Ref: data.Ref, Description: "The line"},
+					"event": {Type: huma.TypeString, Description: "The event's name", Extensions: map[string]any{"const": event}},
+					"id":    {Type: huma.TypeString, Description: "Send it back as Last-Event-ID to resume after this event"},
+					"data":  {Ref: ref.Ref, Description: data},
 				},
 				Required: []string{"event", "data"},
 			},
@@ -62,12 +63,22 @@ func logStreamResponse(a huma.API) *huma.Response {
 	}
 }
 
+// startStream starts answering with Server-Sent Events.
+func startStream(hc huma.Context) *eventWriter {
+	hc.SetHeader("Content-Type", "text/event-stream")
+	hc.SetHeader("Cache-Control", "no-store")
+	hc.SetHeader("X-Accel-Buffering", "no")
+	hc.SetStatus(http.StatusOK)
+	return newEventWriter(hc.BodyWriter())
+}
+
 // registerLogStream adds following a site's log.
 func (m *Module) registerLogStream(a huma.API, base string) {
 	op := huma.Operation{OperationID: "streamWebSiteLogs", Method: http.MethodGet, Path: base + "/sites/{id}/logs/stream", Tags: []string{tag}, Security: api.Protected,
 		Summary:     "Follow a site's log",
 		Description: "Sends new lines of one of a site's logs as they are written, as Server-Sent Events. The stream ends after a few minutes; reconnect with Last-Event-ID to carry on.",
-		Responses:   map[string]*huma.Response{"200": logStreamResponse(a)}}
+		Responses: map[string]*huma.Response{"200": streamResponse[LogLine](a, logEvent, "WebLogLine",
+			"A stream of Server-Sent Events, one line of the log per event", "The line")}}
 	api.Describe(&op, api.Info{Kind: Site.Name(), Operation: "follow-logs", Permission: permSiteRead, Risk: store.RiskRead, Stream: true})
 	huma.Register(a, op, func(ctx context.Context, in *logStreamInput) (*huma.StreamResponse, error) {
 		svc := m.svc()
@@ -80,12 +91,10 @@ func (m *Module) registerLogStream(a huma.API, base string) {
 			since = time.Unix(0, t).UTC()
 		}
 		return &huma.StreamResponse{Body: func(hc huma.Context) {
-			hc.SetHeader("Content-Type", "text/event-stream")
-			hc.SetHeader("Cache-Control", "no-store")
-			hc.SetHeader("X-Accel-Buffering", "no")
-			hc.SetStatus(http.StatusOK)
-			w := newEventWriter(hc.BodyWriter())
-			ctx, cancel := context.WithTimeout(hc.Context(), streamLife)
+			w := startStream(hc)
+			ctx, stop := api.Following(hc.Context())
+			defer stop()
+			ctx, cancel := context.WithTimeout(ctx, streamLife)
 			defer cancel()
 			if w.comment("connected") != nil {
 				return

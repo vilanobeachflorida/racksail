@@ -140,14 +140,7 @@ func (m *Module) Backups() []modules.Backup { return backups() }
 
 // Events implements modules.EventProvider: what happens to sites besides
 // the generated events of their kinds and actions.
-func (m *Module) Events() []events.Type {
-	return []events.Type{
-		{Name: "web.site.domain_verified", Description: "A site's domain was verified: its zone is served here, its TXT record or file is in place, or it points here."},
-		{Name: "web.site.unreachable", Description: "A site stopped running: the units that run it aren't active."},
-		{Name: "web.preview.expired", Description: "A preview nobody pushed to for a while was removed."},
-		{Name: "web.runtime.updated", Description: "A runtime moved to a new patch release, and the sites on it restarted on it."},
-	}
-}
+func (m *Module) Events() []events.Type { return eventTypes() }
 
 // HealthChecks implements modules.HealthProvider: sites that fail are
 // what the module's health report says.
@@ -311,10 +304,9 @@ func (m *Module) expirePreviews(ctx context.Context, now time.Time) error {
 			Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Preview.Name(), ID: p.ID}}}); err != nil {
 			return err
 		}
-		if svc.Events != nil {
-			_ = svc.Events.Publish(ctx, events.Event{Type: "web.preview.expired", Severity: events.SeverityInfo, Subject: p.ID, Kind: Preview.Name(),
-				Scope: p.Scope, Message: "The preview of " + p.Spec.Branch + " had no push for " + strconv.Itoa(days) + " days and was removed."})
-		}
+		m.publish(ctx, eventPreviewExpired, events.Event{Subject: p.ID, Kind: Preview.Name(), Scope: p.Scope, Actor: actor,
+			Message: "The preview of " + p.Spec.Branch + " had no push for " + strconv.Itoa(days) + " days and was removed."},
+			PreviewExpired{Site: p.Spec.Site, Branch: p.Spec.Branch, Days: days})
 	}
 	return nil
 }

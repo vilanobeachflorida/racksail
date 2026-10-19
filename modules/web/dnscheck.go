@@ -2,12 +2,14 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/netip"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
@@ -63,9 +65,15 @@ func (netChecker) verify(ctx context.Context, m *Module, rd store.Reader, site *
 	return ""
 }
 
-// fetchToken fetches a domain's verification file, as a visitor would.
+// fetchToken fetches a domain's verification file, as a visitor would. It
+// only connects to public addresses: a domain that resolves to the
+// server's own services or the network behind it proves nothing to anyone
+// outside, and the panel mustn't be made to call them.
 func fetchToken(ctx context.Context, domain, token string) bool {
-	client := &http.Client{Timeout: lookupTimeout, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	dialer := &net.Dialer{Timeout: lookupTimeout, Control: publicOnly}
+	transport := &http.Transport{DialContext: dialer.DialContext, Proxy: nil, TLSHandshakeTimeout: lookupTimeout, DisableKeepAlives: true}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Timeout: lookupTimeout, Transport: transport, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		// Redirects to HTTPS on the same name are fine; others aren't
 		// proof.
 		if req.URL.Hostname() != domain || len(via) > 3 {
@@ -84,6 +92,53 @@ func fetchToken(ctx context.Context, domain, token string) bool {
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
 	return resp.StatusCode == http.StatusOK && strings.TrimSpace(string(body)) == token
+}
+
+// specialUse are networks that aren't private but aren't the public
+// internet either: shared, documentation, benchmarking and reserved space,
+// and the IPv6 ranges that carry IPv4 addresses inside them.
+var specialUse = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("64:ff9b::/96"),
+	netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("100::/64"),
+	netip.MustParsePrefix("2001:db8::/32"),
+	netip.MustParsePrefix("2002::/16"),
+}
+
+// publicAddress reports whether anyone on the internet could reach an
+// address.
+func publicAddress(addr netip.Addr) bool {
+	addr = addr.Unmap()
+	if !addr.IsGlobalUnicast() || addr.IsPrivate() {
+		return false
+	}
+	for _, p := range specialUse {
+		if p.Contains(addr) {
+			return false
+		}
+	}
+	return true
+}
+
+// publicOnly refuses connections to addresses that aren't public, once the
+// name is resolved, however it was written.
+func publicOnly(_, address string, _ syscall.RawConn) error {
+	ap, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return err
+	}
+	if !publicAddress(ap.Addr()) {
+		return fmt.Errorf("%s isn't a public address", ap.Addr().Unmap())
+	}
+	return nil
 }
 
 func (netChecker) lookup(ctx context.Context, records []capabilities.DNSRecord) []capabilities.DNSRecordCheck {

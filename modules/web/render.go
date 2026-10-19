@@ -486,9 +486,9 @@ func siteRoutes(c *siteConfig) ([]edge.Route, error) {
 			add("static-"+strconv.Itoa(i), c.Hosts.ServeAsk, true, static)
 		}
 	}
-	for _, r := range routes {
-		r.Owner = c.ID
-		if err := r.Validate(); err != nil {
+	for i := range routes {
+		routes[i].Owner = c.ID
+		if err := routes[i].Validate(); err != nil {
 			return nil, err
 		}
 	}

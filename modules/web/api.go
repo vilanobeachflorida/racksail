@@ -27,6 +27,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/api"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
@@ -307,6 +308,7 @@ func parsePHPLine(l string) (time.Time, string) {
 
 // SiteUsage is what a site uses now, within its account's limits.
 type SiteUsage struct {
+	At          time.Time     `json:"at" doc:"When it was measured"`
 	MemoryBytes int64         `json:"memoryBytes" doc:"The memory its processes use now"`
 	CPUTime     time.Duration `json:"cpuTime" doc:"The CPU time its processes used since they started, in nanoseconds"`
 	Tasks       int           `json:"tasks" doc:"How many processes and threads it runs"`
@@ -326,26 +328,54 @@ type usageOutput struct{ Body SiteUsage }
 
 // siteUsage measures a site's processes.
 func (m *Module) siteUsage(ctx context.Context, svc *modules.Services, site *store.Object[SiteSpec, SiteStatus]) (SiteUsage, error) {
-	u := SiteUsage{DiskBytes: site.Status.DiskBytes, MemoryLimitBytes: int64(site.Spec.Limits.MemoryMB) << 20, CPULimitPercent: site.Spec.Limits.CPUPercent}
-	if acct, err := svc.Store.Get(ctx, site.Scope.ID); err == nil {
-		var spec struct {
-			Limits struct {
-				MemoryMax int64 `json:"memoryMax"`
-				CPU       int   `json:"cpu"`
-			} `json:"limits"`
-		}
-		if json.Unmarshal(acct.Spec, &spec) == nil {
-			u.AccountMemoryMax, u.AccountCPUPercent = spec.Limits.MemoryMax, spec.Limits.CPU
-		}
+	all, err := m.sitesUsage(ctx, svc, []*store.Object[SiteSpec, SiteStatus]{site})
+	if err != nil {
+		return SiteUsage{}, err
 	}
-	units := siteServiceUnits(site.Status.Units)
-	u.Units = len(units)
+	return all[0], nil
+}
+
+// sitesUsage measures sites: their units with one call to the agent and
+// their requests with one read of the edge's activity.
+func (m *Module) sitesUsage(ctx context.Context, svc *modules.Services, sites []*store.Object[SiteSpec, SiteStatus]) ([]SiteUsage, error) {
+	now := time.Now().UTC()
+	out := make([]SiteUsage, len(sites))
+	limits := map[store.ID][2]int64{}
+	var units []string
+	for i, site := range sites {
+		out[i] = SiteUsage{At: now, DiskBytes: site.Status.DiskBytes, MemoryLimitBytes: int64(site.Spec.Limits.MemoryMB) << 20, CPULimitPercent: site.Spec.Limits.CPUPercent}
+		if _, ok := limits[site.Scope.ID]; !ok {
+			if acct, err := account.Kind.Get(ctx, svc.Store, site.Scope.ID); err == nil {
+				limits[site.Scope.ID] = [2]int64{acct.Spec.Limits.MemoryMax, int64(acct.Spec.Limits.CPU)}
+			}
+		}
+		l := limits[site.Scope.ID]
+		out[i].AccountMemoryMax, out[i].AccountCPUPercent = l[0], int(l[1])
+		own := siteServiceUnits(site.Status.Units)
+		out[i].Units = len(own)
+		units = append(units, own...)
+	}
+	measured := map[string]system.UnitMetrics{}
 	if len(units) > 0 {
-		res, err := agent.GetMetrics.Call(ctx, svc.Agent, agent.MetricsInput{Units: units}, agent.CallOptions{Owner: site.ID})
+		res, err := agent.GetMetrics.Call(ctx, svc.Agent, agent.MetricsInput{Units: units}, agent.CallOptions{})
 		if err != nil {
-			return u, err
+			return nil, err
 		}
 		for _, um := range res.Units {
+			measured[um.Unit] = um
+		}
+	}
+	var activity []edge.RouteActivity
+	if reader, ok := m.edge().(edge.ActivityReader); ok {
+		activity, _ = reader.Activity(ctx)
+	}
+	for i, site := range sites {
+		u := &out[i]
+		for _, name := range siteServiceUnits(site.Status.Units) {
+			um, ok := measured[name]
+			if !ok {
+				continue
+			}
 			u.MemoryBytes += um.MemoryBytes
 			u.CPUTime += um.CPUUsage
 			u.Tasks += um.Tasks
@@ -353,20 +383,16 @@ func (m *Module) siteUsage(ctx context.Context, svc *modules.Services, site *sto
 				u.Running++
 			}
 		}
-	}
-	if reader, ok := m.edge().(edge.ActivityReader); ok {
-		if activity, err := reader.Activity(ctx); err == nil {
-			for _, a := range activity {
-				if a.Owner == site.ID {
-					u.Requests += a.Requests
-					if a.LastRequest.After(u.LastRequest) {
-						u.LastRequest = a.LastRequest
-					}
+		for _, a := range activity {
+			if a.Owner == site.ID {
+				u.Requests += a.Requests
+				if a.LastRequest.After(u.LastRequest) {
+					u.LastRequest = a.LastRequest
 				}
 			}
 		}
 	}
-	return u, nil
+	return out, nil
 }
 
 // uploadPattern names uploads.
@@ -529,6 +555,8 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 	})
 
 	m.registerLogStream(a, base)
+	m.registerUsageStream(a, base)
+	m.registerAccountUsage(a, base)
 
 	op = huma.Operation{OperationID: "getWebSiteUsage", Method: http.MethodGet, Path: base + "/sites/{id}/usage", Tags: []string{tag}, Security: api.Protected,
 		Summary:     "Measure a site",

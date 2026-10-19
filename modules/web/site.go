@@ -413,6 +413,9 @@ type SiteStatus struct {
 	Database  *DatabaseSummary `json:"database,omitempty" doc:"The database the site uses"`
 	// Suspended mirrors the spec once the site is offline.
 	Suspended bool `json:"suspended,omitempty" doc:"Whether the site is offline because it is suspended"`
+	// Unreachable says the unit that answers the site's visitors wasn't
+	// running at the last check.
+	Unreachable bool `json:"unreachable,omitempty" doc:"Whether what answers the site's visitors wasn't running at the last check"`
 	// EntryPoints are what the live release's files offer to start, such
 	// as a WSGI module, which the default commands use.
 	EntryPoints map[string]string `json:"entryPoints,omitempty" doc:"What the live release's files offer to start, such as a WSGI module"`

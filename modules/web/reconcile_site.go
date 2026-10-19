@@ -16,6 +16,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
@@ -519,8 +520,10 @@ func (r *siteReconciler) Apply(ctx context.Context, req reconcile.Request, plan 
 		err := reconcile.ApplySteps(ctx, obj.Generation, reconcile.Plan{}, failedRun{runErr}, &st.Status, now)
 		return st, err
 	}
+	wasDown := obj.Status.Unreachable
+	var down *SiteDown
 	if runErr == nil {
-		r.observe(&st, results, now)
+		down = r.observe(&st, results, now)
 		if err := r.restartIfChanged(ctx, obj, results, ex); err != nil {
 			runErr = err
 		}
@@ -529,8 +532,17 @@ func (r *siteReconciler) Apply(ctx context.Context, req reconcile.Request, plan 
 		runErr = r.finish(ctx, obj, req, &st, now)
 	}
 	err = reconcile.ApplySteps(ctx, obj.Generation, reconcile.Plan{}, failedRun{runErr}, &st.Status, now)
-	if err == nil && st.Phase == store.PhaseReady && obj.Spec.Source.Type != SourceDirect && obj.Spec.Source.Type != "" && st.Release == "" && obj.Spec.Stack != StackIncus {
+	switch {
+	case err != nil:
+	case down != nil:
+		e := ErrSiteDown.New("unit", down.Unit, "state", down.State)
+		st.Phase, st.Message, st.Code = store.PhaseDegraded, e.Message, e.Code
+	case st.Phase == store.PhaseReady && obj.Spec.Source.Type != SourceDirect && obj.Spec.Source.Type != "" && st.Release == "" && obj.Spec.Stack != StackIncus:
 		st.Phase, st.Message, st.Code = store.PhaseDegraded, "Nothing has been deployed yet. Deploy the site to put it online.", ErrNothingDeployed.Code
+	}
+	if down != nil && !wasDown {
+		r.m.publish(ctx, eventUnreachable, events.Event{Subject: obj.ID, Kind: Site.Name(), Scope: obj.Scope,
+			Message: siteTitle(obj.Spec) + " isn't running: " + down.Unit + " is " + down.State + "."}, down)
 	}
 	return st, err
 }
@@ -538,14 +550,20 @@ func (r *siteReconciler) Apply(ctx context.Context, req reconcile.Request, plan 
 // ErrNothingDeployed is what a site says before its first deploy.
 var ErrNothingDeployed = i18n.Define("web.nothing_deployed", 409, "Nothing has been deployed yet. Deploy the site to put it online.")
 
+// ErrSiteDown is what a site says when what answers its visitors stopped.
+var ErrSiteDown = i18n.Define("web.site_down", 503, "The site isn't running: {unit} is {state}. Its log says why.")
+
 // failedRun is an executor that reports how running the plan ended, so
 // ApplySteps records the outcome of work done before it.
 type failedRun struct{ err error }
 
 func (f failedRun) Run(context.Context, []agent.Step) ([]agent.StepResult, error) { return nil, f.err }
 
-// observe records what the plan's reads found.
-func (r *siteReconciler) observe(st *SiteStatus, results []agent.StepResult, now time.Time) {
+// observe records what the plan's reads found, and returns the unit that
+// answers the site's visitors when it isn't running.
+func (r *siteReconciler) observe(st *SiteStatus, results []agent.StepResult, now time.Time) *SiteDown {
+	var down *SiteDown
+	st.Unreachable = false
 	for _, res := range results {
 		switch res.Step.Op {
 		case ListReleases.Name():
@@ -569,7 +587,18 @@ func (r *siteReconciler) observe(st *SiteStatus, results []agent.StepResult, now
 		case agent.UnitStatus.Name():
 			var u system.UnitState
 			if json.Unmarshal(res.Output, &u) == nil {
-				st.Uptime = addUptime(st.Uptime, now, u.Active() || u.ActiveState == "activating")
+				// A unit that is starting up again counts as up: a sleeping
+				// site's service wakes that way, and restarts pass through it.
+				up := u.Active() || u.ActiveState == "activating"
+				st.Uptime = addUptime(st.Uptime, now, up)
+				if !up {
+					var in agent.UnitStatusInput
+					if b, err := json.Marshal(res.Step.Input); err == nil {
+						_ = json.Unmarshal(b, &in)
+					}
+					st.Unreachable = true
+					down = &SiteDown{Unit: in.Name, State: u.ActiveState}
+				}
 			}
 		case IncusAddress.Name():
 			var a IncusAddresses
@@ -583,6 +612,7 @@ func (r *siteReconciler) observe(st *SiteStatus, results []agent.StepResult, now
 			}
 		}
 	}
+	return down
 }
 
 // uptimeHours is how many hours of uptime a site keeps.
@@ -675,6 +705,13 @@ func (r *siteReconciler) finish(ctx context.Context, obj *store.Object[SiteSpec,
 		st.Domains = checked.([]DomainStatus)
 	}
 	st.Domains = r.verifyDomains(ctx, obj, req, st.Domains, now, false)
+	for _, d := range st.Domains {
+		before := slices.IndexFunc(obj.Status.Domains, func(p DomainStatus) bool { return p.Name == d.Name && p.Verified })
+		if d.Verified && before < 0 {
+			r.m.publish(ctx, eventDomainVerified, events.Event{Subject: obj.ID, Kind: Site.Name(), Scope: obj.Scope,
+				Message: d.Name + " is verified for " + obj.Spec.Name + "."}, DomainVerified{Domain: d.Name, Method: d.Method})
+		}
+	}
 	probe := *obj
 	probe.Status = *st
 	c, in, err := r.config(ctx, &probe, req)
@@ -765,6 +802,9 @@ func (r *siteReconciler) verifyDomains(ctx context.Context, obj *store.Object[Si
 		checked := now.UTC()
 		ds.CheckedAt = &checked
 		method := r.m.checker.verify(ctx, r.m, req.Read, obj, d.Name, token, own, &ds)
+		if method == "pointing" && claimedAbove(ctx, req.Read, obj, d.Name) {
+			method = ""
+		}
 		if method != "" && !ds.Verified {
 			ds.Verified, ds.Method = true, method
 			at := now.UTC()
@@ -773,6 +813,31 @@ func (r *siteReconciler) verifyDomains(ctx context.Context, obj *store.Object[Si
 		out = append(out, ds)
 	}
 	return out
+}
+
+// claimedAbove reports whether another account's site serves a domain
+// above this one, such as example.com above shop.example.com. That
+// account's DNS may send every name below its domain here, so the name
+// pointing here proves nothing, and only its TXT record or file verify it.
+func claimedAbove(ctx context.Context, rd store.Reader, site *store.Object[SiteSpec, SiteStatus], domain string) bool {
+	name := domain
+	for {
+		_, parent, ok := strings.Cut(name, ".")
+		if !ok || !strings.Contains(parent, ".") {
+			return false
+		}
+		name = parent
+		page, err := rd.List(ctx, store.Query{Kind: siteKind, Index: map[string]string{"domain": name}, Limit: 10})
+		if err != nil {
+			// When it can't be told, the domain needs its proof.
+			return true
+		}
+		for _, other := range page.Items {
+			if other.Scope != site.Scope && !other.Deleted() {
+				return true
+			}
+		}
+	}
 }
 
 // ownAddresses are the server's addresses, as the world reaches them.

@@ -13342,6 +13342,59 @@
         },
         "type": "object"
       },
+      "WebAccountUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "description": "When it was measured",
+            "format": "date-time",
+            "type": "string"
+          },
+          "cpuPercent": {
+            "description": "The CPU time the account may use, as a percentage of one CPU; no limit when left out",
+            "format": "int64",
+            "type": "integer"
+          },
+          "cpuTime": {
+            "description": "The CPU time all of them used since they started, in nanoseconds",
+            "format": "int64",
+            "type": "integer"
+          },
+          "memoryBytes": {
+            "description": "The memory all of the account's processes use now",
+            "format": "int64",
+            "type": "integer"
+          },
+          "memoryMax": {
+            "description": "The memory the account may use; no limit when left out",
+            "format": "int64",
+            "type": "integer"
+          },
+          "sites": {
+            "description": "The account's sites, by name",
+            "items": {
+              "$ref": "#/components/schemas/WebSiteUsageOf"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "tasks": {
+            "description": "How many processes and threads the account runs",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "memoryBytes",
+          "cpuTime",
+          "tasks",
+          "sites"
+        ],
+        "type": "object"
+      },
       "WebBotRules": {
         "additionalProperties": false,
         "properties": {
@@ -16010,6 +16063,15 @@
       "WebRuntimeStatusFull": {
         "additionalProperties": false,
         "properties": {
+          "checkError": {
+            "description": "Why the vendor's releases couldn't be checked last time",
+            "type": "string"
+          },
+          "checkedAt": {
+            "description": "When the vendor's releases were last checked",
+            "format": "date-time",
+            "type": "string"
+          },
           "code": {
             "description": "The error code that translates the message, when it has one",
             "type": "string"
@@ -16035,6 +16097,10 @@
           "installedAt": {
             "description": "When it was installed",
             "format": "date-time",
+            "type": "string"
+          },
+          "latest": {
+            "description": "The newest patch release its vendor offers that sites move to, for runtimes that follow their vendor's releases",
             "type": "string"
           },
           "legacy": {
@@ -16903,6 +16969,10 @@
               "null"
             ]
           },
+          "unreachable": {
+            "description": "Whether what answers the site's visitors wasn't running at the last check",
+            "type": "boolean"
+          },
           "uptime": {
             "description": "Whether the site ran, by hour, for the last days",
             "items": {
@@ -16966,6 +17036,11 @@
             "format": "int64",
             "type": "integer"
           },
+          "at": {
+            "description": "When it was measured",
+            "format": "date-time",
+            "type": "string"
+          },
           "cpuLimitPercent": {
             "description": "The CPU time the site may use, as a percentage of one CPU",
             "format": "int64",
@@ -17018,6 +17093,7 @@
           }
         },
         "required": [
+          "at",
           "memoryBytes",
           "cpuTime",
           "tasks",
@@ -17025,6 +17101,33 @@
           "units",
           "diskBytes",
           "requests"
+        ],
+        "type": "object"
+      },
+      "WebSiteUsageOf": {
+        "additionalProperties": false,
+        "properties": {
+          "domain": {
+            "description": "Its main domain",
+            "type": "string"
+          },
+          "name": {
+            "description": "The site's short name",
+            "type": "string"
+          },
+          "site": {
+            "description": "The site's ID",
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/WebSiteUsage",
+            "description": "What it uses"
+          }
+        },
+        "required": [
+          "site",
+          "name",
+          "usage"
         ],
         "type": "object"
       },
@@ -42439,7 +42542,7 @@
                         "type": "string"
                       },
                       "id": {
-                        "description": "Send it back as Last-Event-ID to resume after this line",
+                        "description": "Send it back as Last-Event-ID to resume after this event",
                         "type": "string"
                       }
                     },
@@ -43032,6 +43135,88 @@
         "x-racksail-risk": "read"
       }
     },
+    "/api/v1/web/sites/{id}/usage/stream": {
+      "get": {
+        "description": "Sends what a site's processes use, its files' space and its requests every few seconds, as Server-Sent Events. The stream ends after a few minutes; reconnect to carry on.",
+        "operationId": "streamWebSiteUsage",
+        "parameters": [
+          {
+            "description": "The site's ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The site's ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "description": "Each item is one possible event of the stream.",
+                  "items": {
+                    "properties": {
+                      "data": {
+                        "$ref": "#/components/schemas/WebSiteUsage",
+                        "description": "What the site uses"
+                      },
+                      "event": {
+                        "const": "usage",
+                        "description": "The event's name",
+                        "type": "string"
+                      },
+                      "id": {
+                        "description": "Send it back as Last-Event-ID to resume after this event",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "event",
+                      "data"
+                    ],
+                    "title": "Event usage",
+                    "type": "object"
+                  },
+                  "title": "Server-Sent Events",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "A stream of Server-Sent Events, one measurement per event"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Follow what a site uses",
+        "tags": [
+          "Web hosting"
+        ],
+        "x-racksail-kind": "web.site",
+        "x-racksail-operation": "follow-usage",
+        "x-racksail-permission": "web.site.read",
+        "x-racksail-risk": "read",
+        "x-racksail-stream": true
+      }
+    },
     "/api/v1/web/sites/{id}/webhook-secret": {
       "post": {
         "description": "Makes a new secret Git hosts sign pushes to the site's webhook with, and answers with the webhook's address and the secret, which is shown this once.",
@@ -43117,6 +43302,63 @@
         "x-racksail-operation": "webhook-secret",
         "x-racksail-permission": "web.site.update",
         "x-racksail-risk": "low"
+      }
+    },
+    "/api/v1/web/usage": {
+      "get": {
+        "description": "Returns what each of an account's sites uses now, next to what the account's processes use together and the account's limits.",
+        "operationId": "getWebAccountUsage",
+        "parameters": [
+          {
+            "description": "The account whose sites to measure",
+            "explode": false,
+            "in": "query",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "The account whose sites to measure",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebAccountUsage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Measure an account's sites",
+        "tags": [
+          "Web hosting"
+        ],
+        "x-racksail-kind": "web.site",
+        "x-racksail-operation": "account-usage",
+        "x-racksail-permission": "web.site.read",
+        "x-racksail-risk": "read"
       }
     },
     "/api/v1/web/webhooks/{site}": {
