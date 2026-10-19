@@ -180,13 +180,16 @@ describe("the zones list", () => {
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
-  it("adds a zone through its preview, checking the name first", async () => {
+  it("adds a zone through its preview, checking the name first", {
+    timeout: axeTimeout(1),
+  }, async () => {
     const user = userEvent.setup();
     const { api, sent } = panel({
       "POST /api/v1/dns/zones": () => json(changeSet({ id: "chg_zone", title: "Create zone" })),
     });
     render("/dns/zones/new", api);
     const dialog = await screen.findByRole("dialog", { name: "Add a zone" });
+    expect(await axeViolations(dialog)).toEqual([]);
     await user.type(within(dialog).getByRole("textbox", { name: /Domain/ }), "not a domain");
     await user.click(within(dialog).getByRole("button", { name: "Preview" }));
     expect(
@@ -345,24 +348,28 @@ describe("a zone's records", () => {
 });
 
 describe("a zone's other tabs", () => {
-  it("show the DS record in the parts registrars ask for", async () => {
+  it("show the DS record in the parts registrars ask for", { timeout: axeTimeout(1) }, async () => {
     render(`/dns/zones/${zoneId}/dnssec`);
     expect(await screen.findByText("DS records for the registrar")).toBeInTheDocument();
     expect(screen.getByText("40001", { selector: "dd" })).toBeInTheDocument();
     expect(screen.getByText("13 (ECDSAP256SHA256)")).toBeInTheDocument();
     expect(screen.getByText("2 (SHA-256)")).toBeInTheDocument();
+    expect(await axeViolations(document.body)).toEqual([]);
   });
 
-  it("give the registrar's name servers and host records", async () => {
+  it("give the registrar's name servers and host records", { timeout: axeTimeout(1) }, async () => {
     render(`/dns/zones/${zoneId}/nameservers`);
     expect(await screen.findByText("ns2.example.com")).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "Host records for the registrar" }),
     ).toBeInTheDocument();
     expect(screen.getByText("203.0.113.10")).toBeInTheDocument();
+    expect(await axeViolations(document.body)).toEqual([]);
   });
 
-  it("ask servers outside this one about propagation only when asked", async () => {
+  it("ask servers outside this one about propagation only when asked", {
+    timeout: axeTimeout(1),
+  }, async () => {
     const user = userEvent.setup();
     const { api, sent } = panel({
       [`GET /api/v1/dns/zones/${zoneId}/propagation`]: () =>
@@ -403,6 +410,7 @@ describe("a zone's other tabs", () => {
     expect(screen.getByText("Up to date")).toBeInTheDocument();
     expect(screen.getByText("Different")).toBeInTheDocument();
     expect(sent.find((s) => s.path.endsWith("/propagation"))?.search).toBe("?name=%40&type=A");
+    expect(await axeViolations(document.body)).toEqual([]);
   });
 });
 
