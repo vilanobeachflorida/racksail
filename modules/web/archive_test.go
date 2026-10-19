@@ -7,11 +7,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"path"
 	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -142,6 +144,34 @@ func TestArchiveChecksumRefused(t *testing.T) {
 	s = e.site(t, s.ID)
 	if s.Status.Phase != store.PhaseReady || len(s.Status.Releases) != 1 {
 		t.Errorf("the next reconcile tried again: %s, %d releases", s.Status.Phase, len(s.Status.Releases))
+	}
+}
+
+// A release the run never reached, as when the runtime it needs couldn't
+// be installed first, is tried by the next reconcile.
+func TestArchiveReleaseLeftUntilReached(t *testing.T) {
+	e := newTestEnv(t)
+	app := e.release(t, "https://downloads.example.com/shop-1.0.zip", map[string]string{"public/index.php": "<?php echo 'shop';"})
+	e.Machine.FailNext("packages.install", "php8.4-fpm", errors.New("the mirror didn't answer"))
+	spec := SiteSpec{Name: "shop", Stack: StackPHP, Runtime: RuntimeRef{Version: "8.4"}, Root: "public",
+		Source: SiteSource{Type: SourceArchive, Archive: app}}
+	cs, err := e.Submit(t, changeset.Request{Title: "Create shop", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Site.Name(), Scope: e.scope, Spec: modulestest.JSON(t, spec),
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cs.State != changeset.StateFailed || !strings.Contains(cs.Error, "mirror") {
+		t.Fatalf("the change set ended %s: %s", cs.State, cs.Error)
+	}
+	s := e.site(t, cs.Changes[0].ID)
+	if s.Status.Attempted != "" || len(s.Status.Releases) != 0 {
+		t.Fatalf("a release the run never reached counts as tried: %q, %d releases", s.Status.Attempted, len(s.Status.Releases))
+	}
+	e.reconcile(t, s.ID)
+	s = e.site(t, s.ID)
+	if s.Status.Release != "r1" || e.liveFile(t, "shop", "public/index.php") != "<?php echo 'shop';" {
+		t.Fatalf("the next reconcile didn't deploy the release: %s on %q: %s", s.Status.Phase, s.Status.Release, s.Status.Message)
 	}
 }
 

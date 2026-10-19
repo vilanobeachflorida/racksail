@@ -435,9 +435,13 @@ func releaseOf(releases []Release, sha string) string {
 
 // fetched records what the plan's releases of an app did: a site edited in
 // place is filled once, and a release tried isn't tried again by itself.
-func fetched(st *SiteStatus, steps []agent.Step, runErr error) {
-	for _, step := range steps {
-		if step.Op != FetchRelease.Name() {
+// done steps ran; with runErr, the one after them failed. A release the run
+// never reached, as when its runtime couldn't be installed first, is left
+// for the next reconcile.
+func fetched(st *SiteStatus, steps []agent.Step, done int, runErr error) {
+	for i, step := range steps {
+		reached := i < done || (runErr != nil && i == done)
+		if step.Op != FetchRelease.Name() || !reached {
 			continue
 		}
 		var in FetchReleaseInput
@@ -445,7 +449,7 @@ func fetched(st *SiteStatus, steps []agent.Step, runErr error) {
 			continue
 		}
 		if in.Dest == "files" {
-			st.Filled = st.Filled || runErr == nil
+			st.Filled = st.Filled || i < done
 		} else {
 			st.Attempted = in.Archive.SHA256
 		}
@@ -645,7 +649,7 @@ func (r *siteReconciler) Apply(ctx context.Context, req reconcile.Request, plan 
 		return st, err
 	}
 	wasDown := obj.Status.Unreachable
-	fetched(&st, plan.Steps, runErr)
+	fetched(&st, plan.Steps, len(results), runErr)
 	var down *SiteDown
 	if runErr == nil {
 		down = r.observe(&st, results, now)
