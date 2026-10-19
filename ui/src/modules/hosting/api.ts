@@ -11,6 +11,7 @@ export type UsageLine = Schemas["HostingUsageLine"];
 export type MeterInfo = Schemas["HostingMeterInfo"];
 export type Overview = Schemas["HostingOverview"];
 export type AccountUsage = Schemas["HostingAccountUsage"];
+export type DayValue = Schemas["HostingDayValue"];
 export type EmailTemplate = Schemas["HostingEmailTemplate"];
 export type BillingConnection = Schemas["HostingBilling"];
 export type Account = Schemas["CoreAccount"];
@@ -145,7 +146,8 @@ export function useOverview() {
   });
 }
 
-export function useUsage(account: string, days = 30) {
+/** What an account uses now and the highest of each of the last days, unless enabled is false. */
+export function useUsage(account: string, days = 30, enabled = true) {
   const api = useApi();
   return useQuery({
     queryKey: hostingKeys.usage(account, days),
@@ -155,6 +157,7 @@ export function useUsage(account: string, days = 30) {
           params: { path: { account }, query: { days } },
         }),
       ),
+    enabled: enabled && account !== "",
   });
 }
 

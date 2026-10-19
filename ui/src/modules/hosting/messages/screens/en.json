@@ -252,5 +252,6 @@
   "hosting.usage.ofLimit": "{per, select, hour {{used} of {limit} an hour} month {{used} of {limit} a month} other {{used} of {limit}}}",
   "hosting.usage.percent": "{percent, number}%",
   "hosting.usage.share": "{what}: {percent, number}% of the limit",
+  "hosting.usage.trend": "{what} over the last {days, plural, one {day} other {# days}}, {used} now",
   "hosting.usage.used": "Used"
 }

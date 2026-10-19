@@ -8,7 +8,7 @@ import type { InboxItemView } from "@/modules/types";
 import { fakeApi, json, renderShell, renderWithProviders } from "@/test/render";
 import { changeSet, webhookKind } from "@/test/resources";
 import type { Customer, UsageLine } from "./api";
-import { perOf } from "./components";
+import { dailyValues, perOf, UsageList } from "./components";
 import hosting from "./index";
 import messages from "./messages/en.json";
 import screenMessages from "./messages/screens/en.json";
@@ -242,6 +242,23 @@ describe("the module's helpers", () => {
     expect(perOf("bytes")).toBe("none");
   });
 
+  it("lay out the last days' highest values, oldest first, with gaps", () => {
+    const today = new Date("2026-10-19T08:00:00Z");
+    expect(
+      dailyValues(
+        [
+          { day: "2026-10-16", value: 3 },
+          { day: "2026-10-18", value: 5 },
+          { day: "2026-10-19", value: 4 },
+          { day: "2026-09-01", value: 9 },
+        ],
+        4,
+        today,
+      ),
+    ).toEqual([3, null, 5, 4]);
+    expect(dailyValues(null, 2, today)).toEqual([null, null]);
+  });
+
   it("find the variables an email doesn't have", () => {
     expect(unknownVariables("Welcome, {name}! Your plan is {plan}.", "welcome")).toEqual([]);
     expect(unknownVariables("{name} {removeAt} {nope}", "welcome")).toEqual(["removeAt", "nope"]);
@@ -357,6 +374,34 @@ describe("the usage screen", () => {
     await waitFor(() =>
       expect(within(table).queryByRole("row", { name: /Sites/ })).not.toBeInTheDocument(),
     );
+  });
+});
+
+describe("an account's usage", () => {
+  it("shows each meter's trend once two days were measured", async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+    renderWithProviders(
+      <UsageList
+        lines={[
+          line("hosting.disk", "Disk space", 9.2 * gib, 10 * gib, "bytes"),
+          line("web.sites", "Sites", 2, 5),
+        ]}
+        days={7}
+        history={{
+          "hosting.disk": [
+            { day: yesterday, value: 8 * gib },
+            { day: today, value: 9.2 * gib },
+          ],
+          "web.sites": [{ day: today, value: 2 }],
+        }}
+      />,
+      { messages: { ...allMessages, ...screenCatalog } },
+    );
+    expect(
+      await screen.findByRole("img", { name: "Disk space over the last 7 days, 9.2 GiB now" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: /^Sites over/ })).not.toBeInTheDocument();
   });
 });
 

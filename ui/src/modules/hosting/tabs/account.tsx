@@ -17,7 +17,7 @@ import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
 import type { ResourceContext } from "@/modules/types";
-import { customerState, useCustomerOf, usePlans } from "../api";
+import { customerState, useCustomerOf, usePlans, useUsage } from "../api";
 import { ChangeDialog } from "../change-dialog";
 import { CustomerLink, Section, StateBadge, UsageList, useHostingKind } from "../components";
 import { m } from "../ids";
@@ -99,6 +99,7 @@ export default function AccountTab({ resource }: ResourceContext) {
   const t = intl.formatMessage;
   const can = usePermission();
   const customer = useCustomerOf(resource.id);
+  const usage = useUsage(resource.id, 30, Boolean(customer.data));
   const spec = resource.spec as { reseller?: string };
   if (customer.isPending) {
     return <Skeleton className="h-32" />;
@@ -120,7 +121,10 @@ export default function AccountTab({ resource }: ResourceContext) {
       actions={<CustomerLink id={c.id}>{t(m("hosting.tab.open"))}</CustomerLink>}
     >
       <StateBadge state={customerState(c)} />
-      <UsageList lines={c.status?.usage ?? []} />
+      <UsageList
+        lines={c.status?.usage ?? []}
+        {...(usage.data?.history ? { history: usage.data.history } : {})}
+      />
     </Section>
   );
 }

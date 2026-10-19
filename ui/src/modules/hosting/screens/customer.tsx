@@ -24,11 +24,14 @@ import { Fact, formatAmount, Section, StateBadge, UsageList, useHostingKind } fr
 import { m } from "../ids";
 import { SuspendDialog } from "./suspend";
 
+/** How many days of each meter's trend the screen shows. */
+const trendDays = 30;
+
 /** The customer's resources now: memory, CPU time and processes of its slice. */
 function ResourcesNow({ account }: { account: string }) {
   const intl = useIntl();
   const f = useFormat();
-  const usage = useUsage(account, 30);
+  const usage = useUsage(account, trendDays);
   const r = usage.data?.resources;
   if (usage.isPending) {
     return <Skeleton className="h-16" />;
@@ -88,6 +91,7 @@ export default function CustomerScreen() {
   const [suspending, setSuspending] = useState(false);
   const c = customer.data;
   const account = c ? accounts.data?.get(c.scope.id ?? "") : undefined;
+  const usage = useUsage(c?.scope.id ?? "", trendDays, Boolean(c?.scope.id));
   usePageTitle(account?.spec.name);
 
   if (customer.isPending) {
@@ -229,7 +233,11 @@ export default function CustomerScreen() {
                 }
               : {})}
           >
-            <UsageList lines={st?.usage ?? []} />
+            <UsageList
+              lines={st?.usage ?? []}
+              days={trendDays}
+              {...(usage.data?.history ? { history: usage.data.history } : {})}
+            />
           </Section>
           {c.scope.id ? (
             <Section

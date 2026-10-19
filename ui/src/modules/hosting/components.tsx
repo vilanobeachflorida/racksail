@@ -2,12 +2,13 @@ import { Link } from "@tanstack/react-router";
 import { type ReactNode, useId } from "react";
 import { useIntl } from "react-intl";
 import { type Kind, useKinds } from "@/app/screens/resources/kinds";
+import { Sparkline } from "@/design/components/charts/sparkline";
 import { Checkbox, Switch } from "@/design/components/ui/choice";
 import { Progress } from "@/design/components/ui/display";
 import { Label } from "@/design/components/ui/field";
 import { type Status, StatusDot } from "@/design/components/ui/states";
 import { type Formatters, useFormat } from "@/lib/format";
-import type { CustomerState, Unit, UsageLine } from "./api";
+import type { CustomerState, DayValue, Unit, UsageLine } from "./api";
 import { m } from "./ids";
 
 const stateStatus: Record<CustomerState, Status> = {
@@ -46,14 +47,42 @@ export function perOf(unit: Unit | string): "hour" | "month" | "none" {
   return unit === "per-hour" ? "hour" : unit === "bytes-per-month" ? "month" : "none";
 }
 
-/** One meter of an account: what it uses, its limit, and how close it is. */
-export function UsageRow({ line }: { line: UsageLine }) {
+/**
+ * The highest value of each of the last days, oldest first, ending today
+ * in UTC, as the server keeps them; null for a day nothing was measured.
+ */
+export function dailyValues(
+  history: readonly DayValue[] | null | undefined,
+  days: number,
+  today: Date = new Date(),
+): (number | null)[] {
+  const byDay = new Map((history ?? []).map((d) => [d.day, d.value]));
+  const out: (number | null)[] = [];
+  const end = Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate());
+  for (let i = days - 1; i >= 0; i--) {
+    const day = new Date(end - i * 86_400_000).toISOString().slice(0, 10);
+    out.push(byDay.get(day) ?? null);
+  }
+  return out;
+}
+
+/** One meter of an account: what it uses, its limit, how close it is, and its trend. */
+export function UsageRow({
+  line,
+  trend,
+}: {
+  line: UsageLine;
+  /** The highest value of each of the last days, oldest first. */
+  trend?: readonly (number | null)[];
+}) {
   const intl = useIntl();
   const f = useFormat();
   const used = formatAmount(f, line.value, line.unit);
   const limit = line.limit === undefined ? null : formatAmount(f, line.limit, line.unit);
   const percent = Math.min(100, line.percent ?? 0);
   const per = perOf(line.unit);
+  // A trend needs two days to be one.
+  const measured = (trend ?? []).filter((v) => v !== null).length;
   return (
     <li className="flex flex-col gap-1.5">
       <div className="flex items-baseline justify-between gap-3">
@@ -64,28 +93,58 @@ export function UsageRow({ line }: { line: UsageLine }) {
             : intl.formatMessage(m("hosting.usage.ofLimit"), { used, limit, per })}
         </span>
       </div>
-      {limit === null ? null : (
+      {limit === null && measured < 2 ? null : (
         <div className="flex items-center gap-3">
-          <Progress
-            value={percent}
-            className="flex-1"
-            aria-label={intl.formatMessage(m("hosting.usage.share"), {
-              what: line.title,
-              percent: line.percent ?? 0,
-            })}
-          />
-          <StatusDot
-            status={levelStatus[line.level] ?? "unknown"}
-            label={intl.formatMessage(m("hosting.level"), { level: line.level })}
-          />
+          {limit === null ? (
+            <span className="flex-1" />
+          ) : (
+            <Progress
+              value={percent}
+              className="flex-1"
+              aria-label={intl.formatMessage(m("hosting.usage.share"), {
+                what: line.title,
+                percent: line.percent ?? 0,
+              })}
+            />
+          )}
+          {trend && measured >= 2 ? (
+            <Sparkline
+              className="w-28 shrink-0"
+              height={24}
+              values={trend}
+              label={intl.formatMessage(m("hosting.usage.trend"), {
+                what: line.title,
+                days: trend.length,
+                used,
+              })}
+            />
+          ) : null}
+          {limit === null ? null : (
+            <StatusDot
+              status={levelStatus[line.level] ?? "unknown"}
+              label={intl.formatMessage(m("hosting.level"), { level: line.level })}
+            />
+          )}
         </div>
       )}
     </li>
   );
 }
 
-/** An account's usage of every meter it has a limit on or was measured on. */
-export function UsageList({ lines }: { lines: readonly UsageLine[] }) {
+/**
+ * An account's usage of every meter it has a limit on or was measured on,
+ * with each meter's trend over the days its history covers.
+ */
+export function UsageList({
+  lines,
+  history,
+  days = 30,
+}: {
+  lines: readonly UsageLine[];
+  /** The highest value of each day, by meter. */
+  history?: Readonly<Record<string, readonly DayValue[] | null>>;
+  days?: number;
+}) {
   const intl = useIntl();
   if (lines.length === 0) {
     return (
@@ -95,7 +154,11 @@ export function UsageList({ lines }: { lines: readonly UsageLine[] }) {
   return (
     <ul className="flex flex-col gap-4">
       {lines.map((line) => (
-        <UsageRow key={line.meter} line={line} />
+        <UsageRow
+          key={line.meter}
+          line={line}
+          {...(history ? { trend: dailyValues(history[line.meter], days) } : {})}
+        />
       ))}
     </ul>
   );
