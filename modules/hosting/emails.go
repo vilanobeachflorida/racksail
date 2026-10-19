@@ -98,6 +98,28 @@ func loadMessages(files fs.FS) (*i18n.Catalog, error) {
 	return c, nil
 }
 
+// localized is a variable of an email whose words depend on the email's
+// language, which is known once its recipients are.
+type localized func(locale string) string
+
+// wordsOf is a localized message of the catalog.
+func wordsOf(key string, params map[string]any) localized {
+	return func(locale string) string { return words(locale, key, params) }
+}
+
+// meterWords names a meter inside a sentence of an email: in the
+// catalog's words for the meters it knows, and as the meter's module
+// calls it otherwise.
+func meterWords(meter, title string) localized {
+	return func(locale string) string {
+		key := "hosting.meter." + meter
+		if w := words(locale, key, nil); w != key {
+			return w
+		}
+		return title
+	}
+}
+
 // words is a message of the catalog in a locale, English when it has no
 // translation.
 func words(locale, key string, params map[string]any) string {
@@ -355,6 +377,9 @@ func (m *Module) render(ctx context.Context, rd store.Reader, c *addressee, temp
 	}
 	params := map[string]any{"name": c.name, "account": c.account.Spec.Name, "brand": c.brand, "support": c.support, "panelUrl": panel}
 	for k, v := range vars {
+		if words, ok := v.(localized); ok {
+			v = words(c.locale)
+		}
 		params[k] = v
 	}
 	subject := words(c.locale, "hosting.email."+template+".subject", params)

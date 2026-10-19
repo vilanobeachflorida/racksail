@@ -41,6 +41,14 @@ func TestEmailWords(t *testing.T) {
 	if text, _ := e.m.render(ctx, e.Store, c, TemplateWelcome, vars); !strings.Contains(text.Body, "Sign in at https://panel.example.com/ to set up") {
 		t.Errorf("the welcome email with the panel's address says:\n%s", text.Body)
 	}
+	// Meters are named in the email's words, or as their module calls them.
+	usage := map[string]any{"what": meterWords(MeterDisk, "Disk space"), "used": "4.5 GiB", "limit": "5 GiB", "percent": 90}
+	if text, _ := e.m.render(ctx, e.Store, c, TemplateUsageWarning, usage); text.Subject != "Your account Account acme is close to its disk space limit" {
+		t.Errorf("a usage email = %+v", text)
+	}
+	if got := meterWords("acme.widgets", "Widgets")("de"); got != "Widgets" {
+		t.Errorf("a meter the catalog doesn't know = %q", got)
+	}
 
 	write := func(spec EmailTemplateSpec) error {
 		_, err := e.Submit(t, changeset.Request{Title: "Reword an email", Changes: []changeset.Change{{

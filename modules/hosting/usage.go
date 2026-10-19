@@ -470,9 +470,9 @@ func (m *Module) tellCustomer(ctx context.Context, sub *store.Object[CustomerSpe
 		return err
 	}
 	vars := map[string]any{
-		"what": meters.title(ev.Meter), "used": formatAmount(ev.Value, meters.unit(ev.Meter), c.locale),
+		"what": meterWords(ev.Meter, meters.title(ev.Meter)), "used": formatAmount(ev.Value, meters.unit(ev.Meter), c.locale),
 		"limit": formatAmount(ev.Limit, meters.unit(ev.Meter), c.locale), "percent": ev.Percent,
-		"action": words(c.locale, "hosting.overlimit."+string(ev.Action), nil),
+		"action": wordsOf("hosting.overlimit."+string(ev.Action), nil),
 	}
 	template := TemplateUsageWarning
 	severity := events.SeverityNotice

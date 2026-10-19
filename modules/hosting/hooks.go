@@ -647,14 +647,13 @@ func transitions(ch changeset.ResourceChange) []transition {
 // transitionVars are the variables of the email a transition sends.
 func (m *Module) transitionVars(ctx context.Context, sub *store.Object[CustomerSpec, CustomerStatus], template string) (map[string]any, error) {
 	svc := m.services()
-	locale := sub.Spec.Contact.Locale
 	switch template {
 	case TemplateWelcome:
 		return m.welcomeVars(ctx, svc.Store, sub)
 	case TemplateSuspended:
-		vars := map[string]any{"reason": words(locale, "hosting.reason.other", nil), "message": ""}
+		vars := map[string]any{"reason": wordsOf("hosting.reason.other", nil), "message": ""}
 		if s := sub.Spec.Suspension; s != nil {
-			vars["reason"] = words(locale, "hosting.reason."+string(s.Reason), nil)
+			vars["reason"] = wordsOf("hosting.reason."+string(s.Reason), nil)
 			if s.Message != "" {
 				vars["message"] = "\n\n" + s.Message
 			}
@@ -671,9 +670,12 @@ func (m *Module) transitionVars(ctx context.Context, sub *store.Object[CustomerS
 		}
 		return map[string]any{"removeAt": removeAt}, nil
 	case TemplateThrottled:
-		reason := words(locale, "hosting.throttle.manual", nil)
+		var reason any = wordsOf("hosting.throttle.manual", nil)
 		if t := sub.Spec.Throttle; t != nil && t.Automatic {
-			reason = words(locale, "hosting.throttle.over_limit", map[string]any{"what": m.meters().title(t.Meter)})
+			what := meterWords(t.Meter, m.meters().title(t.Meter))
+			reason = localized(func(locale string) string {
+				return words(locale, "hosting.throttle.over_limit", map[string]any{"what": what(locale)})
+			})
 		} else if t != nil && t.Reason != "" {
 			reason = t.Reason
 		}
