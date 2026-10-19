@@ -346,8 +346,8 @@ func (s ContainerSpec) Validate() error {
 		targets[m.Target] = true
 		switch m.Type {
 		case "bind":
-			if !path.IsAbs(m.Source) || path.Clean(m.Source) != m.Source {
-				errs = append(errs, fmt.Errorf("mount source %q must be a clean absolute path", m.Source))
+			if !path.IsAbs(m.Source) || path.Clean(m.Source) != m.Source || m.Source == "/" {
+				errs = append(errs, fmt.Errorf("mount source %q must be a clean absolute path below the root", m.Source))
 			}
 		case "tmpfs":
 			if m.Source != "" || m.SizeBytes < 0 {
@@ -380,7 +380,15 @@ func (s ContainerSpec) Validate() error {
 	if s.NanoCPUs < 0 || s.MemoryBytes < 0 || s.MemoryReservation < 0 || s.PidsLimit < 0 || s.ShmSizeBytes < 0 || s.LogMaxBytes < 0 || s.LogMaxFiles < 0 {
 		errs = append(errs, errors.New("limits can't be negative"))
 	}
-	return errors.Join(errs...)
+	return invalid(errs)
+}
+
+// invalid joins what is wrong with an input as one ErrInvalid, or nil.
+func invalid(errs []error) error {
+	if len(errs) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: %w", errors.Join(errs...), ErrInvalid)
 }
 
 // Hash is a digest of the settings, which LabelConfig carries so a
@@ -673,7 +681,7 @@ func (n ContainerNetworkSpec) Validate() error {
 			}
 		}
 	}
-	return errors.Join(errs...)
+	return invalid(errs)
 }
 
 // CreateBody renders the body of the engine API's network create call.
