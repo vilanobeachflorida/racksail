@@ -126,13 +126,9 @@ describe("the record editor's rows", () => {
     rows.unshift({ key: "new:1", name: "mail", type: "A", value: " 203.0.113.25 " });
     rows.unshift({ key: "new:2", name: "gone", type: "A", value: "203.0.113.26", deleted: true });
     expect(pendingCounts(saved, rows)).toEqual({ added: 1, changed: 1, deleted: 1, total: 3 });
+    // Deletes come first and creates last, so what a row replaces is gone
+    // when the row is checked.
     expect(recordChanges(zone, saved, rows)).toEqual([
-      {
-        op: "create",
-        kind: "dns.record",
-        scope: zone.scope,
-        spec: { zone: zone.id, name: "mail", type: "A", value: "203.0.113.25" },
-      },
       { op: "delete", kind: "dns.record", id: "rec_mx", revision: 3 },
       {
         op: "update",
@@ -140,6 +136,12 @@ describe("the record editor's rows", () => {
         id: "rec_www",
         revision: 3,
         spec: { zone: zone.id, name: "www", type: "CNAME", value: "lb.example.net" },
+      },
+      {
+        op: "create",
+        kind: "dns.record",
+        scope: zone.scope,
+        spec: { zone: zone.id, name: "mail", type: "A", value: "203.0.113.25" },
       },
     ]);
   });

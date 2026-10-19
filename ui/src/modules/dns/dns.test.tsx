@@ -260,12 +260,6 @@ describe("a zone's records", () => {
     expect(request?.body).toEqual({
       title: "Change the records of example.com",
       changes: [
-        {
-          op: "create",
-          kind: "dns.record",
-          scope: zone.scope,
-          spec: { zone: zoneId, name: "mail", type: "A", value: "203.0.113.25" },
-        },
         { op: "delete", kind: "dns.record", id: "rec_01jq0000000000000000000003", revision: 2 },
         {
           op: "update",
@@ -273,6 +267,12 @@ describe("a zone's records", () => {
           id: "rec_01jq0000000000000000000002",
           revision: 2,
           spec: { zone: zoneId, name: "www", type: "CNAME", value: "lb.example.net" },
+        },
+        {
+          op: "create",
+          kind: "dns.record",
+          scope: zone.scope,
+          spec: { zone: zoneId, name: "mail", type: "A", value: "203.0.113.25" },
         },
       ],
     });

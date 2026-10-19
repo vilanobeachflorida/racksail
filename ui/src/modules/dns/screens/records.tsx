@@ -560,7 +560,8 @@ function RecordEditor({
         <div className="flex flex-wrap gap-2">
           {may.create ? (
             <>
-              <Button onClick={add}>
+              {/* Once there are changes to review, reviewing them is the view's main action. */}
+              <Button variant={counts.total > 0 ? "outline" : "default"} onClick={add}>
                 <Plus aria-hidden="true" />
                 {intl.formatMessage(m("dns.records.add"))}
               </Button>

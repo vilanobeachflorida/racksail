@@ -181,7 +181,9 @@ function specOf(row: DraftRecord, zone: string) {
 
 /**
  * The changes the editor's rows make to a zone's saved records, as one
- * change set: rows added, rows changed and rows marked for deletion.
+ * change set: rows marked for deletion first, then rows changed, then rows
+ * added. Each change is checked against the zone as the ones before it
+ * leave it, so a CNAME deleted makes room for the address that replaces it.
  */
 export function recordChanges(
   zone: Pick<Zone, "id" | "scope">,
@@ -190,19 +192,26 @@ export function recordChanges(
 ): ChangeRequest[] {
   const byId = new Map(saved.map((r) => [r.id, r]));
   const scope = zone.scope as Scope;
-  const out: ChangeRequest[] = [];
+  const deletes: ChangeRequest[] = [];
+  const updates: ChangeRequest[] = [];
+  const creates: ChangeRequest[] = [];
   for (const row of rows) {
     const before = row.id ? byId.get(row.id) : undefined;
     if (row.deleted) {
       if (before) {
-        out.push({ op: "delete", kind: "dns.record", id: before.id, revision: before.revision });
+        deletes.push({
+          op: "delete",
+          kind: "dns.record",
+          id: before.id,
+          revision: before.revision,
+        });
       }
       continue;
     }
     if (!before) {
-      out.push({ op: "create", kind: "dns.record", scope, spec: specOf(row, zone.id) });
+      creates.push({ op: "create", kind: "dns.record", scope, spec: specOf(row, zone.id) });
     } else if (rowChanged(row, before)) {
-      out.push({
+      updates.push({
         op: "update",
         kind: "dns.record",
         id: before.id,
@@ -211,7 +220,7 @@ export function recordChanges(
       });
     }
   }
-  return out;
+  return [...deletes, ...updates, ...creates];
 }
 
 /** How many of each sort of change the rows make. */
