@@ -43,9 +43,24 @@ type virt struct {
 	// sends are the migrations of instances being moved away, by name,
 	// until the receiving server has pulled them.
 	sends map[string]incus.Operation
+	// images are what image servers said of their images lately, so
+	// previews don't read a server's whole index each time.
+	images map[string]imageAnswer
 }
 
-func newVirt(h *host) *virt { return &virt{h: h, sends: map[string]incus.Operation{}} }
+// imageAnswer is what an image server said of an image, and when.
+type imageAnswer struct {
+	fingerprint string
+	size        int64
+	at          time.Time
+}
+
+// imageAnswerAge is how long an image server's answer is used again.
+const imageAnswerAge = 15 * time.Minute
+
+func newVirt(h *host) *virt {
+	return &virt{h: h, sends: map[string]incus.Operation{}, images: map[string]imageAnswer{}}
+}
 
 // server connects to Incus the first time it is needed, and again after
 // Incus was missing.
@@ -295,6 +310,56 @@ func (v *virt) volumesOf(c incus.InstanceServer, pool, instance string) []system
 // replaces it; Incus's own, such as volatile.* and image.*, stay.
 func managedKey(k string) bool {
 	return system.ManagedInstanceConfig(k)
+}
+
+func (v *virt) Image(ctx context.Context, src system.InstanceSource, t system.InstanceType) (system.ImageInfo, error) {
+	if src.Type != "image" || !slices.Contains(system.ImageServers, src.Server) {
+		return system.ImageInfo{}, fmt.Errorf("%q isn't an image of a server Racksail uses: %w", src.Image, system.ErrInvalid)
+	}
+	key := src.Server + " " + string(t) + " " + src.Image
+	v.mu.Lock()
+	known, ok := v.images[key]
+	v.mu.Unlock()
+	if !ok || time.Since(known.at) > imageAnswerAge {
+		answer, err := askImageServer(ctx, src, t)
+		if err != nil {
+			return system.ImageInfo{}, err
+		}
+		known = answer
+		v.mu.Lock()
+		v.images[key] = known
+		v.mu.Unlock()
+	}
+	out := system.ImageInfo{Fingerprint: known.fingerprint, SizeBytes: known.size}
+	// Before Incus is installed it keeps no image.
+	if c, err := v.server(ctx); err == nil {
+		if _, _, err := c.GetImage(known.fingerprint); err == nil {
+			out.Cached = true
+		}
+	}
+	return out, nil
+}
+
+// askImageServer finds an image by its alias on a simplestreams server,
+// such as images.linuxcontainers.org, and what downloading it takes.
+func askImageServer(ctx context.Context, src system.InstanceSource, t system.InstanceType) (imageAnswer, error) {
+	client := &http.Client{Timeout: 20 * time.Second}
+	if deadline, ok := ctx.Deadline(); ok {
+		client.Timeout = min(client.Timeout, time.Until(deadline))
+	}
+	remote, err := incus.ConnectSimpleStreams(src.Server, &incus.ConnectionArgs{UserAgent: "racksail-agent", HTTPClient: client})
+	if err != nil {
+		return imageAnswer{}, fmt.Errorf("asking %s about %s: %w", src.Server, src.Image, err)
+	}
+	alias, _, err := remote.GetImageAliasType(string(t), src.Image)
+	if err != nil {
+		return imageAnswer{}, incusErr(src.Server+" has no image "+src.Image, err)
+	}
+	img, _, err := remote.GetImage(alias.Target)
+	if err != nil {
+		return imageAnswer{}, incusErr("image "+src.Image, err)
+	}
+	return imageAnswer{fingerprint: alias.Target, size: img.Size, at: time.Now()}, nil
 }
 
 func (v *virt) CreateInstance(ctx context.Context, spec system.InstanceSpec) error {

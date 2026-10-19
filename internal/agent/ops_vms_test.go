@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http/httptest"
@@ -40,6 +41,43 @@ func testInstance(name string) system.InstanceSpec {
 		Config:  map[string]string{"limits.cpu": "2", "limits.memory": "2048MiB"},
 		Devices: map[string]system.Device{"root": {"type": "disk", "path": "/", "pool": system.DefaultVirtPool, "size": "10GiB"}},
 		Source:  system.InstanceSource{Type: "empty"},
+	}
+}
+
+// Making an instance from an image says what is downloaded and from
+// where, until Incus keeps the image.
+func TestEnsureInstanceImage(t *testing.T) {
+	ctx := context.Background()
+	_, c := withIncus(t)
+	spec := testInstance("cloud")
+	spec.Source = system.InstanceSource{Type: "image", Server: system.ImageServers[0], Image: "debian/13/cloud"}
+	download := func(res Result) *system.Effect {
+		for i, e := range res.Effects {
+			if e.Type == system.EffectDownload {
+				return &res.Effects[i]
+			}
+		}
+		return nil
+	}
+	check, err := EnsureInstance.Call(ctx, c, InstanceInput{Spec: spec}, CallOptions{Check: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := download(check); d == nil || d.Target != "debian/13/cloud" || d.Source != system.ImageServers[0] || d.DownloadBytes == 0 {
+		t.Fatalf("the check's effects = %+v", check.Effects)
+	}
+	if _, err := EnsureInstance.Call(ctx, c, InstanceInput{Spec: spec}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	again := testInstance("cloud2")
+	again.Source = spec.Source
+	check, err = EnsureInstance.Call(ctx, c, InstanceInput{Spec: again}, CallOptions{Check: true})
+	if err != nil || download(check) != nil {
+		t.Errorf("a kept image is downloaded again: %+v, %v", check.Effects, err)
+	}
+	raw, _ := json.Marshal(InstanceInput{Spec: again})
+	if effects, err := EnsureInstance.Effects(raw); err != nil || len(effects) != 2 || effects[0].Type != system.EffectDownload {
+		t.Errorf("effects without the machine = %+v, %v", effects, err)
 	}
 }
 
@@ -142,6 +180,10 @@ func TestFetchMedia(t *testing.T) {
 	}
 	good := bad
 	good.Checksum.Value = hex.EncodeToString(sum[:])
+	check, err := FetchMedia.Call(ctx, c, good, CallOptions{Check: true})
+	if err != nil || len(check.Effects) != 1 || check.Effects[0].DownloadBytes != int64(len(iso)) || check.Effects[0].Source != good.URL {
+		t.Fatalf("the check = %+v, %v", check, err)
+	}
 	out, err := FetchMedia.Call(ctx, c, good, CallOptions{})
 	if err != nil || !out.Changed || out.SHA256 != good.Checksum.Value || out.SizeBytes != int64(len(iso)) {
 		t.Fatalf("download = %+v, %v", out, err)

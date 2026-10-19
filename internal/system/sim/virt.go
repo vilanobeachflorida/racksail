@@ -301,6 +301,39 @@ func (m *Machine) instanceAddresses(s system.InstanceSpec) []system.InstanceAddr
 	return out
 }
 
+// The sizes of the simulated image server's images, about those of
+// images.linuxcontainers.org.
+const (
+	simVMImageBytes        = 420 << 20
+	simContainerImageBytes = 130 << 20
+)
+
+// imageKey names an image the simulated Incus keeps: its type and alias.
+func imageKey(t system.InstanceType, alias string) string { return string(t) + "/" + alias }
+
+func (v simVirt) Image(ctx context.Context, src system.InstanceSource, t system.InstanceType) (system.ImageInfo, error) {
+	if src.Type != "image" {
+		return system.ImageInfo{}, fmt.Errorf("%q isn't an image source: %w", src.Type, system.ErrInvalid)
+	}
+	m := v.m
+	if err := m.lock(ctx); err != nil {
+		return system.ImageInfo{}, err
+	}
+	defer m.mu.Unlock()
+	if err := m.record("virt", "image", src.Image); err != nil {
+		return system.ImageInfo{}, err
+	}
+	size := int64(simContainerImageBytes)
+	if t == system.InstanceVM {
+		size = simVMImageBytes
+	}
+	sum := sha256.Sum256([]byte(imageKey(t, src.Image)))
+	// The image server answers whether Incus runs yet; what Incus keeps
+	// is only there once it does.
+	cached := m.virt != nil && m.virt.Images[imageKey(t, src.Image)]
+	return system.ImageInfo{Fingerprint: hex.EncodeToString(sum[:]), SizeBytes: size, Cached: cached}, nil
+}
+
 func (v simVirt) CreateInstance(ctx context.Context, spec system.InstanceSpec) error {
 	if err := spec.Validate(); err != nil {
 		return fmt.Errorf("%v: %w", err, system.ErrInvalid)
@@ -321,7 +354,7 @@ func (v simVirt) CreateInstance(ctx context.Context, spec system.InstanceSpec) e
 	in := &simInstance{Spec: cleanSpec(spec), State: system.StateStopped, CreatedAt: m.now(), Disks: map[string]*simDisk{}}
 	switch spec.Source.Type {
 	case "image":
-		st.Images[spec.Source.Image] = true
+		st.Images[imageKey(spec.Type, spec.Source.Image)] = true
 		in.Guest = &system.InstanceGuestAgent{OS: imageOS(spec.Source.Image), Hostname: spec.Name}
 	case "copy":
 		from, ok := st.Instances[spec.Source.Instance]

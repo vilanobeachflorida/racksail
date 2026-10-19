@@ -31,6 +31,10 @@ type Virt interface {
 	Instances(ctx context.Context) ([]Instance, error)
 	// Instance returns one instance with its state, or ErrNotFound.
 	Instance(ctx context.Context, name string) (Instance, error)
+	// Image says what making an instance from an image server's image
+	// downloads: the image's size, and whether Incus keeps it already, as it
+	// does once an instance was made from it.
+	Image(ctx context.Context, src InstanceSource, t InstanceType) (ImageInfo, error)
 	// CreateInstance makes an instance as spec says, from its source, and
 	// leaves it stopped.
 	CreateInstance(ctx context.Context, spec InstanceSpec) error
@@ -210,6 +214,15 @@ type InstanceSource struct {
 	// Instance and Snapshot are what a copy is made from.
 	Instance string `json:"instance,omitempty" doc:"The instance a copy is made from"`
 	Snapshot string `json:"snapshot,omitempty" doc:"The snapshot a copy is made from"`
+}
+
+// ImageInfo is an image of an image server, as Incus would download it.
+type ImageInfo struct {
+	Fingerprint string `json:"fingerprint,omitempty" doc:"The image's fingerprint"`
+	// SizeBytes is what downloading it takes; 0 when the image server
+	// couldn't be asked.
+	SizeBytes int64 `json:"sizeBytes,omitempty" doc:"What downloading the image takes, in bytes"`
+	Cached    bool  `json:"cached,omitempty" doc:"Whether Incus keeps the image already, so nothing is downloaded"`
 }
 
 // Config keys an instance may have. Values are checked by each key's rule.

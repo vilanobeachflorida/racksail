@@ -91,6 +91,35 @@ func instanceEffect(action string, spec system.InstanceSpec) system.Effect {
 	return e
 }
 
+// imageEffect is the download of the image an instance is made from, as
+// far as is known without asking the image server.
+func imageEffect(spec system.InstanceSpec) system.Effect {
+	detail := "virtual machine image"
+	if spec.Type == system.InstanceContainer {
+		detail = "system container image"
+	}
+	return system.Effect{Type: system.EffectDownload, Action: "download", Target: spec.Source.Image, Source: spec.Source.Server, Detail: detail}
+}
+
+// imageDownload is the download of the image a new instance is made from,
+// with its size, unless Incus keeps the image already. When the image
+// server can't be asked, it still says where the image comes from.
+func imageDownload(ctx context.Context, env *Env, spec system.InstanceSpec) (system.Effect, bool) {
+	if spec.Source.Type != "image" {
+		return system.Effect{}, false
+	}
+	e := imageEffect(spec)
+	info, err := env.System.Virt.Image(ctx, spec.Source, spec.Type)
+	switch {
+	case err != nil:
+	case info.Cached:
+		return system.Effect{}, false
+	default:
+		e.DownloadBytes, e.DiskBytes = info.SizeBytes, info.SizeBytes
+	}
+	return e, true
+}
+
 // PoolInput makes a storage pool for instances' disks.
 type PoolInput struct {
 	Pool system.VirtPool `json:"pool" doc:"The storage pool"`
@@ -237,7 +266,11 @@ var EnsureInstance = Register(Def[InstanceInput, Result]{
 		"Only the config keys and devices Racksail sets are allowed: nothing makes an instance privileged or gives it raw settings. " +
 		"A running virtual machine whose change needs a reboot, such as a new PCI device, is restarted. Nothing happens when the instance is as asked.",
 	Effects: func(in InstanceInput) []system.Effect {
-		return []system.Effect{instanceEffect("create", in.Spec)}
+		out := []system.Effect{instanceEffect("create", in.Spec)}
+		if in.Spec.Source.Type == "image" {
+			out = append([]system.Effect{imageEffect(in.Spec)}, out...)
+		}
+		return out
 	},
 	Run: func(ctx context.Context, env *Env, in InstanceInput) (Result, error) {
 		spec := in.Spec
@@ -247,14 +280,17 @@ var EnsureInstance = Register(Def[InstanceInput, Result]{
 		cur, err := env.System.Virt.Instance(ctx, spec.Name)
 		switch {
 		case errors.Is(err, system.ErrNotFound):
-			effect := instanceEffect("create", spec)
+			effects := []system.Effect{instanceEffect("create", spec)}
+			if download, ok := imageDownload(ctx, env, spec); ok {
+				effects = append([]system.Effect{download}, effects...)
+			}
 			if env.Check {
-				return Changed(effect), nil
+				return Changed(effects...), nil
 			}
 			if err := env.System.Virt.CreateInstance(ctx, spec); err != nil {
 				return Result{}, err
 			}
-			return Changed(effect), nil
+			return Changed(effects...), nil
 		case err != nil:
 			return Result{}, err
 		case cur.Owner != spec.Owner:
@@ -1075,6 +1111,12 @@ var FetchMedia = Register(Def[FetchMediaInput, MediaOutput]{
 			}
 		}
 		if env.Check {
+			// The preview says how much is downloaded when the server says.
+			if sizer, ok := env.System.Packages.(system.FetchSizer); ok {
+				if n, err := sizer.FetchSize(ctx, in.URL); err == nil {
+					effect.DownloadBytes, effect.DiskBytes = n, n
+				}
+			}
 			return MediaOutput{Result: Changed(effect)}, nil
 		}
 		body, err := env.System.Packages.Fetch(ctx, in.URL)

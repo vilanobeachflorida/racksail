@@ -655,6 +655,26 @@ func (p simPackages) Fetch(ctx context.Context, url string) (io.ReadCloser, erro
 	return io.NopCloser(bytes.NewReader(data)), nil
 }
 
+// FetchSize implements system.FetchSizer: the size of what Fetch returns.
+func (p simPackages) FetchSize(ctx context.Context, url string) (int64, error) {
+	if err := system.CheckFetchURL(url); err != nil {
+		return 0, err
+	}
+	m := p.m
+	if err := m.lock(ctx); err != nil {
+		return 0, err
+	}
+	defer m.mu.Unlock()
+	if err := m.record("packages", "fetch_size", url); err != nil {
+		return 0, err
+	}
+	data, ok := m.download(url)
+	if !ok {
+		return 0, fmt.Errorf("asking about %s: %w", url, system.ErrNotFound)
+	}
+	return int64(len(data)), nil
+}
+
 // InstallArchive downloads a vendor archive. Archives whose URL has
 // simulated contents (RegisterDownload) are verified and unpacked exactly
 // as on a real server; any other archive is taken as verified and becomes

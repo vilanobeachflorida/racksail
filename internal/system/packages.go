@@ -52,6 +52,15 @@ type Packages interface {
 	Fetch(ctx context.Context, url string) (io.ReadCloser, error)
 }
 
+// FetchSizer is implemented by package adapters that can say how large a
+// download is before fetching it, as a HEAD request answers, so previews
+// give the size of what they download.
+type FetchSizer interface {
+	// FetchSize returns the size of what Fetch would download from url;
+	// ErrNotFound when the server doesn't say.
+	FetchSize(ctx context.Context, url string) (int64, error)
+}
+
 // CheckFetchURL accepts what Fetch downloads from: https URLs, and plain
 // http ones on the server itself, as a mirror there serves.
 func CheckFetchURL(raw string) error {
