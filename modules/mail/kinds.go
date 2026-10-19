@@ -363,7 +363,7 @@ type WebmailSpec struct {
 	ProductName  string   `json:"productName,omitempty" maxLength:"60" doc:"The name webmail shows; Webmail when left out"`
 	Plugins      []string `json:"plugins,omitempty" maxItems:"20" doc:"Roundcube plugins to turn on beside the panel's own: managesieve, markasjunk, archive, zipdownload, newmail_notifier, emoticons or vcard_attachments; managesieve, markasjunk, archive and zipdownload when left out"`
 	UploadMB     int      `json:"uploadMB,omitempty" minimum:"1" maximum:"200" doc:"The largest attachment, in MB; 25 when left out"`
-	Theme        string   `json:"theme,omitempty" enum:"panel,roundcube" doc:"panel colours webmail like the panel's theme; roundcube keeps its own; panel when left out"`
+	Theme        string   `json:"theme,omitempty" enum:"panel,roundcube" doc:"panel colors webmail like the panel's theme; roundcube keeps its own; panel when left out"`
 	SessionHours int      `json:"sessionHours,omitempty" minimum:"1" maximum:"12" doc:"How long a webmail session lasts, in hours; 8 when left out"`
 }
 

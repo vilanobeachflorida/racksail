@@ -13,7 +13,7 @@ import (
 // Webmail: Roundcube from Debian's packages, run by its own PHP as a site
 // the mail module manages. Its configuration points it at Cyrus and
 // Postfix on loopback; Racksail's plugin signs people in with the panel's
-// webmail tokens and colours it like the panel.
+// webmail tokens and colors it like the panel.
 
 // Where Roundcube lives on the server.
 const (
@@ -27,10 +27,10 @@ const (
 	SSOField = "racksail_token"
 )
 
-// Colors are the panel theme's colours webmail takes.
+// Colors are the panel theme's colors webmail takes.
 type Colors struct {
-	// Brand is the primary colour of buttons and selections, and OnBrand
-	// the text on it; Link colours links.
+	// Brand is the primary color of buttons and selections, and OnBrand
+	// the text on it; Link colors links.
 	Brand, OnBrand, Link string
 }
 
@@ -44,7 +44,7 @@ type Webmail struct {
 	SessionHrs  int
 	// DESKey encrypts the passwords Roundcube keeps in sessions.
 	DESKey string
-	// Colors, when set, colour webmail like the panel.
+	// Colors, when set, color webmail like the panel.
 	Colors *Colors
 }
 
@@ -104,8 +104,8 @@ func RoundcubeConfigFile(w Webmail) []byte {
 	return []byte(b.String())
 }
 
-// WebmailCSS colours Roundcube's Elastic skin with the panel's colours.
-// Colours that aren't hex colours are left out.
+// WebmailCSS colors Roundcube's Elastic skin with the panel's colors.
+// Colors that aren't hex colors are left out.
 func WebmailCSS(c Colors) string {
 	for _, v := range []*string{&c.Brand, &c.OnBrand, &c.Link} {
 		if !colorPattern.MatchString(*v) {
@@ -133,7 +133,7 @@ func WebmailCSS(c Colors) string {
 // RoundcubePluginFile renders Racksail's Roundcube plugin. It signs people
 // in with a webmail token the panel gave them, which Cyrus and Postfix
 // check through the mail service as the password, and adds the panel's
-// colours.
+// colors.
 func RoundcubePluginFile() []byte {
 	return []byte("<?php\n" + header("//") + `
 class racksail extends rcube_plugin

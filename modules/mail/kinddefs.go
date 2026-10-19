@@ -274,7 +274,7 @@ var Webmail = store.Define[WebmailSpec, WebmailStatus](store.KindInfo{
 	Name: kindWebmail, Prefix: "mwebmail", Scope: store.ScopeServer, Singleton: true,
 	Title: "Webmail", Plural: "webmail",
 	Description: "Roundcube as a site the mail module manages: served through the edge at its host and at webmail.<domain> for every " +
-		"domain that wants it, coloured like the panel, with the panel's sign-in opening a mailbox without its password. Roundcube is " +
+		"domain that wants it, colored like the panel, with the panel's sign-in opening a mailbox without its password. Roundcube is " +
 		"installed when webmail is set up and sleeps while nobody uses it.",
 	Risks: store.Risks{Create: store.RiskLow, Update: store.RiskLow, Delete: store.RiskMedium},
 	UI: store.UIHints{

@@ -4141,13 +4141,13 @@ export interface paths {
         };
         /**
          * List webmail
-         * @description Roundcube as a site the mail module manages: served through the edge at its host and at webmail.<domain> for every domain that wants it, coloured like the panel, with the panel's sign-in opening a mailbox without its password. Roundcube is installed when webmail is set up and sleeps while nobody uses it. Lists the webmail you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description Roundcube as a site the mail module manages: served through the edge at its host and at webmail.<domain> for every domain that wants it, colored like the panel, with the panel's sign-in opening a mailbox without its password. Roundcube is installed when webmail is set up and sleeps while nobody uses it. Lists the webmail you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listMailWebmail"];
         put?: never;
         /**
          * Create a webmail
-         * @description Roundcube as a site the mail module manages: served through the edge at its host and at webmail.<domain> for every domain that wants it, coloured like the panel, with the panel's sign-in opening a mailbox without its password. Roundcube is installed when webmail is set up and sleeps while nobody uses it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description Roundcube as a site the mail module manages: served through the edge at its host and at webmail.<domain> for every domain that wants it, colored like the panel, with the panel's sign-in opening a mailbox without its password. Roundcube is installed when webmail is set up and sleeps while nobody uses it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createMailWebmail"];
         delete?: never;
@@ -4165,7 +4165,7 @@ export interface paths {
         };
         /**
          * Get a webmail
-         * @description Returns one webmail: its settings (spec), and what Racksail last saw of it (status). Roundcube as a site the mail module manages: served through the edge at its host and at webmail.<domain> for every domain that wants it, coloured like the panel, with the panel's sign-in opening a mailbox without its password. Roundcube is installed when webmail is set up and sleeps while nobody uses it.
+         * @description Returns one webmail: its settings (spec), and what Racksail last saw of it (status). Roundcube as a site the mail module manages: served through the edge at its host and at webmail.<domain> for every domain that wants it, colored like the panel, with the panel's sign-in opening a mailbox without its password. Roundcube is installed when webmail is set up and sleeps while nobody uses it.
          */
         get: operations["getMailWebmail"];
         /**
@@ -10620,7 +10620,7 @@ export interface components {
             /** @description The rules that matched */
             symbols?: string[] | null;
         };
-        /** @description Webmail: Roundcube as a site the mail module manages: served through the edge at its host and at webmail.<domain> for every domain that wants it, coloured like the panel, with the panel's sign-in opening a mailbox without its password. Roundcube is installed when webmail is set up and sleeps while nobody uses it. */
+        /** @description Webmail: Roundcube as a site the mail module manages: served through the edge at its host and at webmail.<domain> for every domain that wants it, colored like the panel, with the panel's sign-in opening a mailbox without its password. Roundcube is installed when webmail is set up and sleeps while nobody uses it. */
         MailWebmail: {
             /**
              * Format: date-time
@@ -10718,7 +10718,7 @@ export interface components {
              */
             sessionHours?: number;
             /**
-             * @description panel colours webmail like the panel's theme; roundcube keeps its own; panel when left out
+             * @description panel colors webmail like the panel's theme; roundcube keeps its own; panel when left out
              * @enum {string}
              */
             theme?: "panel" | "roundcube";

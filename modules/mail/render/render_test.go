@@ -222,6 +222,6 @@ func TestWebmailGolden(t *testing.T) {
 	golden(t, "webmail/racksail.php", RoundcubePluginFile())
 	golden(t, "webmail/php.ini", WebmailPHPIniFile(w))
 	if css := WebmailCSS(Colors{Brand: "red;}body{display:none", Link: "#123"}); strings.Contains(css, "display") {
-		t.Errorf("a colour that isn't one got through: %s", css)
+		t.Errorf("a color that isn't one got through: %s", css)
 	}
 }
