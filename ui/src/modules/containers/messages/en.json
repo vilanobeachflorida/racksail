@@ -31,6 +31,7 @@
   "containers.card.failing": "{count, plural, one {# needs a look} other {# need a look}}",
   "containers.card.stacks": "{count, plural, one {# compose stack} other {# compose stacks}}",
   "containers.card.empty": "No apps yet.",
+  "containers.card.failed": "The apps couldn't load",
   "containers.card.open": "Open Containers",
   "containers.route.app": "App",
   "containers.route.stack": "Compose stack",

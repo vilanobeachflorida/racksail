@@ -298,6 +298,7 @@ export const messages = {
   cardFailing: m("containers.card.failing"),
   cardStacks: m("containers.card.stacks"),
   cardEmpty: m("containers.card.empty"),
+  cardFailed: m("containers.card.failed"),
   cardOpen: m("containers.card.open"),
 
   editRestart: m("containers.edit.restart"),
