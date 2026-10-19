@@ -24,7 +24,7 @@ func (m *Module) inboxItems(ctx context.Context, svc *modules.Services) ([]inbox
 		if s.Status.Legacy && s.Status.Runtime != nil {
 			out = append(out, inbox.Item{
 				ID: "web.legacy." + string(s.ID), Category: inbox.CategoryResource, Severity: events.SeverityWarning,
-				Code:    "web.legacy_runtime",
+				Code:    "legacy_runtime",
 				Params:  map[string]string{"site": title, "runtime": s.Status.Runtime.Name, "version": s.Status.Runtime.Version, "eol": s.Status.Runtime.EOL},
 				Title:   title + " runs on " + s.Status.Runtime.Name + " " + s.Status.Runtime.Version + ", past its end of life",
 				Message: "It gets no security fixes any more, so the site runs in the strictest sandbox with the firewall blocking attacks. Move it to a supported version.",
@@ -41,7 +41,7 @@ func (m *Module) inboxItems(ctx context.Context, svc *modules.Services) ([]inbox
 		if len(waiting) > 0 && s.Spec.Suspended == nil && time.Since(s.CreatedAt) > time.Hour {
 			out = append(out, inbox.Item{
 				ID: "web.dns." + string(s.ID), Category: inbox.CategoryResource, Severity: events.SeverityInfo,
-				Code:    "web.domains_waiting",
+				Code:    "domains_waiting",
 				Params:  map[string]string{"site": title, "domains": strings.Join(waiting, ", ")},
 				Title:   strings.Join(waiting, ", ") + " doesn't point to this server yet",
 				Message: "Make the DNS records the site's Domains tab lists where the domain's DNS is hosted. Until then visitors don't reach the site there.",
@@ -53,7 +53,7 @@ func (m *Module) inboxItems(ctx context.Context, svc *modules.Services) ([]inbox
 			if !r.Ready && !r.Live && r.ID == newestRelease(s.Status.Releases) && r.ID != s.Status.Release {
 				out = append(out, inbox.Item{
 					ID: "web.build." + string(s.ID), Category: inbox.CategoryResource, Severity: events.SeverityError,
-					Code:    "web.build_failed",
+					Code:    "build_failed",
 					Params:  map[string]string{"site": title, "release": r.ID},
 					Title:   "Release " + r.ID + " of " + title + " didn't build",
 					Message: "The live release stays as it was. Its deploy log says what went wrong.",

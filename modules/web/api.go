@@ -185,11 +185,12 @@ type logsInput struct {
 	Since   time.Time `query:"since" doc:"Keep lines from this time on"`
 }
 
-type logsOutput struct {
-	Body struct {
-		Lines []LogLine `json:"lines" doc:"The lines, oldest first"`
-	}
+// SiteLogs are lines of one of a site's logs.
+type SiteLogs struct {
+	Lines []LogLine `json:"lines" doc:"The lines, oldest first"`
 }
+
+type logsOutput struct{ Body SiteLogs }
 
 // readLogs reads a site's logs.
 func (m *Module) readLogs(ctx context.Context, svc *modules.Services, site *store.Object[SiteSpec, SiteStatus], in logsInput) ([]LogLine, error) {
@@ -481,11 +482,12 @@ type StackInfo struct {
 
 type runtimesOutput struct{ Body RuntimeLines }
 
-type presetsOutput struct {
-	Body struct {
-		Presets []Preset `json:"presets" doc:"Every framework preset"`
-	}
+// PresetList lists the framework presets.
+type PresetList struct {
+	Presets []Preset `json:"presets" doc:"Every framework preset"`
 }
+
+type presetsOutput struct{ Body PresetList }
 
 type detectOutput struct{ Body Inspection }
 

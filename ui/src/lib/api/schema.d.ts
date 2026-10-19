@@ -8539,10 +8539,6 @@ export interface components {
              */
             time: string;
         };
-        LogsOutputBody: {
-            /** @description The lines, oldest first */
-            lines: components["schemas"]["WebLogLine"][] | null;
-        };
         MFAOption: {
             /** @description Whether the person asking has it on */
             enabled: boolean;
@@ -9301,10 +9297,6 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
-        };
-        PresetsOutputBody: {
-            /** @description Every framework preset */
-            presets: components["schemas"]["WebPreset"][] | null;
         };
         Problem: {
             /**
@@ -11505,6 +11497,10 @@ export interface components {
             /** @description Background processes */
             workers?: components["schemas"]["WebProcess"][] | null;
         };
+        WebPresetList: {
+            /** @description Every framework preset */
+            presets: components["schemas"]["WebPreset"][] | null;
+        };
         /** @description Preview: A preview deployment of one branch of a site deployed from Git, at an address of its own. Pushes to the branch redeploy it; it is removed when the branch is deleted or hasn't had a push for a while. */
         WebPreview: {
             /**
@@ -12264,6 +12260,10 @@ export interface components {
             items: components["schemas"]["WebSite"][];
             /** @description The cursor of the next page; empty on the last one */
             next?: string;
+        };
+        WebSiteLogs: {
+            /** @description The lines, oldest first */
+            lines: components["schemas"]["WebLogLine"][] | null;
         };
         WebSiteRules: {
             /** @description Addresses let in or kept out, on the whole site or under a path */
@@ -23895,7 +23895,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PresetsOutputBody"];
+                    "application/json": components["schemas"]["WebPresetList"];
                 };
             };
             /** @description Error */
@@ -25760,7 +25760,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LogsOutputBody"];
+                    "application/json": components["schemas"]["WebSiteLogs"];
                 };
             };
             /** @description Error */

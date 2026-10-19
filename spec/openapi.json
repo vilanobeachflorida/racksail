@@ -7658,25 +7658,6 @@
         ],
         "type": "object"
       },
-      "LogsOutputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "lines": {
-            "description": "The lines, oldest first",
-            "items": {
-              "$ref": "#/components/schemas/WebLogLine"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "lines"
-        ],
-        "type": "object"
-      },
       "MFAOption": {
         "additionalProperties": false,
         "properties": {
@@ -9591,25 +9572,6 @@
             "type": "string"
           }
         },
-        "type": "object"
-      },
-      "PresetsOutputBody": {
-        "additionalProperties": false,
-        "properties": {
-          "presets": {
-            "description": "Every framework preset",
-            "items": {
-              "$ref": "#/components/schemas/WebPreset"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "presets"
-        ],
         "type": "object"
       },
       "Problem": {
@@ -14755,6 +14717,25 @@
         ],
         "type": "object"
       },
+      "WebPresetList": {
+        "additionalProperties": false,
+        "properties": {
+          "presets": {
+            "description": "Every framework preset",
+            "items": {
+              "$ref": "#/components/schemas/WebPreset"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "presets"
+        ],
+        "type": "object"
+      },
       "WebPreview": {
         "additionalProperties": false,
         "description": "Preview: A preview deployment of one branch of a site deployed from Git, at an address of its own. Pushes to the branch redeploy it; it is removed when the branch is deleted or hasn't had a push for a while.",
@@ -16409,6 +16390,25 @@
         },
         "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "WebSiteLogs": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "description": "The lines, oldest first",
+            "items": {
+              "$ref": "#/components/schemas/WebLogLine"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "lines"
         ],
         "type": "object"
       },
@@ -38680,7 +38680,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PresetsOutputBody"
+                  "$ref": "#/components/schemas/WebPresetList"
                 }
               }
             },
@@ -42324,7 +42324,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LogsOutputBody"
+                  "$ref": "#/components/schemas/WebSiteLogs"
                 }
               }
             },
