@@ -1,0 +1,308 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { shellMessages } from "@/lib/i18n";
+import { axeTimeout, axeViolations } from "@/test/axe";
+import { fakeApi, json, renderShell } from "@/test/render";
+import type { Recipe } from "./api";
+import {
+  changeVersion,
+  draftOf,
+  newDraft,
+  type Offer,
+  sameBuild,
+  specOf,
+  toggleExtension,
+  versionOf,
+} from "./editor";
+import builder from "./index";
+import messages from "./messages/en.json";
+
+const offers: Offer[] = [
+  {
+    runtime: "php",
+    title: "PHP",
+    versions: [
+      {
+        version: "7.4.33",
+        line: "7.4",
+        endOfLife: true,
+        debian: "buster",
+        downloadBytes: 10420144,
+        included: ["ctype", "json"],
+        extensions: [
+          { name: "intl", summary: "Internationalization through ICU", available: true },
+          { name: "mbstring", summary: "Multibyte strings", available: true },
+          {
+            name: "mailparse",
+            summary: "Email message parsing",
+            available: true,
+            versions: ["3.2.0"],
+            requires: ["mbstring"],
+          },
+          {
+            name: "redis",
+            summary: "Redis and Valkey client",
+            available: true,
+            versions: ["6.3.0"],
+          },
+        ],
+        flags: [{ name: "zts", summary: "Thread safety", available: true }],
+      },
+      {
+        version: "8.5.11",
+        line: "8.5",
+        debian: "trixie",
+        downloadBytes: 14469364,
+        included: ["ctype", "json"],
+        extensions: [
+          { name: "intl", summary: "Internationalization through ICU", available: true },
+          {
+            name: "imap",
+            summary: "IMAP, POP3 and NNTP mailboxes",
+            available: false,
+            reason: "needs_package",
+            params: { extension: "imap", package: "c-client", debian: "13" },
+            message: "imap needs c-client, which Debian 13 doesn't have.",
+            versions: ["1.0.3"],
+          },
+          {
+            name: "redis",
+            summary: "Redis and Valkey client",
+            available: true,
+            versions: ["6.3.0", "6.2.0"],
+          },
+        ],
+        flags: [{ name: "zts", summary: "Thread safety", available: true }],
+      },
+    ],
+  },
+  {
+    runtime: "node",
+    title: "Node.js",
+    versions: [{ version: "24.22.0", line: "24", debian: "trixie" }],
+  },
+];
+
+const hash = "1aa4210709c2eca3f6288662ccfdd38f2662038ad8d8dbf32ee0da0b7714cd74";
+
+const recipe: Recipe = {
+  id: "brcp_01jz0000000000000000000001",
+  kind: "builder.recipe",
+  scope: { level: "server" },
+  generation: 2,
+  revision: 2,
+  createdAt: "2026-10-15T12:00:00Z",
+  updatedAt: "2026-10-15T12:00:00Z",
+  spec: {
+    runtime: "php",
+    version: "8.5.11",
+    extensions: [{ name: "intl" }, { name: "redis", version: "6.3.0" }],
+  },
+  status: {
+    phase: "pending",
+    hash,
+    link: "/opt/racksail/runtimes/current/brcp_01jz0000000000000000000001",
+    active: {
+      hash: "aa".repeat(32),
+      path: "/opt/racksail/runtimes/php/8.5.11-aaaaaaaaaaaa",
+      source: "prebuilt",
+      size: 58_000_000,
+      since: "2026-10-14T12:00:00Z",
+      recipe: { runtime: "php", version: "8.5.11", extensions: [{ name: "intl" }] },
+    },
+    previous: {
+      hash: "bb".repeat(32),
+      path: "/opt/racksail/runtimes/php/8.5.11-bbbbbbbbbbbb",
+      recipe: { runtime: "php", version: "8.5.11" },
+    },
+    build: { hash, job: "job_build", state: "running", source: "local", root: "trixie" },
+  },
+};
+
+describe("the build form's logic", () => {
+  it("starts at the newest version upstream still fixes", () => {
+    expect(newDraft(offers).version).toBe("8.5.11");
+  });
+
+  it("brings what an extension needs along, with default releases", () => {
+    const v = versionOf(offers, "php", "7.4.33");
+    if (!v) {
+      throw new Error("no 7.4");
+    }
+    const draft = toggleExtension({ ...newDraft(offers), version: "7.4.33" }, v, "mailparse", true);
+    expect(draft.extensions).toEqual({ mailparse: "3.2.0", mbstring: "" });
+    expect(toggleExtension(draft, v, "mailparse", false).extensions).toEqual({ mbstring: "" });
+  });
+
+  it("drops what another version can't build, and says so", () => {
+    const draft = {
+      ...newDraft(offers),
+      version: "7.4.33",
+      extensions: { mbstring: "", redis: "6.3.0" },
+    };
+    const moved = changeVersion(draft, offers, "8.5.11");
+    expect(moved.draft.extensions).toEqual({ redis: "6.3.0" });
+    expect(moved.dropped).toEqual(["mbstring"]);
+  });
+
+  it("writes settings the API takes, and knows an unchanged build", () => {
+    const spec = specOf({
+      runtime: "php",
+      version: "8.5.11",
+      extensions: { redis: "6.3.0", intl: "" },
+      flags: ["zts"],
+      ini: [
+        { key: "memory_limit", value: "256M" },
+        { key: " ", value: "ignored" },
+      ],
+    });
+    expect(spec).toEqual({
+      runtime: "php",
+      version: "8.5.11",
+      extensions: [{ name: "intl" }, { name: "redis", version: "6.3.0" }],
+      flags: ["zts"],
+      ini: { memory_limit: "256M" },
+    });
+    expect(sameBuild(specOf(draftOf(recipe.spec), recipe.spec), recipe.spec)).toBe(true);
+    expect(sameBuild(spec, recipe.spec)).toBe(false);
+  });
+});
+
+const catalog = { ...shellMessages, ...messages };
+
+function panel(extra: Record<string, (request: Request) => Response> = {}) {
+  const sent: { method: string; path: string; query: string; body?: unknown }[] = [];
+  const routes: Record<string, (request: Request) => Response | Promise<Response>> = {
+    "GET /api/v1/builder/recipes": () => json({ items: [recipe] }),
+    [`GET /api/v1/builder/recipes/${recipe.id}`]: () => json(recipe),
+    "GET /api/v1/builder/offers": () => json({ runtimes: offers }),
+    "GET /api/v1/jobs/job_build": () =>
+      json({
+        id: "job_build",
+        type: "builder.build",
+        title: "Build PHP 8.5.11",
+        state: "running",
+        progress: { done: 2, total: 4 },
+        attempt: 1,
+        createdAt: "2026-10-15T12:00:00Z",
+      }),
+    "POST /api/v1/builder/recipes": async (request) => {
+      sent.push({
+        method: "POST",
+        path: "/api/v1/builder/recipes",
+        query: new URL(request.url).search,
+        body: await request.json(),
+      });
+      return json({
+        id: "chg_preview",
+        title: "Create build recipe",
+        actor: { type: "user", name: "developer", source: "ui" },
+        changes: [
+          { op: "create", kind: "builder.recipe", id: "brcp_new", source: { type: "request" } },
+        ],
+        effects: [
+          {
+            type: "download",
+            action: "download",
+            target: "php",
+            source: "https://www.php.net/distributions/php-8.5.11.tar.xz",
+            downloadBytes: 14469364,
+          },
+        ],
+        risk: "low",
+        estimate: { downloadBytes: 14469364, diskBytes: 0, memoryBytes: 0 },
+        state: "planned",
+        dryRun: true,
+        createdAt: "2026-10-15T12:00:00Z",
+      });
+    },
+    ...extra,
+  };
+  return { api: fakeApi(routes), sent };
+}
+
+describe("the builder's screens", () => {
+  it("list the recipes with the state of their builds", { timeout: axeTimeout(1) }, async () => {
+    const { api } = panel();
+    renderShell({ modules: [builder], messages: catalog, path: "/builder", api });
+    expect(await screen.findByRole("heading", { level: 1, name: "Builds" })).toBeInTheDocument();
+    const table = await screen.findByRole("table", { name: "Builds" });
+    expect(within(table).getByRole("link", { name: "PHP 8.5.11" })).toHaveAttribute(
+      "href",
+      `/builder/recipes/${recipe.id}`,
+    );
+    expect(within(table).getByText("intl, redis 6.3.0")).toBeInTheDocument();
+    expect(within(table).getByText(hash.slice(0, 12))).toBeInTheDocument();
+    expect(within(table).getByText("Building")).toBeInTheDocument();
+    expect(await axeViolations(table)).toEqual([]);
+  });
+
+  it("offer what a version can build, and say why not for the rest", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel();
+    renderShell({ modules: [builder], messages: catalog, path: "/builder/new", api });
+    const form = await screen.findByRole("form", { name: "Preview the build" });
+    const imap = await within(form).findByRole("checkbox", { name: /imap/ });
+    expect(imap).toBeDisabled();
+    expect(
+      within(form).getByText("Needs c-client, which Debian 13 doesn't have."),
+    ).toBeInTheDocument();
+    await user.click(within(form).getByRole("checkbox", { name: /redis/ }));
+    await user.click(within(form).getByRole("checkbox", { name: /intl/ }));
+    await user.click(within(form).getByRole("button", { name: "Preview the build" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.query).toBe("?dryRun=true");
+    expect(sent[0]?.body).toEqual({
+      spec: {
+        runtime: "php",
+        version: "8.5.11",
+        extensions: [{ name: "intl" }, { name: "redis", version: "6.3.0" }],
+        flags: null,
+      },
+    });
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("show a recipe's builds, its latest build's log and the way back", async () => {
+    const { api } = panel({
+      "GET /api/v1/jobs/job_build/logs": () =>
+        json({
+          lines: [
+            {
+              seq: 1,
+              time: "2026-10-15T12:00:02Z",
+              level: "INFO",
+              message: "==> Configuring PHP 8.5.11",
+            },
+          ],
+        }),
+    });
+    renderShell({
+      modules: [builder],
+      messages: catalog,
+      path: `/builder/recipes/${recipe.id}`,
+      api,
+    });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: /PHP 8.5.11/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Racksail's registry, prebuilt and signed")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Roll back" })).toBeInTheDocument();
+    expect(screen.getByText("Building now")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open the build's job" })).toHaveAttribute(
+      "href",
+      "/jobs/job_build",
+    );
+  });
+
+  it("have a message for every extension and option the builder knows", () => {
+    for (const offer of offers) {
+      for (const version of offer.versions ?? []) {
+        for (const option of version.extensions ?? []) {
+          expect(messages).toHaveProperty([`builder.extension.${option.name}`]);
+        }
+      }
+    }
+  });
+});
