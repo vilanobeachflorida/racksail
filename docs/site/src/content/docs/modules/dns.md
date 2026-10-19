@@ -159,7 +159,7 @@ Certificates for wildcard names, such as `*.example.com`, are proved through DNS
 
 ## Outside DNS services
 
-A zone can also be served by an outside DNS service, such as a cloud provider's, through an add-on that provides it. Add a connection in **Settings → DNS → Connections to DNS services** with the provider and its credentials, then add a zone served by that connection. Racksail keeps the zone's records at the service: records you edit, records sites keep and certificate challenges. **Send records again** sends every record to the service, replacing what differs there. Signing and name servers are then the service's.
+A zone can also be served by an outside DNS service, such as a cloud provider's, through an add-on that provides it. Add a connection in **Settings → DNS → Connections to DNS services** with the provider and its credentials, then add a zone served by that connection. Racksail keeps the zone's records at the service: records you edit, records sites keep and certificate challenges. **Send records again** sends every record to the service, replacing what differs there. Signing and name servers are then the service's. Deleting such a zone here stops Racksail keeping it; the service keeps the zone with the records it has.
 
 ## The local resolver
 

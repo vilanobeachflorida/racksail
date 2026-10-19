@@ -355,7 +355,7 @@
   "dns.transfers.zoneHelp": "Outside secondaries, such as a free secondary DNS service, that copy this zone alone.",
   "dns.zone.actions": "Actions",
   "dns.zone.delete": "Delete zone",
-  "dns.zone.deleteHelp": "The zone and its records are removed and this server stops answering for the domain. Its signing keys are kept, so undo brings the zone back as it was.",
+  "dns.zone.deleteHelp": "{mode, select, external {The zone and its records are removed from Racksail. The outside DNS service keeps the zone with the records it has, which you remove there if you no longer want them.} other {The zone and its records are removed and this server stops answering for the domain. Its signing keys are kept, so undo brings the zone back as it was.}}",
   "dns.zone.deleteTitle": "Delete {zone}",
   "dns.zone.deleting": "The zone is being removed.",
   "dns.zone.download": "Download zone file",

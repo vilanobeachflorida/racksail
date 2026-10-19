@@ -141,7 +141,9 @@ function ZoneDetail({ initialTab }: { initialTab?: Tab }) {
     (z: Zone) => {
       change.start({
         title: intl.formatMessage(m("dns.zone.deleteTitle"), { zone: z.spec.name }),
-        description: intl.formatMessage(m("dns.zone.deleteHelp")),
+        description: intl.formatMessage(m("dns.zone.deleteHelp"), {
+          mode: z.spec.mode ?? "primary",
+        }),
         confirmText: z.spec.name,
         send: (options) => deleteZone(api, z, options),
         onApplied: () => void navigate({ to: "/dns/zones" }),
