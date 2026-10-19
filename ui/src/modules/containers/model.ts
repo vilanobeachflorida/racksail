@@ -186,6 +186,8 @@ export interface VolumeRow {
   /** A data volume's name, or a host volume's directory. */
   name: string;
   source: string;
+  /** The file share a share volume mounts, by its ID. */
+  share: string;
   path: string;
   readOnly: boolean;
   exclude: boolean;
@@ -318,6 +320,7 @@ export function draftFromSpec(spec: AppSpec, secrets: Record<string, string> = {
         type,
         name: v.name ?? "",
         source: v.source ?? "",
+        share: v.share ?? "",
         path: v.path,
         readOnly: Boolean(v.readOnly),
         exclude: Boolean(v.excludeFromBackups),
@@ -473,6 +476,7 @@ export function checkDraft(draft: AppDraft): DraftProblems {
     volumes: draft.volumes.flatMap((v, i) =>
       !v.path.startsWith("/") ||
       (v.type === "host" && !v.source.startsWith("/")) ||
+      (v.type === "share" && v.share === "") ||
       (v.type === "data" && v.name.trim() === "")
         ? [i]
         : [],
@@ -577,6 +581,10 @@ export function specFromDraft(
         path: v.path.trim(),
         ...(v.readOnly ? { readOnly: true } : { readOnly: false }),
       };
+      if (v.type !== "share") {
+        delete volume.share;
+        delete volume.shareName;
+      }
       if (v.type === "data") {
         volume.name = v.name.trim();
         volume.excludeFromBackups = v.exclude;
@@ -584,6 +592,14 @@ export function specFromDraft(
       } else if (v.type === "host") {
         volume.source = v.source.trim();
         delete volume.name;
+        delete volume.excludeFromBackups;
+      } else if (v.type === "share") {
+        volume.share = v.share;
+        if (old?.share !== v.share) {
+          delete volume.shareName;
+        }
+        delete volume.name;
+        delete volume.source;
         delete volume.excludeFromBackups;
       }
       return volume;

@@ -12,8 +12,10 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -416,4 +418,83 @@ func TestEngineSettings(t *testing.T) {
 		t.Errorf("the app after pruning: %+v", c)
 	}
 	action(t, e, EngineKind.Name(), engID, "prune", nil)
+}
+
+// shareSpec and shareStatus are the file shares of the test's shares
+// module, which apps mount.
+type shareSpec struct {
+	Name string `json:"name" doc:"The share's name"`
+}
+
+type shareStatus struct{ store.Status }
+
+var testShareKind = store.Define[shareSpec, shareStatus](store.KindInfo{
+	Name: shareKind, Prefix: "share", Scope: store.ScopeAccount, Levels: []store.ScopeLevel{store.ScopeServer},
+	Title: "Share", Plural: "shares", Description: "A file share of the test's shares module.",
+})
+
+// sharesModule stands in for the shares module with its kind of shares.
+type sharesModule struct{ modules.Base }
+
+func (sharesModule) Kinds() []store.Kind { return []store.Kind{testShareKind} }
+
+func newSharesModule() sharesModule {
+	return sharesModule{Base: modules.NewBase([]byte("id: shares\nname: Shares\ndescription: Takes the place of the shares module in tests.\n" +
+		"version: 0.0.0\nlicense: AGPL-3.0-or-later\ncategory: storage\ndependencies: {}\nprofiles: [all-in-one]\n" +
+		"hardware: {arch: [amd64, arm64]}\ncost: {idleMemoryMB: 0, activeMemoryMB: 0, diskMB: 0}\nupstream: []\n"))}
+}
+
+func TestAppsMountShares(t *testing.T) {
+	f := newFakes()
+	e := modulestest.New(t, modulestest.Options{}, append(f.standIns(), newSharesModule(), New())...)
+	for _, id := range []string{"storage", "web", "backups", "shares", "containers"} {
+		e.TurnOn(t, id)
+	}
+	ctx := context.Background()
+	media := create(t, e, shareKind, store.ServerScope(), shareSpec{Name: "media"}, nil)
+	// The share's volume, as the shares module has the storage module make it.
+	vol, err := f.storage.Allocate(ctx, e.Store, capabilities.VolumeRequest{
+		Owner: capabilities.Owner{ID: media, Kind: shareKind, Scope: store.ServerScope()}, Name: "media", Purpose: capabilities.VolumeShare,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dirs []string
+	for dir := vol.Volume.Path; dir != "/"; dir = path.Dir(dir) {
+		dirs = append([]string{dir}, dirs...)
+	}
+	for _, dir := range dirs {
+		if err := e.Machine.Backend().Files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			t.Fatal(err)
+		}
+	}
+	id := create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{
+		Name: "jellyfin", Image: "jellyfin/jellyfin:10.10",
+		Volumes: []AppVolume{{Type: VolumeShare, Share: media, Path: "/media", ReadOnly: true}},
+	}, nil)
+	app, _ := AppKind.Get(ctx, e.Store, id)
+	if app.Spec.Volumes[0].ShareName != "media" {
+		t.Errorf("the volume names the share %q", app.Spec.Volumes[0].ShareName)
+	}
+	c, _ := e.Machine.ContainerSpecOf(docker, "jellyfin")
+	if !slices.ContainsFunc(c.Mounts, func(m system.ContainerMount) bool {
+		return m.Source == vol.Volume.Path && m.Target == "/media" && m.ReadOnly
+	}) {
+		t.Errorf("the container mounts %+v, not the share at %s", c.Mounts, vol.Volume.Path)
+	}
+	// An account's app mounts the account's own shares only, and a volume
+	// names a share, not anything else.
+	scope := e.Account(t)
+	err = refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: scope, Spec: spec(t, AppSpec{
+		Name: "player", Image: "jellyfin/jellyfin:10.10", Volumes: []AppVolume{{Type: VolumeShare, Share: media, Path: "/media"}},
+	})})
+	if !has(err, ErrNotAShare) {
+		t.Errorf("an account's app mounted the server's share: %v", err)
+	}
+	err = refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: store.ServerScope(), Spec: spec(t, AppSpec{
+		Name: "other", Image: "nginx:1.27", Volumes: []AppVolume{{Type: VolumeShare, Share: id, Path: "/data"}},
+	})})
+	if !has(err, ErrNotAShare) {
+		t.Errorf("an app mounted another app as a share: %v", err)
+	}
 }

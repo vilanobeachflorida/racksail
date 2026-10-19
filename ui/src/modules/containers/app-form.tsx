@@ -2,11 +2,12 @@ import { useNavigate } from "@tanstack/react-router";
 import { Plus, Trash2 } from "lucide-react";
 import { type FormEvent, type ReactNode, useId, useState } from "react";
 import { useIntl } from "react-intl";
+import { isOn, useModuleStates } from "@/app/modules";
 import { ChangeDialog } from "@/app/screens/changes/dialog";
 import { useChangeFlow } from "@/app/screens/changes/flow";
 import { createResource, updateResource } from "@/app/screens/resources/api";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
-import { resourcePath, resourceTitle } from "@/app/screens/resources/kinds";
+import { resourcePath, resourceTitle, useKinds } from "@/app/screens/resources/kinds";
 import { useKindLabels } from "@/app/screens/resources/labels";
 import { useResourceList } from "@/app/screens/resources/queries";
 import { Button } from "@/design/components/ui/button";
@@ -176,17 +177,29 @@ function PortRows({
   );
 }
 
-/** What an app keeps and mounts, a row each. */
+/** A file share an app may mount, as the volume rows offer it. */
+interface ShareChoice {
+  id: string;
+  title: string;
+}
+
+/**
+ * What an app keeps and mounts, a row each. File shares are offered while
+ * the module that keeps them is on.
+ */
 function VolumeRows({
   rows,
   bad,
   onChange,
+  shares,
 }: {
   rows: VolumeRow[];
   bad: readonly number[];
   onChange: (rows: VolumeRow[]) => void;
+  shares: readonly ShareChoice[] | undefined;
 }) {
   const intl = useIntl();
+  const types = shares ? [...volumeTypes, "share" as const] : volumeTypes;
   const set = (i: number, patch: Partial<VolumeRow>) =>
     onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const label = (field: string, row: number) => intl.formatMessage(m.rowField, { field, row });
@@ -198,7 +211,7 @@ function VolumeRows({
             <Select
               value={row.type}
               onValueChange={(v) => set(i, { type: v as VolumeRow["type"] })}
-              disabled={row.type === "share"}
+              disabled={row.type === "share" && !shares}
             >
               <SelectTrigger
                 className="w-44"
@@ -207,13 +220,31 @@ function VolumeRows({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {(row.type === "share" ? (["share"] as const) : volumeTypes).map((t) => (
+                {(row.type === "share" && !shares ? (["share"] as const) : types).map((t) => (
                   <SelectItem key={t} value={t}>
                     {intl.formatMessage(m.volumeTypeName, { type: t })}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
+            {row.type === "share" && shares ? (
+              <Select value={row.share} onValueChange={(share) => set(i, { share })}>
+                <SelectTrigger
+                  className="min-w-40 flex-1"
+                  aria-label={label(intl.formatMessage(m.volumeShare), i + 1)}
+                  {...(bad.includes(i) ? { "aria-invalid": true } : {})}
+                >
+                  <SelectValue placeholder={intl.formatMessage(m.volumeShareChoose)} />
+                </SelectTrigger>
+                <SelectContent>
+                  {shares.map((sh) => (
+                    <SelectItem key={sh.id} value={sh.id}>
+                      {sh.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : null}
             {row.type === "data" || row.type === "host" ? (
               <Input
                 value={row.type === "data" ? row.name : row.source}
@@ -287,6 +318,7 @@ function VolumeRows({
               type: "data",
               name: "",
               source: "",
+              share: "",
               path: "",
               readOnly: false,
               exclude: false,
@@ -346,6 +378,18 @@ export function AppForm({
   const [error, setError] = useState<unknown>(null);
   const [open, setOpen] = useState(false);
   const networks = useResourceList(networkKind);
+  const kinds = useKinds();
+  const states = useModuleStates();
+  const shareKind = isOn(states, "shares")
+    ? kinds.data?.find((k) => k.name === "shares.share")
+    : undefined;
+  const shareList = useResourceList(shareKind);
+  // An account's apps mount the account's own shares; the server's any.
+  const shareChoices = shareKind
+    ? (shareList.data?.items ?? [])
+        .filter((r) => !r.deletedAt && (owner.level === "server" || r.scope.id === owner.id))
+        .map((r) => ({ id: r.id, title: resourceTitle(shareKind, r) }))
+    : undefined;
   const publishing = usePublishing(owner);
   const account = owner.level === "account";
   const flow = useChangeFlow({
@@ -513,6 +557,7 @@ export function AppForm({
           rows={draft.volumes}
           bad={problems.volumes}
           onChange={(volumes) => set({ volumes })}
+          shares={shareChoices}
         />
       </Group>
 

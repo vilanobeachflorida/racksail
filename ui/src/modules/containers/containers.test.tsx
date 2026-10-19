@@ -311,6 +311,61 @@ describe("installing an app from an image", () => {
     });
   });
 
+  it("mounts a file share while the module that keeps them is on", async () => {
+    const user = userEvent.setup();
+    const shareKind = {
+      ...containersKind("shares.share", "Share", "shares", "share"),
+      module: "shares",
+      path: "/api/v1/shares/shares",
+      actions: [],
+      ui: { icon: "folder", titleField: "name", columns: [] },
+    } as Kind;
+    const { api, sent } = panel({
+      "GET /api/v1/kinds": () =>
+        json({ kinds: [appKind, stackKind, networkKind, engineKind, shareKind] }),
+      "GET /api/v1/shares/shares": () =>
+        json({
+          items: [
+            {
+              id: "share_01jq0000000000000000000001",
+              kind: "shares.share",
+              scope: { level: "server" },
+              generation: 1,
+              revision: 1,
+              createdAt: "2026-10-01T10:00:00Z",
+              updatedAt: "2026-10-01T10:00:00Z",
+              labels: {},
+              spec: { name: "media" },
+            },
+          ],
+        }),
+      "POST /api/v1/containers/apps": () => preview("chg_install"),
+    });
+    render("/containers/install", api);
+    await user.type(
+      await screen.findByRole("textbox", { name: /^Image/ }),
+      "jellyfin/jellyfin:10.10",
+    );
+    await user.click(screen.getByRole("button", { name: "Add a volume" }));
+    await user.click(screen.getByRole("combobox", { name: "Type, row 1" }));
+    await user.click(await screen.findByRole("option", { name: "File share" }));
+    await user.type(
+      screen.getByRole("textbox", { name: "Path in the container, row 1" }),
+      "/media",
+    );
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    expect(bodies(sent, "POST", "/api/v1/containers/apps")).toEqual([]);
+    await user.click(screen.getByRole("combobox", { name: "File share, row 1" }));
+    await user.click(await screen.findByRole("option", { name: "media" }));
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    await waitFor(() => expect(bodies(sent, "POST", "/api/v1/containers/apps")).toHaveLength(1));
+    expect(bodies(sent, "POST", "/api/v1/containers/apps")[0]?.body).toMatchObject({
+      spec: {
+        volumes: [{ type: "share", share: "share_01jq0000000000000000000001", path: "/media" }],
+      },
+    });
+  });
+
   it("limits it and checks its health as More settings say", async () => {
     const user = userEvent.setup();
     const { api, sent } = panel({

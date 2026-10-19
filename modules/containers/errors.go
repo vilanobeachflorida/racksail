@@ -26,6 +26,7 @@ var (
 	ErrTemplateInvalid  = i18n.Define("containers.template_invalid", http.StatusUnprocessableEntity, "The template can't be read: {reason}.")
 	ErrNoPreviousImage  = i18n.Define("containers.no_previous_image", http.StatusConflict, "{name} has run no earlier image to roll back to.")
 	ErrShareUnavailable = i18n.Define("containers.share_unavailable", http.StatusConflict, "Where the share {share} is isn't known, because the Storage module is off. Turn it on to mount shares.")
+	ErrNotAShare        = i18n.Define("containers.not_a_share", http.StatusUnprocessableEntity, "{share} isn't a file share this app may mount. Choose one of its owner's shares.")
 	ErrNotRunning       = i18n.Define("containers.not_running", http.StatusConflict, "{name} isn't running. Start it first.")
 	ErrServiceUnknown   = i18n.Define("containers.service_unknown", http.StatusNotFound, "The stack {stack} has no service called {service}.")
 	ErrWebSocket        = i18n.Define("containers.websocket_required", http.StatusUpgradeRequired, "This opens a terminal over a WebSocket. Connect with a WebSocket client, such as the panel's console.")

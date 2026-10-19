@@ -53,6 +53,7 @@
   "error.containers.template_invalid": "The template can't be read: {reason}.",
   "error.containers.no_previous_image": "{name} has run no earlier image to roll back to.",
   "error.containers.share_unavailable": "Where the share {share} is isn't known, because the Storage module is off. Turn it on to mount shares.",
+  "error.containers.not_a_share": "{share} isn't a file share this app may mount. Choose one of its owner's shares.",
   "error.containers.not_running": "{name} isn't running. Start it first.",
   "error.containers.service_unknown": "The stack {stack} has no service called {service}.",
   "error.containers.websocket_required": "This opens a terminal over a WebSocket. Connect with a WebSocket client, such as the panel's console.",
