@@ -118,6 +118,9 @@ type Options struct {
 	// Metrics returns the panel's metrics for GET /api/v1/metrics, besides
 	// those of the API itself; nil means those alone.
 	Metrics func(ctx context.Context) ([]Metric, error)
+	// Answers keeps the answers of keyed requests that don't go through the
+	// change pipeline; in memory when nil.
+	Answers Answers
 	// UI serves everything outside /api.
 	UI  http.Handler
 	Log *slog.Logger
@@ -178,6 +181,9 @@ func New(opts Options) *Server {
 	}
 	if opts.Now == nil {
 		opts.Now = time.Now
+	}
+	if opts.Answers == nil {
+		opts.Answers = NewMemoryAnswers()
 	}
 	if opts.Services == nil {
 		opts.Services = &modules.Services{}

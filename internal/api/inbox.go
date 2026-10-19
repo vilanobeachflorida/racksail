@@ -103,7 +103,7 @@ type inboxOutput struct {
 type inboxRestoreInput struct {
 	ID             string `path:"id" maxLength:"512" doc:"The item's ID"`
 	DryRun         bool   `query:"dryRun" doc:"Only say whether there is a dismissal to take back"`
-	IdempotencyKey string `header:"Idempotency-Key" maxLength:"128" doc:"Any unique string. Bringing an item back again changes nothing, so a repeat is safe with or without it"`
+	IdempotencyKey string `header:"Idempotency-Key" maxLength:"128" doc:"Any unique string; a repeat with the same key answers as the first request did, for a day"`
 }
 
 type inboxRestoreOutput struct {
@@ -120,7 +120,7 @@ type dismissBody struct {
 type dismissInput struct {
 	ID             string `path:"id" maxLength:"512" doc:"The item's ID"`
 	DryRun         bool   `query:"dryRun" doc:"Check the item and the time without dismissing anything"`
-	IdempotencyKey string `header:"Idempotency-Key" maxLength:"128" doc:"Any unique string. Dismissing an item again only replaces its dismissal, so a repeat is safe with or without it"`
+	IdempotencyKey string `header:"Idempotency-Key" maxLength:"128" doc:"Any unique string; a repeat with the same key answers as the first request did, for a day, even once the item is gone"`
 	// The body is optional: without it the item is dismissed until it
 	// changes.
 	Body *dismissBody
@@ -235,35 +235,39 @@ func (s *Server) registerInbox() {
 	}
 	Describe(&op, Info{Operation: "dismiss", Risk: store.RiskLow, Reversible: true})
 	huma.Register(s.api, op, func(ctx context.Context, in *dismissInput) (*struct{}, error) {
-		svc, err := s.inbox()
-		if err != nil {
-			return nil, err
-		}
-		var until *time.Time
-		if in.Body != nil {
-			until = in.Body.Until
-		}
-		if until != nil {
-			now := s.opts.Now()
-			if !until.After(now) || until.Sub(now) > maxSnooze {
-				return nil, i18n.Invalid(i18n.Field("body.until", i18n.ErrBadValue, "reason", "snooze an item until a time within the next year"))
+		_, err := keyedAnswer(ctx, s, "dismissInboxItem", ChangeParams{DryRun: in.DryRun, IdempotencyKey: in.IdempotencyKey}, func() (*struct{}, error) {
+			svc, err := s.inbox()
+			if err != nil {
+				return nil, err
 			}
-			utc := until.UTC()
-			until = &utc
-		}
-		item, err := s.findInboxItem(ctx, svc, in.ID)
-		if err != nil {
-			return nil, err
-		}
-		// The item is the caller's and the time is good: all a dry run checks.
-		if in.DryRun {
-			return nil, nil
-		}
-		actor, _ := Actor(ctx)
-		if err := svc.Dismiss(ctx, inbox.Person(actor), item, until); err != nil {
-			return nil, err
-		}
-		return nil, nil
+			var until *time.Time
+			if in.Body != nil {
+				until = in.Body.Until
+			}
+			if until != nil {
+				now := s.opts.Now()
+				if !until.After(now) || until.Sub(now) > maxSnooze {
+					return nil, i18n.Invalid(i18n.Field("body.until", i18n.ErrBadValue, "reason", "snooze an item until a time within the next year"))
+				}
+				utc := until.UTC()
+				until = &utc
+			}
+			item, err := s.findInboxItem(ctx, svc, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			// The item is the caller's and the time is good: all a dry run
+			// checks.
+			if in.DryRun {
+				return &struct{}{}, nil
+			}
+			actor, _ := Actor(ctx)
+			if err := svc.Dismiss(ctx, inbox.Person(actor), item, until); err != nil {
+				return nil, err
+			}
+			return &struct{}{}, nil
+		})
+		return nil, err
 	})
 
 	op = huma.Operation{
@@ -274,24 +278,26 @@ func (s *Server) registerInbox() {
 	}
 	Describe(&op, Info{Operation: "restore", Risk: store.RiskLow, Reversible: true})
 	huma.Register(s.api, op, func(ctx context.Context, in *inboxRestoreInput) (*inboxRestoreOutput, error) {
-		svc, err := s.inbox()
-		if err != nil {
-			return nil, err
-		}
-		actor, err := Actor(ctx)
-		if err != nil {
-			return nil, err
-		}
-		out := &inboxRestoreOutput{}
-		if in.DryRun {
-			_, out.Body.Restored, err = svc.Dismissed(ctx, inbox.Person(actor), in.ID)
-		} else {
-			out.Body.Restored, err = svc.Restore(ctx, inbox.Person(actor), in.ID)
-		}
-		if err != nil {
-			return nil, err
-		}
-		return out, nil
+		return keyedAnswer(ctx, s, "restoreInboxItem", ChangeParams{DryRun: in.DryRun, IdempotencyKey: in.IdempotencyKey}, func() (*inboxRestoreOutput, error) {
+			svc, err := s.inbox()
+			if err != nil {
+				return nil, err
+			}
+			actor, err := Actor(ctx)
+			if err != nil {
+				return nil, err
+			}
+			out := &inboxRestoreOutput{}
+			if in.DryRun {
+				_, out.Body.Restored, err = svc.Dismissed(ctx, inbox.Person(actor), in.ID)
+			} else {
+				out.Body.Restored, err = svc.Restore(ctx, inbox.Person(actor), in.ID)
+			}
+			if err != nil {
+				return nil, err
+			}
+			return out, nil
+		})
 	})
 
 	op = huma.Operation{

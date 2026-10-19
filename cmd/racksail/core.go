@@ -52,6 +52,9 @@ type core struct {
 	queue    *jobs.Manager
 	runner   *reconcile.Runner
 	inbox    *inbox.Service
+	// answers keeps what keyed requests outside the change pipeline
+	// answered, so a retry gets the first answer.
+	answers api.Answers
 	// identity signs people in; owners says whose each account is.
 	identity *identity.Service
 	owners   *account.Ownership
@@ -318,9 +321,13 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	if err != nil {
 		return nil, err
 	}
+	answers, err := api.NewSQLAnswers(ctx, db)
+	if err != nil {
+		return nil, err
+	}
 	c = &core{
 		log: log, agent: agentClient, modules: reg, manager: manager, services: svc, db: db, timeline: timeline, webhooks: dispatcher,
-		queue: queue, runner: runner, inbox: attention, identity: ids, owners: ownership, cancel: cancel,
+		queue: queue, runner: runner, inbox: attention, answers: answers, identity: ids, owners: ownership, cancel: cancel,
 	}
 	// These are what a new release must have working to confirm itself.
 	coreHealth = []api.HealthCheck{
@@ -495,7 +502,7 @@ func (c *core) apiServer(authn auth.Authenticator, dev bool) (*api.Server, error
 		Auth: authn, Dev: dev, Modules: c.modules, Services: c.services, Timeline: c.timeline, Webhooks: c.webhooks,
 		Identity: c.identity, Accounts: c.owners, ModuleStates: states,
 		Inbox: c.inbox, Health: c.health, AllowFrom: allow, RateLimit: api.RateLimit{PerActor: cfg.API.RateLimit, PerAddress: cfg.API.AnonymousRateLimit},
-		Metrics: c.metrics, UI: webui.Handler(assets), Log: c.log,
+		Metrics: c.metrics, Answers: c.answers, UI: webui.Handler(assets), Log: c.log,
 	}), nil
 }
 

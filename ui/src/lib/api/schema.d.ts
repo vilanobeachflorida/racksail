@@ -2663,7 +2663,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel a job
-         * @description Asks a running job to stop, and cancels a queued one before it starts. Canceling a job that already finished, or asking a job to stop again, changes nothing and isn't recorded in the audit log, so sending the request again, with or without the same Idempotency-Key, is safe. What the job did before it stopped stays done; a change set whose job is canceled ends as failed, and the settings it stored are carried out at the next resync unless it is undone. With dryRun=true it only checks that you may cancel the job and answers with the job as it is. You can cancel the jobs you started, and those of the owners you hold core.job.cancel on.
+         * @description Asks a running job to stop, and cancels a queued one before it starts. Canceling a job that already finished, or asking a job to stop again, changes nothing and isn't recorded in the audit log, so sending the request again is safe; with the first request's Idempotency-Key it answers as the first did for a day, even once the job is no longer kept. What the job did before it stopped stays done; a change set whose job is canceled ends as failed, and the settings it stored are carried out at the next resync unless it is undone. With dryRun=true it only checks that you may cancel the job and answers with the job as it is. You can cancel the jobs you started, and those of the owners you hold core.job.cancel on.
          */
         post: operations["cancelJob"];
         delete?: never;
@@ -17183,7 +17183,7 @@ export interface operations {
                 dryRun?: boolean;
             };
             header?: {
-                /** @description Any unique string. Dismissing an item again only replaces its dismissal, so a repeat is safe with or without it */
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day, even once the item is gone */
                 "Idempotency-Key"?: string;
             };
             path: {
@@ -17223,7 +17223,7 @@ export interface operations {
                 dryRun?: boolean;
             };
             header?: {
-                /** @description Any unique string. Bringing an item back again changes nothing, so a repeat is safe with or without it */
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
                 "Idempotency-Key"?: string;
             };
             path: {
@@ -17335,7 +17335,7 @@ export interface operations {
                 dryRun?: boolean;
             };
             header?: {
-                /** @description Any unique string. Canceling a job again changes nothing, so a repeat is safe with or without it */
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day, even once the job is no longer kept */
                 "Idempotency-Key"?: string;
             };
             path: {
