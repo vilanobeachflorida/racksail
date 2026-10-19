@@ -286,7 +286,9 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 		return nil, err
 	}
 	looks := themes.New(themes.Options{Files: themeFiles, Store: st, Log: log})
-	for _, h := range slices.Concat(manager.Hooks(), addonRuntime.Hooks(), notifier.Hooks(), recipeEngine.Hooks(), looks.Hooks()) {
+	// The labels Racksail sets itself are kept from what isn't the panel's
+	// own code, whatever the kind.
+	for _, h := range slices.Concat(manager.Hooks(), addonRuntime.Hooks(), notifier.Hooks(), recipeEngine.Hooks(), looks.Hooks(), hooks.ReservedLabelHooks()) {
 		if err := hookReg.Register(h); err != nil {
 			return nil, err
 		}

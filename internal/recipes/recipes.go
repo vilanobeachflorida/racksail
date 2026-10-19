@@ -237,6 +237,11 @@ func (r *Recipe) check() error {
 				return fmt.Errorf("recipe %s: resource %s depends on unknown resource %s", r.ID, res.Name, dep)
 			}
 		}
+		// The labels Racksail sets itself, such as which installation a
+		// resource belongs to, are the recipe engine's to set.
+		if reserved := store.ReservedLabelsChanged(nil, res.Labels); len(reserved) > 0 {
+			return fmt.Errorf("recipe %s: resource %s sets %s, which Racksail sets itself", r.ID, res.Name, strings.Join(reserved, ", "))
+		}
 		raw, err := json.Marshal(res.Spec)
 		if err != nil {
 			return err

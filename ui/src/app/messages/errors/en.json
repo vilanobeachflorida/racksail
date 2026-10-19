@@ -115,6 +115,7 @@
   "error.hooks.invariant": "{hook} tried to loosen {setting}, which only a hook with core.override may do.",
   "error.hooks.not_disabled": "{hook} on {point} isn't switched off.",
   "error.hooks.overstep": "The hook changed {what}, which hooks can't change.",
+  "error.hooks.reserved_label": "Labels under racksail.com/ are set by Racksail itself, so a change can't set, change or remove {labels}. Leave them as they are.",
   "error.hooks.rolled_back": "{service} didn't work with the new configuration, so the previous one was put back: {reason}.",
   "error.hooks.unknown_point": "There is no hook point called {point}.",
   "error.hooks.unknown_provider": "There is no {capability} provider called {provider}.",
