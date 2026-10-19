@@ -1,0 +1,532 @@
+package mail
+
+import (
+	"context"
+	"encoding/json"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/secrets"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/modules/mail/mailauth"
+	"github.com/vilanobeachflorida/racksail/modules/mail/render"
+)
+
+// Where the mail service's data directory and its parts are.
+const (
+	dbDir       = mailauth.DataDir
+	privateDir  = render.Generated + "/private"
+	webmailConf = render.Generated + "/webmail"
+	// platformUser is how the panel signs in to send its own mail.
+	platformUser = "racksail-platform"
+	// valkeyDB is the database of Valkey Rspamd keeps its statistics in,
+	// apart from what sites keep in the same Valkey.
+	valkeyDB = 7
+	// certName is the certificate the edge keeps for the mail hostname.
+	certName = "mail"
+)
+
+// Owners of what the plans write.
+var (
+	ownerDB      = system.Owner{Group: mailauth.ServiceUser}
+	ownerService = system.Owner{User: mailauth.ServiceUser, Group: mailauth.ServiceUser}
+	ownerRspamd  = system.Owner{Group: "_rspamd"}
+	ownerWebmail = system.Owner{Group: render.WebmailUser}
+)
+
+// plan is what every plan of the module works out from the store and the
+// machine: the server's settings and name, the certificate, the outgoing
+// addresses, and the secrets.
+type planEnv struct {
+	m        *Module
+	ctx      context.Context
+	rd       store.Reader
+	secrets  secrets.Reader
+	facts    system.MachineFacts
+	server   *store.Object[ServerSpec, ServerStatus]
+	spec     ServerSpec
+	hostname string
+	effects  []system.Effect
+}
+
+// newPlan reads what the module's plans share.
+func (m *Module) newPlan(ctx context.Context, req reconcile.Request) (*planEnv, error) {
+	p := &planEnv{m: m, ctx: ctx, rd: req.Read, secrets: req.Secrets, facts: req.Facts}
+	if p.secrets == nil {
+		if svc := m.services(); svc != nil {
+			p.secrets = svc.Secrets
+		}
+	}
+	srv, err := serverOf(ctx, req.Read)
+	if err != nil {
+		return nil, err
+	}
+	p.server = srv
+	if srv != nil {
+		p.spec = srv.Spec
+	}
+	p.spec = effectiveServer(p.spec)
+	p.hostname = hostnameOf(p.spec, req.Facts)
+	return p, nil
+}
+
+// effectiveServer fills in what a server's settings leave out.
+func effectiveServer(s ServerSpec) ServerSpec {
+	obj := &store.Object[ServerSpec, ServerStatus]{Spec: s}
+	_ = defaultServer(context.Background(), obj)
+	return obj.Spec
+}
+
+// hostnameOf is the mail hostname: the server's setting, or the machine's
+// own name.
+func hostnameOf(s ServerSpec, facts system.MachineFacts) string {
+	if s.Hostname != "" {
+		return s.Hostname
+	}
+	if facts.FQDN != "" && strings.Contains(facts.FQDN, ".") {
+		return strings.ToLower(facts.FQDN)
+	}
+	if strings.Contains(facts.Hostname, ".") {
+		return strings.ToLower(facts.Hostname)
+	}
+	if facts.Hostname != "" {
+		return strings.ToLower(facts.Hostname) + ".localdomain"
+	}
+	return "localhost.localdomain"
+}
+
+// serverOf reads the mail server's settings, nil when there are none yet.
+func serverOf(ctx context.Context, rd store.Reader) (*store.Object[ServerSpec, ServerStatus], error) {
+	list, _, err := Server.List(ctx, rd, store.Query{Limit: 2})
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range list {
+		if !s.Deleted() {
+			return s, nil
+		}
+	}
+	return nil, nil
+}
+
+// exists reports whether resources of a kind exist that aren't being
+// deleted.
+func exists(ctx context.Context, rd store.Reader, kind string) (bool, error) {
+	page, err := rd.List(ctx, store.Query{Kind: kind, Limit: 5})
+	if err != nil {
+		return false, err
+	}
+	for _, r := range page.Items {
+		if !r.Deleted() {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// secret reads one of the module's secrets.
+func (p *planEnv) secret(name string) (string, error) { return p.m.secret(p.ctx, p.secrets, name) }
+
+// platformFrom is the address the panel's mail comes from.
+func (p *planEnv) platformFrom() string {
+	if p.spec.PlatformSender != "" {
+		return p.spec.PlatformSender
+	}
+	return "racksail@" + p.hostname
+}
+
+// reportsAddress is where DMARC and TLS reports are sent.
+func (p *planEnv) reportsAddress() string { return "reports@" + p.hostname }
+
+// certificate is the certificate Postfix and Cyrus present: the edge's,
+// once it has one for the mail hostname, or the server's self-signed one
+// until then.
+func (p *planEnv) certificate() ServerCertificate {
+	svc := p.m.services()
+	if svc != nil && p.server != nil {
+		if certs, err := capabilities.Certificates.Get(svc.Capabilities); err == nil {
+			list, err := certs.Certificates(p.ctx, p.rd, p.server.ID)
+			if err == nil {
+				for _, c := range list {
+					if c.Name == certName && !c.NotAfter.IsZero() {
+						return ServerCertificate{Chain: c.Chain, Key: c.Key, Trusted: true, NotAfter: c.NotAfter, Error: c.Error}
+					}
+					if c.Name == certName && c.Error != "" {
+						return ServerCertificate{Chain: render.SnakeoilChain, Key: render.SnakeoilKey, Error: c.Error}
+					}
+				}
+			}
+		}
+	}
+	return ServerCertificate{Chain: render.SnakeoilChain, Key: render.SnakeoilKey}
+}
+
+// transportName names the Postfix transport of an outgoing address.
+func transportName(ip string) string {
+	return "smtp-" + strings.NewReplacer(".", "-", ":", "-").Replace(ip)
+}
+
+// transports are the server's addresses for outgoing mail, each a Postfix
+// transport some domains' mail leaves by.
+func (p *planEnv) transports() []render.Transport {
+	svc := p.m.services()
+	if svc == nil {
+		return nil
+	}
+	addrs, err := capabilities.Addresses.Get(svc.Capabilities)
+	if err != nil {
+		return nil
+	}
+	list, err := addrs.Addresses(p.ctx, p.rd, capabilities.AddressFilter{Role: capabilities.AddressMail})
+	if err != nil {
+		return nil
+	}
+	var out []render.Transport
+	for _, a := range list {
+		helo := a.ReverseName
+		if helo == "" {
+			helo = p.hostname
+		}
+		out = append(out, render.Transport{Name: transportName(a.IP.String()), Address: a.IP.String(), HELO: helo})
+	}
+	slices.SortFunc(out, func(a, b render.Transport) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
+
+// renderServer is the server-wide configuration's input.
+func (p *planEnv) renderServer() render.Server {
+	cert := p.certificate()
+	s := render.Server{
+		Hostname: p.hostname, MessageSizeBytes: int64(p.spec.MessageSizeMB) << 20,
+		Chain: cert.Chain, Key: cert.Key, Transports: p.transports(),
+		POP3: p.spec.Protocols.POP3, JMAP: p.spec.Protocols.JMAP,
+		Spam: render.Spam{
+			JunkScore: p.spec.Spam.JunkScore, QuarantineScore: p.spec.Spam.QuarantineScore, RejectScore: p.spec.Spam.RejectScore,
+			Greylisting: p.spec.Spam.Greylisting, AllowList: p.spec.Spam.AllowList, BlockList: p.spec.Spam.BlockList,
+		},
+		LocalPerHour: p.spec.Limits.LocalPerHour, RecipientsPerMessage: p.spec.Limits.RecipientsPerMessage,
+		Valkey: "127.0.0.1:6379", ValkeyDB: valkeyDB,
+	}
+	if r := p.spec.Relay; r.Host != "" {
+		port := r.Port
+		if port == 0 {
+			port = 587
+		}
+		s.Relay = &render.Relay{Host: r.Host, Port: port}
+	}
+	return s
+}
+
+// patch offers a configuration document to the system hooks of its
+// point, keeping their contributions in the plan's effects.
+func (p *planEnv) patch(service, part, target string, doc render.Patched) (render.Patched, error) {
+	svc := p.m.services()
+	if svc == nil || svc.Hooks == nil {
+		return doc, nil
+	}
+	res, err := svc.Hooks.PatchConfig(p.ctx, service, part, doc)
+	if err != nil {
+		return nil, err
+	}
+	p.effects = append(p.effects, res.Effects(target)...)
+	return res.Config, nil
+}
+
+// file is a configuration file.
+func file(path string, content []byte, mode agent.Mode, owner system.Owner) ConfigFile {
+	return ConfigFile{Path: path, Content: content, Mode: mode, Owner: owner}
+}
+
+// dir is a step that makes a directory.
+func dir(path string, mode agent.Mode, owner system.Owner) agent.Step {
+	return agent.EnsureDir.Titled("Make "+path, agent.EnsureDirInput{Path: path, Mode: mode, Owner: owner, Parents: true})
+}
+
+// writeConfig is a step that writes configuration and reloads or restarts
+// what reads it.
+func writeConfig(title string, files []ConfigFile, reload, restart []string) agent.Step {
+	return WriteConfig.Titled(title, WriteConfigInput{Files: files, Reload: reload, Restart: restart})
+}
+
+// parts say which of the mail server's software a plan needs in place.
+type parts struct {
+	postfix bool
+	rspamd  bool
+	cyrus   bool
+}
+
+// install returns the steps that install a piece of upstream software.
+func (p *planEnv) install(upstream string) ([]agent.Step, error) {
+	return modules.InstallSteps(p.ctx, p.rd, p.m.Manifest(), upstream, modules.Install{})
+}
+
+// serverJSON is what the mail service needs of the whole server.
+func (p *planEnv) serverJSON() ([]byte, error) {
+	srs, err := p.secret(secretSRS)
+	if err != nil {
+		return nil, err
+	}
+	token, err := p.secret(secretToken)
+	if err != nil {
+		return nil, err
+	}
+	fp, err := p.secret(secretFingerprint)
+	if err != nil {
+		return nil, err
+	}
+	admin, err := p.secret(secretAdmin)
+	if err != nil {
+		return nil, err
+	}
+	platform, err := p.secret(secretPlatform)
+	if err != nil {
+		return nil, err
+	}
+	s := mailauth.Server{
+		Hostname: p.hostname, SRSDomain: p.hostname, SRSSecrets: []string{srs}, TokenKeys: []string{token},
+		FingerprintKey: fp,
+		AdminHash:      mailauth.HashPassword(admin, derivedSalt(fp, "admin", admin)),
+		Platform: mailauth.PlatformSender{
+			Username: platformUser, Hash: mailauth.HashPassword(platform, derivedSalt(fp, "platform", platform)),
+			From: []string{p.platformFrom()},
+		},
+		ReportsAddress: p.reportsAddress(), Postmaster: p.spec.Postmaster,
+		Limits: mailauth.Limits{
+			MailboxPerHour: p.spec.Limits.MailboxPerHour, AccountPerHour: p.spec.Limits.AccountPerHour,
+			RecipientsPerMessage: p.spec.Limits.RecipientsPerMessage,
+		},
+	}
+	if r := p.spec.Relay; r.Host != "" {
+		relay, err := p.relay(r)
+		if err != nil {
+			return nil, err
+		}
+		s.Relay = relay
+	}
+	return json.MarshalIndent(s, "", "  ")
+}
+
+// relay resolves a relay's password.
+func (p *planEnv) relay(r RelaySettings) (*mailauth.Relay, error) {
+	if r.Host == "" {
+		return nil, nil
+	}
+	port := r.Port
+	if port == 0 {
+		port = 587
+	}
+	out := &mailauth.Relay{Host: r.Host, Port: port, Username: r.Username}
+	if r.Password != "" {
+		v, err := p.secrets.Get(p.ctx, secrets.Ref(r.Password))
+		if err != nil {
+			return nil, err
+		}
+		out.Password = string(v)
+	}
+	return out, nil
+}
+
+// baseSteps are the steps that put the mail server in place for what a
+// resource needs: the software, the mail service, and the configuration
+// of Postfix, Rspamd and Cyrus. Every step does nothing once things are
+// as they should be, so each plan can carry them.
+func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
+	var steps []agent.Step
+	add := func(upstream ...string) error {
+		for _, u := range upstream {
+			s, err := p.install(u)
+			if err != nil {
+				return err
+			}
+			steps = append(steps, s...)
+		}
+		return nil
+	}
+	if need.postfix || need.rspamd {
+		if err := add("postfix", "rspamd", "valkey"); err != nil {
+			return nil, err
+		}
+	}
+	if need.cyrus {
+		if err := add("cyrus-imapd"); err != nil {
+			return nil, err
+		}
+	}
+	steps = append(steps,
+		agent.EnsureUser.Titled("Add the mail service's user", agent.EnsureUserInput{
+			Name: mailauth.ServiceUser, System: true, Home: "/nonexistent", Locked: true, Comment: "Racksail mail service",
+		}),
+		dir(render.Generated, 0o755, system.Owner{}),
+		dir(dbDir, 0o750, ownerDB),
+		dir(dbDir+"/domains", 0o750, ownerDB),
+		dir(dbDir+"/users", 0o750, ownerDB),
+		dir(dbDir+"/aliases", 0o750, ownerDB),
+		dir(dbDir+"/accounts", 0o750, ownerDB),
+		dir(privateDir, 0o750, ownerDB),
+		dir(mailauth.StateDir, 0o750, ownerService),
+		dir(mailauth.ReportsDir, 0o750, ownerService),
+	)
+	srv, err := p.serverJSON()
+	if err != nil {
+		return nil, err
+	}
+	admin, err := p.secret(secretAdmin)
+	if err != nil {
+		return nil, err
+	}
+	steps = append(steps, writeConfig("Write the mail service's settings", []ConfigFile{
+		file(mailauth.ServerFile(dbDir), srv, 0o640, ownerDB),
+		file(mailauth.AdminSecretFile, []byte(admin+"\n"), 0o640, ownerDB),
+	}, nil, nil))
+	steps = append(steps,
+		EnsureUnits.Titled("Install the mail service", EnsureUnitsInput{Set: UnitsAuth}),
+		agent.EnableUnits.Titled("Start the mail service at boot", agent.UnitsInput{Names: render.AuthUnitNames()}),
+	)
+	for _, s := range mailauth.Sockets {
+		steps = append(steps, agent.StartUnit.Titled("Listen on the mail service's "+s+" socket", agent.UnitInput{Name: render.AuthSocketUnit(s)}))
+	}
+	steps = append(steps, agent.StartUnit.Titled("Start the mail service", agent.UnitInput{Name: render.AuthService}))
+
+	in := p.renderServer()
+	if need.postfix || need.rspamd {
+		mainDoc, err := p.patch("postfix", "main", render.PostfixDir+"/main.cf", render.MainDoc(in))
+		if err != nil {
+			return nil, err
+		}
+		masterDoc, err := p.patch("postfix", "master", render.PostfixDir+"/master.cf", render.MasterDoc(in))
+		if err != nil {
+			return nil, err
+		}
+		steps = append(steps,
+			dir(render.PostfixDir, 0o755, system.Owner{}),
+			dir(render.SASLDir, 0o755, system.Owner{}),
+			writeConfig("Configure Postfix", []ConfigFile{
+				file(render.PostfixDir+"/main.cf", render.WriteMain(mainDoc), 0o644, system.Owner{}),
+				file(render.PostfixDir+"/master.cf", render.WriteMaster(masterDoc), 0o644, system.Owner{}),
+				file(render.SASLDir+"/smtpd.conf", render.SASLConfig(), 0o644, system.Owner{}),
+			}, []string{"postfix.service"}, nil))
+
+		rspamdDoc, err := p.patch("rspamd", "config", render.RspamdLocal, render.RspamdDoc(in))
+		if err != nil {
+			return nil, err
+		}
+		var files []ConfigFile
+		written := render.WriteRspamd(rspamdDoc)
+		for _, name := range sortedNames(written) {
+			files = append(files, file(render.RspamdLocal+"/"+name, written[name], 0o644, system.Owner{}))
+		}
+		files = append(files, file(render.RspamdLocalLua, render.RspamdLua(), 0o644, system.Owner{}))
+		maps := render.SenderMaps(in.Spam.AllowList, in.Spam.BlockList)
+		for _, name := range sortedNames(maps) {
+			files = append(files, file(name, maps[name], 0o644, system.Owner{}))
+		}
+		steps = append(steps,
+			dir(render.RspamdLocal, 0o755, system.Owner{}),
+			dir(render.RspamdMapDir, 0o755, system.Owner{}),
+			dir(render.AccountUIDsDir, 0o755, system.Owner{}),
+			dir(render.DomainOwnersDir, 0o755, system.Owner{}),
+			dir(render.DKIMDir, 0o750, ownerRspamd),
+			dir(render.DKIMSelectorsDir, 0o750, ownerRspamd),
+			AssembleMap.Titled("Assemble the DKIM selectors", AssembleMapInput{Dir: render.DKIMSelectorsDir, Out: render.DKIMSelectors}),
+			AssembleMap.Titled("Assemble the accounts' user IDs", AssembleMapInput{Dir: render.AccountUIDsDir, Out: render.AccountUIDs}),
+			AssembleMap.Titled("Assemble the domains' accounts", AssembleMapInput{Dir: render.DomainOwnersDir, Out: render.DomainOwners}),
+			writeConfig("Configure Rspamd", files, []string{"rspamd.service"}, nil),
+		)
+	}
+	if need.cyrus {
+		imapd, err := p.patch("cyrus", "config", render.IMAPDConf, render.IMAPDDoc(in))
+		if err != nil {
+			return nil, err
+		}
+		cyrusDoc, err := p.patch("cyrus", "services", render.CyrusConf, render.CyrusDoc(in))
+		if err != nil {
+			return nil, err
+		}
+		steps = append(steps,
+			dir(render.SpoolDir, 0o755, system.Owner{}),
+			dir(render.LMTPDir, 0o750, system.Owner{User: "cyrus", Group: "postfix"}),
+			writeConfig("Configure Cyrus IMAP", []ConfigFile{
+				file(render.IMAPDConf, render.WriteIMAPD(imapd), 0o640, system.Owner{Group: "mail"}),
+				file(render.CyrusConf, render.WriteCyrus(cyrusDoc), 0o644, system.Owner{}),
+			}, []string{"cyrus-imapd.service"}, nil),
+		)
+	}
+	var units []string
+	if need.postfix || need.rspamd {
+		units = append(units, "valkey-server.service", "rspamd.service", "postfix.service")
+	}
+	if need.cyrus {
+		units = append(units, "cyrus-imapd.service")
+	}
+	if len(units) > 0 {
+		steps = append(steps, agent.EnableUnits.Titled("Start mail at boot", agent.UnitsInput{Names: units}))
+		for _, u := range units {
+			steps = append(steps, agent.StartUnit.Titled("Start "+strings.TrimSuffix(u, ".service"), agent.UnitInput{Name: u}))
+		}
+	}
+	return steps, nil
+}
+
+// baseChecks confirm the mail server's services run.
+func baseChecks(need parts) []reconcile.HealthCheck {
+	checks := []reconcile.HealthCheck{{Name: "the mail service", Type: "unit", Target: render.AuthService}}
+	if need.postfix || need.rspamd {
+		checks = append(checks,
+			reconcile.HealthCheck{Name: "Postfix", Type: "unit", Target: "postfix.service"},
+			reconcile.HealthCheck{Name: "Rspamd", Type: "unit", Target: "rspamd.service"})
+	}
+	if need.cyrus {
+		checks = append(checks, reconcile.HealthCheck{Name: "Cyrus IMAP", Type: "unit", Target: "cyrus-imapd.service"})
+	}
+	return checks
+}
+
+func sortedNames[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// declareConfigs declares the configuration points the module offers, with
+// the service's own checks.
+func declareConfigs(reg *hooks.Registry) error {
+	for _, c := range []hooks.ConfigService{
+		{Point: "system.postfix.main", Description: "Patches to Postfix's main.cf: a setting's name and its value.", Check: wrapCheck(render.CheckMain),
+			Invariants: []hooks.Invariant{
+				hooks.KeepValue("smtpd_sender_login_maps", "who may send as which address"),
+				hooks.KeepValue("smtpd_relay_restrictions", "who may relay mail through the server"),
+				hooks.KeepValue("smtpd_tls_auth_only", "that passwords are only sent over TLS"),
+			}},
+		{Point: "system.postfix.master", Description: "Patches to Postfix's master.cf services, by name/type.", Check: wrapCheck(render.CheckMaster)},
+		{Point: "system.cyrus.config", Description: "Patches to Cyrus IMAP's imapd.conf.", Check: wrapCheck(render.CheckIMAPD),
+			Invariants: []hooks.Invariant{
+				hooks.KeepValue("admins", "who administers every mailbox"),
+				hooks.KeepValue("allowplaintext", "that passwords are only sent over TLS"),
+				hooks.KeepValue("sasl_saslauthd_path", "where passwords are checked"),
+			}},
+		{Point: "system.cyrus.services", Description: "Patches to Cyrus IMAP's cyrus.conf: the services and events of its master.", Check: wrapCheck(render.CheckCyrus)},
+		{Point: "system.rspamd.config", Description: "Patches to Rspamd's local settings, by local.d file.", Check: wrapCheck(render.CheckRspamd)},
+	} {
+		if err := reg.DeclareConfig(c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func wrapCheck(f func(render.Patched) error) func(context.Context, map[string]any) error {
+	return func(_ context.Context, doc map[string]any) error { return f(doc) }
+}
+
+// mailboxDir is a mailbox's directory in the data directory.
+func mailboxDir(address string) string { return path.Dir(mailauth.MailboxFile(dbDir, address)) }

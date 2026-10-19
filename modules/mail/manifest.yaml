@@ -26,6 +26,7 @@ ports:
   - {port: 993, protocol: tcp, description: IMAP over TLS}
   - {port: 4190, protocol: tcp, description: "ManageSieve, for mail filters"}
 services:
+  - {unit: racksail-mail-auth.service, description: "Checks mail passwords, answers Postfix's lookups and keeps sending limits."}
   - {unit: postfix.service, description: Sends and receives mail.}
   - {unit: cyrus-imapd.service, description: Keeps the mailboxes and serves them over IMAP.}
   - {unit: rspamd.service, description: Filters spam and signs outgoing mail.}
@@ -68,10 +69,9 @@ upstream:
     license: GPL-3.0-or-later
     homepage: https://roundcube.net/
     source:
-      type: vendor-archive
-      url: https://github.com/roundcube/roundcubemail/releases
-      verification: GPG signatures from the Roundcube release key.
-    install: When webmail is turned on; it runs as a managed site with single sign-on.
+      type: debian
+      packages: [roundcube-core, roundcube-sqlite3, roundcube-plugins, php8.4-cgi, sqlite3]
+    install: "When webmail is set up; it runs on Debian's own PHP behind the edge, with single sign-on from the panel."
 capabilities:
   provides: [mail.domains, mail.mailboxes, mail.sending, monitoring.targets, hosting.usage, accounts.archive]
   needs: [network.firewall]
@@ -81,6 +81,8 @@ hooks:
   - point: system.postfix.master
     description: "Patches to Postfix's master.cf services."
   - point: system.cyrus.config
-    description: Patches to the Cyrus IMAP configuration.
+    description: "Patches to Cyrus IMAP's imapd.conf."
+  - point: system.cyrus.services
+    description: "Patches to the services cyrus.conf runs."
   - point: system.rspamd.config
     description: "Patches to Rspamd's local configuration."
