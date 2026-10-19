@@ -1,7 +1,9 @@
+import { parse, TYPE } from "@formatjs/icu-messageformat-parser";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { shellMessages } from "@/lib/i18n";
+import { pseudoMessage } from "@/lib/pseudo";
 import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, json, renderShell } from "@/test/render";
 import type { Recipe } from "./api";
@@ -17,6 +19,8 @@ import {
 } from "./editor";
 import builder from "./index";
 import messages from "./messages/en.json";
+import { loadOptionMessages } from "./options";
+import optionMessages from "./options/messages/en.json";
 
 const offers: Offer[] = [
   {
@@ -296,13 +300,26 @@ describe("the builder's screens", () => {
     );
   });
 
-  it("have a message for every extension and option the builder knows", () => {
+  it("have words for every extension and option, loaded apart from the shell's", async () => {
     for (const offer of offers) {
       for (const version of offer.versions ?? []) {
         for (const option of version.extensions ?? []) {
-          expect(messages).toHaveProperty([`builder.extension.${option.name}`]);
+          expect(optionMessages).toHaveProperty([`builder.extension.${option.name}`]);
+        }
+        for (const option of version.flags ?? []) {
+          expect(optionMessages).toHaveProperty([`builder.flag.${offer.runtime}.${option.name}`]);
         }
       }
     }
+    const ids = Object.keys(optionMessages);
+    expect(ids.filter((id) => id in messages)).toEqual([]);
+    for (const text of Object.values(optionMessages)) {
+      // The form shows them as they are, so they are plain text.
+      expect(parse(text).every((part) => part.type === TYPE.literal)).toBe(true);
+    }
+    expect(await loadOptionMessages("en")).toEqual(optionMessages);
+    expect((await loadOptionMessages("en-XA"))["builder.extension.intl"]).toBe(
+      pseudoMessage(optionMessages["builder.extension.intl"], "en-XA"),
+    );
   });
 });
