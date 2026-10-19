@@ -303,7 +303,7 @@ type TicketInput struct {
 
 var (
 	ticketPattern        = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
-	adminerServerPattern = regexp.MustCompile(`^(localhost:/run/racksail-db/[a-z][a-z0-9-]{1,19}/mysqld\.sock|/run/racksail-db/[a-z][a-z0-9-]{1,19}:[0-9]{2,5})$`)
+	adminerServerPattern = regexp.MustCompile(`^(localhost:/run/racksail-db/[a-z][a-z0-9-]{1,19}/mysqld\.sock|/run/racksail-db/[a-z][a-z0-9-]{1,19}:[0-9]{2,5}|127\.0\.0\.1:[0-9]{2,5})$`)
 )
 
 // Validate implements agent.Input.
@@ -359,10 +359,19 @@ var IssueAdminerTicket = agent.Register(agent.Def[TicketInput, agent.Result]{
 	},
 })
 
-// adminerServer is how Adminer reaches a server: over its socket.
+// adminerServer is how Adminer reaches a server: over its socket, or over
+// the loopback address for a server an account runs, whose socket only the
+// account can reach.
 func adminerServer(ref ServerRef) (driver, server string) {
+	driver = "pgsql"
 	if ref.engine().mysqlFamily() {
-		return "server", "localhost:" + ref.Socket()
+		driver = "server"
 	}
-	return "pgsql", ref.Socket() + ":" + strconv.Itoa(ref.postgresPort())
+	switch {
+	case ref.Account != "":
+		return driver, "127.0.0.1:" + strconv.Itoa(ref.Port)
+	case driver == "server":
+		return driver, "localhost:" + ref.Socket()
+	}
+	return driver, ref.Socket() + ":" + strconv.Itoa(ref.postgresPort())
 }
