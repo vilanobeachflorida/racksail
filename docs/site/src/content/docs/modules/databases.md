@@ -3,4 +3,114 @@ title: "Databases"
 description: "Database servers by engine and version, databases, users, grants, remote access, slow queries and Adminer."
 ---
 
-Database servers by engine and version, databases, users, grants, remote access, slow queries and Adminer.
+The Databases module runs database servers and keeps the databases and users on them: MariaDB, MySQL, Percona Server and PostgreSQL for data, Valkey and Memcached for caches. Every server runs one engine at one version, so a server can stay on MySQL 8.0 for an old app while another runs PostgreSQL 18. Find it under **Databases** in the rail: the overview shows the servers, what needs attention, the engines and Adminer, and **Servers**, **Databases** and **Users** list each.
+
+Nothing is installed until it's needed. The first server of an engine and version installs its software; a site whose app asks for a database gets one on the right server, made first if there is none.
+
+## Engines
+
+| Engine | Versions | Where it comes from |
+|---|---|---|
+| MariaDB | 11.8 | Debian |
+| MySQL | 8.4, 8.0 | Oracle's archives, checked against their signature |
+| Percona Server | 8.4, 8.0 | Percona's archives, checked against the checksum Percona publishes |
+| PostgreSQL | 18, 17, 16, 15, 14 | The PostgreSQL project's repository for Debian |
+| Valkey | 8.1 | Debian |
+| Memcached | 1.6 | Debian |
+
+MariaDB, MySQL and Percona Server speak the same protocol and make one family: databases and users move between them, and a server can switch from one to another. PostgreSQL is a family of its own. Valkey and Memcached keep no databases or users; apps use them as caches.
+
+The keys vendors sign their software with are pinned in Racksail by their fingerprints and fetched from the vendors the first time they're needed; a key with another fingerprint is refused, and nothing it signed is installed. The PostgreSQL repository is limited to PostgreSQL and its client library, so it can't replace anything else on the server.
+
+## Servers
+
+A server is **shared** or **dedicated**. A shared server belongs to the whole machine and runs as a system user of its own; every account's databases can go on it, with names that start with the account's name and an underscore, such as `acme_shop`. A dedicated server belongs to one account, runs as that account's user inside its sandbox and slice, and counts towards its limits.
+
+Each server is a systemd unit, `racksail-db-<name>.service`, sandboxed to its own files: its configuration in `/etc/racksail/databases/<name>`, its data, logs and dumps in `/var/lib/racksail-db/<name>`, and its socket in `/run/racksail-db/<name>`. Clients on the machine connect over the socket or on `localhost` at the server's port, which is the engine's usual one for its first server and the next free one after that. A cache dedicated to a site has no port at all, only its socket, which only the site's account can reach.
+
+What a server's settings choose:
+
+- **Memory** for its caches and buffers, which sizes the engine's own settings, such as InnoDB's buffer pool or PostgreSQL's shared buffers.
+- **Clients at once**, the most connections it takes.
+- **Slow queries**: what counts as slow, one second unless set, or none at all.
+- **Engine settings** from each engine's list of settings that are safe to change, such as `max_allowed_packet` or `work_mem`. Settings that would let clients reach the server's files, such as `local_infile`, aren't on it.
+- **Remote access**, below.
+- For Valkey, what it keeps on disk (nothing, snapshots or a log of every write) and what it drops when its memory is full.
+
+**Restart** stops and starts a server. Deleting a server deletes its databases and users with it, as its preview lists; undoing the delete brings them all back.
+
+### Remote access
+
+A server listens on this machine alone until **Take clients from other machines** is on. Even then, the firewall only lets in the networks the server's users may connect from: giving a user remote hosts, such as `203.0.113.7` or `10.0.0.0/8`, opens the server's port to them, and taking them away closes it again. MySQL-family servers take IPv6 addresses one at a time, not whole networks.
+
+## Databases
+
+A database lives on one server. Its settings are its name, its quota, and for MySQL-family servers its character set and collation, `utf8mb4` unless chosen.
+
+A database is measured every few minutes. Close to its quota, at 80% unless the module's settings say otherwise, it shows up in the inbox; past its quota, writes to it are locked: its users can still read it and delete what it doesn't need, and writes come back on their own once it's under its quota again. **Keep taking writes past the quota** warns instead of locking.
+
+What a database can do from its **Actions**:
+
+- **Import SQL** loads an SQL file from the account's directory, plain or gzip-compressed, emptying the database first when asked.
+- **Export SQL** writes the database as a gzip-compressed SQL file into the account's directory.
+- **Dump** keeps a dump on the server as a restore point, with a label saying why; the newest ten are kept.
+- **Restore** puts the database back as one of its dumps has it, after keeping a dump of how it is now.
+- **Optimize** rebuilds its tables and refreshes their statistics.
+- **Measure** measures it at once.
+
+The **Connect** tab says where clients connect, lists the users who may use the database, opens it in Adminer, and makes a **copy** of it, on the same server or another of its family, with the same users if asked, such as for trying a change on staging first.
+
+## Users
+
+A user signs in to one server and gets access to the databases its grants name:
+
+| Access | What the user may do |
+|---|---|
+| All access | Change tables as well as their rows: create, alter and drop them |
+| Reads and writes rows | Read, add, change and delete rows |
+| Reads only | Read |
+
+A user can also have **remote hosts** to connect from, a limit on its **connections at once**, and a **longest query**: queries that run longer are stopped. PostgreSQL and MariaDB stop such queries themselves; on MySQL and Percona Server, Racksail does.
+
+Passwords are kept in the panel's secret store, never in a user's settings. The **Password** tab changes a user's password to one you type, of at least twelve characters, or to a strong one Racksail makes. The server takes it over its own protocol at once. A user made for a site has its new password passed on to the site, which picks it up by itself; for other users, the apps that sign in as them need the new password too.
+
+## Slow queries
+
+SQL servers record the queries slower than their threshold. Every few minutes Racksail reads them, from the slow query log of MySQL-family servers and from `pg_stat_statements` on PostgreSQL, and groups them by kind: queries that differ only in their values count as one. The **Slow queries** tab of a server lists the slowest kinds of the last week, slowest in all first, with how often each ran, how long it took and how many rows it read, and an example with its values taken out.
+
+For queries that read far more rows than they return, Racksail looks at their tables and suggests the index that would serve them, as a statement to copy. It checks the indexes the table has first, so an index that already serves a query isn't suggested again. Suggestions also show up in the inbox. Check an index against the table's other queries before you add it: every index makes writes a little slower.
+
+## Switching engines
+
+A MySQL-family server can switch to another engine of its family, and a PostgreSQL server to a newer version. The **Switch engine** tab checks first what stands in the way:
+
+- **Blocking problems** stop the switch until they're dealt with, such as Aria tables, sequences or MariaDB's own column types and collations on a server moving to MySQL or Percona Server.
+- **Warnings** let the switch go on once you accept them, such as MyISAM tables, which move without transactions, or JSON columns, which MariaDB keeps as text with a check.
+
+The switch then dumps every database, keeps the old data aside, starts the new engine and loads the dumps into it, with the same databases, users and grants. Clients can't connect in the meantime.
+
+## Adminer
+
+Adminer is a web interface to the databases. **Set up Adminer** on the overview installs it and publishes it through the edge, which needs Web hosting. It takes no passwords of its own: **Open in Adminer** on a database, or the command bar, opens it in a new tab with a one-time link that signs you in as one of the database's users with all access to it. A link works once, within two minutes, and every opening is recorded in the audit log.
+
+## Sites and apps
+
+Other modules ask this one for what their apps need. When a site's app needs a database, Racksail makes it with its user on a server of the right engine, and a strong password the site's configuration gets; a site can also get a Valkey cache of its own, for its object cache, reached on a socket only its account can reach. They go with the site: the site's **Databases** tab lists them, and deleting the site deletes them.
+
+## Backups
+
+Databases are backed up as dumps, so a backup can be restored to a server of another version of the same engine. A server's configuration is backed up with it, and a Valkey server's data when it keeps any.
+
+## Settings
+
+Under **Settings → Databases**:
+
+| Setting | What it does |
+|---|---|
+| Warn at this much of a quota | When a database counts as close to its quota, 80% unless changed |
+| Measure databases every so many minutes | How often databases are measured against their quotas, every ten minutes unless changed |
+| Collect slow queries every so many minutes | How often slow queries are read, every five minutes unless changed |
+
+## Turning the module off
+
+Turning the module off stops its servers and Adminer and keeps everything; turning it on again starts them. Removing it uninstalls PostgreSQL and the servers' configuration, unless something else uses them, and deletes the databases' data unless you choose to keep it. A server made again later takes its kept data over.
