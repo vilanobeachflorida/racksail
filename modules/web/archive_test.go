@@ -208,6 +208,7 @@ func TestArchiveSourceChecked(t *testing.T) {
 	for _, url := range []string{
 		"http://wordpress.org/latest.zip", "https://127.0.0.1/app.zip", "https://[::1]/app.zip", "https://localhost/app.zip",
 		"https://intranet/app.zip", "https://files.local/app.zip", "https://user:pass@example.com/app.zip", "https://example.com/app.rar",
+		"https://localhost./app.zip", "https://files.local./app.zip", "https://intranet./app.zip", "https://[::ffff:127.0.0.1]/app.zip",
 	} {
 		a := ok
 		a.URL = url

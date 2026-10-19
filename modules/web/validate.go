@@ -402,7 +402,8 @@ func (a ArchiveSource) check() error {
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || strings.ContainsAny(a.URL, " \t\r\n") {
 		return fmt.Errorf("use an https:// address without a username or spaces")
 	}
-	host := strings.ToLower(u.Hostname())
+	// A name may end with the root's dot, which changes nothing it names.
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 	switch {
 	case net.ParseIP(host) != nil:
 		return fmt.Errorf("name the release's host rather than its address")
