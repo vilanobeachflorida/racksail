@@ -569,11 +569,12 @@ Each fake keeps in memory what its provider would, as if the plans it answered w
 | `edge.certificates` | `ServiceCertificates` | web | mail, dns |
 | `mail.sending` | `PlatformMail` | mail | the panel's notifications |
 | `core.data` | `DataContributions` | the panel, from every `BackupProvider` | backups, snapshots, the account archive, migration, the recipe engine |
-| `monitoring.targets` | `MonitoringTargets` | every module that runs something: web, databases, dns, mail, containers, vms, shares, home, storage, backups, ai, cluster, security | monitoring |
+| `monitoring.targets` | `MonitoringTargets` | every module that runs something: web, databases, dns, mail, containers, vms, shares, home, storage, backups, ai, cluster, security, builder | monitoring |
 | `hosting.usage` | `UsageReporter` | every module whose resources plans limit: web, databases, mail, ai | hosting |
 | `backups.snapshots` | `SnapshotRequests` | backups | containers, web, databases, performance |
 | `files.access` | `AccountFiles` | files | files, security, migration |
 | `accounts.archive` | `AccountArchive` | every module that keeps an account's things: hosting, dns, web, databases, mail, files, shares, containers, vms | backups, migration |
+| `builder.runtimes` | `RuntimeBuilds` | builder | web |
 
 ### DNS records
 
@@ -639,6 +640,10 @@ Forward authentication is the core's, not the web module's, since home's single 
 `Export` turns a resource into its items, the contents that hold their data with the agent steps that write them under the archive's directory, and the secrets the items need (`ArchiveExport`). The archive lists the resource itself, runs the steps between the quiesce and resume steps of `core.data`, and fills in each content's checksum and size. `Import` turns the items of the types a module takes into changes in one scope (`ArchiveImport.Scope`), and steps that put their data in place once the changes have applied. Items go where things of their type are kept (`ItemType.At`): an account's things to the account; a plan to whoever sells it, the server or a reseller; and a home server's share users, shares, apps and VMs, which are an account's in an account's archive, to the server. An account's archive holds the account's things and the plan it is on, which `account.plan` names, so whoever imports one makes two imports, the plan to the account's reseller, or the server, first, then the account's things to the account. `ArchiveImport.Validate` checks the scope and every item's type against it, and importers check it first, as the fake does. Whoever builds an `ArchiveImport` says where the data is on the server as absolute paths it checked: `ArchiveManifest.ImportData` for an unpacked archive, which checks every content's path again before joining it, and the migration for what it copied over or takes in place (`ImportData.Unpacked` and `InPlace`). Importers run in `ItemOrder`, each seeing the IDs earlier ones chose (`ArchiveImport.IDs`), so a site refers to its new database and an account to its plan.
 
 The schema had resources and contents from the start; items, the owner's email, and the item and name of a content came with this capability, and a source's `product` is any importer's name, an add-on's too.
+
+### Runtime builds
+
+`capabilities.Runtimes`, `builder.runtimes`, the builder module's. `Ensure` answers with the changes that give an owner, such as a site, a `builder.recipe` of the runtime it asks for under a name, such as `php`, and with `Path`, the recipe's link under `/opt/racksail/runtimes/current`, which the owner's units run from before any build exists. The builder installs the build of the recipe's hash, a signed prebuilt bundle from Racksail's registry or one compiled on the server, and moves the link to each new build in one step, restarting the owner's `Restart` units and moving it back when one of its `Checks` fails. `Offers` lists what each version can build, and why not where it can't, for the owner's own screens; `Hash` fills in what a recipe leaves to the builder and returns its hash; `Bundle` says what the server has of a hash; `Release` deletes the owner's recipes, whose builds stay in the cache for its days. Prebuilt bundles are OCI artifacts tagged with their recipe hash in `ghcr.io/vilanobeachflorida/racksail/runtimes`, which `.github/workflows/builds.yml` publishes with `modules/builder/publish`, signed keyless as that workflow on main.
 
 ### Migration sources
 
