@@ -53,8 +53,10 @@ ready() {
 ready "$addr" "$pid" "$logs/racksail-dev.log"
 ready "$signin_addr" "$signin_pid" "$logs/racksail-dev-sign-in.log"
 
+# The suites run from test/e2e, so they get the data directory's full path.
+signin_dir=$(cd "$signin_data" && pwd)
 export RACKSAIL_E2E_URL="http://$addr" RACKSAIL_E2E_DEV=1
-export RACKSAIL_E2E_SIGNIN_URL="http://$signin_addr" RACKSAIL_E2E_SIGNIN_DATA="$(cd "$signin_data" && pwd)"
+export RACKSAIL_E2E_SIGNIN_URL="http://$signin_addr" RACKSAIL_E2E_SIGNIN_DATA="$signin_dir"
 status=0
 go test -count=1 ./test/e2e/api || status=1
 (
