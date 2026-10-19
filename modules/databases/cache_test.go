@@ -101,6 +101,16 @@ func TestCacheSignIn(t *testing.T) {
 	if plan.Connection.Port != 0 || plan.Connection.Password != "" || requirePass(te.serverObj(t, plan.Database).Spec.Name) != "" {
 		t.Errorf("the site's cache: %+v", plan.Connection)
 	}
+	// Caches on their sockets alone have no port to take from each other.
+	other := capabilities.Owner{ID: store.NewID("site"), Kind: "web.site", Scope: scope}
+	second, err := p.Provision(ctx, te.Store, capabilities.DatabaseRequest{Owner: other, Name: "cache", Engine: engineMemcached})
+	if err != nil {
+		t.Fatal(err)
+	}
+	te.MustApply(t, changeset.Request{Title: "Another site's cache", Changes: second.Changes})
+	if second.Connection.Port != 0 || second.Connection.Socket == plan.Connection.Socket {
+		t.Errorf("the second site's cache: %+v", second.Connection)
+	}
 
 	// An account's own Valkey server on TCP makes its clients sign in, and
 	// its own Memcached server stays on its socket.
