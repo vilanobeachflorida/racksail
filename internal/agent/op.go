@@ -66,6 +66,22 @@ func (env *Env) RememberFile(ctx context.Context, path string, content []byte) {
 	env.remember(ctx, ledgerFile, path, content)
 }
 
+// RememberFileFor is RememberFile for a file that belongs to another
+// resource than the one the call is made for, as a zone's file that the
+// reconcile of one of its records writes belongs to the zone, so drift on it
+// is reported on the zone. An empty owner is the call's.
+func (env *Env) RememberFileFor(ctx context.Context, owner store.ID, path string, content []byte) {
+	if env.Runtime == nil || env.Check {
+		return
+	}
+	if owner == "" {
+		owner = env.Owner
+	}
+	if err := env.Runtime.remember(ctx, ledgerFile, path, owner, content); err != nil && env.Log != nil {
+		env.Log.Warn("recording what the agent wrote", "target", path, "error", err)
+	}
+}
+
 // Forget drops files a module's operation removed from what drift is
 // checked for.
 func (env *Env) Forget(ctx context.Context, paths ...string) {
