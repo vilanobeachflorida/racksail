@@ -731,7 +731,7 @@ export interface paths {
         put?: never;
         /**
          * Open an account
-         * @description Opens an account, which becomes a Linux user, a home under /srv/racksail/accounts and a systemd slice with its limits, and gives it an owner who gets a sign-in link. The account and its owner are one change set, so both are added or neither is. Admins open accounts for anyone; resellers for themselves. An owner is a new user, so in the panel it takes having confirmed it's you, as adding a user does. With dryRun=true the answer is the preview and nothing is added.
+         * @description Opens an account, which becomes a Linux user, a home under /srv/racksail/accounts and a systemd slice with its limits, and gives it an owner who gets a sign-in link. The account and its owner are one change set, so both are added or neither is. Admins open accounts for anyone; resellers for themselves. An owner is a new user, so in the panel it takes having confirmed it's you, as adding a user does. With dryRun=true the answer is the preview and nothing is added. A retry with the first request's Idempotency-Key answers with the same account and owner but no link, which only the first answer shows, so the first link keeps working; if that answer got lost, make another with POST /api/v1/core/users/{id}/link.
          */
         post: operations["openCoreAccount"];
         delete?: never;
@@ -7809,7 +7809,7 @@ export interface components {
         OpenedAccount: {
             /** @description The change set that adds the account and its owner together */
             changeSet: components["schemas"]["ChangeSet"];
-            /** @description The owner's sign-in link to choose their password, shown once */
+            /** @description The owner's sign-in link to choose their password, shown once: a retry with the same Idempotency-Key doesn't have it */
             link?: components["schemas"]["IssuedLink"];
             /** @description The user who owns the account */
             owner?: components["schemas"]["UserView"];

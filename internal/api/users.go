@@ -90,7 +90,7 @@ type OpenedAccount struct {
 	ChangeSet *changeset.ChangeSet `json:"changeSet" doc:"The change set that adds the account and its owner together"`
 	Owner     *identity.UserView   `json:"owner,omitempty" doc:"The user who owns the account"`
 	// Link is the owner's sign-in link, shown once.
-	Link *identity.IssuedLink `json:"link,omitempty" doc:"The owner's sign-in link to choose their password, shown once"`
+	Link *identity.IssuedLink `json:"link,omitempty" doc:"The owner's sign-in link to choose their password, shown once: a retry with the same Idempotency-Key doesn't have it"`
 }
 
 type openAccountOutput struct {
@@ -257,7 +257,9 @@ func (s *Server) registerUsers() {
 		Description: "Opens an account, which becomes a Linux user, a home under /srv/racksail/accounts and a systemd slice with its limits, and gives it an owner who gets a sign-in link. " +
 			"The account and its owner are one change set, so both are added or neither is. Admins open accounts for anyone; resellers for themselves. " +
 			"An owner is a new user, so in the panel it takes having confirmed it's you, as adding a user does. " +
-			"With dryRun=true the answer is the preview and nothing is added.",
+			"With dryRun=true the answer is the preview and nothing is added. " +
+			"A retry with the first request's Idempotency-Key answers with the same account and owner but no link, which only the first answer shows, " +
+			"so the first link keeps working; if that answer got lost, make another with POST /api/v1/core/users/{id}/link.",
 		Responses: map[string]*huma.Response{
 			"200": jsonResponse("The preview, for a dry run", s.schemaOf(typeOfOpened, "OpenedAccount")),
 			"202": jsonResponse("The account's change set, applied to the settings, with its owner", s.schemaOf(typeOfOpened, "OpenedAccount")),
@@ -282,13 +284,15 @@ func (s *Server) openAccount(ctx context.Context, in *openAccountInput) (*openAc
 		return nil, i18n.ErrUnavailable.New("what", "The change pipeline")
 	}
 	// A retry gets the first change set before anything is checked or made
-	// for it, and its owner a new sign-in link: the first link was in an
-	// answer that may never have arrived.
+	// for it, and its owner, but no sign-in link: the link is shown once,
+	// and making another would stop the first one working. Retrying
+	// changes nothing; issueSignInLink makes another link when the first
+	// answer got lost.
 	if earlier, err := Replayed(ctx, p, in.ChangeParams); earlier != nil || err != nil {
 		if err != nil {
 			return nil, err
 		}
-		return s.openedAccount(ctx, actor, earlier, ownerOf(earlier.Body))
+		return s.openedAccount(ctx, actor, earlier, ownerOf(earlier.Body), false)
 	}
 	scope := store.ServerScope()
 	if in.Body.Reseller != "" {
@@ -329,12 +333,12 @@ func (s *Server) openAccount(ctx context.Context, in *openAccountInput) (*openAc
 	if in.DryRun {
 		ownerID = ""
 	}
-	return s.openedAccount(ctx, actor, res, ownerID)
+	return s.openedAccount(ctx, actor, res, ownerID, true)
 }
 
 // openedAccount answers the opening of an account with its change set and,
-// when it added an owner, the owner with a sign-in link.
-func (s *Server) openedAccount(ctx context.Context, actor *auth.Actor, res *ChangeSetOutput, ownerID store.ID) (*openAccountOutput, error) {
+// when it added an owner, the owner, with a sign-in link when link is set.
+func (s *Server) openedAccount(ctx context.Context, actor *auth.Actor, res *ChangeSetOutput, ownerID store.ID, link bool) (*openAccountOutput, error) {
 	out := &openAccountOutput{Status: res.Status, Body: OpenedAccount{ChangeSet: res.Body}}
 	if ownerID == "" {
 		return out, nil
@@ -343,15 +347,18 @@ func (s *Server) openedAccount(ctx context.Context, actor *auth.Actor, res *Chan
 	if err != nil {
 		return nil, err
 	}
-	link, err := ids.IssueLink(ctx, actor, ownerID)
-	if err != nil {
-		return nil, err
+	if link {
+		issued, err := ids.IssueLink(ctx, actor, ownerID)
+		if err != nil {
+			return nil, err
+		}
+		out.Body.Link = &issued
 	}
 	view, err := ids.UserView(ctx, ownerID)
 	if err != nil {
 		return nil, err
 	}
-	out.Body.Owner, out.Body.Link = &view, &link
+	out.Body.Owner = &view
 	return out, nil
 }
 

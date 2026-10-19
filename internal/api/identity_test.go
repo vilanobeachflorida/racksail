@@ -576,13 +576,18 @@ func TestOpeningAnAccountWithAnOwnerNeedsStepUp(t *testing.T) {
 	if resp := b.do("POST", "/api/v1/core/accounts/open", withOwner, &opened); resp.StatusCode != http.StatusAccepted || opened.Link == nil || opened.Owner == nil {
 		t.Fatalf("after confirming = %d %s", resp.StatusCode, bodyOf(resp))
 	}
-	// A retry with the key gets the same account and owner, with a link of
-	// its own: the first was in an answer that may never have arrived.
+	// A retry with the key gets the same account and owner, and makes
+	// nothing: no other link, so the first one, shown once, still works.
 	var again OpenedAccount
 	resp := b.do("POST", "/api/v1/core/accounts/open", withOwner, &again)
 	if resp.StatusCode != http.StatusAccepted || again.ChangeSet == nil || again.ChangeSet.ID != opened.ChangeSet.ID ||
-		again.Owner == nil || again.Owner.ID != opened.Owner.ID || again.Link == nil {
+		again.Owner == nil || again.Owner.ID != opened.Owner.ID || again.Link != nil {
 		t.Errorf("opening it again with the same key = %d %s", resp.StatusCode, bodyOf(resp))
+	}
+	s.finish("admin", opened.ChangeSet)
+	var info identity.LinkInfo
+	if resp := s.browser().do("POST", "/api/v1/auth/links/lookup", map[string]any{"code": opened.Link.Code}, &info); resp.StatusCode != http.StatusOK || info.Username != "owen" {
+		t.Errorf("the first link after the retry = %d %s", resp.StatusCode, bodyOf(resp))
 	}
 }
 
