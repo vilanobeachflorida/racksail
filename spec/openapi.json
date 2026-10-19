@@ -8686,6 +8686,16 @@
               "null"
             ]
           },
+          "allocated": {
+            "description": "What the limits of the reseller's customers, their plans' and their own, add up to, against the allocation, for every meter it caps",
+            "items": {
+              "$ref": "#/components/schemas/HostingUsageLine"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "code": {
             "description": "The error code that translates the message, when it has one",
             "type": "string"

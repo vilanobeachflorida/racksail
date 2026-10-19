@@ -707,10 +707,15 @@ func (m *Module) totalResellers(ctx context.Context, latest map[store.ID]map[str
 			}
 			lines = append(lines, line)
 		}
+		allocated, err := allocatedLines(ctx, svc.Store, r, subs, meters)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
 		at := now
 		count := len(subs)
 		if err := updateStatusOf(ctx, svc.Store, r.ID, func(st *ResellerStatus) {
-			st.Usage, st.UsageAt, st.Accounts = lines, &at, count
+			st.Usage, st.UsageAt, st.Accounts, st.Allocated = lines, &at, count, allocated
 		}); err != nil {
 			errs = append(errs, err)
 		}

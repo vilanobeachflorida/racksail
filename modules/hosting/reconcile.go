@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -139,16 +140,24 @@ func (m *Module) recount(ctx context.Context, st store.Store, acct store.ID, pla
 	if err != nil || a.Spec.Reseller == "" {
 		return
 	}
-	subs, err := resellerCustomers(ctx, st, a.Spec.Reseller)
+	r, err := Reseller.Get(ctx, st, a.Spec.Reseller)
+	if err != nil {
+		return
+	}
+	subs, err := resellerCustomers(ctx, st, r.ID)
+	if err != nil {
+		return
+	}
+	allocated, err := allocatedLines(ctx, st, r, subs, m.meters())
 	if err != nil {
 		return
 	}
 	n := len(subs)
-	if r, err := Reseller.Get(ctx, st, a.Spec.Reseller); err != nil || r.Status.Accounts == n {
+	if r.Status.Accounts == n && reflect.DeepEqual(r.Status.Allocated, allocated) {
 		return
 	}
-	if err := updateStatusOf(ctx, st, a.Spec.Reseller, func(s *ResellerStatus) { s.Accounts = n }); err != nil && !store.ErrNotFound.Is(err) {
-		m.log().Warn("counting a reseller's accounts", "reseller", a.Spec.Reseller, "error", err)
+	if err := updateStatusOf(ctx, st, r.ID, func(s *ResellerStatus) { s.Accounts, s.Allocated = n, allocated }); err != nil && !store.ErrNotFound.Is(err) {
+		m.log().Warn("counting a reseller's accounts", "reseller", r.ID, "error", err)
 	}
 }
 
@@ -498,6 +507,9 @@ func (r *resellerReconciler) Apply(ctx context.Context, obj *store.Object[Resell
 	}
 	if subs, err := resellerCustomers(ctx, svc.Store, obj.ID); err == nil {
 		st.Accounts = len(subs)
+		if lines, err := allocatedLines(ctx, svc.Store, obj, subs, r.m.meters()); err == nil {
+			st.Allocated = lines
+		}
 	}
 	st.Nameservers = r.m.nameserverStatus(ctx, obj)
 	st.Addresses = dedicatedAddresses(ctx, svc.Capabilities, svc.Store, obj.ID)

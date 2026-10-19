@@ -8971,6 +8971,8 @@ export interface components {
             accounts: number;
             /** @description The addresses dedicated to the reseller */
             addresses?: string[] | null;
+            /** @description What the limits of the reseller's customers, their plans' and their own, add up to, against the allocation, for every meter it caps */
+            allocated?: components["schemas"]["HostingUsageLine"][] | null;
             /** @description The error code that translates the message, when it has one */
             code?: string;
             /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */

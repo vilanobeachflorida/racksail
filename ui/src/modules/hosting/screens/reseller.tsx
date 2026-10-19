@@ -7,6 +7,7 @@ import { Button } from "@/design/components/ui/button";
 import { Alert } from "@/design/components/ui/display";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState, StatusDot } from "@/design/components/ui/states";
+import { useFormat } from "@/lib/format";
 import { customerState, useAccounts, useCustomers, usePlans, useReseller } from "../api";
 import { CustomerLink, Fact, Section, StateBadge, UsageList } from "../components";
 import { m } from "../ids";
@@ -20,6 +21,7 @@ import { PlanHighlights } from "./plans";
 export default function ResellerScreen() {
   const intl = useIntl();
   const t = intl.formatMessage;
+  const f = useFormat();
   const can = usePermission();
   const { resellerId } = useParams({ strict: false }) as { resellerId: string };
   const reseller = useReseller(resellerId);
@@ -69,6 +71,24 @@ export default function ResellerScreen() {
           <Section
             title={t(m("hosting.reseller.allocationUse"))}
             description={t(m("hosting.reseller.allocationUseHelp"))}
+          >
+            {(st?.allocated ?? []).length === 0 ? (
+              <p className="text-muted-foreground text-sm">
+                {t(m("hosting.reseller.noAllocation"))}
+              </p>
+            ) : (
+              <UsageList lines={st?.allocated ?? []} />
+            )}
+          </Section>
+          <Section
+            title={t(m("hosting.reseller.usage"))}
+            {...(st?.usageAt
+              ? {
+                  description: t(m("hosting.reseller.usageHelp"), {
+                    when: f.relative(new Date(st.usageAt)),
+                  }),
+                }
+              : {})}
           >
             <UsageList lines={st?.usage ?? []} />
           </Section>
@@ -154,14 +174,16 @@ export default function ResellerScreen() {
                   <li key={ns.name} className="flex flex-col gap-0.5">
                     <span className="font-mono text-sm">{ns.name}</span>
                     <span className="text-muted-foreground text-xs">
-                      {ns.zone
-                        ? t(m("hosting.reseller.inZone"), {
-                            zone: ns.zone,
-                            addresses: (ns.addresses ?? []).join(", "),
-                          })
-                        : t(m("hosting.reseller.atRegistrar"), {
-                            addresses: (ns.addresses ?? []).join(", "),
-                          })}
+                      {(ns.addresses ?? []).length === 0
+                        ? t(m("hosting.reseller.noNameserverAddresses"))
+                        : ns.zone
+                          ? t(m("hosting.reseller.inZone"), {
+                              zone: ns.zone,
+                              addresses: (ns.addresses ?? []).join(", "),
+                            })
+                          : t(m("hosting.reseller.atRegistrar"), {
+                              addresses: (ns.addresses ?? []).join(", "),
+                            })}
                     </span>
                   </li>
                 ))}

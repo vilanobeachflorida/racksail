@@ -533,6 +533,12 @@ func TestResellerAllocation(t *testing.T) {
 	}}}); err != nil {
 		t.Fatal(err)
 	}
+	// What the reseller's customers' limits add up to, against the
+	// allocation.
+	if r, _ := Reseller.Get(context.Background(), e.Store, reseller); r.Status.Accounts != 1 || len(r.Status.Allocated) != 1 ||
+		r.Status.Allocated[0].Meter != MeterDisk || r.Status.Allocated[0].Value != 5*gib || *r.Status.Allocated[0].Limit != 8*gib {
+		t.Errorf("reseller status = %+v", r.Status)
+	}
 	second := e.account(t, "second", reseller)
 	_, err := e.Submit(t, changeset.Request{Actor: them, Title: "Put second on a plan", Changes: []changeset.Change{{
 		Op: changeset.OpCreate, Kind: Customer.Name(), Scope: store.AccountScope(second), Spec: modulestest.JSON(t, CustomerSpec{Plan: plan}),

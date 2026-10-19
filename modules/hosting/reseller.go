@@ -55,6 +55,9 @@ type Branding struct {
 type ResellerStatus struct {
 	store.Status
 	Accounts int `json:"accounts" doc:"How many accounts the reseller has"`
+	// Allocated is what the limits of the reseller's customers add up to,
+	// against the allocation, which caps them unless it oversells.
+	Allocated []UsageLine `json:"allocated,omitempty" doc:"What the limits of the reseller's customers, their plans' and their own, add up to, against the allocation, for every meter it caps"`
 	// Usage is what the reseller's customers use together, against the
 	// allocation.
 	Usage   []UsageLine `json:"usage,omitempty" doc:"What the reseller's customers use together, against the allocation"`
@@ -204,6 +207,42 @@ func checkAdmin(ctx context.Context) error {
 		return ErrAdminOnly.New()
 	}
 	return nil
+}
+
+// allocatedLines are what the limits of a reseller's customers add up to,
+// against its allocation, for every meter the allocation caps.
+func allocatedLines(ctx context.Context, rd store.Reader, r *store.Object[ResellerSpec, ResellerStatus], subs []*store.Object[CustomerSpec, CustomerStatus], meters meterSet) ([]UsageLine, error) {
+	caps := r.Spec.Allocation.Limits
+	if len(caps) == 0 {
+		return nil, nil
+	}
+	totals := map[string]int64{}
+	plans := map[store.ID]*store.Object[PlanSpec, PlanStatus]{}
+	for _, sub := range subs {
+		plan, ok := plans[sub.Spec.Plan]
+		if !ok {
+			p, err := Plan.Get(ctx, rd, sub.Spec.Plan)
+			if err != nil && !store.ErrNotFound.Is(err) {
+				return nil, err
+			}
+			plan, plans[sub.Spec.Plan] = p, p
+		}
+		if plan == nil {
+			continue
+		}
+		limits := sub.Spec.Limits(plan.Spec)
+		for meter := range caps {
+			totals[meter] += limits[meter]
+		}
+	}
+	out := make([]UsageLine, 0, len(caps))
+	for _, meter := range slices.Sorted(maps.Keys(caps)) {
+		limit := caps[meter]
+		line := UsageLine{Meter: meter, Title: meters.title(meter), Unit: string(meters.unit(meter)), Value: totals[meter], Limit: &limit}
+		line.Level, line.Percent = levelOf(totals[meter], limit, defaultWarnPercent)
+		out = append(out, line)
+	}
+	return out, nil
 }
 
 // supportLine is how emails and pages say where to get help.
