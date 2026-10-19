@@ -312,6 +312,15 @@ func newStackWith(t *testing.T, limits RateLimit, mods *modules.Registry) *stack
 		}
 	}
 	go runner.Run(ctx, time.Hour)
+	// The queue's first pass queues what the store holds as it starts.
+	// Waiting for it keeps the pass from also taking what a test creates
+	// next, and reconciling again a resource the test expects to stay as
+	// its change set left it.
+	for deadline := time.Now().Add(10 * time.Second); runner.Stats().Resyncs == 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the reconcile queue never made its first pass")
+		}
+	}
 	s.server = New(Options{
 		Auth: testAuth{actors: s.actors, identity: s.identity}, Modules: mods, Identity: s.identity, Accounts: s.owners,
 		Services: &modules.Services{

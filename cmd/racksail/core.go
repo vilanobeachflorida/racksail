@@ -552,6 +552,7 @@ func (c *core) metrics(ctx context.Context) ([]api.Metric, error) {
 		counter("racksail_reconciles_total", "Reconciles that ran.", r.Reconciles),
 		counter("racksail_reconcile_failures_total", "Reconciles that failed.", r.Failures),
 		counter("racksail_drift_total", "Times the server was found to differ from a resource's settings.", r.Drift),
+		counter("racksail_reconcile_resyncs_total", "Passes that queued every resource to be reconciled again.", r.Resyncs),
 		gauge("racksail_webhook_deliveries_pending", "Webhook deliveries waiting to be sent, or sent again.", float64(d.Pending)),
 		gauge("racksail_webhook_events_behind", "Events not yet turned into webhook deliveries.", float64(d.Lag)),
 		counter("racksail_webhook_attempts_total", "Attempts to send webhook deliveries.", d.Attempts),
