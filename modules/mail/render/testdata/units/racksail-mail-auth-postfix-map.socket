@@ -1,0 +1,15 @@
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Racksail mail service (postfix-map socket)
+PartOf=racksail-mail-auth.service
+
+[Socket]
+ListenStream=/run/racksail-mail/postfix-map.sock
+SocketUser=postfix
+SocketMode=0600
+FileDescriptorName=postfix-map
+Service=racksail-mail-auth.service
+
+[Install]
+WantedBy=sockets.target
