@@ -1,6 +1,7 @@
 package capabilities
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -172,6 +173,14 @@ func TestManyProviders(t *testing.T) {
 	}
 	if n := len(testGreeters.Every(r)); n != 4 {
 		t.Errorf("Every has %d providers, want 4", n)
+	}
+	// None of several providers is the one, so Get sends consumers to
+	// All, before anything provides the capability too.
+	if _, err := testGreeters.Get(r); !errors.Is(err, ErrMany) {
+		t.Errorf("Get = %v, want ErrMany", err)
+	}
+	if _, err := testGreeters.Get(NewRegistry(Options{})); !errors.Is(err, ErrMany) || testGreeters.Available(r) {
+		t.Errorf("Get without providers = %v", err)
 	}
 	if got := r.Provides("mail"); !slices.Equal(got, []Name{"test.greeters"}) {
 		t.Errorf("Provides(mail) = %v", got)

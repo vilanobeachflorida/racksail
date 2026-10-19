@@ -301,12 +301,21 @@ func (r *Registry) entries(name Name) []entry {
 	return slices.Clone(r.by[name])
 }
 
+// ErrMany is what Get answers for a capability several modules provide,
+// whose consumers ask each provider with All or Every instead.
+var ErrMany = errors.New("several modules provide it, each for what it keeps; ask them all with All or Every")
+
 // Get returns the implementation of a capability one module provides. It
 // answers ErrUnavailable, naming the module, while that module is off, and
 // ErrNotProvided when no module provides the capability. A nil registry
 // provides nothing, as when the API document is exported without services.
+// A capability several modules provide has no one implementation, so Get
+// refuses it with ErrMany, whether or not anything provides it yet.
 func (c *Capability[T]) Get(r *Registry) (T, error) {
 	var zero T
+	if c.info.Many {
+		return zero, fmt.Errorf("capabilities: %s: %w", c.info.Name, ErrMany)
+	}
 	entries := r.entries(c.info.Name)
 	if len(entries) == 0 {
 		return zero, ErrNotProvided.New("capability", c.info.Title, "name", string(c.info.Name))

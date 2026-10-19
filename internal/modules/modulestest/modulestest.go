@@ -18,6 +18,7 @@ package modulestest
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"slices"
@@ -79,8 +80,11 @@ type Options struct {
 	Reconcilers func(svc *modules.Services) []reconcile.Reconciler
 	// Capabilities are fakes of what other modules provide, by the id of
 	// the module that would provide them, such as a capabilitiestest.DNS
-	// as dns's. They're available until SetAvailable turns their module
-	// off.
+	// as dns's. A module the test doesn't register is on until
+	// SetAvailable turns it off. When the module under test requires or
+	// uses that module, register a stand-in for it (StandIn) or the module
+	// itself, as long as it doesn't provide those capabilities: the fakes
+	// are then available while the manager has it on.
 	Capabilities map[string][]capabilities.Provision
 }
 
@@ -154,14 +158,6 @@ func New(t testing.TB, opts Options, mods ...modules.Module) *Env {
 		defer e.mu.Unlock()
 		return !e.off[id]
 	}})
-	for id, fakes := range opts.Capabilities {
-		if _, ok := reg.Get(id); ok {
-			t.Fatalf("modulestest: %s is a module of the test, so it provides its own capabilities rather than fakes", id)
-		}
-		if err := svc.Capabilities.Add(id, fakes...); err != nil {
-			t.Fatal(err)
-		}
-	}
 	if err := runner.Registry.Register(manager.Reconciler()); err != nil {
 		t.Fatal(err)
 	}
@@ -205,6 +201,24 @@ func New(t testing.TB, opts Options, mods ...modules.Module) *Env {
 	}
 	if err := modules.ProvideCapabilities(svc.Capabilities, reg, svc); err != nil {
 		t.Fatal(err)
+	}
+	// A fake stands in for what a module of the test would provide only
+	// while the module doesn't provide it itself.
+	for id, fakes := range opts.Capabilities {
+		if m, ok := reg.Get(id); ok {
+			if _, stand := m.(standIn); stand {
+				t.Fatalf("modulestest: %s is a stand-in, which provides its fakes itself; give them to StandIn rather than Options.Capabilities", id)
+			}
+			own := svc.Capabilities.Provides(id)
+			for _, f := range fakes {
+				if slices.Contains(own, f.Name()) {
+					t.Fatalf("modulestest: %s provides %s itself, so a fake can't stand in for it", id, f.Name())
+				}
+			}
+		}
+		if err := svc.Capabilities.Add(id, fakes...); err != nil {
+			t.Fatal(err)
+		}
 	}
 	e.Machine, e.Agent, e.Store, e.Kinds, e.Events, e.Queue, e.Runner, e.Pipeline = machine, client, st, kinds, bus, queue, runner, pipeline
 	e.Hooks, e.Registry, e.Manager, e.Services, e.Capabilities = hookRunner, reg, manager, svc, svc.Capabilities
@@ -286,15 +300,65 @@ func (e *Env) MustApply(t testing.TB, req changeset.Request) *changeset.ChangeSe
 
 // SetAvailable turns the module behind fakes Options.Capabilities named on
 // or off, so a test sees how its module does while what they provide is
-// unavailable.
+// unavailable. A module the test registers, such as a stand-in, is turned
+// on or off through the module manager, which refuses to turn off one that
+// a module that is on requires.
 func (e *Env) SetAvailable(t testing.TB, module string, on bool) {
 	t.Helper()
 	if _, ok := e.Registry.Get(module); ok {
-		t.Fatalf("modulestest: %s is a module of the test; turn it on or off instead", module)
+		switch state := e.Manager.State(module); {
+		case on && !state.IsOn():
+			e.TurnOn(t, module)
+		case !on && state.IsOn():
+			e.TurnOff(t, module)
+		}
+		return
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.off[module] = !on
+}
+
+// standIn is a module that takes another's place in a test.
+type standIn struct {
+	modules.Base
+	fakes []capabilities.Provision
+}
+
+func (s standIn) Capabilities(*modules.Services) []capabilities.Provision { return s.fakes }
+
+// StandIn returns a module that takes the place of another in a test, with
+// the other's id and nothing of its own but the fakes it provides, which
+// its manifest lists. Register it beside the module under test when that
+// module requires or uses the other, as the network module is required by
+// most, so the dependency checks pass; its fakes are available while the
+// manager has it on, which SetAvailable changes, and the manager turns it
+// on with the modules that require it.
+//
+//	firewall := capabilitiestest.NewFirewall()
+//	e := modulestest.New(t, modulestest.Options{},
+//		modulestest.StandIn("network", capabilities.Firewall.Provide(firewall)),
+//		&Module{Base: modules.NewBase(manifest)})
+func StandIn(id string, fakes ...capabilities.Provision) modules.Module {
+	names := make([]string, 0, len(fakes))
+	for _, f := range fakes {
+		names = append(names, string(f.Name()))
+	}
+	slices.Sort(names)
+	manifest := fmt.Sprintf(`id: %s
+name: %s
+description: Takes the place of the %s module in tests.
+version: 0.0.0
+license: AGPL-3.0-or-later
+category: operations
+dependencies: {}
+profiles: [all-in-one]
+hardware: {arch: [amd64, arm64]}
+cost: {idleMemoryMB: 0, activeMemoryMB: 0, diskMB: 0}
+upstream: []
+capabilities: {provides: [%s]}
+`, id, id, id, strings.Join(names, ", "))
+	return standIn{Base: modules.NewBase([]byte(manifest)), fakes: fakes}
 }
 
 // TurnOn turns a module on, with the modules it needs.
@@ -491,7 +555,7 @@ type Use struct {
 // work if the module keeps resources while off, and is skipped otherwise;
 // and it is removed. Then nothing it installed, wrote or started may be
 // left on the server, except the data the test keeps. Modules the module
-// needs are registered with deps.
+// needs are registered with deps, or stand-ins of them (StandIn).
 func Lifecycle(t *testing.T, mod modules.Module, use Use, deps ...modules.Module) *Env {
 	t.Helper()
 	e := New(t, Options{}, append(deps, mod)...)

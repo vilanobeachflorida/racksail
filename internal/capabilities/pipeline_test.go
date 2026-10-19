@@ -3,6 +3,7 @@ package capabilities_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -333,5 +334,115 @@ func TestFakesStandInForProviders(t *testing.T) {
 	e.MustApply(t, changeset.Request{Changes: []changeset.Change{newSite(scope, "example.org")}})
 	if n := len(dns.Requests()); n != 1 {
 		t.Errorf("the fake was asked %d times while its module was off", n)
+	}
+}
+
+// consumer is the web module with dependencies on dns, as its manifest
+// says them.
+func consumer(deps, needs string) *webModule {
+	m := strings.Replace(string(manifest("web", "")), "dependencies: {}", "dependencies: "+deps, 1)
+	if needs != "" {
+		m += "capabilities: {needs: [" + needs + "]}\n"
+	}
+	return &webModule{Base: modules.NewBase([]byte(m))}
+}
+
+// A module whose manifest requires the provider's module, as most require
+// network, is tested beside a stand-in of it, whose fakes are there while
+// the manager has it on, which it is whenever the consumer is.
+func TestStandInsOfRequiredModules(t *testing.T) {
+	dns := capabilitiestest.NewDNS("example.com")
+	e := modulestest.New(t, modulestest.Options{}, modulestest.StandIn("dns", capabilities.DNS.Provide(dns)), consumer("{requires: [dns]}", "dns.records"))
+	e.TurnOn(t, "web")
+	if !e.Manager.State("dns").IsOn() {
+		t.Fatalf("the stand-in is %s while the module that requires it is on", e.Manager.State("dns"))
+	}
+	cs := e.MustApply(t, changeset.Request{Changes: []changeset.Change{newSite(e.Account(t), "example.com")}})
+	if got := dns.Owned(cs.Changes[0].ID); len(got) != 1 {
+		t.Errorf("the fake keeps %+v for the site", got)
+	}
+}
+
+// A module that only uses the provider's module sees what happens without
+// it as the stand-in is turned off and on.
+func TestStandInsOfUsedModules(t *testing.T) {
+	dns := capabilitiestest.NewDNS("example.com")
+	e := modulestest.New(t, modulestest.Options{}, modulestest.StandIn("dns", capabilities.DNS.Provide(dns)), consumer("{uses: [dns]}", ""))
+	e.TurnOn(t, "web")
+	if _, err := capabilities.DNS.Get(e.Capabilities); !capabilities.ErrUnavailable.Is(err) {
+		t.Fatalf("a used module came on with its user: %v", err)
+	}
+	e.SetAvailable(t, "dns", true)
+	scope := e.Account(t)
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{newSite(scope, "example.com")}})
+	if n := len(dns.Requests()); n != 1 {
+		t.Fatalf("the fake was asked %d times while the stand-in was on", n)
+	}
+	e.SetAvailable(t, "dns", false)
+	e.RequireState(t, "dns", modules.StateOff)
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{newSite(scope, "example.org")}})
+	if n := len(dns.Requests()); n != 1 {
+		t.Errorf("the fake was asked %d times after the stand-in was turned off", n)
+	}
+}
+
+// bareDNS is a dns module that provides nothing yet, as a module whose
+// section hasn't written its provider.
+type bareDNS struct{ modules.Base }
+
+// A module of the test that doesn't provide a capability itself has a
+// fake provide it, there while the manager has the module on.
+func TestFakesOfModulesOfTheTest(t *testing.T) {
+	dns := capabilitiestest.NewDNS("example.com")
+	e := modulestest.New(t, modulestest.Options{
+		Capabilities: map[string][]capabilities.Provision{"dns": {capabilities.DNS.Provide(dns)}},
+	}, &bareDNS{Base: modules.NewBase(manifest("dns", "dns.records"))}, consumer("{uses: [dns]}", ""))
+	e.TurnOn(t, "web")
+	if capabilities.DNS.Available(e.Capabilities) {
+		t.Fatal("the fake is there while its module is off")
+	}
+	e.TurnOn(t, "dns")
+	cs := e.MustApply(t, changeset.Request{Changes: []changeset.Change{newSite(e.Account(t), "example.com")}})
+	if got := dns.Owned(cs.Changes[0].ID); len(got) != 1 {
+		t.Errorf("the fake keeps %+v for the site", got)
+	}
+}
+
+// fatal records why New stopped a test, so the test can look at it.
+type fatal struct {
+	testing.TB
+	msg string
+}
+
+func (f *fatal) Fatal(args ...any)                 { f.msg = fmt.Sprint(args...); panic(f) }
+func (f *fatal) Fatalf(format string, args ...any) { f.msg = fmt.Sprintf(format, args...); panic(f) }
+
+func stops(t *testing.T, opts modulestest.Options, mods ...modules.Module) (msg string) {
+	t.Helper()
+	f := &fatal{TB: t}
+	defer func() {
+		if r := recover(); r != nil && r != f {
+			panic(r)
+		}
+		msg = f.msg
+	}()
+	modulestest.New(f, opts, mods...)
+	return ""
+}
+
+// A fake never answers for what a module of the test provides itself.
+func TestFakesDontReplaceWhatModulesProvide(t *testing.T) {
+	dns := capabilities.DNS.Provide(capabilitiestest.NewDNS("example.com"))
+	msg := stops(t, modulestest.Options{Capabilities: map[string][]capabilities.Provision{"dns": {dns}}},
+		&dnsModule{Base: modules.NewBase(manifest("dns", "dns.records"))})
+	if !strings.Contains(msg, "provides dns.records itself") {
+		t.Errorf("a fake of what the module provides: %q", msg)
+	}
+	msg = stops(t, modulestest.Options{Capabilities: map[string][]capabilities.Provision{"dns": {dns}}}, modulestest.StandIn("dns"))
+	if !strings.Contains(msg, "give them to StandIn") {
+		t.Errorf("fakes of a stand-in: %q", msg)
+	}
+	if msg := stops(t, modulestest.Options{}, consumer("{requires: [dns]}", "")); !strings.Contains(msg, "isn't a module") {
+		t.Errorf("a required module without a stand-in: %q", msg)
 	}
 }
