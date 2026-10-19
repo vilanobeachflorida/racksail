@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
@@ -97,6 +98,31 @@ func servingZone(ctx context.Context, rd store.Reader, name string) (*store.Obje
 		}
 	}
 	return nil, nil
+}
+
+// zoneFor returns the zone a fully qualified name is in, with the name it
+// has there: the classless zone of a block that holds the address an
+// IPv4 reverse name stands for, or else the longest zone that is the name
+// or one of its parents. The zone is nil when this server serves none.
+func zoneFor(ctx context.Context, rd store.Reader, name string) (*store.Object[ZoneSpec, ZoneStatus], string, error) {
+	if addr, ok := reverseAddress(name); ok {
+		zones, err := allZones(ctx, rd)
+		if err != nil {
+			return nil, "", err
+		}
+		for _, z := range zones {
+			if block, err := ParseClassless(z.Spec.Block); err == nil && block.Contains(addr) {
+				rel, _ := relativeName(classlessName(addr, z.Spec.Name), z.Spec.Name)
+				return z, rel, nil
+			}
+		}
+	}
+	z, err := servingZone(ctx, rd, name)
+	if err != nil || z == nil {
+		return nil, "", err
+	}
+	rel, _ := relativeName(name, z.Spec.Name)
+	return z, rel, nil
 }
 
 // settingsOf returns the server's DNS settings; the zero value when none
@@ -541,6 +567,20 @@ func (m *Module) delegate(ctx context.Context, rd store.Reader, parent *store.Ob
 		if s := child.Status.DNSSEC; s != nil && s.Signed {
 			for _, ds := range s.DS {
 				b.file.Records = append(b.file.Records, FileRecord{Name: rel, Type: TypeDS, Value: ds})
+			}
+		}
+		// The /24's zone points the reverse name of each address of a
+		// classless block at its name in the block's own zone, unless a
+		// record there says otherwise.
+		if block, err := ParseClassless(child.Spec.Block); err == nil && octetZone(block.Addr()) == parent.Spec.Name {
+			comment := "classless delegation of " + block.String() + " to " + name
+			for a := block.Addr(); a.IsValid() && block.Contains(a); a = a.Next() {
+				octet := strconv.Itoa(int(a.As4()[3]))
+				if slices.ContainsFunc(b.file.Records, func(r FileRecord) bool { return r.Name == octet }) {
+					continue
+				}
+				b.file.Records = append(b.file.Records, FileRecord{Name: octet, Type: TypeCNAME, Value: classlessName(a, name), Comment: comment})
+				comment = ""
 			}
 		}
 	}

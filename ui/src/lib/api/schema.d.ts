@@ -2955,7 +2955,7 @@ export interface paths {
         put?: never;
         /**
          * Create a reverse zone
-         * @description Creates the reverse zone of an address block the server owns, such as 113.0.203.in-addr.arpa for 203.0.113.0/24, optionally with PTR records for the server's own addresses in it. The block's provider then delegates the zone to this server.
+         * @description Creates the reverse zone of an address block the server owns, such as 113.0.203.in-addr.arpa for 203.0.113.0/24, optionally with PTR records for the server's own addresses in it. The block's provider then delegates the zone to this server. An IPv4 block smaller than a /24 gets a zone of its own, which its provider points the block's reverse names at, as RFC 2317 describes.
          */
         post: operations["createDnsReverseZone"];
         delete?: never;
@@ -8551,6 +8551,11 @@ export interface components {
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         DnsZoneSpec: {
+            /**
+             * @description For the reverse zone of an IPv4 block smaller than a /24, the block, such as 203.0.113.8/29, whose reverse names its provider points at this zone; the zone's name is the provider's choice, one label below the /24's reverse zone. It can't be changed.
+             * @example 203.0.113.8/29
+             */
+            block?: string;
             /** @description For an external zone, the connection to the DNS service that serves it */
             connection?: string;
             /**
@@ -10893,10 +10898,15 @@ export interface components {
             /** @description Add PTR records for the server's own addresses in the block, naming the server or the reverse name each address has */
             addresses?: boolean;
             /**
-             * @description The address block: an IPv4 /8, /16 or /24, or an IPv6 prefix of whole nibbles
+             * @description The address block: an IPv4 /8, /16 or /24, an IPv6 prefix of whole nibbles, or an IPv4 block smaller than a /24, whose provider delegates its reverse names as RFC 2317 describes
              * @example 203.0.113.0/24
              */
             block: string;
+            /**
+             * @description For an IPv4 block smaller than a /24, the zone's name as its provider delegates it, one label below the /24's reverse zone, such as 8-29.113.0.203.in-addr.arpa; the block's first octet and length, joined by a hyphen, when left out
+             * @example 8-29.113.0.203.in-addr.arpa
+             */
+            name?: string;
             /** @description Who the zone belongs to: the server, or an account the block is routed to */
             scope: components["schemas"]["Scope"];
         };

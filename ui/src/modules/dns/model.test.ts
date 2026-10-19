@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { DnsRecord, Finding, Zone } from "./api";
 import screens from "./messages/screens/en.json";
 import {
+  classlessBlock,
+  classlessZone,
   compareRecords,
   type DraftRecord,
   draftOf,
@@ -76,6 +78,14 @@ describe("names", () => {
     expect(validBlock("2001:db8::/48")).toBe(true);
     expect(validBlock("2001:db8::/47")).toBe(false);
     expect(validBlock("203.0.113.0")).toBe(false);
+    // Blocks smaller than a /24 get a classless zone, from where they start.
+    expect(validBlock("203.0.113.8/29")).toBe(true);
+    expect(validBlock("203.0.113.9/29")).toBe(false);
+    expect(validBlock("203.0.113.9/32")).toBe(true);
+    expect(classlessBlock("203.0.113.8/29")).toBe(true);
+    expect(classlessBlock("203.0.113.0/24")).toBe(false);
+    expect(classlessBlock("2001:db8::/124")).toBe(false);
+    expect(classlessZone("203.0.113.8/29")).toBe("8-29.113.0.203.in-addr.arpa");
   });
 
   it("split lists typed one per line or with commas", () => {

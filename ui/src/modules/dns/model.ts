@@ -503,7 +503,11 @@ export function cleanZoneName(input: string): string {
   return input.trim().toLowerCase().replace(/\.$/, "");
 }
 
-/** Whether text is an IPv4 or IPv6 address block a reverse zone can be made for. */
+/**
+ * Whether text is an IPv4 or IPv6 address block a reverse zone can be made
+ * for: whole octets or nibbles, or an IPv4 block smaller than a /24 that
+ * starts where such a block starts, whose zone is classless.
+ */
 export function validBlock(input: string): boolean {
   const [address, bits] = input.trim().split("/");
   if (!address || !bits || !/^\d+$/.test(bits)) {
@@ -514,11 +518,26 @@ export function validBlock(input: string): boolean {
     return prefix > 0 && prefix <= 124 && prefix % 4 === 0;
   }
   const octets = address.split(".");
-  return (
-    octets.length === 4 &&
-    octets.every((o) => /^\d{1,3}$/.test(o) && Number(o) <= 255) &&
-    (prefix === 8 || prefix === 16 || prefix === 24)
-  );
+  if (octets.length !== 4 || !octets.every((o) => /^\d{1,3}$/.test(o) && Number(o) <= 255)) {
+    return false;
+  }
+  if (prefix === 8 || prefix === 16 || prefix === 24) {
+    return true;
+  }
+  return prefix > 24 && prefix <= 32 && Number(octets[3]) % 2 ** (32 - prefix) === 0;
+}
+
+/** Whether a valid block is an IPv4 block smaller than a /24, whose reverse zone is classless. */
+export function classlessBlock(input: string): boolean {
+  const [address, bits] = input.trim().split("/");
+  return validBlock(input) && !address?.includes(":") && Number(bits) > 24;
+}
+
+/** The name RFC 2317 suggests for a classless block's zone, as the panel names it unless told otherwise. */
+export function classlessZone(input: string): string {
+  const [address = "", bits = ""] = input.trim().split("/");
+  const [a, b, c, d] = address.split(".");
+  return `${d}-${bits}.${c}.${b}.${a}.in-addr.arpa`;
 }
 
 /** Splits text into the addresses or names it lists, one per line or separated by commas. */

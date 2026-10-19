@@ -286,3 +286,30 @@ func TestHandEditsAreDrift(t *testing.T) {
 		t.Errorf("drift after the zone went: %+v", d)
 	}
 }
+
+// A classless reverse zone's name is one label below the reverse zone of
+// the /24 its block is in, and its block stays what it was.
+func TestClasslessZonesAreChecked(t *testing.T) {
+	e, _ := newEnv(t, nil)
+	scope := store.ServerScope()
+	for name, spec := range map[string]ZoneSpec{
+		"a /25 without its block": {Name: "0-25.113.0.203.in-addr.arpa"},
+		"a block of another /24":  {Name: "8-29.113.0.203.in-addr.arpa", Block: "198.51.100.8/29"},
+		"a block that isn't one":  {Name: "8-29.113.0.203.in-addr.arpa", Block: "203.0.113.9/29"},
+		"a whole /24 as a block":  {Name: "x.113.0.203.in-addr.arpa", Block: "203.0.113.0/24"},
+	} {
+		if _, err := e.Submit(t, changeset.Request{Title: name, DryRun: true, Changes: []changeset.Change{zoneChange(t, scope, spec)}}); err == nil {
+			t.Errorf("%s was let through", name)
+		}
+	}
+	zc := zoneChange(t, scope, ZoneSpec{Name: "8-15.113.0.203.in-addr.arpa", Block: "203.0.113.8/29"})
+	e.MustApply(t, changeset.Request{Title: "Create the classless zone", Changes: []changeset.Change{zc}})
+	z := getZone(t, e, zc.ID)
+	z.Spec.Block = "203.0.113.16/29"
+	if _, err := e.Submit(t, changeset.Request{Title: "Move it", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Zone.Name(), ID: zc.ID, Spec: modulestest.JSON(t, z.Spec)}}}); err == nil {
+		t.Error("the zone's block was changed")
+	}
+	if recs, err := zoneRecords(context.Background(), e.Store, zc.ID); err != nil || len(recs) != 0 {
+		t.Errorf("a reverse zone got default records: %d %v", len(recs), err)
+	}
+}

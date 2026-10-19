@@ -37,7 +37,7 @@ func (r *records) zoneInfo(ctx context.Context, rd store.Reader, z *store.Object
 
 // Zone implements capabilities.DNSRecords.
 func (r *records) Zone(ctx context.Context, rd store.Reader, name string) (capabilities.DNSZone, bool, error) {
-	z, err := servingZone(ctx, rd, cleanName(name))
+	z, _, err := zoneFor(ctx, rd, cleanName(name))
 	if err != nil || z == nil {
 		return capabilities.DNSZone{}, false, err
 	}
@@ -114,7 +114,7 @@ func (r *records) Ensure(ctx context.Context, rd store.Reader, req capabilities.
 	var want []wanted
 	for _, rec := range req.Records {
 		rec.Owner = req.Owner.ID
-		z, err := servingZone(ctx, rd, rec.Name)
+		z, rel, err := zoneFor(ctx, rd, rec.Name)
 		if err != nil {
 			return plan, err
 		}
@@ -130,7 +130,6 @@ func (r *records) Ensure(ctx context.Context, rd store.Reader, req capabilities.
 		if err != nil {
 			return plan, fmt.Errorf("the %s record of %s: %w", rec.Type, rec.Name, err)
 		}
-		rel, _ := relativeName(rec.Name, z.Spec.Name)
 		w := wanted{zone: z, name: rel, typ: rec.Type, value: value, ttl: rec.TTL, asked: rec}
 		if rel == Apex && (rec.Type == TypeNS || rec.Type == TypeDS || rec.Type == TypeCNAME) {
 			plan.Conflicts = append(plan.Conflicts, capabilities.DNSConflict{Record: rec, Reason: "the zone's own name can't have a " + string(rec.Type) + " record that isn't the zone's"})
@@ -245,12 +244,10 @@ func (r *records) Release(ctx context.Context, rd store.Reader, owner store.ID) 
 
 // Records implements capabilities.DNSRecords.
 func (r *records) Records(ctx context.Context, rd store.Reader, name string, types ...capabilities.DNSRecordType) ([]capabilities.DNSRecord, error) {
-	name = cleanName(name)
-	z, err := servingZone(ctx, rd, name)
+	z, rel, err := zoneFor(ctx, rd, cleanName(name))
 	if err != nil || z == nil {
 		return nil, err
 	}
-	rel, _ := relativeName(name, z.Spec.Name)
 	list, err := zoneRecords(ctx, rd, z.ID)
 	if err != nil {
 		return nil, err

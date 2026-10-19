@@ -34,6 +34,8 @@ type ZoneSpec struct {
 	Transfers   ZoneTransfers `json:"transfers,omitzero" doc:"Outside secondary name servers that copy the zone, such as a free secondary service"`
 	// TSIGKey refers to the zone's transfer key, never the key itself.
 	TSIGKey string `json:"tsigKey,omitempty" doc:"The key the outside secondaries sign their transfers with: a reference to one of the zone's secrets, set by sending the key, in base64, as the change's secret tsigKey"`
+	// Block makes a reverse zone classless, as RFC 2317 describes.
+	Block string `json:"block,omitempty" maxLength:"18" doc:"For the reverse zone of an IPv4 block smaller than a /24, the block, such as 203.0.113.8/29, whose reverse names its provider points at this zone; the zone's name is the provider's choice, one label below the /24's reverse zone. It can't be changed." example:"203.0.113.8/29"`
 	// Empty leaves out the default records when the zone is created.
 	Empty bool   `json:"empty,omitempty" doc:"Create the zone without the default records new zones get"`
 	Note  string `json:"note,omitempty" maxLength:"1000" doc:"Notes for the people who look after the zone"`

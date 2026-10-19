@@ -194,3 +194,40 @@ func TestReverseZones(t *testing.T) {
 		t.Error("300.in-addr.arpa covers a block")
 	}
 }
+
+func TestClasslessNames(t *testing.T) {
+	block, err := ParseClassless("203.0.113.8/29")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ClasslessZone(block); got != "8-29.113.0.203.in-addr.arpa" {
+		t.Errorf("the zone RFC 2317 suggests: %s", got)
+	}
+	for _, name := range []string{"8-29.113.0.203.in-addr.arpa", "8-15.113.0.203.in-addr.arpa", "subnet8.113.0.203.in-addr.arpa"} {
+		if err := checkClassless(name, block); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for _, name := range []string{"113.0.203.in-addr.arpa", "8-29.114.0.203.in-addr.arpa", "a.8-29.113.0.203.in-addr.arpa", "example.com"} {
+		if err := checkClassless(name, block); err == nil {
+			t.Errorf("%s was taken as the zone of %s", name, block)
+		}
+	}
+	for _, bad := range []string{"203.0.113.9/29", "203.0.113.0/24", "2001:db8::/120", "203.0.113.8", "nonsense"} {
+		if _, err := ParseClassless(bad); err == nil {
+			t.Errorf("%s was taken as a classless block", bad)
+		}
+	}
+	if _, err := ParseClassless("203.0.113.9/32"); err != nil {
+		t.Errorf("a single address: %v", err)
+	}
+	if got := classlessName(mustAddr("203.0.113.12"), "8-29.113.0.203.in-addr.arpa"); got != "12.8-29.113.0.203.in-addr.arpa" {
+		t.Errorf("a PTR record's name in the block's zone: %s", got)
+	}
+	if a, ok := reverseAddress("12.113.0.203.in-addr.arpa"); !ok || a != mustAddr("203.0.113.12") {
+		t.Errorf("the address of a reverse name: %s %v", a, ok)
+	}
+	if _, ok := reverseAddress("113.0.203.in-addr.arpa"); ok {
+		t.Error("a /24's reverse name stands for an address")
+	}
+}

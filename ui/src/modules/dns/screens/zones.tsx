@@ -33,7 +33,14 @@ import { designMessages } from "@/design/messages";
 import { useApi } from "@/lib/api/context";
 import { createReverseZone, createZone, useConnections, useZones, type Zone } from "../api";
 import { DnsScreen, m } from "../i18n";
-import { cleanZoneName, isReverseZone, validBlock, validZoneName } from "../model";
+import {
+  classlessBlock,
+  classlessZone,
+  cleanZoneName,
+  isReverseZone,
+  validBlock,
+  validZoneName,
+} from "../model";
 import {
   OwnerField,
   SigningBadge,
@@ -206,26 +213,38 @@ function ReverseZoneDialog({ onClose }: { onClose: () => void }) {
   const owner = useOwnerChoice();
   const change = useDnsChange();
   const [block, setBlock] = useState("");
+  const [name, setName] = useState("");
   const [addresses, setAddresses] = useState(true);
   const [tried, setTried] = useState(false);
   const formId = useId();
   const blockError =
     tried && !validBlock(block) ? intl.formatMessage(m("dns.reverse.blockInvalid")) : undefined;
+  const classless = classlessBlock(block);
+  const nameError =
+    tried && classless && name.trim() !== "" && !validZoneName(name)
+      ? intl.formatMessage(m("dns.newZone.nameInvalid"))
+      : undefined;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setTried(true);
-    if (!validBlock(block) || !owner.scope) {
+    if (!validBlock(block) || !owner.scope || (classless && nameError)) {
       return;
     }
     const scope = owner.scope;
     const value = block.trim();
+    const zone = classless ? cleanZoneName(name) : "";
     change.start({
       title: intl.formatMessage(m("dns.reverse.preview"), { block: value }),
       send: (options) =>
         createReverseZone(
           api,
-          { scope, block: value, ...(addresses ? { addresses } : {}) },
+          {
+            scope,
+            block: value,
+            ...(zone ? { name: zone } : {}),
+            ...(addresses ? { addresses } : {}),
+          },
           options,
         ),
       onApplied: onClose,
@@ -258,6 +277,23 @@ function ReverseZoneDialog({ onClose }: { onClose: () => void }) {
                 autoFocus
               />
             </Field>
+            {classless ? (
+              <Field
+                label={intl.formatMessage(m("dns.reverse.name"))}
+                description={intl.formatMessage(m("dns.reverse.nameHelp"))}
+                error={nameError}
+              >
+                <Input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={classlessZone(block)}
+                  spellCheck={false}
+                  autoCapitalize="none"
+                  translate="no"
+                  className="max-w-md font-mono"
+                />
+              </Field>
+            ) : null}
             <OwnerField
               owner={owner}
               label={intl.formatMessage(m("dns.owner.label"))}

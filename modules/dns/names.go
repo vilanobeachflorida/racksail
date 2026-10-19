@@ -158,7 +158,7 @@ func nibbles(addr netip.Addr, n int) string {
 func reversePrefix(zone string) (netip.Prefix, bool) {
 	if rest, ok := strings.CutSuffix(zone, ".in-addr.arpa"); ok {
 		labels := strings.Split(rest, ".")
-		if len(labels) > 3 {
+		if len(labels) > 4 {
 			return netip.Prefix{}, false
 		}
 		var octets [4]byte
@@ -192,6 +192,67 @@ func reversePrefix(zone string) (netip.Prefix, bool) {
 		return netip.PrefixFrom(netip.AddrFrom16(b), len(labels)*4), true
 	}
 	return netip.Prefix{}, false
+}
+
+// A provider that routes a block smaller than a /24 to a customer delegates
+// its reverse names as RFC 2317 describes: the /24's reverse zone points
+// each address's name, such as 9.113.0.203.in-addr.arpa, at a name in a
+// zone of the block's own, 9.8-29.113.0.203.in-addr.arpa, under a label
+// the provider chooses. Such a classless zone keeps its block in its spec,
+// and its PTR records are named by the last octet of their address.
+
+// ParseClassless reads the block of a classless reverse zone: an IPv4
+// network of 25 to 32 bits, written as its first address and length.
+func ParseClassless(block string) (netip.Prefix, error) {
+	p, err := netip.ParsePrefix(block)
+	switch {
+	case err != nil || !p.Addr().Is4():
+		return netip.Prefix{}, fmt.Errorf("%q isn't an IPv4 network such as 203.0.113.8/29", block)
+	case p.Bits() < 25:
+		return netip.Prefix{}, fmt.Errorf("a /%d covers whole octets, which a reverse zone of its own covers", p.Bits())
+	case p.Masked() != p:
+		return netip.Prefix{}, fmt.Errorf("%s isn't where a /%d starts; that is %s", p.Addr(), p.Bits(), p.Masked().Addr())
+	}
+	return p, nil
+}
+
+// octetZone is the reverse zone of the /24 an IPv4 address is in.
+func octetZone(addr netip.Addr) string {
+	o := addr.As4()
+	return fmt.Sprintf("%d.%d.%d.in-addr.arpa", o[2], o[1], o[0])
+}
+
+// ClasslessZone is the name RFC 2317 suggests for a block's zone when its
+// provider names none: its first octet and its length, joined by a hyphen,
+// below the /24's reverse zone, such as 8-29.113.0.203.in-addr.arpa.
+func ClasslessZone(block netip.Prefix) string {
+	return fmt.Sprintf("%d-%d.%s", block.Addr().As4()[3], block.Bits(), octetZone(block.Addr()))
+}
+
+// checkClassless checks a classless zone's name against its block: one
+// label below the reverse zone of the /24 the block is in.
+func checkClassless(name string, block netip.Prefix) error {
+	label, rest, ok := strings.Cut(name, ".")
+	if !ok || rest != octetZone(block.Addr()) || !labelPattern.MatchString(label) {
+		return fmt.Errorf("the zone of %s is a name of its own below %s, such as %s", block, octetZone(block.Addr()), ClasslessZone(block))
+	}
+	return nil
+}
+
+// classlessName is the name a PTR record of an address has in the
+// classless zone of a block that holds it.
+func classlessName(addr netip.Addr, zone string) string {
+	return fmt.Sprintf("%d.%s", addr.As4()[3], zone)
+}
+
+// reverseAddress reads the IPv4 address a full in-addr.arpa name is the
+// reverse name of, such as 203.0.113.9 for 9.113.0.203.in-addr.arpa.
+func reverseAddress(name string) (netip.Addr, bool) {
+	p, ok := reversePrefix(name)
+	if !ok || !p.Addr().Is4() || p.Bits() != 32 {
+		return netip.Addr{}, false
+	}
+	return p.Addr(), true
 }
 
 // parentZone returns the name above a zone's, such as com for example.com;

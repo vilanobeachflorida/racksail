@@ -659,3 +659,36 @@ describe("a zone's history", () => {
     expect(screen.getAllByRole("button", { name: "Undo" })).toHaveLength(1);
   });
 });
+
+describe("reverse zones", () => {
+  it("take a block smaller than a /24 with the name its provider gives", {
+    timeout: axeTimeout(1),
+  }, async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel({
+      "POST /api/v1/dns/zones/reverse": () =>
+        json(changeSet({ id: "chg_reverse", title: "Create the reverse zone" })),
+    });
+    render("/dns/zones/reverse", api);
+    const dialog = await screen.findByRole("dialog", { name: "Add a reverse zone" });
+    const block = within(dialog).getByRole("textbox", { name: /Address block/ });
+    await user.type(block, "203.0.113.0/24");
+    expect(within(dialog).queryByRole("textbox", { name: /Zone name/ })).toBeNull();
+    await user.clear(block);
+    await user.type(block, "203.0.113.8/29");
+    const name = within(dialog).getByRole("textbox", { name: /Zone name/ });
+    expect(name).toHaveAttribute("placeholder", "8-29.113.0.203.in-addr.arpa");
+    await user.type(name, "8-15.113.0.203.in-addr.arpa");
+    expect(await axeViolations(dialog)).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "Preview" }));
+    await waitFor(() =>
+      expect(sent.some((s) => s.path === "/api/v1/dns/zones/reverse")).toBe(true),
+    );
+    expect(sent.find((s) => s.path === "/api/v1/dns/zones/reverse")?.body).toEqual({
+      scope: { level: "server" },
+      block: "203.0.113.8/29",
+      name: "8-15.113.0.203.in-addr.arpa",
+      addresses: true,
+    });
+  });
+});

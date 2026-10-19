@@ -147,10 +147,18 @@ A single zone can also have secondaries of its own, in its **Secondaries** tab. 
 
 ## Reverse zones
 
-A reverse zone says which names the addresses of a block you own have, such as `113.0.203.in-addr.arpa` for `203.0.113.0/24`, which mail servers check before they accept mail. **Add a reverse zone** takes the block, an IPv4 `/8`, `/16` or `/24` or an IPv6 prefix of whole nibbles, and can add PTR records for this server's addresses in it. The block's provider then delegates the reverse zone to this server's name servers.
+A reverse zone says which names the addresses of a block you own have, such as `113.0.203.in-addr.arpa` for `203.0.113.0/24`, which mail servers check before they accept mail. **Add a reverse zone** takes the block, an IPv4 `/8`, `/16` or `/24`, an IPv6 prefix of whole nibbles or a smaller IPv4 block, and can add PTR records for this server's addresses in it. The block's provider then delegates the reverse zone to this server's name servers.
 
 ```sh
 racksail dns zone reverse --block 203.0.113.0/24 --addresses --scope server
+```
+
+### Blocks smaller than a /24
+
+Reverse names go by whole octets, so a provider that routes you a smaller block, such as `203.0.113.8/29`, keeps the `/24`'s reverse zone and points each of your addresses' names at a zone of your block's own, as [RFC 2317](https://www.rfc-editor.org/rfc/rfc2317) describes: `9.113.0.203.in-addr.arpa` becomes a CNAME of `9.8-29.113.0.203.in-addr.arpa`, and the provider delegates `8-29.113.0.203.in-addr.arpa` to your name servers. Providers choose that zone's name, such as `8-29` or `8-15` in front of the `/24`'s reverse zone; give it in **Zone name** when you add the block, or the panel names it as RFC 2317 suggests. Its PTR records are named by the last octet of their address, such as `9`, and records other parts of the panel keep for an address in the block go there too. When the `/24`'s reverse zone is on this server as well, it points the block's addresses at the block's zone itself.
+
+```sh
+racksail dns zone reverse --block 203.0.113.8/29 --name 8-29.113.0.203.in-addr.arpa --addresses --scope server
 ```
 
 ## Certificates for wildcard names

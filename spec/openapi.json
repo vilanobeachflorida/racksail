@@ -7766,6 +7766,14 @@
         "additionalProperties": false,
         "description": "The settings: what should exist, which Racksail puts in place",
         "properties": {
+          "block": {
+            "description": "For the reverse zone of an IPv4 block smaller than a /24, the block, such as 203.0.113.8/29, whose reverse names its provider points at this zone; the zone's name is the provider's choice, one label below the /24's reverse zone. It can't be changed.",
+            "examples": [
+              "203.0.113.8/29"
+            ],
+            "maxLength": 18,
+            "type": "string"
+          },
           "connection": {
             "description": "For an external zone, the connection to the DNS service that serves it",
             "type": "string"
@@ -13416,10 +13424,18 @@
             "type": "boolean"
           },
           "block": {
-            "description": "The address block: an IPv4 /8, /16 or /24, or an IPv6 prefix of whole nibbles",
+            "description": "The address block: an IPv4 /8, /16 or /24, an IPv6 prefix of whole nibbles, or an IPv4 block smaller than a /24, whose provider delegates its reverse names as RFC 2317 describes",
             "examples": [
               "203.0.113.0/24"
             ],
+            "type": "string"
+          },
+          "name": {
+            "description": "For an IPv4 block smaller than a /24, the zone's name as its provider delegates it, one label below the /24's reverse zone, such as 8-29.113.0.203.in-addr.arpa; the block's first octet and length, joined by a hyphen, when left out",
+            "examples": [
+              "8-29.113.0.203.in-addr.arpa"
+            ],
+            "maxLength": 253,
             "type": "string"
           },
           "scope": {
@@ -33984,7 +34000,7 @@
     },
     "/api/v1/dns/zones/reverse": {
       "post": {
-        "description": "Creates the reverse zone of an address block the server owns, such as 113.0.203.in-addr.arpa for 203.0.113.0/24, optionally with PTR records for the server's own addresses in it. The block's provider then delegates the zone to this server.",
+        "description": "Creates the reverse zone of an address block the server owns, such as 113.0.203.in-addr.arpa for 203.0.113.0/24, optionally with PTR records for the server's own addresses in it. The block's provider then delegates the zone to this server. An IPv4 block smaller than a /24 gets a zone of its own, which its provider points the block's reverse names at, as RFC 2317 describes.",
         "operationId": "createDnsReverseZone",
         "parameters": [
           {

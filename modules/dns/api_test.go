@@ -270,10 +270,97 @@ func TestReverseZoneOperation(t *testing.T) {
 			t.Errorf("the reverse zone lacks %q:\n%s", want, file)
 		}
 	}
-	resp = a.Post("/api/v1/dns/zones/reverse", map[string]any{"scope": store.ServerScope(), "block": "203.0.113.0/25"})
-	if resp.Code != http.StatusUnprocessableEntity || !strings.Contains(resp.Body.String(), "dns.bad_block") {
-		t.Errorf("a /25: %d %s", resp.Code, resp.Body)
+	for _, bad := range []map[string]any{
+		{"block": "203.0.113.9/29"},
+		{"block": "203.0.113.8/29", "name": "8-29.114.0.203.in-addr.arpa"},
+		{"block": "203.0.113.0/23"},
+	} {
+		bad["scope"] = store.ServerScope()
+		resp = a.Post("/api/v1/dns/zones/reverse", bad)
+		if resp.Code != http.StatusUnprocessableEntity || !strings.Contains(resp.Body.String(), "dns.bad_block") {
+			t.Errorf("%v: %d %s", bad, resp.Code, resp.Body)
+		}
 	}
+}
+
+// A block smaller than a /24 gets a classless zone, as RFC 2317 describes:
+// its PTR records are named by their last octet, records other modules ask
+// for at an address's reverse name land there, and a /24 zone served here
+// points its addresses at it.
+func TestClasslessReverseZones(t *testing.T) {
+	addrs := capabilitiestest.NewAddresses(
+		capabilities.NetworkAddress{ID: store.NewID("ip"), IP: mustAddr("203.0.113.10"), Prefix: 29, Role: capabilities.AddressShared, ReverseName: "server.example.net"},
+	)
+	m := New()
+	e := modulestest.New(t, modulestest.Options{Machine: sim.New(sim.Options{Hostname: "server.example.net"})},
+		modulestest.StandIn("network", capabilities.Addresses.Provide(addrs), capabilities.Firewall.Provide(capabilitiestest.NewFirewall())), m)
+	e.TurnOn(t, "dns")
+	runQueue(t, e)
+	_, a := humatest.New(t)
+	a.UseMiddleware(func(ctx huma.Context, next func(huma.Context)) {
+		next(huma.WithContext(ctx, auth.WithActor(ctx.Context(), e.Admin)))
+	})
+	m.RegisterAPI(a, e.Services)
+	ctx := context.Background()
+
+	resp := a.Post("/api/v1/dns/zones/reverse", map[string]any{"scope": store.ServerScope(), "block": "203.0.113.8/29", "addresses": true})
+	if resp.Code != http.StatusAccepted {
+		t.Fatalf("%d %s", resp.Code, resp.Body)
+	}
+	applied(t, e, resp.Body.Bytes())
+	classless := zoneNamed(t, e, "8-29.113.0.203.in-addr.arpa")
+	if classless.Spec.Block != "203.0.113.8/29" {
+		t.Errorf("the zone's block: %q", classless.Spec.Block)
+	}
+	if file := readFile(t, e, zoneFilePath(classless.Spec.Name)); !strings.Contains(file, "10\t3600\tIN\tPTR\tserver.example.net.") {
+		t.Errorf("the server's PTR record isn't in the classless zone:\n%s", file)
+	}
+
+	// Other modules ask for PTR records by the address's reverse name.
+	dns, err := capabilities.DNS.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := capabilities.Owner{ID: store.NewID("ip"), Kind: "network.address", Scope: store.ServerScope()}
+	plan, err := dns.Ensure(ctx, e.Store, capabilities.DNSRecordsRequest{Owner: owner, Records: []capabilities.DNSRecord{
+		{Name: "12.113.0.203.in-addr.arpa", Type: capabilities.DNSPTR, Value: "mail.example.net"},
+	}})
+	if err != nil || len(plan.Manual) != 0 || len(plan.Changes) != 1 || len(plan.Zones) != 1 || plan.Zones[0].ID != classless.ID {
+		t.Fatalf("the plan of a PTR record in the block: %+v %v", plan, err)
+	}
+	var spec RecordSpec
+	if err := json.Unmarshal(plan.Changes[0].Spec, &spec); err != nil || spec.Name != "12" || spec.Zone != classless.ID {
+		t.Errorf("the PTR record goes to %+v", spec)
+	}
+	if z, ok, err := dns.Zone(ctx, e.Store, "13.113.0.203.in-addr.arpa"); err != nil || !ok || z.ID != classless.ID {
+		t.Errorf("the zone of an address in the block: %+v %v %v", z, ok, err)
+	}
+
+	// With the /24's zone here too, it delegates the block and points each
+	// of its addresses at the classless zone.
+	resp = a.Post("/api/v1/dns/zones/reverse", map[string]any{"scope": store.ServerScope(), "block": "203.0.113.0/24"})
+	if resp.Code != http.StatusAccepted {
+		t.Fatalf("%d %s", resp.Code, resp.Body)
+	}
+	applied(t, e, resp.Body.Bytes())
+	file := readFile(t, e, zoneFilePath("113.0.203.in-addr.arpa"))
+	for _, want := range []string{
+		"8-29\t3600\tIN\tNS\t", "8\t3600\tIN\tCNAME\t8.8-29.113.0.203.in-addr.arpa.",
+		"15\t3600\tIN\tCNAME\t15.8-29.113.0.203.in-addr.arpa.",
+	} {
+		if !strings.Contains(file, want) {
+			t.Errorf("the /24's zone lacks %q:\n%s", want, file)
+		}
+	}
+	if strings.Contains(file, "16\t3600\tIN\tCNAME") {
+		t.Errorf("the /24's zone points an address outside the block:\n%s", file)
+	}
+
+	// Deleting the classless zone takes its delegation out of the /24's.
+	e.MustApply(t, changeset.Request{Title: "Delete the classless zone", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Zone.Name(), ID: classless.ID}}})
+	waitFor(t, func() bool {
+		return !strings.Contains(readFile(t, e, zoneFilePath("113.0.203.in-addr.arpa")), "8-29")
+	})
 }
 
 func mustRR(t *testing.T, s string) mdns.RR {

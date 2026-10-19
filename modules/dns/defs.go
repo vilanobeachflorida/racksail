@@ -313,14 +313,23 @@ func validateZone(ctx context.Context, obj, old *store.Object[ZoneSpec, ZoneStat
 	switch {
 	case cleanName(s.Name) != s.Name || !validZoneName(s.Name):
 		f.bad("spec.name", "use a domain name in lowercase, such as example.com, without the final dot")
+	case s.Block != "":
+		if block, err := ParseClassless(s.Block); err != nil {
+			f.bad("spec.block", err.Error())
+		} else if err := checkClassless(s.Name, block); err != nil {
+			f.bad("spec.name", err.Error())
+		}
 	case strings.HasSuffix(s.Name, ".arpa"):
 		if _, ok := reversePrefix(s.Name); !ok {
-			f.bad("spec.name", "a reverse zone covers whole octets or nibbles, such as 113.0.203.in-addr.arpa")
+			f.bad("spec.name", "a reverse zone covers whole octets or nibbles, such as 113.0.203.in-addr.arpa; give a smaller IPv4 block's zone its block")
 		}
 	}
 	if old != nil {
 		if old.Spec.Name != s.Name {
 			f.add(i18n.Field("spec.name", i18n.ErrImmutable))
+		}
+		if old.Spec.Block != s.Block {
+			f.add(i18n.Field("spec.block", i18n.ErrImmutable))
 		}
 		if old.Spec.mode() != s.mode() {
 			f.add(i18n.Field("spec.mode", i18n.ErrImmutable))

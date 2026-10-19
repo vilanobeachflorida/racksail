@@ -135,7 +135,9 @@ type reverseInput struct {
 	api.ChangeParams
 	Body struct {
 		Scope store.Scope `json:"scope" doc:"Who the zone belongs to: the server, or an account the block is routed to"`
-		Block string      `json:"block" doc:"The address block: an IPv4 /8, /16 or /24, or an IPv6 prefix of whole nibbles" example:"203.0.113.0/24"`
+		Block string      `json:"block" doc:"The address block: an IPv4 /8, /16 or /24, an IPv6 prefix of whole nibbles, or an IPv4 block smaller than a /24, whose provider delegates its reverse names as RFC 2317 describes" example:"203.0.113.0/24"`
+		// Name is the provider's name for a classless block's zone.
+		Name string `json:"name,omitempty" maxLength:"253" doc:"For an IPv4 block smaller than a /24, the zone's name as its provider delegates it, one label below the /24's reverse zone, such as 8-29.113.0.203.in-addr.arpa; the block's first octet and length, joined by a hyphen, when left out" example:"8-29.113.0.203.in-addr.arpa"`
 		// Addresses add the PTR records of the server's addresses in the
 		// block.
 		Addresses bool `json:"addresses,omitempty" doc:"Add PTR records for the server's own addresses in the block, naming the server or the reverse name each address has"`
@@ -352,7 +354,8 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		OperationID: "createDnsReverseZone", Method: http.MethodPost, Path: api.Prefix + "/dns/zones/reverse",
 		Summary: "Create a reverse zone",
 		Description: "Creates the reverse zone of an address block the server owns, such as 113.0.203.in-addr.arpa for 203.0.113.0/24, " +
-			"optionally with PTR records for the server's own addresses in it. The block's provider then delegates the zone to this server.",
+			"optionally with PTR records for the server's own addresses in it. The block's provider then delegates the zone to this server. " +
+			"An IPv4 block smaller than a /24 gets a zone of its own, which its provider points the block's reverse names at, as RFC 2317 describes.",
 		Responses: api.ChangeSetResponses(a, "The change set, applied to the settings; its job publishes the zone"),
 	}, api.Info{Kind: Zone.Name(), Operation: "reverse", Permission: string(auth.KindPermission(Zone.Name(), "create")), Risk: store.RiskLow, DryRun: true, Reversible: true})
 	huma.Register(a, *op, func(ctx context.Context, in *reverseInput) (*api.ChangeSetOutput, error) {
@@ -360,7 +363,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			if err := api.Authorize(ctx, svc.Authorizer, auth.KindPermission(Zone.Name(), "create"), auth.Target{Scope: in.Body.Scope}); err != nil {
 				return changeset.Request{}, err
 			}
-			return m.reverseRequest(ctx, svc, in.Body.Scope, in.Body.Block, in.Body.Addresses)
+			return m.reverseRequest(ctx, svc, in.Body.Scope, in.Body.Block, cleanName(in.Body.Name), in.Body.Addresses)
 		})
 	})
 
@@ -610,18 +613,34 @@ func mergeChanges(ctx context.Context, rd store.Reader, z *store.Object[ZoneSpec
 }
 
 // reverseRequest builds the creation of a reverse zone, with PTR records
-// for the server's addresses in its block.
-func (m *Module) reverseRequest(ctx context.Context, svc *modules.Services, scope store.Scope, block string, addresses bool) (changeset.Request, error) {
+// for the server's addresses in its block. An IPv4 block smaller than a
+// /24 gets a classless zone, under the name its provider chose.
+func (m *Module) reverseRequest(ctx context.Context, svc *modules.Services, scope store.Scope, block, given string, addresses bool) (changeset.Request, error) {
 	prefix, err := netip.ParsePrefix(block)
 	if err != nil {
 		return changeset.Request{}, ErrBadBlock.New("block", block, "reason", "it isn't an address block such as 203.0.113.0/24")
 	}
-	name, err := ReverseZone(prefix)
-	if err != nil {
+	zone := ZoneSpec{Mode: ModePrimary, Empty: true}
+	ptrName := ReverseName
+	if prefix.Addr().Is4() && prefix.Bits() > 24 {
+		classless, err := ParseClassless(block)
+		if err != nil {
+			return changeset.Request{}, ErrBadBlock.New("block", block, "reason", err.Error())
+		}
+		zone.Name, zone.Block = given, classless.String()
+		if zone.Name == "" {
+			zone.Name = ClasslessZone(classless)
+		}
+		if err := checkClassless(zone.Name, classless); err != nil {
+			return changeset.Request{}, ErrBadBlock.New("block", block, "reason", err.Error())
+		}
+		ptrName = func(a netip.Addr) string { return classlessName(a, zone.Name) }
+	} else if zone.Name, err = ReverseZone(prefix); err != nil {
 		return changeset.Request{}, ErrBadBlock.New("block", block, "reason", err.Error())
 	}
+	name := zone.Name
 	zoneID := store.NewID(Zone.Info().Prefix)
-	spec, _ := json.Marshal(ZoneSpec{Name: name, Mode: ModePrimary, Empty: true})
+	spec, _ := json.Marshal(zone)
 	changes := []changeset.Change{{Op: changeset.OpCreate, Kind: Zone.Name(), ID: zoneID, Scope: scope, Spec: spec}}
 	if addresses {
 		env, err := m.environment(ctx, svc.Store, m.facts(ctx, svc))
@@ -642,7 +661,7 @@ func (m *Module) reverseRequest(ctx context.Context, svc *modules.Services, scop
 			if !validHostname(target) {
 				continue
 			}
-			rel, ok := relativeName(ReverseName(ip), name)
+			rel, ok := relativeName(ptrName(ip), name)
 			if !ok {
 				continue
 			}
