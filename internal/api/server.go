@@ -518,6 +518,7 @@ func (s *Server) Handler() http.Handler {
 		}
 		ctx := withAudit(events.WithRequestID(r.Context(), id), s.services().Audit, s.opts.Log)
 		ctx = withConfirmer(withOrigin(auth.WithClient(ctx, client), r, client), s)
+		ctx = context.WithValue(ctx, closingKey{}, s.closing)
 		if strings.HasPrefix(r.URL.Path, providerPath+"/") {
 			ctx = context.WithValue(ctx, queryKey{}, r.URL.Query())
 		}

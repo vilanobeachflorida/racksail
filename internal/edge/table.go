@@ -121,6 +121,9 @@ type Route struct {
 	// they never start the edge on their own. The panel's own hostname is
 	// one.
 	Passive bool `json:"passive,omitempty" doc:"Serve only while other routes exist"`
+	// Rules adjust how the route answers before its handler does, such as
+	// a site's redirects, protected paths and page cache.
+	Rules *Rules `json:"rules,omitempty" doc:"What the edge does before the handler answers"`
 }
 
 // CatchAll is the host of a route that answers names no other route has.
@@ -248,6 +251,9 @@ func (r Route) Validate() error {
 	}
 	if h.HealthPath != "" && !cleanURLPath(h.HealthPath) {
 		return fmt.Errorf("route %s: health path %q must start with /", r.ID, h.HealthPath)
+	}
+	if err := r.Rules.Validate(); err != nil {
+		return fmt.Errorf("route %s: %w", r.ID, err)
 	}
 	if h.WakeTimeout < 0 || h.WakeTimeout > maxWakeTimeout {
 		return fmt.Errorf("route %s: wake timeout must be at most %s", r.ID, maxWakeTimeout)

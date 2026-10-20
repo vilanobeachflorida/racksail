@@ -198,22 +198,21 @@ func (m *Manager) Failed() map[string]error {
 	return maps.Clone(m.failed)
 }
 
+// Enqueue asks for a resource to be reconciled again soon, as when
+// something it depends on changed outside its own change set, such as a
+// runtime a site runs on moving to a new patch release.
+func (m *Manager) Enqueue(id store.ID, reason string) {
+	if m != nil && m.opts.Enqueue != nil {
+		m.opts.Enqueue(id, reason)
+	}
+}
+
 // Resource returns the ID of a module's core.module resource.
 func (m *Manager) Resource(id string) (store.ID, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rid, ok := m.ids[id]
 	return rid, ok
-}
-
-// Enqueue asks for a resource to be reconciled again because something it
-// is planned from changed outside the change pipeline, such as which
-// modules are active, whose ports the network module's firewall opens.
-// It does nothing where the panel reconciles nothing, as in some tests.
-func (m *Manager) Enqueue(id store.ID, reason string) {
-	if m.opts.Enqueue != nil {
-		m.opts.Enqueue(id, reason)
-	}
 }
 
 func (m *Manager) remember(obj *store.Object[ModuleSpec, ModuleStatus]) {
