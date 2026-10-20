@@ -294,8 +294,8 @@ type countryLoaded struct {
 var countrySets = [2]system.SetRef{system.FirewallSet("block_"+countrySet, false), system.FirewallSet("block_"+countrySet, true)}
 
 // SyncCountrySets fills the firewall's set of blocked countries' networks
-// from the lists RefreshCountryData kept. The set is emptied whenever the
-// firewall's rules are applied anew, and filled again here.
+// from the lists RefreshCountryData kept. Applying the firewall's rules anew
+// carries the set's networks over, so only this changes them.
 var SyncCountrySets = agent.Register(agent.Def[SyncCountrySetsInput, SyncCountrySetsResult]{
 	Name:    "network.SyncCountrySets",
 	Summary: "Block countries' networks",
