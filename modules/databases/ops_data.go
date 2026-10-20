@@ -845,6 +845,15 @@ var CopyDatabase = agent.Register(agent.Def[CopyInput, agent.Result]{
 	},
 	Run: func(ctx context.Context, env *agent.Env, in CopyInput) (agent.Result, error) {
 		effect := system.Effect{Type: system.EffectStorage, Action: "copy", Target: "database " + in.ToDatabase, Detail: "from " + in.FromDatabase}
+		// What the copy's engine lacks stops it in its preview, rather than
+		// partway through loading.
+		c, err := copyCompatibility(ctx, env, in)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		if c.Blocked() {
+			return agent.Result{}, ErrCloneBlocked.New("source", in.FromDatabase, "target", c.To, "problems", c.Summary(true))
+		}
 		if env.Check {
 			return agent.Changed(effect), nil
 		}
@@ -862,6 +871,51 @@ var CopyDatabase = agent.Register(agent.Def[CopyInput, agent.Result]{
 		}
 		defer env.System.Files.Remove(context.WithoutCancel(ctx), staged)
 		return agent.Changed(effect), loadFile(ctx, env, in.To, in.ToDatabase, staged)
+	},
+})
+
+// copyCompatibility checks what a database uses against the engine and
+// version it is copied to, as a switch of its server would be checked. A
+// copy to the same engine and version needs no check, and one whose source
+// doesn't answer is left to fail as it runs.
+func copyCompatibility(ctx context.Context, env *agent.Env, in CopyInput) (Compatibility, error) {
+	from, to := in.From, in.To
+	if from.Engine == to.Engine && from.Version == to.Version {
+		return Compatibility{}, nil
+	}
+	if up, err := reachable(ctx, env, from); err != nil || !up {
+		return Compatibility{}, nil
+	}
+	facts, err := inspectDatabase(ctx, env, from, in.FromDatabase)
+	if err != nil {
+		return Compatibility{}, err
+	}
+	return compatibility(from.Engine, from.Version, to.Engine, to.Version, facts, ""), nil
+}
+
+// inspectDatabase reports what one database uses that not every engine
+// or version has.
+func inspectDatabase(ctx context.Context, env *agent.Env, s ServerRef, database string) (ServerFacts, error) {
+	script, in := mysqlInspectDatabase(database), ""
+	if !s.engine().mysqlFamily() {
+		script, in = postgresInspect, database
+	}
+	out, err := runSQL(ctx, env, s, in, script)
+	if err != nil {
+		return ServerFacts{}, err
+	}
+	return parseFacts(out)
+}
+
+// InspectDatabase reports what a database uses that decides whether it can
+// be copied to another engine or version.
+var InspectDatabase = agent.Register(agent.Def[DatabaseInput, ServerFacts]{
+	Name:        "databases.InspectDatabase",
+	Summary:     "Inspect what a database uses",
+	Description: "Counts a database's tables by storage engine, the column types, table types and collations they use, and its PostgreSQL extensions, for checking a copy of it onto another engine or version.",
+	ReadOnly:    true,
+	Run: func(ctx context.Context, env *agent.Env, in DatabaseInput) (ServerFacts, error) {
+		return inspectDatabase(ctx, env, in.Server, in.Database)
 	},
 })
 

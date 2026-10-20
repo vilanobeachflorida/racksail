@@ -388,6 +388,11 @@ const mysqlInspect = "SELECT 'databases', COUNT(*) FROM information_schema.SCHEM
 	"SELECT 'feature', CONCAT('column_type:', DATA_TYPE), COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys') GROUP BY DATA_TYPE;\n" +
 	"SELECT 'feature', CONCAT('collation:', COLLATION_NAME), COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys') AND COLLATION_NAME IS NOT NULL GROUP BY COLLATION_NAME;\n"
 
+// mysqlInspectDatabase is mysqlInspect for one database.
+func mysqlInspectDatabase(database string) string {
+	return strings.ReplaceAll(mysqlInspect, "TABLE_SCHEMA NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys')", "TABLE_SCHEMA = "+mustString(database))
+}
+
 const postgresInspect = "SELECT 'databases', count(*) FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres';\n" +
 	"SELECT 'extension', extname FROM pg_extension WHERE extname NOT IN ('plpgsql', 'pg_stat_statements');\n"
 

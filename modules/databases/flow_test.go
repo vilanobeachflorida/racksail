@@ -189,3 +189,30 @@ func TestConnectionsNeverHandOutHashes(t *testing.T) {
 		t.Errorf("the connection is %+v (%v)", conn, err)
 	}
 }
+
+// TestClonesCheckTheirEngine stops in its preview a copy onto an engine
+// that lacks what the database uses.
+func TestClonesCheckTheirEngine(t *testing.T) {
+	f := newFixture(t, engineMariaDB, "11.8")
+	f.writeFile(t, system.AccountDir(f.slug)+"/aria.sql", "CREATE TABLE `logs` (`id` int, PRIMARY KEY (`id`)) ENGINE=Aria;\n", system.Owner{User: f.slug, Group: f.slug})
+	f.apply(t, "Import", action(f.db, Database.Name(), "import", ImportInput{Path: "aria.sql"}))
+	my := f.server(t, "my", engineMySQL, "8.4")
+	if _, err := cloneRequest(f.ctx, f.Services, f.db, f.slug+"_staging", my, false); !ErrCloneBlocked.Is(err) {
+		t.Errorf("copying Aria tables onto MySQL: %v", err)
+	}
+	// The copy's job checks again, for a copy asked for some other way.
+	copyID := store.NewID(Database.Info().Prefix)
+	cs, err := f.Submit(t, changeset.Request{Title: "Copy", Changes: []changeset.Change{create(t, Database.Name(), copyID, f.scope,
+		DatabaseSpec{Server: my, Name: f.slug + "_other", Source: &DatabaseSource{Database: f.db}}, nil)}})
+	if err != nil || cs.State != changeset.StateFailed || !strings.Contains(cs.Error, "Aria") {
+		t.Errorf("the copy's job: %v %+v", err, cs)
+	}
+	req, err := cloneRequest(f.ctx, f.Services, f.db, f.slug+"_staging", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.MustApply(t, req)
+	if tables := f.state(t, f.name).Databases[f.slug+"_staging"].Tables; tables["logs"] == nil {
+		t.Errorf("the copy on MariaDB has %v", tables)
+	}
+}

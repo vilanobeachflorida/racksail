@@ -341,6 +341,9 @@ func cloneRequest(ctx context.Context, svc *modules.Services, id store.ID, name 
 	if src.Status.WriteLocked && !src.Spec.KeepWritable {
 		return changeset.Request{}, ErrWriteLocked.New("database", src.Spec.Name)
 	}
+	if err := checkCopy(ctx, svc, src, server); err != nil {
+		return changeset.Request{}, err
+	}
 	copyID := store.NewID(Database.Info().Prefix)
 	spec := DatabaseSpec{
 		Server: server, Name: name, Charset: src.Spec.Charset, Collation: src.Spec.Collation, QuotaBytes: src.Spec.QuotaBytes,
@@ -374,6 +377,30 @@ func cloneRequest(ctx context.Context, svc *modules.Services, id store.ID, name 
 		}
 	}
 	return changeset.Request{Title: "Copy " + src.Spec.Name + " as " + name, Changes: changes}, nil
+}
+
+// checkCopy checks what a database uses against the engine and version of
+// the server it is copied to, so a copy its engine can't take stops in its
+// preview. The copy's job checks again before it dumps anything; a source
+// that doesn't answer now is left to that.
+func checkCopy(ctx context.Context, svc *modules.Services, src *store.Object[DatabaseSpec, DatabaseStatus], server store.ID) error {
+	_, from, err := serverOf(ctx, svc.Store, src.Spec.Server)
+	if err != nil {
+		return err
+	}
+	_, to, err := serverOf(ctx, svc.Store, server)
+	if err != nil || !sameFamily(from.Engine, to.Engine) || (from.Engine == to.Engine && from.Version == to.Version) {
+		// Validating the copy says what is wrong with its server.
+		return nil
+	}
+	facts, err := InspectDatabase.Call(ctx, svc.Agent, DatabaseInput{Server: from, Database: src.Spec.Name}, agent.CallOptions{Owner: src.ID})
+	if err != nil {
+		return nil
+	}
+	if c := compatibility(from.Engine, from.Version, to.Engine, to.Version, facts, ""); c.Blocked() {
+		return ErrCloneBlocked.New("source", src.Spec.Name, "target", c.To, "problems", c.Summary(true))
+	}
+	return nil
 }
 
 // openAdminer checks that someone may open a database in Adminer and
