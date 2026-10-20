@@ -543,6 +543,9 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 			problems = append(problems, "scrub_failed")
 		}
 	}
+	if st.Mover == "failed" {
+		problems = append(problems, "mover_failed")
+	}
 	if st.Scrub.Errors > 0 && !slices.Contains(problems, "parity_errors") {
 		problems = append(problems, "scrub_errors")
 	}
@@ -562,8 +565,11 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 	switch {
 	case !st.Mounted || slices.Contains(problems, "faulted") || missing > st.Redundancy:
 		st.Health = HealthFailing
-	case missing > 0 || slices.Contains(problems, "degraded") || slices.Contains(problems, "data_errors") ||
-		slices.Contains(problems, "sync_failed") || slices.Contains(problems, "parity_errors") || slices.Contains(problems, "scrub_errors"):
+	case missing > 0 || slices.ContainsFunc(problems, func(p string) bool {
+		// Files a failed mover leaves on the cache are only as safe as the
+		// cache until it runs again.
+		return slices.Contains([]string{"degraded", "data_errors", "sync_failed", "parity_errors", "scrub_errors", "mover_failed"}, p)
+	}):
 		st.Health = HealthDegraded
 	default:
 		st.Health = HealthHealthy
@@ -665,6 +671,7 @@ var poolProblems = map[string]string{
 	"parity_errors": "The parity found errors in the data.",
 	"scrub_errors":  "The last scrub found errors.",
 	"scrub_failed":  "The last scrub failed.",
+	"mover_failed":  "The cache's mover failed, so new files stay on the cache until it runs again.",
 	"nearly_full":   "The pool is nearly full.",
 	"read_only":     "The pool is read-only until you make it writable.",
 }

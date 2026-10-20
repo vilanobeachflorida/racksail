@@ -125,6 +125,28 @@ func TestParityPoolWithCache(t *testing.T) {
 	// The mover and a sync run when asked.
 	e.MustApply(t, changeset.Request{Title: "Move", Changes: []changeset.Change{action(media.ID, Pool.Name(), "run_mover", nil)}})
 	e.MustApply(t, changeset.Request{Title: "Sync", Changes: []changeset.Change{action(media.ID, Pool.Name(), "sync", nil)}})
+	// A mover that fails leaves files on the cache, which the pool says
+	// until it runs again.
+	rsync := func(fail bool) {
+		e.Machine.SetProgram("/usr/bin/rsync", func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+			if fail {
+				return system.Output{Stderr: []byte("rsync: write failed: No space left on device (28)")}, errors.New("exit status 11")
+			}
+			return system.Output{}, nil
+		})
+	}
+	rsync(true)
+	e.MustApply(t, changeset.Request{Title: "Move", Changes: []changeset.Change{action(media.ID, Pool.Name(), "run_mover", nil)}})
+	resync(t, e, media.ID)
+	if p := getPool(t, e, media.ID); p.Status.Mover != "failed" || !slices.Contains(p.Status.Problems, "mover_failed") || p.Status.Health != HealthDegraded {
+		t.Fatalf("after the mover failed: mover %q, problems %v, health %s", p.Status.Mover, p.Status.Problems, p.Status.Health)
+	}
+	rsync(false)
+	e.MustApply(t, changeset.Request{Title: "Move", Changes: []changeset.Change{action(media.ID, Pool.Name(), "run_mover", nil)}})
+	resync(t, e, media.ID)
+	if p := getPool(t, e, media.ID); p.Status.Mover == "failed" || p.Status.Health != HealthHealthy {
+		t.Fatalf("after the mover ran again: mover %q, problems %v, health %s", p.Status.Mover, p.Status.Problems, p.Status.Health)
+	}
 	// The cache's pool can't go while the parity pool uses it.
 	if _, err := e.Submit(t, changeset.Request{Title: "Remove fast", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Pool.Name(), ID: cache.ID}}}); err == nil || !strings.Contains(err.Error(), "cache") {
 		t.Fatalf("removing a cache in use: %v", err)
@@ -534,6 +556,18 @@ func TestDiskHealthAlerts(t *testing.T) {
 	if err != nil || !strings.Contains(string(unit), "ata-SIM_HDD_4TB_H0001 -i 900") {
 		t.Fatalf("hd-idle: %s %v", unit, err)
 	}
+	if err := healthCheck(t, m, "hd-idle")(context.Background(), e.Services); err != nil {
+		t.Fatalf("hd-idle runs, but its check says: %v", err)
+	}
+	if err := e.Machine.Backend().Units.Stop(context.Background(), system.SpinDownUnit); err != nil {
+		t.Fatal(err)
+	}
+	if err := healthCheck(t, m, "hd-idle")(context.Background(), e.Services); err == nil || !strings.Contains(err.Error(), "hd-idle") {
+		t.Fatalf("hd-idle stopped, but its check says: %v", err)
+	}
+	if err := e.Machine.Backend().Units.Start(context.Background(), system.SpinDownUnit); err != nil {
+		t.Fatal(err)
+	}
 	e.Machine.DegradeDisk("sda")
 	resync(t, e, disk.ID)
 	d = getDisk(t, e, disk.ID)
@@ -562,4 +596,16 @@ func TestDiskHealthAlerts(t *testing.T) {
 		t.Error("hd-idle's unit is left")
 	}
 	e.RequireUnit(t, "smartmontools.service", "inactive")
+}
+
+// healthCheck finds one of the module's health checks by name.
+func healthCheck(t *testing.T, m *Module, name string) func(context.Context, *modules.Services) error {
+	t.Helper()
+	for _, c := range m.HealthChecks() {
+		if c.Name == name {
+			return c.Check
+		}
+	}
+	t.Fatalf("no health check %s", name)
+	return nil
 }

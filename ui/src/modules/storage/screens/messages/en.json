@@ -393,6 +393,7 @@
   "storage.problem.faulted": "It lost more disks than its redundancy covers.",
   "storage.problem.media_errors": "It had errors reading or writing.",
   "storage.problem.missing": "It isn't in the server.",
+  "storage.problem.mover_failed": "The mover failed, so new files stay on the cache until it runs again.",
   "storage.problem.nearly_full": "It is nearly full.",
   "storage.problem.no_smart": "It doesn't report its health.",
   "storage.problem.not_mounted": "It isn't mounted.",

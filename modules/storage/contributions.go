@@ -17,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // auditEnroll records that someone asked to enroll the ZFS module's key.
@@ -139,6 +140,25 @@ func (m *Module) HealthChecks() []modules.HealthCheck {
 			}
 			if len(failing) > 0 {
 				return fmt.Errorf("these pools can't keep their data: %v", failing)
+			}
+			return nil
+		}},
+		{Name: "hd-idle", Check: func(ctx context.Context, svc *modules.Services) error {
+			disks, err := listAll(ctx, svc.Store, Disk, store.Query{})
+			if err != nil {
+				return err
+			}
+			if !slices.ContainsFunc(disks, func(d *store.Object[DiskSpec, DiskStatus]) bool {
+				return d.Spec.SpinDownMinutes > 0 && d.Status.Present && d.Status.Rotational
+			}) {
+				return nil
+			}
+			st, err := agent.UnitStatus.Call(ctx, svc.Agent, agent.UnitStatusInput{Name: system.SpinDownUnit}, agent.CallOptions{})
+			if err != nil {
+				return err
+			}
+			if !st.Active() {
+				return errors.New("hd-idle, which spins idle disks down, isn't running")
 			}
 			return nil
 		}},
