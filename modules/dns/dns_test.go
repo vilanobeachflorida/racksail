@@ -170,6 +170,33 @@ func TestZoneIsPublishedSignedAndRemoved(t *testing.T) {
 	e.RequireUnit(t, knotUnit, "active")
 }
 
+// Only an undo brings records back before their zone: nobody can put
+// records under a zone that never was, or under another account's
+// deleted zone, which would keep its owner's undo from being taken.
+func TestRecordsWaitOnlyForTheirOwnersZones(t *testing.T) {
+	e, _ := newEnv(t, nil)
+	alice, bob := e.Account(t), e.Account(t)
+	zc := zoneChange(t, alice, ZoneSpec{Name: "alice.example"})
+	e.MustApply(t, changeset.Request{Title: "Create alice.example", Changes: []changeset.Change{zc}})
+	cs := e.MustApply(t, changeset.Request{Title: "Delete alice.example", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Zone.Name(), ID: zc.ID}}})
+	e.Settle(t)
+
+	for what, rc := range map[string]changeset.Change{
+		"a record under another account's deleted zone": recordChange(t, bob, RecordSpec{Zone: zc.ID, Name: "www", Type: TypeA, Value: "192.0.2.1"}),
+		"a record under a zone that never was":          recordChange(t, bob, RecordSpec{Zone: store.NewID("zone"), Name: "www", Type: TypeA, Value: "192.0.2.1"}),
+	} {
+		_, err := e.Submit(t, changeset.Request{Title: "Wait", Changes: []changeset.Change{rc}})
+		refused(t, err, what, "doesn't exist")
+	}
+	undo, err := e.Pipeline.Undo(context.Background(), changeset.UndoRequest{Actor: e.Admin, ChangeSet: cs.ID})
+	if err != nil {
+		t.Fatalf("undoing the deletion: %v", err)
+	}
+	if _, err := e.Queue.Wait(context.Background(), undo.Job); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // sysRoot owns what the tests write as the system would have it.
 var sysRoot = system.Owner{}
 

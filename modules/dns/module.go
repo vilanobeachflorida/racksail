@@ -29,6 +29,9 @@ type Module struct {
 	stop func()
 	// ledger knows which records the zone files published hold.
 	ledger ledger
+	// writing is held by whatever writes Knot DNS's configuration or a
+	// zone's file, from its last plan until it is done.
+	writing sync.Mutex
 }
 
 // New returns the DNS module. The binary registers one; tests make their

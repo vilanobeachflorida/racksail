@@ -95,6 +95,21 @@ func (m *Module) serverPlan(ctx context.Context, req reconcile.Request, server s
 	return reconcile.Plan{Steps: steps, Checks: checks}, nil
 }
 
+// replan plans a change again once it holds the module's write lock, and
+// returns the fresh plan with the function that lets go of the lock.
+// Reconcilers of different kinds write the same knot.conf and zone files,
+// so each writes what was worked out after the writer before it was done,
+// and a plan made earlier can't put back what a newer one replaced.
+func (m *Module) replan(ctx context.Context, req reconcile.Request, plan func(context.Context, reconcile.Request) (reconcile.Plan, error)) (reconcile.Plan, func(), error) {
+	m.writing.Lock()
+	fresh, err := plan(ctx, req)
+	if err != nil {
+		m.writing.Unlock()
+		return reconcile.Plan{}, func() {}, err
+	}
+	return fresh, m.writing.Unlock, nil
+}
+
 // publishAll publishes every primary zone placed on a server, as changes
 // that reach them all do.
 func (m *Module) publishAll(ctx context.Context, rd store.Reader, server store.ID, env environment) ([]agent.Step, []system.Effect, error) {
@@ -172,6 +187,11 @@ func (r zoneReconciler) Apply(ctx context.Context, req reconcile.Request, plan r
 		return nil, err
 	}
 	st := z.Status
+	plan, done, err := r.m.replan(ctx, req, r.Plan)
+	if err != nil {
+		return st, err
+	}
+	defer done()
 	if err := r.m.applySteps(ctx, z.Generation, plan, ex, &st.Status); err != nil {
 		return st, err
 	}
@@ -325,6 +345,11 @@ func (r recordReconciler) Plan(ctx context.Context, req reconcile.Request) (reco
 	switch {
 	case err != nil && !store.ErrNotFound.Is(err):
 		return reconcile.Plan{}, err
+	case err != nil && !rec.Deleted():
+		if err := r.m.checkWaitingZone(ctx, rec); err != nil {
+			return reconcile.Plan{}, err
+		}
+		return reconcile.Plan{}, nil
 	case err != nil || z.Deleted():
 		// Its zone is going, and takes its file or records with it, or is
 		// still to come, as when an undo brings both back, and publishes
@@ -350,6 +375,14 @@ func (m *Module) publishFor(ctx context.Context, req reconcile.Request, ex recon
 	if m.ledger.serves(z.Spec.Name, rec) {
 		return false, nil
 	}
+	// The record's steps run on its own server; a zone placed on another
+	// is published there by its own reconcile.
+	if z.Server != rec.Server {
+		m.republish(ctx, z.ID, "Its record "+absoluteName(rec.Spec.Name, z.Spec.Name)+" changed.")
+		return false, nil
+	}
+	m.writing.Lock()
+	defer m.writing.Unlock()
 	env, err := m.environment(ctx, req.Read, req.Facts)
 	if err != nil {
 		return false, err
@@ -471,6 +504,11 @@ func (r nameserversReconciler) Apply(ctx context.Context, req reconcile.Request,
 		return nil, err
 	}
 	st := obj.Status
+	plan, done, err := r.m.replan(ctx, req, r.Plan)
+	if err != nil {
+		return st, err
+	}
+	defer done()
 	if err := r.m.applySteps(ctx, obj.Generation, plan, ex, &st.Status); err != nil || obj.Deleted() {
 		return st, err
 	}
@@ -546,6 +584,11 @@ func (r secondaryReconciler) Apply(ctx context.Context, req reconcile.Request, p
 		return nil, err
 	}
 	st := obj.Status
+	plan, done, err := r.m.replan(ctx, req, r.Plan)
+	if err != nil {
+		return st, err
+	}
+	defer done()
 	if err := r.m.applySteps(ctx, obj.Generation, plan, ex, &st.Status); err != nil {
 		return st, err
 	}
@@ -640,6 +683,11 @@ func (r settingsReconciler) Apply(ctx context.Context, req reconcile.Request, pl
 		return nil, err
 	}
 	st := obj.Status
+	plan, done, err := r.m.replan(ctx, req, r.Plan)
+	if err != nil {
+		return st, err
+	}
+	defer done()
 	if err := r.m.applySteps(ctx, obj.Generation, plan, ex, &st.Status); err != nil || obj.Deleted() {
 		return st, err
 	}
@@ -678,4 +726,29 @@ func failWith(st *store.Status, generation int64, err error) error {
 	st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, time.Now())
 	return err
+}
+
+// checkWaitingZone lets a record wait for a zone that doesn't exist only
+// when the zone was its owner's, as when undoing the zone's deletion
+// brings the record back first. Otherwise an account could put records
+// under another's deleted zone, and they would come back with it, or
+// keep the undo from being taken.
+func (m *Module) checkWaitingZone(ctx context.Context, rec *store.Object[RecordSpec, RecordStatus]) error {
+	missing := i18n.Invalid(i18n.Field("spec.zone", ErrZoneMissing, "zone", string(rec.Spec.Zone)))
+	svc := m.services()
+	if svc == nil || svc.Store == nil {
+		return missing
+	}
+	history, err := svc.Store.History(ctx, rec.Spec.Zone)
+	switch {
+	case store.ErrNotFound.Is(err) || (err == nil && len(history) == 0):
+		return missing
+	case err != nil:
+		return err
+	}
+	last := history[len(history)-1]
+	if !last.Deleted || (last.Kind != "" && last.Kind != Zone.Name()) || last.Scope != rec.Scope {
+		return missing
+	}
+	return nil
 }

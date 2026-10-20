@@ -500,7 +500,8 @@ func validateRecord(ctx context.Context, obj, old *store.Object[RecordSpec, Reco
 	switch {
 	case store.ErrNotFound.Is(err) && strings.HasPrefix(string(s.Zone), Zone.Info().Prefix+"_"):
 		// Undoing a zone's deletion brings its records back before the
-		// zone itself, whose own validation checks them then.
+		// zone itself, whose own validation checks them then. The
+		// record's plan makes sure the zone was its owner's.
 		return nil
 	case err != nil || zone.Deleted():
 		return fieldErrors{i18n.Field("spec.zone", ErrZoneMissing, "zone", string(s.Zone))}.err()
