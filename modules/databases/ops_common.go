@@ -39,12 +39,15 @@ const (
 
 // clientCommand is the command that runs SQL on a server as its
 // superuser, over its socket. Scripts come on standard input, never as
-// arguments, so passwords don't show in the process list.
+// arguments, so passwords don't show in the process list. A dedicated
+// server's socket is in a directory its account owns, which could put a
+// listener of its own there, so clients never send a local file when asked
+// for one and never wait for a password.
 func clientCommand(s ServerRef, database string, stdin []byte) system.Command {
 	bin := binariesOf(s.Engine, s.Version)
 	if s.engine().mysqlFamily() {
 		args := []string{"--no-defaults", "--protocol=socket", "--socket=" + s.Socket(), "--user=root",
-			"--batch", "--raw", "--skip-column-names", "--default-character-set=utf8mb4"}
+			"--batch", "--raw", "--skip-column-names", "--default-character-set=utf8mb4", "--local-infile=0"}
 		if database != "" {
 			args = append(args, "--database="+database)
 		}
@@ -56,7 +59,7 @@ func clientCommand(s ServerRef, database string, stdin []byte) system.Command {
 	return system.Command{
 		Path: bin.Client,
 		Args: []string{"--no-psqlrc", "--no-align", "--tuples-only", "--quiet", "--field-separator=\t",
-			"--set=ON_ERROR_STOP=1", "--host=" + s.Socket(), "--port=" + strconv.Itoa(s.postgresPort()),
+			"--set=ON_ERROR_STOP=1", "--no-password", "--host=" + s.Socket(), "--port=" + strconv.Itoa(s.postgresPort()),
 			"--username=" + s.Superuser(), "--dbname=" + database},
 		Stdin: stdin, Timeout: sqlTimeout,
 	}

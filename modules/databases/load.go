@@ -194,7 +194,7 @@ func loadCommand(s ServerRef, database, staged, password string) system.Command 
 	name := loaderName(s, database)
 	if s.engine().mysqlFamily() {
 		args := []string{"--no-defaults", "--protocol=socket", "--socket=" + s.Socket(), "--user=" + name,
-			"--database=" + database, "--batch", "--binary-mode", "--default-character-set=utf8mb4"}
+			"--database=" + database, "--batch", "--binary-mode", "--default-character-set=utf8mb4", "--local-infile=0"}
 		if s.Engine == engineMariaDB {
 			args = append(args, "--sandbox")
 		} else {
@@ -207,7 +207,7 @@ func loadCommand(s ServerRef, database, staged, password string) system.Command 
 	}
 	return system.Command{
 		Path: bin.Client,
-		Args: []string{"--no-psqlrc", "--quiet", "--set=ON_ERROR_STOP=1", "--host=" + s.Socket(),
+		Args: []string{"--no-psqlrc", "--quiet", "--set=ON_ERROR_STOP=1", "--no-password", "--host=" + s.Socket(),
 			"--port=" + strconv.Itoa(s.postgresPort()), "--username=" + name, "--dbname=" + database},
 		StdinFile: staged, User: loadOSUser(s), Timeout: bulkTimeout, Env: []string{"PGPASSWORD=" + password},
 	}

@@ -40,6 +40,19 @@ func TestLoadCommandNeverRunsAsTheSuperuser(t *testing.T) {
 		if err := cmd.Validate(); err != nil {
 			t.Error(err)
 		}
+		// Neither the loader's client nor root's sends a local file or
+		// waits for a password, whatever listens on the socket.
+		for _, c := range []system.Command{cmd, clientCommand(tc.ref, "acme_shop", nil), dumpCommand(tc.ref, "acme_shop", "/tmp/x.sql")} {
+			guard := "--no-password"
+			if tc.ref.engine().mysqlFamily() {
+				guard = "--local-infile=0"
+			}
+			if c.Path != binariesOf(tc.ref.Engine, tc.ref.Version).Dump || !tc.ref.engine().mysqlFamily() {
+				if !slices.Contains(c.Args, guard) {
+					t.Errorf("%s runs %s without %s", tc.ref.Engine, c.Path, guard)
+				}
+			}
+		}
 	}
 }
 

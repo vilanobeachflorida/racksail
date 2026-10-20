@@ -533,7 +533,7 @@ func dumpCommand(s ServerRef, database, file string) system.Command {
 		return system.Command{Path: bin.Dump, Args: append(args, database), Timeout: bulkTimeout, Env: bin.env()}
 	}
 	return system.Command{Path: bin.Dump, Timeout: bulkTimeout, Args: []string{
-		"--host=" + s.Socket(), "--port=" + strconv.Itoa(s.postgresPort()), "--username=" + s.Superuser(),
+		"--host=" + s.Socket(), "--port=" + strconv.Itoa(s.postgresPort()), "--username=" + s.Superuser(), "--no-password",
 		"--no-owner", "--no-privileges", "--format=plain", "--file=" + file, database,
 	}}
 }
