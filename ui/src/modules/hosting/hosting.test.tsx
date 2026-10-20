@@ -3,18 +3,19 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { MessageDescriptor } from "react-intl";
 import { describe, expect, it } from "vitest";
-import { shellMessages } from "@/lib/i18n";
+import { loadMessages, shellMessages } from "@/lib/i18n";
 import type { InboxItemView } from "@/modules/types";
 import { fakeApi, json, renderShell, renderWithProviders } from "@/test/render";
 import { changeSet, webhookKind } from "@/test/resources";
-import type { Customer, UsageLine } from "./api";
+import { allPages, type Customer, type Plan, type UsageLine } from "./api";
 import { dailyValues, perOf, UsageList } from "./components";
 import hosting from "./index";
 import messages from "./messages/en.json";
 import screenMessages from "./messages/screens/en.json";
 import { slugFrom } from "./open-account";
+import { plansFor } from "./screens/customer-edit";
 import { worstLine } from "./screens/customers";
-import { codeFrom, fromInput, toInput } from "./screens/plan";
+import { codeFrom, fromInput, toInput, withMeterAction } from "./screens/plan";
 import { words } from "./screens/reseller-edit";
 import EmailSettings, { emailTemplates, unknownVariables } from "./settings/emails";
 import { loadHostingWords } from "./words";
@@ -84,6 +85,12 @@ const customers: Customer[] = [
     { plan: { name: "Starter" }, state: "suspended", suspendedAt: now, usage: [] },
   ),
   customer(
+    "cust_dash",
+    "acct_dash",
+    { throttle: { automatic: true, meter: "hosting.bandwidth" } },
+    { plan: { name: "Starter" }, throttled: true, throttledAt: now, usage: [] },
+  ),
+  customer(
     "cust_core",
     "acct_core",
     { plan: "plan_business", throttle: { reason: "Too many processes" } },
@@ -119,6 +126,7 @@ function panel(more: Record<string, Route> = {}) {
           account("acct_acme", "Acme", "acme"),
           account("acct_bolt", "Bolt", "bolt"),
           account("acct_core", "Core", "core"),
+          account("acct_dash", "Dash", "dash"),
         ],
       }),
     "GET /api/v1/hosting/plans": () => json({ items: [] }),
@@ -173,6 +181,22 @@ describe("the hosting module's entry", () => {
     for (const load of parts) {
       expect((await load()).default).toBeTypeOf("function");
     }
+  });
+
+  it("keeps its errors out of the shell, loading them with other languages", async () => {
+    expect(Object.keys(catalog).filter((id) => id.startsWith("error."))).toEqual([]);
+    const errors = import.meta.glob<Record<string, string>>("./messages/errors/en.json", {
+      eager: true,
+      import: "default",
+    });
+    const english = errors["./messages/errors/en.json"] ?? {};
+    expect(english["error.hosting.allocation_full"]).toBeTruthy();
+    expect(
+      (await loadMessages("en", ["hosting"]))["error.hosting.allocation_full"],
+    ).toBeUndefined();
+    expect((await loadMessages("eo", ["hosting"]))["error.hosting.allocation_full"]).toBe(
+      english["error.hosting.allocation_full"],
+    );
   });
 
   it("has the words of everything the module puts in the inbox", () => {
@@ -259,6 +283,50 @@ describe("the module's helpers", () => {
       ),
     ).toEqual([3, null, 5, 4]);
     expect(dailyValues(null, 2, today)).toEqual([null, null]);
+  });
+
+  it("set a meter's own action, or leave it to the plan's", () => {
+    expect(withMeterAction(undefined, "hosting.disk", "suspend")).toEqual({
+      "hosting.disk": "suspend",
+    });
+    expect(withMeterAction({ "hosting.disk": "suspend" }, "hosting.disk", "plan")).toBeUndefined();
+    expect(withMeterAction({ "hosting.disk": "suspend" }, "mail.sent", "throttle")).toEqual({
+      "hosting.disk": "suspend",
+      "mail.sent": "throttle",
+    });
+  });
+
+  it("offer an account its seller's plans that aren't retired, and the one it is on", () => {
+    const plan = (id: string, scope: Plan["scope"], retired = false) =>
+      ({ id, scope, spec: { name: id, code: id, retired } }) as Plan;
+    const plans = [
+      plan("plan_server", { level: "server" }),
+      plan("plan_old", { level: "server" }, true),
+      plan("plan_theirs", { level: "reseller", id: "rsl_bright" }),
+      plan("plan_other", { level: "reseller", id: "rsl_other" }),
+    ];
+    expect(plansFor(plans, "server", "plan_old").map((p) => p.id)).toEqual([
+      "plan_server",
+      "plan_old",
+    ]);
+    expect(plansFor(plans, "reseller:rsl_bright", "plan_theirs").map((p) => p.id)).toEqual([
+      "plan_theirs",
+    ]);
+  });
+
+  it("read every page of a list", async () => {
+    const pages: Record<string, { items: number[]; next?: string }> = {
+      "": { items: [1, 2], next: "b" },
+      b: { items: [3], next: "c" },
+      c: { items: [] },
+    };
+    const asked: string[] = [];
+    const all = await allPages(async (cursor) => {
+      asked.push(cursor ?? "");
+      return pages[cursor ?? ""] ?? { items: [] };
+    });
+    expect(all).toEqual([1, 2, 3]);
+    expect(asked).toEqual(["", "b", "c"]);
   });
 
   it("find the variables an email doesn't have", () => {
@@ -366,10 +434,11 @@ describe("the usage screen", () => {
   it("puts the accounts closest to their limits first", async () => {
     show("/hosting/usage");
     const table = await screen.findByRole("table");
-    await within(table).findByRole("row", { name: /Emails sent/ });
+    // The panel names the meters it knows in its own words.
+    await within(table).findByRole("row", { name: /Sending rate/ });
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows.map((r) => within(r).getAllByRole("cell")[1]?.textContent)).toEqual([
-      "Emails sent",
+      "Sending rate",
       "Disk space",
       "Sites",
     ]);
@@ -417,6 +486,9 @@ describe("the suspensions screen", () => {
     expect(within(bolt).getByText("Unpaid bill")).toBeInTheDocument();
     const core = within(table).getByRole("row", { name: /Core/ });
     expect(within(core).getByText("Too many processes")).toBeInTheDocument();
+    // One the panel slowed down says which limit, in the person's words.
+    const dash = within(table).getByRole("row", { name: /Dash/ });
+    expect(within(dash).getByText("Stayed over its Bandwidth limit")).toBeInTheDocument();
     expect(within(table).queryByRole("row", { name: /Acme/ })).not.toBeInTheDocument();
   });
 });
@@ -505,5 +577,60 @@ describe("the customer emails", () => {
     expect(screen.getAllByText("Racksail's words, in each customer's language")).toHaveLength(
       emailTemplates.length - 1,
     );
+  });
+});
+
+describe("a reseller", () => {
+  const reseller = {
+    id: "rsl_bright",
+    kind: "hosting.reseller",
+    scope: { level: "reseller", id: "rsl_bright" },
+    spec: { name: "Brightweb" },
+    status: { phase: "ready", accounts: 0 },
+    createdAt: now,
+    updatedAt: now,
+    generation: 1,
+    revision: 1,
+  };
+
+  it("is removed with everything it has, after a preview", async () => {
+    const sent: string[] = [];
+    const api = panel({
+      "GET /api/v1/hosting/resellers/rsl_bright": () => json(reseller),
+      "POST /api/v1/hosting/resellers/rsl_bright/removal": (request) => {
+        sent.push(new URL(request.url).searchParams.get("dryRun") ?? "");
+        return json(
+          changeSet({
+            title: "Remove the reseller Brightweb with everything it has",
+            changes: [
+              {
+                op: "delete",
+                kind: "hosting.plan",
+                id: "plan_bright",
+                scope: { level: "reseller", id: "rsl_bright" },
+                source: { type: "request" },
+              },
+              {
+                op: "delete",
+                kind: "hosting.reseller",
+                id: "rsl_bright",
+                scope: { level: "reseller", id: "rsl_bright" },
+                source: { type: "request" },
+              },
+            ],
+          } as Parameters<typeof changeSet>[0]),
+        );
+      },
+    });
+    renderShell({
+      modules: [hosting],
+      messages: allMessages,
+      path: "/hosting/resellers/rsl_bright",
+      api,
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Remove" }));
+    const dialog = await screen.findByRole("dialog", { name: /Remove Brightweb/ });
+    await waitFor(() => expect(sent).toEqual(["true"]));
+    expect(dialog).toBeInTheDocument();
   });
 });

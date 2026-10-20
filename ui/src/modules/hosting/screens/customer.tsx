@@ -20,7 +20,15 @@ import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
 import { useFormat } from "@/lib/format";
 import { type Customer, customerState, useAccounts, useCustomer, useUsage } from "../api";
-import { Fact, formatAmount, Section, StateBadge, UsageList, useHostingKind } from "../components";
+import {
+  Fact,
+  formatAmount,
+  Section,
+  StateBadge,
+  UsageList,
+  useHostingKind,
+  useMeterWords,
+} from "../components";
 import { m } from "../ids";
 import { SuspendDialog } from "./suspend";
 
@@ -88,6 +96,7 @@ export default function CustomerScreen() {
   const accounts = useAccounts();
   const kind = useHostingKind("hosting.customer");
   const changes = useResourceChanges();
+  const meterWords = useMeterWords();
   const [suspending, setSuspending] = useState(false);
   const c = customer.data;
   const account = c ? accounts.data?.get(c.scope.id ?? "") : undefined;
@@ -212,10 +221,10 @@ export default function CustomerScreen() {
         <Alert tone="warning" title={t(m("hosting.customer.throttledTitle"))}>
           {c.spec.throttle?.automatic
             ? t(m("hosting.customer.throttledAutomatic"), {
-                what:
-                  st.usage?.find((l) => l.meter === c.spec.throttle?.meter)?.title ??
-                  c.spec.throttle.meter ??
-                  "",
+                what: meterWords.title(
+                  c.spec.throttle.meter ?? "",
+                  st.usage?.find((l) => l.meter === c.spec.throttle?.meter)?.title,
+                ),
               })
             : (c.spec.throttle?.reason ?? t(m("hosting.customer.throttledManual")))}
         </Alert>
@@ -279,14 +288,22 @@ export default function CustomerScreen() {
                   <span className="block text-muted-foreground text-xs">
                     {st.quota.enforced
                       ? t(m("hosting.customer.quotaEnforced"))
-                      : (st.quota.note ?? "")}
+                      : st.quota.reason
+                        ? t(m("hosting.customer.quotaReason"), { reason: st.quota.reason })
+                        : (st.quota.note ?? "")}
                   </span>
                 </Fact>
               ) : null}
               {Object.keys(c.spec.overrides ?? {}).length > 0 ? (
                 <Fact label={t(m("hosting.customer.overrides"))}>
                   {Object.entries(c.spec.overrides ?? {})
-                    .map(([meter, v]) => `${meter}: ${limits[meter] ?? v}`)
+                    .map(([meter, v]) => {
+                      const line = st?.usage?.find((l) => l.meter === meter);
+                      const amount = line
+                        ? formatAmount(f, limits[meter] ?? v, line.unit)
+                        : f.number(limits[meter] ?? v);
+                      return `${meterWords.title(meter, line?.title)}: ${amount}`;
+                    })
                     .join(", ")}
                 </Fact>
               ) : null}

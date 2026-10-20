@@ -14,7 +14,7 @@ import {
 } from "@/design/components/ui/table";
 import { useFormat } from "@/lib/format";
 import { useAccounts, useCustomers } from "../api";
-import { CustomerLink, formatAmount, LabelledSwitch, perOf } from "../components";
+import { CustomerLink, formatAmount, LabelledSwitch, perOf, useMeterWords } from "../components";
 import { m } from "../ids";
 
 /**
@@ -25,6 +25,7 @@ export default function Usage() {
   const intl = useIntl();
   const t = intl.formatMessage;
   const f = useFormat();
+  const meterWords = useMeterWords();
   const customers = useCustomers();
   const accounts = useAccounts();
   const [closeOnly, setCloseOnly] = useState(false);
@@ -84,7 +85,7 @@ export default function Usage() {
                     {accounts.data?.get(customer.scope.id ?? "")?.spec.name ?? customer.scope.id}
                   </CustomerLink>
                 </TableCell>
-                <TableCell>{line.title}</TableCell>
+                <TableCell>{meterWords.title(line.meter, line.title)}</TableCell>
                 <TableCell className="tabular-nums">
                   {t(m("hosting.usage.ofLimit"), {
                     used: formatAmount(f, line.value, line.unit),

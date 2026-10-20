@@ -40,6 +40,7 @@ import {
   Section,
   StateBadge,
   useHostingKind,
+  useMeterWords,
 } from "../components";
 import { m } from "../ids";
 
@@ -98,6 +99,30 @@ export function codeFrom(name: string): string {
 }
 
 const blank: PlanSpec = { name: "", code: "" };
+
+type OverLimitAction = "notify" | "throttle" | "suspend";
+const overLimitActions: readonly OverLimitAction[] = ["notify", "throttle", "suspend"];
+
+/** The value of a meter's own action that leaves it to the plan's. */
+const planAction = "plan";
+
+/**
+ * The actions of single meters with the one a meter's select set: the
+ * plan's own action drops the meter's.
+ */
+export function withMeterAction(
+  meters: Readonly<Record<string, string>> | undefined,
+  meter: string,
+  action: string,
+): Record<string, OverLimitAction> | undefined {
+  const next = { ...(meters ?? {}) } as Record<string, OverLimitAction>;
+  if (action === planAction) {
+    delete next[meter];
+  } else {
+    next[meter] = action as OverLimitAction;
+  }
+  return Object.keys(next).length > 0 ? next : undefined;
+}
 
 function NumberField({
   label,
@@ -158,6 +183,7 @@ export default function PlanEditor() {
   const customers = useCustomers();
   const accounts = useAccounts();
   const changes = useResourceChanges();
+  const meterWords = useMeterWords();
   const [draft, setDraft] = useState<PlanSpec>(blank);
   const [limits, setLimits] = useState<Record<string, string>>({});
   const [codeTouched, setCodeTouched] = useState(false);
@@ -250,17 +276,24 @@ export default function PlanEditor() {
       .catch(() => {});
   };
 
-  const meterField = (meter: MeterInfo) => (
-    <NumberField
-      key={meter.name}
-      label={
-        inBytes(meter.unit) ? t(m("hosting.plan.limitGiB"), { what: meter.title }) : meter.title
-      }
-      {...(meter.description ? { description: meter.description } : {})}
-      step={inBytes(meter.unit) ? "0.01" : "1"}
-      value={limits[meter.name] ?? ""}
-      onChange={(v) => setLimits((l) => ({ ...l, [meter.name]: v }))}
-    />
+  const meterField = (meter: MeterInfo) => {
+    const title = meterWords.title(meter.name, meter.title);
+    const description = meterWords.description(meter.name, meter.description);
+    return (
+      <NumberField
+        key={meter.name}
+        label={inBytes(meter.unit) ? t(m("hosting.plan.limitGiB"), { what: title }) : title}
+        {...(description ? { description } : {})}
+        step={inBytes(meter.unit) ? "0.01" : "1"}
+        value={limits[meter.name] ?? ""}
+        onChange={(v) => setLimits((l) => ({ ...l, [meter.name]: v }))}
+      />
+    );
+  };
+  // Each limit the plan sets may be handled its own way when an account
+  // stays over it.
+  const limited = meterList.filter(
+    (meter) => (limits[meter.name] ?? "").trim() !== "" || over.meters?.[meter.name],
   );
 
   return (
@@ -502,15 +535,13 @@ export default function PlanEditor() {
                 {(control) => (
                   <Select
                     value={over.action ?? "notify"}
-                    onValueChange={(v) =>
-                      setOver({ action: v as "notify" | "throttle" | "suspend" })
-                    }
+                    onValueChange={(v) => setOver({ action: v as OverLimitAction })}
                   >
                     <SelectTrigger {...control}>
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {(["notify", "throttle", "suspend"] as const).map((v) => (
+                      {overLimitActions.map((v) => (
                         <SelectItem key={v} value={v}>
                           {t(m("hosting.plan.actionValue"), { action: v })}
                         </SelectItem>
@@ -546,6 +577,46 @@ export default function PlanEditor() {
                 onChange={(v) => setOver({ throttle: { ...over.throttle, diskSpeed: num(v) } })}
               />
             </div>
+            {limited.length > 0 ? (
+              <fieldset className="flex flex-col gap-3">
+                <legend className="mb-1 font-medium text-sm">
+                  {t(m("hosting.plan.meterActions"))}
+                </legend>
+                <p className="text-muted-foreground text-sm">
+                  {t(m("hosting.plan.meterActionsHelp"))}
+                </p>
+                <div className="grid gap-4 md:grid-cols-3">
+                  {limited.map((meter) => (
+                    <Field key={meter.name} label={meterWords.title(meter.name, meter.title)}>
+                      {(control) => (
+                        <Select
+                          value={over.meters?.[meter.name] ?? planAction}
+                          onValueChange={(v) =>
+                            setOver({ meters: withMeterAction(over.meters, meter.name, v) })
+                          }
+                        >
+                          <SelectTrigger {...control}>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={planAction}>
+                              {t(m("hosting.plan.meterActionPlan"), {
+                                action: over.action ?? "notify",
+                              })}
+                            </SelectItem>
+                            {overLimitActions.map((v) => (
+                              <SelectItem key={v} value={v}>
+                                {t(m("hosting.plan.actionValue"), { action: v })}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
+                    </Field>
+                  ))}
+                </div>
+              </fieldset>
+            ) : null}
           </Section>
         </fieldset>
       </form>

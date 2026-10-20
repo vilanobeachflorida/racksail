@@ -99,6 +99,7 @@ export default function BillingSettings() {
                   <TableCell className="tabular-nums">
                     {t(m("hosting.billing.counts"), {
                       sent: b.status?.sent ?? 0,
+                      pending: b.status?.pending ?? 0,
                       failed: b.status?.failed ?? 0,
                     })}
                   </TableCell>

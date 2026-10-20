@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 import { type Kind, useKinds } from "@/app/screens/resources/kinds";
 import { Sparkline } from "@/design/components/charts/sparkline";
@@ -50,6 +50,28 @@ export function CustomerStateBadges({ customer }: { customer: Customer }) {
 
 const levelStatus: Record<string, Status> = { ok: "ok", warning: "warning", over: "error" };
 
+/** The words of a meter: what it is called and what it counts. */
+export interface MeterWords {
+  title: (meter: string, given?: string) => string;
+  description: (meter: string, given?: string) => string;
+}
+
+/**
+ * Names meters in the panel's words for those it knows, and as the module
+ * that measures one calls it otherwise, or by its name when nobody says.
+ */
+export function useMeterWords(): MeterWords {
+  const intl = useIntl();
+  return useMemo(() => {
+    const word = (id: string, given: string) =>
+      id in intl.messages ? intl.formatMessage({ id }) : given;
+    return {
+      title: (meter, given) => word(`hosting.meters.${meter}.title`, given || meter),
+      description: (meter, given) => word(`hosting.meters.${meter}.description`, given ?? ""),
+    };
+  }, [intl]);
+}
+
 /** A usage value in its meter's unit, as people read it. */
 export function formatAmount(f: Formatters, value: number, unit: Unit | string): string {
   switch (unit) {
@@ -97,6 +119,7 @@ export function UsageRow({
 }) {
   const intl = useIntl();
   const f = useFormat();
+  const title = useMeterWords().title(line.meter, line.title);
   const used = formatAmount(f, line.value, line.unit);
   const limit = line.limit === undefined ? null : formatAmount(f, line.limit, line.unit);
   const percent = Math.min(100, line.percent ?? 0);
@@ -106,7 +129,7 @@ export function UsageRow({
   return (
     <li className="flex flex-col gap-1.5">
       <div className="flex items-baseline justify-between gap-3">
-        <span className="font-medium text-sm">{line.title}</span>
+        <span className="font-medium text-sm">{title}</span>
         <span className="text-muted-foreground text-sm tabular-nums">
           {limit === null
             ? intl.formatMessage(m("hosting.usage.noLimit"), { used, per })
@@ -122,7 +145,7 @@ export function UsageRow({
               value={percent}
               className="flex-1"
               aria-label={intl.formatMessage(m("hosting.usage.share"), {
-                what: line.title,
+                what: title,
                 percent: line.percent ?? 0,
               })}
             />
@@ -133,7 +156,7 @@ export function UsageRow({
               height={24}
               values={trend}
               label={intl.formatMessage(m("hosting.usage.trend"), {
-                what: line.title,
+                what: title,
                 days: trend.length,
                 used,
               })}

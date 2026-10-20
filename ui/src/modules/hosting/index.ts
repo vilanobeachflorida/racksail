@@ -84,6 +84,11 @@ export default defineModule({
       screen: worded(() => import("./screens/customer")),
     },
     {
+      path: "/customers/$customerId/edit",
+      title: m("hosting.routes.customerEdit"),
+      screen: worded(() => import("./screens/customer-edit")),
+    },
+    {
       path: "/plans",
       title: m("hosting.plans.title"),
       screen: worded(() => import("./screens/plans")),

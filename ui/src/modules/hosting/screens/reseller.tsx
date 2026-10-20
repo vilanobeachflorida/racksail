@@ -1,14 +1,26 @@
-import { Link, useParams } from "@tanstack/react-router";
-import { Pencil } from "lucide-react";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { Pencil, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
 import { usePageTitle } from "@/app/page-title";
+import { useChangeFlow } from "@/app/screens/changes/flow";
 import { Button } from "@/design/components/ui/button";
 import { Alert } from "@/design/components/ui/display";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState, StatusDot } from "@/design/components/ui/states";
+import { useApi } from "@/lib/api/context";
+import type { ChangeSet } from "@/lib/changes";
 import { useFormat } from "@/lib/format";
-import { customerState, useAccounts, useCustomers, usePlans, useReseller } from "../api";
+import {
+  customerState,
+  removeReseller,
+  useAccounts,
+  useCustomers,
+  usePlans,
+  useReseller,
+} from "../api";
+import { ChangeDialog } from "../change-dialog";
 import { CustomerLink, Fact, Section, StateBadge, UsageList } from "../components";
 import { m } from "../ids";
 import { PlanHighlights } from "./plans";
@@ -28,6 +40,12 @@ export default function ResellerScreen() {
   const plans = usePlans(`reseller:${resellerId}`);
   const customers = useCustomers();
   const accounts = useAccounts();
+  const api = useApi();
+  const navigate = useNavigate();
+  const [removing, setRemoving] = useState(false);
+  // Removing a reseller takes everything it has along, so the preview
+  // lists all of it first.
+  const removal = useChangeFlow({ onApplied: () => void navigate({ to: "/hosting/resellers" }) });
   usePageTitle(reseller.data?.spec.name);
   if (reseller.isPending) {
     return <Skeleton className="h-96" />;
@@ -56,14 +74,37 @@ export default function ResellerScreen() {
               : t(m("hosting.reseller.accountsCount"), { count: st?.accounts ?? 0 })}
           </p>
         </div>
-        {can("hosting.reseller.update") ? (
-          <Button asChild variant="outline">
-            <Link to={`/hosting/resellers/${r.id}/edit`}>
-              <Pencil aria-hidden="true" />
-              {t(m("hosting.reseller.edit"))}
-            </Link>
-          </Button>
-        ) : null}
+        <div className="flex flex-wrap gap-2">
+          {can("hosting.reseller.delete") ? (
+            <Button
+              variant="outline"
+              disabled={(st?.accounts ?? 0) > 0}
+              title={
+                (st?.accounts ?? 0) > 0 ? t(m("hosting.reseller.removeHasAccounts")) : undefined
+              }
+              onClick={() => {
+                setRemoving(true);
+                removal
+                  .preview({
+                    send: async (options) =>
+                      (await removeReseller(api, r.id, options)) as unknown as ChangeSet,
+                  })
+                  .catch(() => {});
+              }}
+            >
+              <Trash2 aria-hidden="true" />
+              {t(m("hosting.reseller.remove"))}
+            </Button>
+          ) : null}
+          {can("hosting.reseller.update") ? (
+            <Button asChild variant="outline">
+              <Link to={`/hosting/resellers/${r.id}/edit`}>
+                <Pencil aria-hidden="true" />
+                {t(m("hosting.reseller.edit"))}
+              </Link>
+            </Button>
+          ) : null}
+        </div>
       </header>
       {st?.phase === "degraded" && st.message ? <Alert tone="warning">{st.message}</Alert> : null}
       <div className="grid gap-6 lg:grid-cols-3">
@@ -197,6 +238,12 @@ export default function ResellerScreen() {
           </Section>
         </div>
       </div>
+      <ChangeDialog
+        open={removing}
+        onOpenChange={setRemoving}
+        title={t(m("hosting.reseller.removeTitle"), { name: r.spec.name })}
+        flow={removal}
+      />
     </div>
   );
 }

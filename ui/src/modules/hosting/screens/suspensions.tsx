@@ -17,23 +17,40 @@ import {
 } from "@/design/components/ui/table";
 import { useFormat } from "@/lib/format";
 import { type Customer, customerState, useAccounts, useCustomers } from "../api";
-import { CustomerLink, CustomerStateBadges, useHostingKind } from "../components";
+import {
+  CustomerLink,
+  CustomerStateBadges,
+  type MeterWords,
+  useHostingKind,
+  useMeterWords,
+} from "../components";
 import { m } from "../ids";
 
 /** Why an account is held back: its suspension, its termination or its throttle. */
 function why(
   c: Customer,
   t: (d: MessageDescriptor, v?: Record<string, string | number>) => string,
+  meterWords: MeterWords,
 ): string {
-  if (c.spec.suspension) {
-    return (
-      c.spec.suspension.message || t(m("hosting.reason"), { reason: c.spec.suspension.reason })
-    );
+  const over = (meter: string) =>
+    t(m("hosting.suspensions.overLimit"), {
+      what: meterWords.title(meter, c.status?.usage?.find((l) => l.meter === meter)?.title),
+    });
+  const s = c.spec.suspension;
+  if (s) {
+    if (s.message) {
+      return s.message;
+    }
+    return s.automatic && s.meter ? over(s.meter) : t(m("hosting.reason"), { reason: s.reason });
   }
   if (c.spec.termination) {
     return c.spec.termination.reason || t(m("hosting.suspensions.noReason"));
   }
-  return c.spec.throttle?.reason || t(m("hosting.suspensions.noReason"));
+  const throttle = c.spec.throttle;
+  if (throttle?.automatic && throttle.meter && !throttle.reason) {
+    return over(throttle.meter);
+  }
+  return throttle?.reason || t(m("hosting.suspensions.noReason"));
 }
 
 /**
@@ -43,6 +60,7 @@ function why(
 export default function Suspensions() {
   const intl = useIntl();
   const t = intl.formatMessage;
+  const meterWords = useMeterWords();
   const f = useFormat();
   const can = usePermission();
   const customers = useCustomers();
@@ -115,7 +133,7 @@ export default function Suspensions() {
                 <TableCell>
                   <CustomerStateBadges customer={c} />
                 </TableCell>
-                <TableCell className="max-w-xs">{why(c, t)}</TableCell>
+                <TableCell className="max-w-xs">{why(c, t, meterWords)}</TableCell>
                 <TableCell>
                   <When time={c.status?.suspendedAt ?? c.status?.throttledAt} />
                 </TableCell>

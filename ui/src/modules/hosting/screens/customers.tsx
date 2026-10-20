@@ -25,7 +25,7 @@ import {
   useOverview,
   usePlans,
 } from "../api";
-import { CustomerLink, CustomerStateBadges } from "../components";
+import { CustomerLink, CustomerStateBadges, useMeterWords } from "../components";
 import { m } from "../ids";
 import { OpenAccount } from "../open-account";
 
@@ -66,6 +66,7 @@ export function CustomersScreen({ opening: openAtStart = false }: { opening?: bo
   const intl = useIntl();
   const navigate = useNavigate();
   const t = intl.formatMessage;
+  const meterWords = useMeterWords();
   const can = usePermission();
   const customers = useCustomers();
   const accounts = useAccounts();
@@ -211,7 +212,7 @@ export function CustomersScreen({ opening: openAtStart = false }: { opening?: bo
                   <TableCell>
                     {worst
                       ? t(m("hosting.customers.closestValue"), {
-                          what: worst.title,
+                          what: meterWords.title(worst.meter, worst.title),
                           percent: worst.percent ?? 0,
                         })
                       : "—"}

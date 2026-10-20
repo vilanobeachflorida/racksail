@@ -40,8 +40,26 @@ export const hostingKeys = {
   billing: () => ["resources", "hosting", "billing"] as const,
 };
 
-/** The largest page the API answers with, which holds a whole business in most panels. */
+/** The largest page the API answers with. */
 const page = 1000;
+
+/**
+ * Every item of a list, page after page: a business can have more
+ * customers than one page holds, and the lists, counts and usage add up
+ * all of them.
+ */
+export async function allPages<T>(
+  read: (cursor: string | undefined) => Promise<{ items?: T[] | null; next?: string }>,
+): Promise<T[]> {
+  const out: T[] = [];
+  let cursor: string | undefined;
+  do {
+    const answer = await read(cursor);
+    out.push(...(answer.items ?? []));
+    cursor = answer.next || undefined;
+  } while (cursor);
+  return out;
+}
 
 /** A customer's state, active when its spec leaves it out. */
 export function customerState(c: Customer): CustomerState {
@@ -52,9 +70,14 @@ export function useCustomers() {
   const api = useApi();
   return useQuery({
     queryKey: hostingKeys.customers(),
-    queryFn: async () =>
-      (await unwrap(api.GET("/api/v1/hosting/customers", { params: { query: { limit: page } } })))
-        .items ?? [],
+    queryFn: () =>
+      allPages((cursor) =>
+        unwrap(
+          api.GET("/api/v1/hosting/customers", {
+            params: { query: { limit: page, ...(cursor ? { cursor } : {}) } },
+          }),
+        ),
+      ),
   });
 }
 
@@ -87,14 +110,16 @@ export function usePlans(scope?: string) {
   const api = useApi();
   return useQuery({
     queryKey: hostingKeys.plans(scope),
-    queryFn: async () =>
-      (
-        await unwrap(
+    queryFn: () =>
+      allPages((cursor) =>
+        unwrap(
           api.GET("/api/v1/hosting/plans", {
-            params: { query: scope ? { scope, limit: page } : { limit: page } },
+            params: {
+              query: { ...(scope ? { scope } : {}), limit: page, ...(cursor ? { cursor } : {}) },
+            },
           }),
-        )
-      ).items ?? [],
+        ),
+      ),
   });
 }
 
@@ -111,9 +136,14 @@ export function useResellers() {
   const api = useApi();
   return useQuery({
     queryKey: hostingKeys.resellers(),
-    queryFn: async () =>
-      (await unwrap(api.GET("/api/v1/hosting/resellers", { params: { query: { limit: page } } })))
-        .items ?? [],
+    queryFn: () =>
+      allPages((cursor) =>
+        unwrap(
+          api.GET("/api/v1/hosting/resellers", {
+            params: { query: { limit: page, ...(cursor ? { cursor } : {}) } },
+          }),
+        ),
+      ),
   });
 }
 
@@ -167,9 +197,13 @@ export function useAccounts() {
   return useQuery({
     queryKey: hostingKeys.accounts(),
     queryFn: async () => {
-      const list =
-        (await unwrap(api.GET("/api/v1/core/accounts", { params: { query: { limit: page } } })))
-          .items ?? [];
+      const list = await allPages((cursor) =>
+        unwrap(
+          api.GET("/api/v1/core/accounts", {
+            params: { query: { limit: page, ...(cursor ? { cursor } : {}) } },
+          }),
+        ),
+      );
       return new Map(list.map((a) => [a.id, a]));
     },
   });
@@ -179,12 +213,14 @@ export function useTemplates(scope: string) {
   const api = useApi();
   return useQuery({
     queryKey: hostingKeys.templates(scope),
-    queryFn: async () =>
-      (
-        await unwrap(
-          api.GET("/api/v1/hosting/email-templates", { params: { query: { scope, limit: page } } }),
-        )
-      ).items ?? [],
+    queryFn: () =>
+      allPages((cursor) =>
+        unwrap(
+          api.GET("/api/v1/hosting/email-templates", {
+            params: { query: { scope, limit: page, ...(cursor ? { cursor } : {}) } },
+          }),
+        ),
+      ),
   });
 }
 
@@ -192,12 +228,14 @@ export function useBillingConnections() {
   const api = useApi();
   return useQuery({
     queryKey: hostingKeys.billing(),
-    queryFn: async () =>
-      (
-        await unwrap(
-          api.GET("/api/v1/hosting/billing-connections", { params: { query: { limit: page } } }),
-        )
-      ).items ?? [],
+    queryFn: () =>
+      allPages((cursor) =>
+        unwrap(
+          api.GET("/api/v1/hosting/billing-connections", {
+            params: { query: { limit: page, ...(cursor ? { cursor } : {}) } },
+          }),
+        ),
+      ),
   });
 }
 
@@ -214,6 +252,26 @@ export async function provision(
         header: options.idempotencyKey ? { "Idempotency-Key": options.idempotencyKey } : {},
       },
       body,
+    }),
+  );
+}
+
+/**
+ * Removes a reseller with everything it has: its plans, customer emails,
+ * notices, billing connections, theme, rules and people, then itself.
+ */
+export async function removeReseller(
+  api: ApiClient,
+  id: string,
+  options: { dryRun?: boolean; idempotencyKey?: string },
+) {
+  return unwrap(
+    api.POST("/api/v1/hosting/resellers/{id}/removal", {
+      params: {
+        path: { id },
+        query: options.dryRun ? { dryRun: true } : {},
+        header: options.idempotencyKey ? { "Idempotency-Key": options.idempotencyKey } : {},
+      },
     }),
   );
 }

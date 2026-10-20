@@ -1,6 +1,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useRef, useState } from "react";
 import { useIntl } from "react-intl";
+import { useSession } from "@/app/identity/session";
 import { useChangeFlow } from "@/app/screens/changes/flow";
 import { Button } from "@/design/components/ui/button";
 import { Field } from "@/design/components/ui/field";
@@ -57,7 +58,12 @@ export function OpenAccount({
   const api = useApi();
   const navigate = useNavigate();
   const t = intl.formatMessage;
-  const plans = usePlans();
+  // The account is opened as a customer of whoever opens it, the server's
+  // own or a reseller's, so only their plans can take it.
+  const { session } = useSession();
+  const home = session?.user.home;
+  const seller = home?.level === "reseller" && home.id ? `reseller:${home.id}` : "server";
+  const plans = usePlans(seller);
   const [draft, setDraft] = useState<Draft>(empty);
   const [slugTouched, setSlugTouched] = useState(false);
   // Whether the account was opened, which goes to its screen rather than back.

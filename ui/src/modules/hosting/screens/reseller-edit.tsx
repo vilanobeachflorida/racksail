@@ -14,7 +14,7 @@ import type { Schemas } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { useMeters, useReseller } from "../api";
 import { ChangeDialog } from "../change-dialog";
-import { LabelledSwitch, Section, useHostingKind } from "../components";
+import { LabelledSwitch, Section, useHostingKind, useMeterWords } from "../components";
 import { m } from "../ids";
 import { fromInput, toInput } from "./plan";
 
@@ -43,6 +43,7 @@ export default function ResellerEditor() {
   const reseller = useResellerMaybe(params.resellerId);
   const kind = useHostingKind("hosting.reseller");
   const meters = useMeters("server");
+  const meterWords = useMeterWords();
   const [draft, setDraft] = useState<ResellerSpec>({ name: "" });
   const [limits, setLimits] = useState<Record<string, string>>({});
   const [nameservers, setNameservers] = useState("");
@@ -82,6 +83,12 @@ export default function ResellerEditor() {
   }
   const set = (patch: Partial<ResellerSpec>) => setDraft((d) => ({ ...d, ...patch }));
   const allocation = draft.allocation ?? {};
+  // The most any one plan of the reseller's may give an account.
+  const caps = allocation.resources ?? {};
+  const setCaps = (patch: Partial<NonNullable<typeof caps>>) =>
+    set({ allocation: { ...allocation, resources: { ...caps, ...patch } } });
+  const count = (v: string): number | undefined =>
+    v.trim() === "" ? undefined : Math.max(0, Math.round(Number(v)));
   const branding = draft.branding ?? {};
   const contact = draft.contact ?? {};
   const save = (e: FormEvent) => {
@@ -89,11 +96,11 @@ export default function ResellerEditor() {
     if (!kind) {
       return;
     }
-    const caps: Record<string, number> = {};
+    const capped: Record<string, number> = {};
     for (const meter of meterList) {
       const v = fromInput(limits[meter.name] ?? "", meter.unit);
       if (v !== undefined) {
-        caps[meter.name] = v;
+        capped[meter.name] = v;
       }
     }
     // Lists left empty are left out, as the reseller's spec reads best.
@@ -103,7 +110,7 @@ export default function ResellerEditor() {
     const spec: ResellerSpec = {
       ...rest,
       name: draft.name.trim(),
-      allocation: { ...allocation, limits: caps },
+      allocation: { ...allocation, limits: capped },
       ...(ns.length > 0 ? { nameservers: ns } : {}),
       ...(ips.length > 0 ? { addresses: ips } : {}),
     };
@@ -184,8 +191,10 @@ export default function ResellerEditor() {
                 key={meter.name}
                 label={
                   meter.unit === "bytes" || meter.unit === "bytes-per-month"
-                    ? t(m("hosting.plan.limitGiB"), { what: meter.title })
-                    : meter.title
+                    ? t(m("hosting.plan.limitGiB"), {
+                        what: meterWords.title(meter.name, meter.title),
+                      })
+                    : meterWords.title(meter.name, meter.title)
                 }
               >
                 <Input
@@ -204,6 +213,44 @@ export default function ResellerEditor() {
               {t(m("hosting.reseller.oversell"))}
             </LabelledSwitch>
           </div>
+          <fieldset className="flex flex-col gap-3">
+            <legend className="mb-1 font-medium text-sm">
+              {t(m("hosting.reseller.planResources"))}
+            </legend>
+            <p className="text-muted-foreground text-sm">
+              {t(m("hosting.reseller.planResourcesHelp"))}
+            </p>
+            <div className="grid gap-4 md:grid-cols-3">
+              <Field
+                label={t(m("hosting.plan.cpu"))}
+                description={t(m("hosting.reseller.cpuHelp"))}
+              >
+                <Input
+                  type="number"
+                  min={0}
+                  value={caps.cpu === undefined ? "" : String(caps.cpu)}
+                  onChange={(e) => setCaps({ cpu: count(e.target.value) })}
+                />
+              </Field>
+              <Field label={t(m("hosting.plan.memoryGiB"))}>
+                <Input
+                  type="number"
+                  min={0}
+                  step="0.25"
+                  value={toInput(caps.memory, "bytes")}
+                  onChange={(e) => setCaps({ memory: fromInput(e.target.value, "bytes") })}
+                />
+              </Field>
+              <Field label={t(m("hosting.plan.processes"))}>
+                <Input
+                  type="number"
+                  min={0}
+                  value={caps.processes === undefined ? "" : String(caps.processes)}
+                  onChange={(e) => setCaps({ processes: count(e.target.value) })}
+                />
+              </Field>
+            </div>
+          </fieldset>
         </Section>
         <Section
           title={t(m("hosting.reseller.brand"))}
