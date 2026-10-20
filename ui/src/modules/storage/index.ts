@@ -120,6 +120,37 @@ export default defineModule({
       run: go("/storage/import"),
     },
   ],
+  assistantHints: [
+    {
+      id: "health",
+      description: m("storage.hint.health"),
+      examples: [m("storage.hint.health.example1"), m("storage.hint.health.example2")],
+      permission: "storage.disk.read",
+    },
+    {
+      id: "replace",
+      kind: "storage.pool",
+      action: "replace_disk",
+      description: m("storage.hint.replace"),
+      examples: [m("storage.hint.replace.example1")],
+      permission: "storage.pool.update",
+    },
+    {
+      id: "new-pool",
+      kind: "storage.pool",
+      description: m("storage.hint.newPool"),
+      examples: [m("storage.hint.newPool.example1"), m("storage.hint.newPool.example2")],
+      permission: "storage.pool.create",
+    },
+    {
+      id: "burn-in",
+      kind: "storage.disk",
+      action: "burn_in",
+      description: m("storage.hint.burnIn"),
+      examples: [m("storage.hint.burnIn.example1")],
+      permission: "storage.disk.update",
+    },
+  ],
   tabs: [
     {
       id: "volumes",
