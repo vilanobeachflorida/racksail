@@ -119,6 +119,8 @@ export function hardwareProblems(
   list(s.networks).forEach((n, i) => {
     if (n.address && !/^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/.test(n.address)) {
       out[`networks.${i}`] = intl.formatMessage(m("vms.wizard.addressBad"));
+    } else if (draft.owner.level === "account" && !n.address) {
+      out[`networks.${i}`] = intl.formatMessage(m("vms.wizard.addressNeeded"));
     }
     if (n.vlan !== undefined && (n.vlan < 0 || n.vlan > 4094)) {
       out[`networks.${i}`] = intl.formatMessage(m("vms.wizard.vlanBad"));
@@ -395,10 +397,13 @@ function DiskRows({
 
 function NicRows({
   spec,
+  account,
   problems,
   onChange,
 }: {
   spec: MachineSpec;
+  /** Whether the machine is an account's, whose cards reach the network through NAT only. */
+  account: boolean;
   problems: Problems;
   onChange: (spec: MachineSpec) => void;
 }) {
@@ -432,11 +437,13 @@ function NicRows({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {(["nat", "lan", "isolated"] as const).map((mode) => (
-                    <SelectItem key={mode} value={mode}>
-                      {intl.formatMessage(m(`vms.network.${mode}`))}
-                    </SelectItem>
-                  ))}
+                  {(account ? (["nat"] as const) : (["nat", "lan", "isolated"] as const)).map(
+                    (mode) => (
+                      <SelectItem key={mode} value={mode}>
+                        {intl.formatMessage(m(`vms.network.${mode}`))}
+                      </SelectItem>
+                    ),
+                  )}
                 </SelectContent>
               </Select>
             </Field>
@@ -654,10 +661,16 @@ export function HardwareStep({
                   onChange({ ...draft, owner });
                   return;
                 }
-                // An account's machine has none of what the server keeps to itself.
+                // An account's machine has none of what the server keeps to
+                // itself, and its cards reach the network through NAT.
                 const { pci: _p, usb: _u, cpuSet: _c, storagePool: _s, ...rest } = s;
+                const networks = list(s.networks).map((n) => {
+                  if (n.mode === "nat") return n;
+                  const { uplink: _l, vlan: _v, ...card } = n;
+                  return { ...card, mode: "nat" as const };
+                });
                 setPinned("");
-                onChange({ ...draft, owner, spec: { ...rest, hugepages: false } });
+                onChange({ ...draft, owner, spec: { ...rest, networks, hugepages: false } });
               }}
             />
           ) : null}
@@ -743,7 +756,12 @@ export function HardwareStep({
         title={intl.formatMessage(m("vms.wizard.network"))}
         description={intl.formatMessage(m("vms.wizard.networkHelp"))}
       >
-        <NicRows spec={s} problems={problems} onChange={set} />
+        <NicRows
+          spec={s}
+          account={draft.owner.level === "account"}
+          problems={problems}
+          onChange={set}
+        />
       </Section>
       <Section title={intl.formatMessage(m("vms.wizard.running"))}>
         <Toggle

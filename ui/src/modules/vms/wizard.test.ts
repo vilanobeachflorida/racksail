@@ -254,6 +254,17 @@ describe("the hardware step", () => {
     expect(found.name).toBe("web1 is already the name of another machine.");
     expect(hardwareProblems(intl, draft({ name: "Bad Name" }), taken, "").name).toBeDefined();
     expect(hardwareProblems(intl, draft({ name: "fine" }), taken, "0-1")).toEqual({});
+    // An account's card needs a fixed address, the only one it may use.
+    const nat = { name: "fine", networks: [{ name: "eth0", mode: "nat" as const }] };
+    expect(hardwareProblems(intl, draft(nat), taken, "")).toEqual({});
+    expect(
+      hardwareProblems(
+        intl,
+        { ...draft(nat), owner: { level: "account", id: "acct_1" } },
+        taken,
+        "",
+      )["networks.0"],
+    ).toBe("Give the card a fixed address: an account's machine may use only that one.");
   });
 
   it("asks Windows for its media and drivers", () => {
