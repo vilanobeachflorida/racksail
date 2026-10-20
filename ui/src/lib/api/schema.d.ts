@@ -7653,7 +7653,7 @@ export interface components {
             persistence?: "none" | "snapshot" | "log";
             /**
              * Format: int64
-             * @description The TCP port it listens on; the next free one from the engine's usual port when left out, and none for a cache reached on its socket alone
+             * @description The TCP port it listens on; the next free one from the engine's usual port when left out, or for a server of an account's own from 20000 up to 29999, such as 23306 for MySQL, and none for a cache reached on its socket alone
              */
             port?: number;
             /** @description Whether it listens on every address, so users allowed to connect from other machines can; the firewall still only lets their networks in */

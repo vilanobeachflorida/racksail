@@ -25,7 +25,7 @@ type ServerSpec struct {
 	// Default makes the server where new databases of its family go when
 	// they name no server.
 	Default bool `json:"default,omitempty" doc:"Whether new databases of its engine's family go to this server when they name none"`
-	Port    int  `json:"port,omitempty" minimum:"0" maximum:"65535" doc:"The TCP port it listens on; the next free one from the engine's usual port when left out, and none for a cache reached on its socket alone"`
+	Port    int  `json:"port,omitempty" minimum:"0" maximum:"65535" doc:"The TCP port it listens on; the next free one from the engine's usual port when left out, or for a server of an account's own from 20000 up to 29999, such as 23306 for MySQL, and none for a cache reached on its socket alone"`
 	// RemoteAccess lets users allowed to connect from other machines in.
 	RemoteAccess   bool              `json:"remoteAccess,omitempty" doc:"Whether it listens on every address, so users allowed to connect from other machines can; the firewall still only lets their networks in"`
 	MemoryMB       int               `json:"memoryMB,omitempty" minimum:"0" maximum:"1048576" doc:"Memory for its caches and buffers, in MB"`
