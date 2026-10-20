@@ -60,6 +60,10 @@ type Action struct {
 	Name string
 	// Title is the label shown on buttons and in menus.
 	Title string
+	// ChangeTitle titles a change that runs the action, for a title the
+	// kind's name can't follow, such as "Add a disk". When empty, the
+	// change is the title and the kind's name, as in "Deploy site".
+	ChangeTitle string
 	// Summary is one line for API docs, CLI help and assistant tools.
 	Summary string
 	// Description explains what the action does and when to use it.

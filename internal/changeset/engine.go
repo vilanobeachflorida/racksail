@@ -530,14 +530,12 @@ func (p planned) List(ctx context.Context, q store.Query) (*store.Page, error) {
 func changeTitle(info *store.KindInfo, op Op, action store.Action) string {
 	verb := map[Op]string{OpCreate: "Create", OpUpdate: "Update", OpDelete: "Delete"}[op]
 	if op == OpAction {
+		if action.ChangeTitle != "" {
+			return action.ChangeTitle
+		}
 		verb = action.Title
 		if verb == "" {
 			verb = strings.ToUpper(action.Name[:1]) + strings.ReplaceAll(action.Name[1:], "_", " ")
-		}
-		// A title of several words, such as "Add a disk", says what it acts
-		// on itself, which the kind's name after it would garble.
-		if strings.Contains(verb, " ") {
-			return verb
 		}
 	}
 	return verb + " " + strings.ToLower(info.Title)

@@ -125,7 +125,7 @@ var Disk = store.Define[DiskSpec, DiskStatus](store.KindInfo{
 	Risks:   store.Risks{Create: store.RiskLow, Update: store.RiskLow, Delete: store.RiskLow},
 	Actions: []store.Action{
 		{
-			Name: "refresh", Title: "Read health now", Summary: "Read the disk's health now",
+			Name: "refresh", Title: "Read health now", ChangeTitle: "Read a disk's health", Summary: "Read the disk's health now",
 			Description: "Reads the disk's SMART data now, waking it if it sleeps, and installs smartmontools the first time.",
 			Risk:        store.RiskLow, Past: "refreshed",
 		},
@@ -146,7 +146,7 @@ var Disk = store.Define[DiskSpec, DiskStatus](store.KindInfo{
 			Risk: store.RiskHigh, Input: BurnInInput{}, Output: BurnInOutput{}, Destructive: true, Long: true, Past: "burned_in",
 		},
 		{
-			Name: "stop_burn_in", Title: "Stop burn-in", Summary: "Stop the disk's burn-in test",
+			Name: "stop_burn_in", Title: "Stop burn-in", ChangeTitle: "Stop a disk's burn-in", Summary: "Stop the disk's burn-in test",
 			Description: "Stops a burn-in test that runs. What it wrote stays on the disk.",
 			Risk:        store.RiskLow, Past: "burn_in_stopped",
 		},
@@ -361,46 +361,46 @@ var Pool = store.Define[PoolSpec, PoolStatus](store.KindInfo{
 	Risks:   store.Risks{Create: store.RiskHigh, Update: store.RiskMedium, Delete: store.RiskHigh},
 	Actions: []store.Action{
 		{
-			Name: "scrub", Title: "Scrub now", Summary: "Check the pool's data now",
+			Name: "scrub", Title: "Scrub now", ChangeTitle: "Scrub a pool", Summary: "Check the pool's data now",
 			Description: "Reads the pool's data back and checks it against its checksums or parity, repairing what it can, in the background. Pools are scrubbed on schedule too.",
 			Risk:        store.RiskLow, Past: "scrubbed",
 		},
 		{
-			Name: "sync", Title: "Sync parity now", Summary: "Bring a parity pool's parity up to date now",
+			Name: "sync", Title: "Sync parity now", ChangeTitle: "Sync a pool's parity", Summary: "Bring a parity pool's parity up to date now",
 			Description: "Updates a parity pool's parity to cover the files written since the last sync, in the background. It runs on schedule too.",
 			Risk:        store.RiskLow, Past: "synced",
 		},
 		{
-			Name: "run_mover", Title: "Run the mover now", Summary: "Move the cache's files onto the pool's disks now",
+			Name: "run_mover", Title: "Run the mover now", ChangeTitle: "Run a pool's mover", Summary: "Move the cache's files onto the pool's disks now",
 			Description: "Moves what a parity pool's cache holds onto the pool's disks now rather than on schedule, in the background.",
 			Risk:        store.RiskLow, Past: "mover_ran",
 		},
 		{
-			Name: "balance", Title: "Change layout", Summary: "Convert a Btrfs pool to another layout",
+			Name: "balance", Title: "Change layout", ChangeTitle: "Change a pool's layout", Summary: "Convert a Btrfs pool to another layout",
 			Description: "Rewrites a Btrfs pool's data in another layout, such as raid1 after adding a second disk, in the background. The pool stays usable meanwhile.",
 			Risk:        store.RiskMedium, Input: BalanceInput{}, Past: "balanced",
 		},
 		{
-			Name: "add_disk", Title: "Add a disk", Summary: "Add a disk to the pool",
+			Name: "add_disk", Title: "Add a disk", ChangeTitle: "Add a disk to a pool", Summary: "Add a disk to the pool",
 			Description: "Formats a disk nothing uses and adds it to the pool: to a Btrfs filesystem, as a member or spare of an mdadm array, to a ZFS mirror, " +
 				"or as a data or parity disk of a parity pool. Everything on the disk is destroyed.",
 			Risk: store.RiskHigh, Input: AddDiskInput{}, Destructive: true, Past: "disk_added",
 		},
 		{
-			Name: "remove_disk", Title: "Remove a disk", Summary: "Take a disk out of the pool",
+			Name: "remove_disk", Title: "Remove a disk", ChangeTitle: "Take a disk out of a pool", Summary: "Take a disk out of the pool",
 			Description: "Takes a disk out of the pool where the pool keeps all its data without it: a Btrfs pool first moves the disk's data onto its " +
 				"other disks, an mdadm array gives up a spare or one disk of a mirror, and a parity pool gives up its highest parity level, which " +
 				"leaves it surviving one disk failure fewer. A parity pool's data disks and a ZFS pool's disks are replaced instead.",
 			Risk: store.RiskHigh, Input: RemoveDiskInput{}, Past: "disk_removed",
 		},
 		{
-			Name: "replace_disk", Title: "Replace a disk", Summary: "Rebuild a failing or missing disk onto a new one",
+			Name: "replace_disk", Title: "Replace a disk", ChangeTitle: "Replace a pool's disk", Summary: "Rebuild a failing or missing disk onto a new one",
 			Description: "Puts a new disk in the place of one that fails or is gone and rebuilds what it held from the pool's redundancy: Btrfs and ZFS " +
 				"rebuild onto it, an mdadm array copies onto it, and a parity pool rebuilds a data disk's files from its parity. A job follows the rebuild.",
 			Risk: store.RiskHigh, Input: ReplaceDiskInput{}, Output: ReplaceOutput{}, Destructive: true, Long: true, Past: "disk_replaced",
 		},
 		{
-			Name: "make_writable", Title: "Make writable", Summary: "Make an imported pool writable",
+			Name: "make_writable", Title: "Make writable", ChangeTitle: "Make a pool writable", Summary: "Make an imported pool writable",
 			Description: "Mounts an imported pool's disks read-write, so it becomes a pool of this server's. A parity pool's parity disks are formatted and its " +
 				"parity built anew from its data disks, which takes hours; what was on the parity disks is gone.",
 			Risk: store.RiskCritical, Input: ConfirmInput{}, Destructive: true, Past: "made_writable",
@@ -749,18 +749,18 @@ var Volume = store.Define[VolumeSpec, VolumeStatus](store.KindInfo{
 	Risks:   store.Risks{Create: store.RiskLow, Update: store.RiskLow, Delete: store.RiskHigh},
 	Actions: []store.Action{
 		{
-			Name: "snapshot", Title: "Take a snapshot", Summary: "Take a snapshot of the volume",
+			Name: "snapshot", Title: "Take a snapshot", ChangeTitle: "Take a snapshot of a volume", Summary: "Take a snapshot of the volume",
 			Description: "Keeps the volume's data as it is now, read-only, until the snapshot is deleted. Snapshots take space only for what changes after them.",
 			Risk:        store.RiskLow, Input: SnapshotInput{}, Past: "snapshotted",
 		},
 		{
-			Name: "restore_snapshot", Title: "Restore a snapshot", Summary: "Put the volume back as a snapshot has it",
+			Name: "restore_snapshot", Title: "Restore a snapshot", ChangeTitle: "Restore a volume's snapshot", Summary: "Put the volume back as a snapshot has it",
 			Description: "Replaces what the volume holds with what a snapshot holds. What was written after the snapshot is lost, and on ZFS so are later snapshots. " +
 				"Stop what uses the volume first.",
 			Risk: store.RiskHigh, Input: RestoreInput{}, Destructive: true, Past: "snapshot_restored",
 		},
 		{
-			Name: "delete_snapshot", Title: "Delete a snapshot", Summary: "Delete one of the volume's snapshots",
+			Name: "delete_snapshot", Title: "Delete a snapshot", ChangeTitle: "Delete a volume's snapshot", Summary: "Delete one of the volume's snapshots",
 			Description: "Deletes a snapshot, freeing the space it kept.",
 			Risk:        store.RiskMedium, Input: SnapshotNameInput{}, Destructive: true, Past: "snapshot_deleted",
 		},

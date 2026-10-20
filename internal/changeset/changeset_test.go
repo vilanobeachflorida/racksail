@@ -1298,9 +1298,9 @@ func TestChangeTitle(t *testing.T) {
 	}{
 		{OpCreate, store.Action{}, "Create pool"},
 		{OpAction, store.Action{Name: "scrub", Title: "Scrub"}, "Scrub pool"},
-		{OpAction, store.Action{Name: "add_disk", Title: "Add a disk"}, "Add a disk"},
+		{OpAction, store.Action{Name: "add_disk", Title: "Add a disk", ChangeTitle: "Add a disk to a pool"}, "Add a disk to a pool"},
+		{OpAction, store.Action{Name: "roll_back", Title: "Roll back"}, "Roll back pool"},
 		{OpAction, store.Action{Name: "sync"}, "Sync pool"},
-		{OpAction, store.Action{Name: "run_mover"}, "Run mover"},
 	}
 	for _, c := range cases {
 		if got := changeTitle(info, c.op, c.action); got != c.want {
