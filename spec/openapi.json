@@ -36459,7 +36459,7 @@
             }
           },
           {
-            "description": "The order: id, createdAt, updatedAt, generation, phase, zone, type, with - in front for the reverse",
+            "description": "The order: id, createdAt, updatedAt, generation, phase, zone, type, name, with - in front for the reverse",
             "in": "query",
             "name": "sort",
             "schema": {
@@ -36494,6 +36494,14 @@
             "description": "Only those whose type is this value",
             "in": "query",
             "name": "type",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those whose name is this value",
+            "in": "query",
+            "name": "name",
             "schema": {
               "type": "string"
             }

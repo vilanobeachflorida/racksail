@@ -1371,7 +1371,7 @@
             ]
           },
           "stubs": {
-            "description": "The zones the resolver asks this server's Knot DNS for directly",
+            "description": "The server's own zones, which the resolver asks this server's Knot DNS for directly",
             "items": {
               "type": "string"
             },

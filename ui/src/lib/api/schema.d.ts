@@ -23111,7 +23111,7 @@ export interface operations {
                 phase?: string[];
                 /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
                 q?: string;
-                /** @description The order: id, createdAt, updatedAt, generation, phase, zone, type, with - in front for the reverse */
+                /** @description The order: id, createdAt, updatedAt, generation, phase, zone, type, name, with - in front for the reverse */
                 sort?: string;
                 /** @description Also list those being removed */
                 includeDeleted?: boolean;
@@ -23121,6 +23121,8 @@ export interface operations {
                 zone?: string;
                 /** @description Only those whose type is this value */
                 type?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
                 /** @description Continues a list where the page before it ended: the next of that page */
                 cursor?: string;
                 /** @description How many to return, from 1 to 1000; 50 when left out */
