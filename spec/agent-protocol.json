@@ -17069,7 +17069,7 @@
     },
     "/v1/ops/databases.ConfigureServer": {
       "post": {
-        "description": "Renders a server's configuration from its settings, each from the engine's allowlist, writes the files that changed and restarts or reloads the server if it runs.",
+        "description": "Renders a server's configuration from its settings, each from the engine's allowlist, writes the files that changed and restarts or reloads the server if it runs. A PostgreSQL server taking remote clients first gets a certificate of its own for them.",
         "operationId": "databases.ConfigureServer",
         "parameters": [
           {

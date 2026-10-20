@@ -395,6 +395,12 @@ func renderPostgresConf(c ServerConfig) []byte {
 	if c.Remote && s.Port > 0 {
 		settings["listen_addresses"] = "*"
 	}
+	if c.remoteTLS() {
+		settings["ssl"] = "on"
+		settings["ssl_cert_file"] = s.TLSCert()
+		settings["ssl_key_file"] = s.TLSKey()
+		settings["ssl_min_protocol_version"] = "TLSv1.2"
+	}
 	if c.SlowQueryMS > 0 {
 		settings["log_min_duration_statement"] = strconv.Itoa(c.SlowQueryMS)
 	}
@@ -407,7 +413,8 @@ func renderPostgresConf(c ServerConfig) []byte {
 
 // renderPgHba renders a PostgreSQL server's client authentication rules:
 // the agent signs in as the server's own user over the socket, everyone
-// else with a password, and from other machines only as the rules allow.
+// else with a password, and from other machines only as the rules allow,
+// over TLS once the server listens for them.
 func renderPgHba(c ServerConfig) []byte {
 	s := c.Server
 	var b bytes.Buffer
@@ -416,6 +423,10 @@ func renderPgHba(c ServerConfig) []byte {
 	b.WriteString("local all all scram-sha-256\n")
 	b.WriteString("host all all 127.0.0.1/32 scram-sha-256\n")
 	b.WriteString("host all all ::1/128 scram-sha-256\n")
+	remote := "host"
+	if c.remoteTLS() {
+		remote = "hostssl"
+	}
 	for _, r := range c.Rules {
 		db := "all"
 		if r.Database != "" {
@@ -423,7 +434,7 @@ func renderPgHba(c ServerConfig) []byte {
 		}
 		prefixes, _ := remotePrefixes([]string{r.Network})
 		for _, p := range prefixes {
-			fmt.Fprintf(&b, "host %s %s %s scram-sha-256\n", db, r.User, p)
+			fmt.Fprintf(&b, "%s %s %s %s scram-sha-256\n", remote, db, r.User, p)
 		}
 	}
 	return b.Bytes()

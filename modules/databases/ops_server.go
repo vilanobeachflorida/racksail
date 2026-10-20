@@ -180,7 +180,7 @@ var ConfigureServer = agent.Register(agent.Def[ConfigureInput, agent.Result]{
 	Summary:   "Configure a database server",
 	Sensitive: true,
 	Description: "Renders a server's configuration from its settings, each from the engine's allowlist, writes the files that changed " +
-		"and restarts or reloads the server if it runs.",
+		"and restarts or reloads the server if it runs. A PostgreSQL server taking remote clients first gets a certificate of its own for them.",
 	Effects: func(in ConfigureInput) []system.Effect {
 		files, _ := renderConfig(in.Config)
 		var out []system.Effect
@@ -198,6 +198,16 @@ var ConfigureServer = agent.Register(agent.Def[ConfigureInput, agent.Result]{
 		files := env.System.Files.Beneath(configRoot)
 		var effects []system.Effect
 		restart, reload := false, false
+		if in.Config.remoteTLS() {
+			// The certificate comes first: the server reads it as soon as
+			// its configuration names it.
+			tls, err := ensureTLS(ctx, env, s)
+			if err != nil {
+				return agent.Result{}, err
+			}
+			effects = append(effects, tls...)
+			restart = restart || len(tls) > 0
+		}
 		var changed []ConfigFile
 		for _, f := range rendered {
 			have, err := files.ReadFile(ctx, f.Path, 1<<20)
@@ -209,7 +219,7 @@ var ConfigureServer = agent.Register(agent.Def[ConfigureInput, agent.Result]{
 			restart = restart || f.Restart
 			reload = reload || !f.Restart
 		}
-		if len(changed) == 0 {
+		if len(changed) == 0 && len(effects) == 0 {
 			return agent.Unchanged(), nil
 		}
 		up, err := running(ctx, env, s)

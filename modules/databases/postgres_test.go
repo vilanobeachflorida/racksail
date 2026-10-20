@@ -2,6 +2,8 @@ package databases
 
 import (
 	"context"
+	"crypto/x509"
+	"encoding/pem"
 	"slices"
 	"strings"
 	"testing"
@@ -149,8 +151,9 @@ func TestPostgresServerFlow(t *testing.T) {
 		t.Error("the warning wasn't published")
 	}
 
-	// Remote access: the server listens everywhere, the user's network gets
-	// a host rule, and the firewall lets that network in.
+	// Remote access: the server listens everywhere, over TLS with a
+	// certificate of its own, the user's network gets a rule that asks for
+	// it, and the firewall lets that network in.
 	s := te.serverObj(t, srv)
 	sspec := s.Spec
 	sspec.RemoteAccess = true
@@ -159,11 +162,22 @@ func TestPostgresServerFlow(t *testing.T) {
 	uspec := u.Spec
 	uspec.RemoteHosts = []string{"203.0.113.0/24"}
 	te.apply(t, "Let the reader in from the office", changeset.Change{Op: changeset.OpUpdate, Kind: User.Name(), ID: reader, Spec: modulestest.JSON(t, uspec)})
-	if hba := te.readFile(t, "/etc/racksail/databases/reports/pg_hba.conf"); !strings.Contains(hba, "host "+slug+"_stats "+slug+"_read 203.0.113.0/24 scram-sha-256") {
+	if hba := te.readFile(t, "/etc/racksail/databases/reports/pg_hba.conf"); !strings.Contains(hba, "\nhostssl "+slug+"_stats "+slug+"_read 203.0.113.0/24 scram-sha-256") {
 		t.Errorf("pg_hba.conf:\n%s", hba)
 	}
-	if conf := te.readFile(t, "/etc/racksail/databases/reports/postgresql.conf"); !strings.Contains(conf, "listen_addresses = '*'") {
-		t.Errorf("postgresql.conf doesn't listen everywhere:\n%s", conf)
+	if conf := te.readFile(t, "/etc/racksail/databases/reports/postgresql.conf"); !strings.Contains(conf, "listen_addresses = '*'") || !strings.Contains(conf, "ssl = 'on'") {
+		t.Errorf("postgresql.conf doesn't take TLS clients everywhere:\n%s", conf)
+	}
+	key, err := te.Machine.Backend().Files.Stat(ctx, "/etc/racksail/databases/reports/tls.key")
+	if err != nil || key.Owner != "root" || key.Group != "racksail-db-reports" || key.Mode.Perm() != 0o640 {
+		t.Errorf("the server's key: %+v %v", key, err)
+	}
+	block, _ := pem.Decode([]byte(te.readFile(t, "/etc/racksail/databases/reports/tls.crt")))
+	if block == nil {
+		t.Fatal("the server has no certificate")
+	}
+	if cert, err := x509.ParseCertificate(block.Bytes); err != nil || time.Until(cert.NotAfter) < 365*24*time.Hour || len(cert.DNSNames) != 1 {
+		t.Errorf("the server's certificate: %v", err)
 	}
 	if !te.firewall.Opened("tcp", 5432) {
 		t.Error("the firewall doesn't let the reader's network in")
