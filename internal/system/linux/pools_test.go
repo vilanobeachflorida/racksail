@@ -112,6 +112,61 @@ func TestRAIDCommands(t *testing.T) {
 	}
 }
 
+func TestArrayFilesystemGrowth(t *testing.T) {
+	ctx := context.Background()
+	fsType := "xfs"
+	b, runner, _, _ := newTestBackend(t, func(cmd system.Command) (system.Output, error) {
+		switch cmd.Path {
+		case progLsblk:
+			// Four 4 TB disks in RAID 5 since the array grew.
+			return system.Output{Stdout: []byte("12000138625024 " + fsType + "\n")}, nil
+		case progXfsInfo:
+			return system.Output{Stdout: []byte("meta-data=/dev/md127              isize=512    agcount=8, agsize=244190208 blks\n" +
+				"data     =                       bsize=4096   blocks=1953506646, imaxpct=5\n" +
+				"naming   =version 2              bsize=4096   ascii-ci=0, ftype=1\n")}, nil
+		case progDumpe2fs:
+			return system.Output{Stdout: []byte("Filesystem volume name:   <none>\nBlock count:              2929721344\nBlock size:               4096\n")}, nil
+		}
+		return system.Output{}, nil
+	})
+	room, err := b.RAID.FilesystemRoom(ctx, "tank", "/mnt/racksail/tank")
+	if err != nil || room != 12000138625024-1953506646*4096 {
+		t.Fatalf("an XFS filesystem from before the array grew: %d, %v", room, err)
+	}
+	if err := b.RAID.GrowFilesystem(ctx, "tank", "/mnt/racksail/tank"); err != nil {
+		t.Fatal(err)
+	}
+	fsType = "ext4"
+	if room, err := b.RAID.FilesystemRoom(ctx, "tank", "/mnt/racksail/tank"); err != nil || room != 0 {
+		t.Fatalf("an ext4 filesystem that fills the array: %d, %v", room, err)
+	}
+	if err := b.RAID.GrowFilesystem(ctx, "tank", "/mnt/racksail/tank"); err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, c := range runner.calls {
+		if c.Path != progLsblk {
+			lines = append(lines, c.Path+" "+strings.Join(c.Args, " "))
+		}
+	}
+	want := []string{
+		progXfsInfo + " /mnt/racksail/tank",
+		progXfsGrowfs + " -d /mnt/racksail/tank",
+		progDumpe2fs + " -h -- /dev/md/tank",
+		progResize2fs + " /dev/md/tank",
+	}
+	if !slices.Equal(lines, want) {
+		t.Errorf("ran:\n%s\nwant:\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
+	}
+	fsType = "btrfs"
+	if room, err := b.RAID.FilesystemRoom(ctx, "tank", "/mnt/racksail/tank"); err != nil || room != 0 {
+		t.Errorf("a filesystem Racksail doesn't grow on an array: %d, %v", room, err)
+	}
+	if err := b.RAID.GrowFilesystem(ctx, "tank", "/etc"); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("a filesystem mounted outside the data disks: %v", err)
+	}
+}
+
 const zpoolStatusSample = `{
   "output_version": {"command": "zpool status", "vers_major": 0, "vers_minor": 1},
   "pools": {

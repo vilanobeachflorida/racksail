@@ -28,6 +28,10 @@ type mdArray struct {
 	Dev      *system.Disk `json:"dev"`
 	Sync     *mdSync      `json:"sync,omitempty"`
 	Mismatch int64        `json:"mismatch,omitempty"`
+	// FSBytes is the size of the filesystem on the array once the array
+	// grew past it, until the filesystem is grown too; 0 while it fills
+	// the array.
+	FSBytes int64 `json:"fsBytes,omitempty"`
 }
 
 type mdMember struct {
@@ -406,6 +410,86 @@ func (r simRAID) Stop(ctx context.Context, name string) error {
 
 // runningArray returns a running array that isn't read-only. The caller
 // holds m.mu.
+// arrayOfDevice returns the running array whose block device dev names.
+// The caller holds m.mu.
+func (m *Machine) arrayOfDevice(dev string) *mdArray {
+	d, p := m.findDevice(dev)
+	if d == nil || p != nil {
+		return nil
+	}
+	for _, a := range m.arrays {
+		if a.Running && a.Dev == d {
+			return a
+		}
+	}
+	return nil
+}
+
+// filesystemSize is the size of the filesystem on dev: the device's, but
+// for an array that grew since its filesystem was made. The caller holds
+// m.mu.
+func (m *Machine) filesystemSize(dev string) int64 {
+	if a := m.arrayOfDevice(dev); a != nil && a.FSBytes > 0 {
+		return a.FSBytes
+	}
+	return m.deviceSize(dev)
+}
+
+// arrayMountedAt returns a running array that is mounted at mount. The
+// caller holds m.mu.
+func (m *Machine) arrayMountedAt(name, mount string) (*mdArray, error) {
+	a := m.arrayByName(name)
+	if a == nil || !a.Running || a.Dev == nil {
+		return nil, notFound("array " + name)
+	}
+	m.settleArray(a)
+	mt, ok := m.mountOf(mount)
+	if !ok || mt.Target != mount || m.arrayOfDevice(mt.Source) != a {
+		return nil, invalid("array %s isn't mounted at %s", name, mount)
+	}
+	return a, nil
+}
+
+func (r simRAID) FilesystemRoom(ctx context.Context, name, mount string) (int64, error) {
+	m := r.m
+	if err := m.lock(ctx); err != nil {
+		return 0, err
+	}
+	defer m.mu.Unlock()
+	a, err := m.arrayMountedAt(name, mount)
+	if err != nil {
+		return 0, err
+	}
+	if a.FSBytes == 0 || (a.Dev.FSType != "xfs" && a.Dev.FSType != "ext4") {
+		return 0, nil
+	}
+	return max(0, a.Dev.SizeBytes-a.FSBytes), nil
+}
+
+func (r simRAID) GrowFilesystem(ctx context.Context, name, mount string) error {
+	m := r.m
+	if err := m.lock(ctx); err != nil {
+		return err
+	}
+	defer m.mu.Unlock()
+	if err := m.record("raid", "grow-filesystem", name); err != nil {
+		return err
+	}
+	a, err := m.arrayMountedAt(name, mount)
+	if err != nil {
+		return err
+	}
+	if a.ReadOnly {
+		return invalid("array %s is read-only", name)
+	}
+	if a.Dev.FSType != "xfs" && a.Dev.FSType != "ext4" {
+		return invalid("a %s filesystem on array %s", a.Dev.FSType, name)
+	}
+	a.FSBytes = 0
+	m.changed()
+	return nil
+}
+
 func (m *Machine) runningArray(name string) (*mdArray, error) {
 	a := m.arrayByName(name)
 	if a == nil || !a.Running {
@@ -586,6 +670,10 @@ func (r simRAID) Grow(ctx context.Context, name string, devices int, level strin
 		}
 	}
 	a.RaidDevices, a.Level = devices, level
+	if a.Dev.FSType != "" && a.FSBytes == 0 {
+		// The filesystem keeps its size until it is grown onto the array.
+		a.FSBytes = a.Dev.SizeBytes
+	}
 	a.Dev.SizeBytes = arraySize(level, devices, m.memberSize(a))
 	a.Sync = &mdSync{Action: "reshape", Started: m.now(), Duration: syncDuration(a.Dev.SizeBytes)}
 	return nil

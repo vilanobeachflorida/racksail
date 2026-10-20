@@ -208,6 +208,24 @@
         ],
         "type": "object"
       },
+      "ArrayFilesystemInput": {
+        "additionalProperties": false,
+        "properties": {
+          "mount": {
+            "description": "Where the filesystem on the array is mounted, /mnt/racksail/\u003cname\u003e",
+            "type": "string"
+          },
+          "name": {
+            "description": "The array's name, as under /dev/md",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "mount"
+        ],
+        "type": "object"
+      },
       "ArrayList": {
         "additionalProperties": false,
         "properties": {
@@ -14749,6 +14767,119 @@
           }
         },
         "summary": "Read kernel parameters",
+        "tags": [
+          "core"
+        ]
+      }
+    },
+    "/v1/ops/GrowArrayFilesystem": {
+      "post": {
+        "description": "Grows the XFS or ext4 filesystem on an array to fill it, once the array grew onto another member and finished reshaping. Does nothing while the array reshapes, when it is read-only, or when the filesystem fills it already.",
+        "operationId": "GrowArrayFilesystem",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArrayFilesystemInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Grow the filesystem on an array",
         "tags": [
           "core"
         ]

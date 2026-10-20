@@ -25,6 +25,10 @@ const (
 	progSystemdRun = "/usr/bin/systemd-run"
 	progHdIdle     = "/usr/sbin/hd-idle"
 	progBadblocks  = "/usr/sbin/badblocks"
+	progXfsInfo    = "/usr/sbin/xfs_info"
+	progXfsGrowfs  = "/usr/sbin/xfs_growfs"
+	progDumpe2fs   = "/usr/sbin/dumpe2fs"
+	progResize2fs  = "/usr/sbin/resize2fs"
 )
 
 // dkmsKey is the certificate DKMS signs the modules it builds with.
@@ -389,6 +393,112 @@ func (r *raid) Action(ctx context.Context, name, action string) error {
 	}
 	_, err = r.h.exec(ctx, progMdadm, "--action="+action, "--", dev)
 	return wrap("starting a "+action+" of the array "+name, err)
+}
+
+// arrayFS returns an array's device, its size and its filesystem's type.
+func (r *raid) arrayFS(ctx context.Context, name string) (string, int64, string, error) {
+	dev, err := mdDevice(name)
+	if err != nil {
+		return "", 0, "", err
+	}
+	out, err := r.h.exec(ctx, progLsblk, "--bytes", "--noheadings", "--nodeps", "--output", "SIZE,FSTYPE", "--", dev)
+	if err != nil {
+		return "", 0, "", wrap("reading the array "+name, err)
+	}
+	f := strings.Fields(string(out))
+	if len(f) == 0 {
+		return "", 0, "", fmt.Errorf("lsblk said nothing of %s", dev)
+	}
+	size, err := strconv.ParseInt(f[0], 10, 64)
+	if err != nil {
+		return "", 0, "", fmt.Errorf("the size of %s: %w", dev, err)
+	}
+	fsType := ""
+	if len(f) > 1 {
+		fsType = f[1]
+	}
+	return dev, size, fsType, nil
+}
+
+var (
+	xfsData        = regexp.MustCompile(`(?m)^data\s+=\s+bsize=([0-9]+)\s+blocks=([0-9]+)`)
+	ext4BlockCount = regexp.MustCompile(`(?m)^Block count:\s+([0-9]+)`)
+	ext4BlockSize  = regexp.MustCompile(`(?m)^Block size:\s+([0-9]+)`)
+)
+
+// filesystemBytes reads the size of an XFS filesystem from xfs_info, or of
+// an ext4 one from dumpe2fs, as blocks times their size.
+func filesystemBytes(fsType, out string) (int64, error) {
+	var blocks, size []string
+	switch fsType {
+	case "xfs":
+		if m := xfsData.FindStringSubmatch(out); m != nil {
+			size, blocks = m[1:2], m[2:3]
+		}
+	case "ext4":
+		if m := ext4BlockCount.FindStringSubmatch(out); m != nil {
+			blocks = m[1:]
+		}
+		if m := ext4BlockSize.FindStringSubmatch(out); m != nil {
+			size = m[1:]
+		}
+	}
+	if len(blocks) == 0 || len(size) == 0 {
+		return 0, fmt.Errorf("no %s block count in %q", fsType, out)
+	}
+	n, err := strconv.ParseInt(blocks[0], 10, 64)
+	if err != nil {
+		return 0, err
+	}
+	b, err := strconv.ParseInt(size[0], 10, 64)
+	return n * b, err
+}
+
+func (r *raid) FilesystemRoom(ctx context.Context, name, mount string) (int64, error) {
+	if !strings.HasPrefix(mount, system.DataDisksDir+"/") {
+		return 0, fmt.Errorf("mount point %q: %w", mount, system.ErrInvalid)
+	}
+	dev, size, fsType, err := r.arrayFS(ctx, name)
+	if err != nil {
+		return 0, err
+	}
+	var out []byte
+	switch fsType {
+	case "xfs":
+		out, err = r.h.exec(ctx, progXfsInfo, mount)
+	case "ext4":
+		out, err = r.h.exec(ctx, progDumpe2fs, "-h", "--", dev)
+	default:
+		return 0, nil
+	}
+	if err != nil {
+		return 0, wrap("reading the filesystem of the array "+name, err)
+	}
+	fs, err := filesystemBytes(fsType, string(out))
+	if err != nil {
+		return 0, err
+	}
+	return max(0, size-fs), nil
+}
+
+func (r *raid) GrowFilesystem(ctx context.Context, name, mount string) error {
+	if !strings.HasPrefix(mount, system.DataDisksDir+"/") {
+		return fmt.Errorf("mount point %q: %w", mount, system.ErrInvalid)
+	}
+	dev, _, fsType, err := r.arrayFS(ctx, name)
+	if err != nil {
+		return err
+	}
+	switch fsType {
+	case "xfs":
+		// XFS grows only while mounted, by its mount point.
+		_, err = r.h.exec(ctx, progXfsGrowfs, "-d", mount)
+	case "ext4":
+		_, err = r.h.exec(ctx, progResize2fs, dev)
+	default:
+		return fmt.Errorf("a %s filesystem on the array %s: %w", fsType, name, system.ErrInvalid)
+	}
+	return wrap("growing the filesystem of the array "+name, err)
 }
 
 func (r *raid) Zero(ctx context.Context, device string) error {

@@ -92,6 +92,36 @@ func TestRAIDArrays(t *testing.T) {
 	if arrays[0].Degraded || arrays[0].State != "clean" {
 		t.Fatalf("after rebuilding: %+v", arrays[0])
 	}
+	// Grown onto a third disk as RAID 5, the array holds twice as much,
+	// which its filesystem uses once it is grown too.
+	if err := m.AddDisk(system.Disk{Name: "sdd", Model: "SIM HDD", Serial: "H0010", SizeBytes: 4e12, Rotational: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.RAID.Add(ctx, "tank", "/dev/disk/by-id/ata-SIM_HDD_H0010"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.RAID.Grow(ctx, "tank", 3, "raid5"); err != nil {
+		t.Fatal(err)
+	}
+	if room, err := b.RAID.FilesystemRoom(ctx, "tank", "/mnt/racksail/tank"); err != nil || room != 4e12 {
+		t.Fatalf("room after growing the array: %d, %v", room, err)
+	}
+	if u, _ := b.Mounts.Usage(ctx, "/mnt/racksail/tank"); u.SizeBytes != 4e12 {
+		t.Fatalf("the filesystem grew with the array: %+v", u)
+	}
+	c.now = c.now.Add(time.Hour)
+	if err := b.RAID.GrowFilesystem(ctx, "tank", "/mnt/racksail/tank"); err != nil {
+		t.Fatal(err)
+	}
+	if u, err := b.Mounts.Usage(ctx, "/mnt/racksail/tank"); err != nil || u.SizeBytes != 8e12 {
+		t.Fatalf("usage after growing the filesystem = %+v, %v", u, err)
+	}
+	if room, _ := b.RAID.FilesystemRoom(ctx, "tank", "/mnt/racksail/tank"); room != 0 {
+		t.Errorf("room once the filesystem fills the array: %d", room)
+	}
+	if _, err := b.RAID.FilesystemRoom(ctx, "tank", "/mnt/racksail/other"); err == nil {
+		t.Error("the room of a filesystem mounted elsewhere")
+	}
 	// Stopped, the array is foreign until it is assembled again, read-only.
 	if err := b.Units.Stop(ctx, "mnt-racksail-tank.mount"); err != nil {
 		t.Fatal(err)

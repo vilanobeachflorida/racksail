@@ -171,8 +171,13 @@ func (r *poolReconciler) planMD(ctx context.Context, rd store.Reader, obj *store
 		}))
 	}
 	steps = append(steps,
-		agent.EnsurePoolMount.Titled("Mount the pool "+s.Name, agent.PoolMountInput{Name: s.Name, Description: "Racksail pool " + s.Name, Source: system.MDByID(uuid), FSType: s.FileSystem, Options: []string{"noatime"}, ReadOnly: s.ReadOnly}),
-		agent.EnsurePoolScrub.Titled("Schedule the check of "+s.Name, agent.PoolScrubInput{Pool: s.Name, Type: TypeMD, Schedule: s.Scrub, Off: s.ReadOnly}))
+		agent.EnsurePoolMount.Titled("Mount the pool "+s.Name, agent.PoolMountInput{Name: s.Name, Description: "Racksail pool " + s.Name, Source: system.MDByID(uuid), FSType: s.FileSystem, Options: []string{"noatime"}, ReadOnly: s.ReadOnly}))
+	if !s.ReadOnly && (s.Import != nil || made(obj)) {
+		// An array that grew onto another disk gains its space once it has
+		// reshaped and its filesystem grows into it.
+		steps = append(steps, agent.GrowArrayFilesystem.Titled("Grow the filesystem of "+s.Name+" onto its array", agent.ArrayFilesystemInput{Name: s.Name, Mount: poolMount(s.Name)}))
+	}
+	steps = append(steps, agent.EnsurePoolScrub.Titled("Schedule the check of "+s.Name, agent.PoolScrubInput{Pool: s.Name, Type: TypeMD, Schedule: s.Scrub, Off: s.ReadOnly}))
 	return steps, nil
 }
 

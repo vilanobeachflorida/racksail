@@ -44,6 +44,13 @@ type RAID interface {
 	Action(ctx context.Context, name, action string) error
 	// Zero removes the md superblock from a device that left its array.
 	Zero(ctx context.Context, device string) error
+	// FilesystemRoom says how much larger an array is than the XFS or ext4
+	// filesystem on it, mounted at mount, as once it grew onto a new
+	// member; 0 for other filesystems.
+	FilesystemRoom(ctx context.Context, name, mount string) (int64, error)
+	// GrowFilesystem grows the filesystem on an array, mounted at mount,
+	// to fill the array.
+	GrowFilesystem(ctx context.Context, name, mount string) error
 }
 
 // MDArray is a Linux software RAID array.

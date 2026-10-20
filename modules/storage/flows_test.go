@@ -437,6 +437,52 @@ func TestMDArrayAndReplacement(t *testing.T) {
 	}
 }
 
+func TestMDArrayGrows(t *testing.T) {
+	e := newEnv(t, modulestest.Options{Machine: fastMachine()})
+	addDisks(t, e.Machine, hdd("sdc", "M0003", 4), hdd("sdd", "M0004", 4))
+	pool := createPool(t, PoolSpec{Name: "big", Type: TypeMD, Layout: "raid5", Disks: []PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}, {Serial: "M0003"}}})
+	e.MustApply(t, changeset.Request{Title: "Array", Changes: []changeset.Change{pool}})
+	before := getPool(t, e, pool.ID).Status.SizeBytes
+	if before < 7e12 || before > 8e12 {
+		t.Fatalf("three 4 TB disks in RAID 5 hold %d bytes", before)
+	}
+	e.MustApply(t, changeset.Request{Title: "Add", Changes: []changeset.Change{action(pool.ID, Pool.Name(), "add_disk", AddDiskInput{Serial: "M0004", Confirm: "M0004"})}})
+	// The array reshapes onto the new disk, and its filesystem grows into
+	// the space it gained once it has.
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		resync(t, e, pool.ID)
+		p := getPool(t, e, pool.ID)
+		if p.Status.SizeBytes > 11e12 {
+			if p.Status.Health != HealthHealthy || p.Status.Redundancy != 1 {
+				t.Fatalf("after growing: %+v", p.Status)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the filesystem didn't grow: %d bytes, rebuild %+v", p.Status.SizeBytes, p.Status.Rebuild)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// Once it fills the array, the filesystem is left as it is.
+	grown := func() int {
+		n := 0
+		for _, c := range e.Machine.Calls() {
+			if c.Area == "raid" && c.Op == "grow-filesystem" && c.Target == "big" {
+				n++
+			}
+		}
+		return n
+	}
+	if n := grown(); n != 1 {
+		t.Fatalf("the filesystem grew %d times", n)
+	}
+	resync(t, e, pool.ID)
+	if n := grown(); n != 1 {
+		t.Errorf("the filesystem grew again: %d times", n)
+	}
+}
+
 func TestZFSOptIn(t *testing.T) {
 	e, m := newModule(t)
 	addDisks(t, e.Machine, hdd("sdc", "Z0003", 4))

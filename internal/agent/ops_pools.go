@@ -527,6 +527,62 @@ var ChangeArray = Register(Def[ChangeArrayInput, Result]{
 	},
 })
 
+// ArrayFilesystemInput names an array and where the filesystem on it is
+// mounted.
+type ArrayFilesystemInput struct {
+	Name  string `json:"name" doc:"The array's name, as under /dev/md"`
+	Mount string `json:"mount" doc:"Where the filesystem on the array is mounted, /mnt/racksail/<name>"`
+}
+
+// Validate implements Input.
+func (in ArrayFilesystemInput) Validate() error {
+	if !system.ValidMDName(in.Name) {
+		return fmt.Errorf("array name %q", in.Name)
+	}
+	return checkMountPoint(in.Mount)
+}
+
+// filesystemSlack is room a filesystem leaves at the end of its array by
+// rounding to its own blocks and groups, which isn't worth growing into.
+const filesystemSlack = 64 << 20
+
+// GrowArrayFilesystem grows the filesystem on an array once the array grew
+// onto another member, so the space it gained can be used.
+var GrowArrayFilesystem = Register(Def[ArrayFilesystemInput, Result]{
+	Name:    "GrowArrayFilesystem",
+	Summary: "Grow the filesystem on an array",
+	Description: "Grows the XFS or ext4 filesystem on an array to fill it, once the array grew onto another member and finished reshaping. " +
+		"Does nothing while the array reshapes, when it is read-only, or when the filesystem fills it already.",
+	Effects: func(in ArrayFilesystemInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "grow-filesystem", Target: in.Name, Detail: in.Mount}}
+	},
+	Run: func(ctx context.Context, env *Env, in ArrayFilesystemInput) (Result, error) {
+		arrays, err := env.System.RAID.Arrays(ctx)
+		if err != nil {
+			return Result{}, err
+		}
+		i := slices.IndexFunc(arrays, func(a system.MDArray) bool { return a.Name == in.Name })
+		if i < 0 {
+			return Result{}, ErrNotFound.New("op", "GrowArrayFilesystem", "reason", "there is no running array "+in.Name)
+		}
+		if a := arrays[i]; a.ReadOnly || a.SyncAction == "reshape" {
+			return Unchanged(), nil
+		}
+		room, err := env.System.RAID.FilesystemRoom(ctx, in.Name, in.Mount)
+		if err != nil {
+			return Result{}, err
+		}
+		if room < filesystemSlack {
+			return Unchanged(), nil
+		}
+		effect := system.Effect{Type: system.EffectStorage, Action: "grow-filesystem", Target: in.Name, Detail: in.Mount}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		return Changed(effect), env.System.RAID.GrowFilesystem(ctx, in.Name, in.Mount)
+	},
+})
+
 // ClearArrayMember removes the md superblock from a disk that left its
 // array, so it can be used again.
 var ClearArrayMember = Register(Def[DeviceInput, Result]{

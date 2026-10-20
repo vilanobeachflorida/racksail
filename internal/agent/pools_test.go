@@ -69,6 +69,14 @@ func TestArrayOperations(t *testing.T) {
 	if res, err := EnsurePoolMount.Call(ctx, c, mount, CallOptions{}); err != nil || res.Changed {
 		t.Fatalf("mount again = %+v, %v", res, err)
 	}
+	// Its filesystem fills the array until the array grows.
+	grow := ArrayFilesystemInput{Name: "tank", Mount: "/mnt/racksail/tank"}
+	if res, err := GrowArrayFilesystem.Call(ctx, c, grow, CallOptions{}); err != nil || res.Changed {
+		t.Fatalf("growing a filesystem that fills its array = %+v, %v", res, err)
+	}
+	if _, err := GrowArrayFilesystem.Call(ctx, c, ArrayFilesystemInput{Name: "tank", Mount: "/etc"}, CallOptions{}); err == nil {
+		t.Error("grew a filesystem mounted outside the data disks")
+	}
 	if _, err := StopArray.Call(ctx, c, ArrayNameInput{Name: "tank"}, CallOptions{}); !errors.Is(err, ErrConflict) {
 		t.Errorf("stopped a mounted array: %v", err)
 	}

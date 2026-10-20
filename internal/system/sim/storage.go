@@ -874,7 +874,7 @@ func (m *Machine) mountUsage(target string, depth int) (system.FSUsage, error) {
 			return u, nil
 		}
 	}
-	u.SizeBytes = m.deviceSize(mt.Source)
+	u.SizeBytes = m.filesystemSize(mt.Source)
 	u.UsedBytes = m.treeSize(mt.Target) + u.SizeBytes/50
 	u.FreeBytes = max(0, u.SizeBytes-u.UsedBytes)
 	return u, nil
@@ -1170,6 +1170,10 @@ func (s simDisks) Format(ctx context.Context, spec system.FormatSpec) error {
 	uuid := m.fsUUID(spec.Devices[0], spec.Type, spec.Label)
 	for _, dev := range spec.Devices {
 		m.setDeviceFS(dev, spec.Type, spec.Label, uuid)
+		if a := m.arrayOfDevice(dev); a != nil {
+			// A new filesystem fills the array.
+			a.FSBytes = 0
+		}
 	}
 	return nil
 }
