@@ -27,11 +27,14 @@ function Password({ resource }: ResourceContext) {
   const allowed = usePermission();
   const change = useChange();
   const { spec, status } = userOf(resource);
-  const [mode, setMode] = useState<"generate" | "type">("generate");
+  const owned = Boolean(resource.labels?.[ownerLabel]);
+  // A password the panel makes reaches the configuration of the site or app
+  // the user was made for, and is never shown; for a user of the person's
+  // own, the password they type is the one they can give their apps.
+  const [mode, setMode] = useState<"generate" | "type">(owned ? "generate" : "type");
   const [password, setPassword] = useState("");
   const generateId = useId();
   const typeId = useId();
-  const owned = Boolean(resource.labels?.[ownerLabel]);
   const tooShort = mode === "type" && password.length < minLength;
   return (
     <div className="flex max-w-xl flex-col gap-4">

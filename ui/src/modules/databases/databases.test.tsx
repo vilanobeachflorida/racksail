@@ -16,7 +16,7 @@ import { shellMessages } from "@/lib/i18n";
 import type { ResourceContext } from "@/modules/types";
 import { fakeApi, fakeLive, json, renderWithProviders } from "@/test/render";
 import { changeSet } from "@/test/resources";
-import { type EngineInfo, switchTargets } from "./api";
+import { type EngineInfo, ownerLabel, switchTargets } from "./api";
 import Connect from "./connect";
 import DatabasesCard from "./home-card";
 import databases from "./index";
@@ -612,7 +612,9 @@ describe("a user's Password tab", () => {
     );
     renderPart(Password, { kind: "databases.user", resource: user } as ResourceContext, api);
     expect(await screen.findByText(/The password last changed/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("radio", { name: "Type one" }));
+    // A password the panel made would reach nobody for a user of the
+    // person's own, so typing one comes first.
+    expect(screen.getByRole("radio", { name: "Type one" })).toBeChecked();
     const field = screen.getByLabelText("New password");
     await userEvent.type(field, "too short");
     expect(screen.getByText("Use at least 12 characters.")).toBeInTheDocument();
@@ -622,6 +624,18 @@ describe("a user's Password tab", () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.query).toContain("dryRun=true");
     expect(sent[0]?.body).toEqual({ password: "too short but now long enough" });
+  });
+
+  it("makes a strong password for a user a site's configuration gets", async () => {
+    const user = resource(
+      "dbuser_02",
+      { username: "acme_wp", server: "dbserver_01" },
+      { phase: "ready" },
+      { kind: "databases.user", labels: { [ownerLabel]: "site_01" } },
+    );
+    renderPart(Password, { kind: "databases.user", resource: user } as ResourceContext);
+    expect(await screen.findByText(/picks the new password up by itself/)).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Make a strong one" })).toBeChecked();
   });
 });
 
