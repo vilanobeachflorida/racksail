@@ -36,7 +36,7 @@ type RecipeSpec struct {
 	Version    string            `json:"version" maxLength:"32" doc:"The upstream version, such as 8.4.26, or a line, such as 8.4, which follows the line's newest release: the build moves to each new release Racksail's updates bring, switching with the recipe's checks and rollback"`
 	Extensions []RecipeExtension `json:"extensions,omitempty" maxItems:"64" doc:"PHP extensions to build in besides those every build has, with their PECL release"`
 	Flags      []string          `json:"flags,omitempty" maxItems:"8" doc:"Build options, such as zts for a thread-safe PHP"`
-	Ini        map[string]string `json:"ini,omitempty" doc:"php.ini defaults the build carries, such as memory_limit; PHP only"`
+	Ini        map[string]string `json:"ini,omitempty" doc:"php.ini defaults the build carries in its own php.ini, such as memory_limit, for its commands; a site's PHP-FPM reads the site's php.ini instead. PHP only"`
 	// Restart and Checks are for what uses the build: its units restart on
 	// the new build when the recipe changes, and the checks confirm they
 	// work, or the build in use switches back. Only an admin, or the module

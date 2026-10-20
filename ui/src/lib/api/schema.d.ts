@@ -5887,6 +5887,8 @@ export interface components {
             packed?: number;
             /** @description Where it is installed */
             path: string;
+            /** @description Whether a service on the server runs from it */
+            running?: boolean;
             /** @description The runtime */
             runtime: string;
             /**
@@ -6061,7 +6063,7 @@ export interface components {
             extensions?: components["schemas"]["BuilderRecipeExtension"][] | null;
             /** @description Build options, such as zts for a thread-safe PHP */
             flags?: string[] | null;
-            /** @description php.ini defaults the build carries, such as memory_limit; PHP only */
+            /** @description php.ini defaults the build carries in its own php.ini, such as memory_limit, for its commands; a site's PHP-FPM reads the site's php.ini instead. PHP only */
             ini?: {
                 [key: string]: string;
             };

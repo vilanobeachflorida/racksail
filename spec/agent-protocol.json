@@ -604,6 +604,10 @@
             "description": "Where it is installed",
             "type": "string"
           },
+          "running": {
+            "description": "Whether a service on the server runs from it",
+            "type": "boolean"
+          },
           "runtime": {
             "description": "The runtime",
             "type": "string"

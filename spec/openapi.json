@@ -1256,6 +1256,10 @@
             "description": "Where it is installed",
             "type": "string"
           },
+          "running": {
+            "description": "Whether a service on the server runs from it",
+            "type": "boolean"
+          },
           "runtime": {
             "description": "The runtime",
             "type": "string"
@@ -1658,7 +1662,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "php.ini defaults the build carries, such as memory_limit; PHP only",
+            "description": "php.ini defaults the build carries in its own php.ini, such as memory_limit, for its commands; a site's PHP-FPM reads the site's php.ini instead. PHP only",
             "type": "object"
           },
           "restart": {

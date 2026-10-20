@@ -87,7 +87,7 @@
   "builder.form.bundled": "Come with PHP",
   "builder.form.peclGroup": "From PECL",
   "builder.form.ini": "php.ini defaults",
-  "builder.form.iniHelp": "Settings the build carries in its own php.ini; sites can still set their own.",
+  "builder.form.iniHelp": "Settings the build carries in its own php.ini, for the php command and what runs the build as it is. A site's PHP-FPM reads only the site's php.ini, so set what a site needs in the site's settings.",
   "builder.form.iniKey": "Setting",
   "builder.form.iniValue": "Value",
   "builder.form.iniRemove": "Remove {key}",
