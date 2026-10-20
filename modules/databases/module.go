@@ -90,8 +90,8 @@ func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 	}
 }
 
-// Start implements modules.Starter: it keeps the generated passwords' key
-// and starts measuring databases and reading slow queries.
+// Start implements modules.Starter: it starts the background work that
+// measures databases and reads slow queries.
 func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	m.use(svc)
 	m.mu.Lock()
