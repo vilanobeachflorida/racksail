@@ -49,7 +49,8 @@ func parseNftTables(out []byte) ([]system.RulesetTable, error) {
 // script builds one nft transaction that deletes Racksail's current tables
 // and creates the new ones, so the switch is atomic. Addresses in sets with
 // timeouts, such as bans, survive the switch with the time they had left
-// when the new ruleset declares the same sets.
+// when the new ruleset declares the same sets, and so do blocked countries'
+// networks and accounts' cgroups, in the same transaction.
 func (f *firewall) script(ctx context.Context, ruleset []byte) ([]byte, error) {
 	tables, err := system.CheckRuleset(ruleset)
 	if err != nil {
@@ -78,7 +79,7 @@ func (f *firewall) keptElements(ctx context.Context, newTables []system.RulesetT
 		return nil, fmt.Errorf("listing nftables sets: %w", err)
 	}
 	var kept []keptSet
-	for _, ref := range parseTimeoutSets(out) {
+	for _, ref := range parseKeptSets(out) {
 		if !rulesetDeclaresSet(newTables, ref) {
 			continue
 		}
@@ -93,14 +94,19 @@ func (f *firewall) keptElements(ctx context.Context, newTables []system.RulesetT
 	return kept, nil
 }
 
-// parseTimeoutSets returns Racksail's sets with the timeout flag.
-func parseTimeoutSets(out []byte) []system.SetRef {
+// parseKeptSets returns Racksail's sets whose elements are added outside
+// the ruleset, which a new ruleset would otherwise empty until they are
+// added again: those with the timeout flag, such as bans, the block sets
+// blocked countries fill, and the cgroup sets systemd puts accounts'
+// services in. The ruleset declares none of them with elements of its own.
+func parseKeptSets(out []byte) []system.SetRef {
 	var doc struct {
 		Nftables []struct {
 			Set *struct {
 				Family string   `json:"family"`
 				Name   string   `json:"name"`
 				Table  string   `json:"table"`
+				Type   any      `json:"type"`
 				Flags  []string `json:"flags"`
 			} `json:"set"`
 		} `json:"nftables"`
@@ -114,15 +120,11 @@ func parseTimeoutSets(out []byte) []system.SetRef {
 		if s == nil || !strings.HasPrefix(s.Table, "racksail") {
 			continue
 		}
-		dynamic := false
-		for _, fl := range s.Flags {
-			dynamic = dynamic || fl == "dynamic"
-		}
-		for _, fl := range s.Flags {
-			// Dynamic sets are rate-limit meters; starting them over is fine.
-			if fl == "timeout" && !dynamic {
-				refs = append(refs, system.SetRef{Family: s.Family, Table: s.Table, Set: s.Name})
-			}
+		// Dynamic sets are rate-limit meters; starting them over is fine.
+		dynamic, timeout := slices.Contains(s.Flags, "dynamic"), slices.Contains(s.Flags, "timeout")
+		cgroups := s.Type == "cgroupsv2"
+		if (timeout && !dynamic) || strings.HasPrefix(s.Name, "block_") || cgroups {
+			refs = append(refs, system.SetRef{Family: s.Family, Table: s.Table, Set: s.Name})
 		}
 	}
 	return refs
