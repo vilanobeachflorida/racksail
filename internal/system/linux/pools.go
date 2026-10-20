@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -812,16 +813,80 @@ func (z *zfsAdapter) Import(ctx context.Context, name, mountpoint string, readOn
 	// writes nothing to them, and the read-write one follows the typed
 	// confirmation that makes the pool this server's.
 	if readOnly {
-		// A read-only pool's mount points can't be changed, so its datasets
-		// mount where they say, below the pool's place.
-		_, err := z.h.exec(ctx, progZpool, "import", "-f", "-d", system.DiskByIDDir, "-o", "readonly=on", "-R", mountpoint, "--", name)
-		return wrap("importing the ZFS pool "+name, err)
+		return z.importReadOnly(ctx, name, mountpoint)
 	}
 	if _, err := z.h.exec(ctx, progZpool, "import", "-f", "-d", system.DiskByIDDir, "--", name); err != nil {
 		return wrap("importing the ZFS pool "+name, err)
 	}
 	_, err := z.h.exec(ctx, progZfs, "set", "mountpoint="+mountpoint, "--", name)
 	return wrap("mounting the ZFS pool "+name, err)
+}
+
+// importReadOnly takes a pool in without writing to it. Its mount points
+// can't be changed then, and an altroot would put its data below the place
+// at the path it had on the old server, so it is imported unmounted and
+// each dataset is mounted at the place, where it sits below the pool's own
+// mount point. Without a cache file the pool isn't imported, writable, when
+// the server starts.
+func (z *zfsAdapter) importReadOnly(ctx context.Context, name, place string) error {
+	if _, err := z.h.exec(ctx, progZpool, "import", "-f", "-N", "-d", system.DiskByIDDir, "-o", "readonly=on", "-o", "cachefile=none", "--", name); err != nil {
+		return wrap("importing the ZFS pool "+name, err)
+	}
+	out, err := z.h.exec(ctx, progZfs, "list", "-H", "-o", "name,mountpoint,canmount", "-t", "filesystem", "-r", "--", name)
+	if err != nil {
+		return wrap("listing the datasets of the ZFS pool "+name, err)
+	}
+	for _, mt := range readOnlyZFSMounts(name, place, string(out)) {
+		// A dataset whose directory its read-only parent lacks can't be
+		// mounted there; it is reached once the pool is writable.
+		if err := os.MkdirAll(z.h.path(mt.Target), 0o755); err != nil {
+			continue
+		}
+		if _, err := z.h.exec(ctx, progMount, "-t", "zfs", "-o", "ro,zfsutil", "--", mt.Source, mt.Target); err != nil {
+			return wrap("mounting "+mt.Source, err)
+		}
+	}
+	return nil
+}
+
+// readOnlyZFSMounts says where the datasets of a pool taken in read-only
+// mount, from zfs list's name, mountpoint and canmount: each below place
+// as it is below the pool's own mount point, parents first.
+func readOnlyZFSMounts(pool, place, list string) []system.Mount {
+	type dataset struct{ name, mountpoint string }
+	var all []dataset
+	root := ""
+	for _, line := range strings.Split(list, "\n") {
+		f := strings.Split(line, "\t")
+		if len(f) != 3 || (f[0] != pool && !strings.HasPrefix(f[0], pool+"/")) {
+			continue
+		}
+		mp := f[1]
+		if !path.IsAbs(mp) {
+			// none, legacy or -: not mounted by ZFS.
+			mp = ""
+		}
+		if f[0] == pool {
+			root = mp
+		}
+		if mp != "" && f[2] == "on" {
+			all = append(all, dataset{f[0], path.Clean(mp)})
+		}
+	}
+	var out []system.Mount
+	for _, d := range all {
+		rel := d.mountpoint
+		if root != "" && root != "/" && (rel == root || strings.HasPrefix(rel, root+"/")) {
+			rel = strings.TrimPrefix(rel, root)
+		}
+		target := path.Join(place, rel)
+		if target != place && !strings.HasPrefix(target, place+"/") {
+			continue
+		}
+		out = append(out, system.Mount{Source: d.name, Target: target, FSType: "zfs", Options: []string{"ro"}})
+	}
+	slices.SortStableFunc(out, func(a, b system.Mount) int { return strings.Count(a.Target, "/") - strings.Count(b.Target, "/") })
+	return out
 }
 
 func (z *zfsAdapter) Export(ctx context.Context, name string) error {
@@ -1076,16 +1141,9 @@ func (z *zfsAdapter) EnrollKey(ctx context.Context, password string) error {
 	if len(password) < 8 || len(password) > 256 || strings.ContainsAny(password, "\x00\n") {
 		return fmt.Errorf("the one-time password: %w", system.ErrInvalid)
 	}
-	hash, err := z.h.run.Run(ctx, system.Command{Path: progMokutil, Args: []string{"--generate-hash=" + password}})
-	if err != nil {
-		return errors.New("making the key enrollment's password hash failed")
-	}
-	file := "/run/racksail/mok-hash"
-	if err := os.WriteFile(z.h.path(file), hash.Stdout, 0o600); err != nil {
-		return fmt.Errorf("keeping the password hash: %w", err)
-	}
-	defer os.Remove(z.h.path(file))
-	_, err = z.h.exec(ctx, progMokutil, "--import", dkmsKey, "--hash-file", file)
+	// mokutil asks for the password twice on its standard input, where no
+	// other user of the server can read it, as they could its arguments.
+	_, err := z.h.execInput(ctx, []byte(password+"\n"+password+"\n"), progMokutil, "--import", dkmsKey)
 	return wrap("asking the firmware to enroll the module signing key", err)
 }
 

@@ -28,22 +28,26 @@ const (
 // pollEvery is how often the jobs look at what they follow.
 var pollEvery = 15 * time.Second
 
-// handled keeps the queues the module's jobs are handled on, so turning the
-// module off and on again doesn't register them twice.
-var handled = struct {
+// handledJobs keeps the queues the module's jobs are handled on, so turning
+// the module off and on again doesn't register them twice.
+type handledJobs struct {
 	sync.Mutex
 	queues map[jobs.Queue]bool
-}{queues: map[jobs.Queue]bool{}}
+}
 
 // handleJobs registers the module's jobs on the panel's queue.
 func (m *Module) handleJobs(svc *modules.Services) error {
 	if svc == nil || svc.Jobs == nil {
 		return nil
 	}
+	handled := &m.handled
 	handled.Lock()
 	defer handled.Unlock()
 	if handled.queues[svc.Jobs] {
 		return nil
+	}
+	if handled.queues == nil {
+		handled.queues = map[jobs.Queue]bool{}
 	}
 	types := []jobs.Type{
 		// A burn-in takes days, and a restart of the panel picks it up

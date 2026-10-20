@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,9 +14,10 @@ import (
 
 // The simulated server runs SnapRAID as this: a sync writes the parity
 // and content files, a status says whether they are there, and a scrub or
-// a fix finds nothing wrong. SnapRAID's runs take their pool's lock with
-// flock first, which the simulator, running one program at a time, always
-// finds free.
+// a fix finds nothing wrong. As SnapRAID does, every run refuses to start
+// while the content files list a data disk the configuration no longer
+// has. SnapRAID's runs take their pool's lock with flock first, which the
+// simulator, running one program at a time, always finds free.
 func init() {
 	sim.RegisterProgram("/usr/bin/snapraid", simulateSnapraid)
 	sim.RegisterProgram("/usr/bin/flock", simulateFlock)
@@ -37,6 +39,8 @@ func simulateFlock(ctx context.Context, m *sim.Machine, cmd system.Command) (sys
 // snapraidFiles are what a configuration names.
 type snapraidFiles struct {
 	parity, content, data []string
+	// names are the data disks' names, in the order of data.
+	names []string
 }
 
 func readSnapraidConfig(ctx context.Context, files system.Files, path string) (snapraidFiles, error) {
@@ -54,6 +58,7 @@ func readSnapraidConfig(ctx context.Context, files system.Files, path string) (s
 			out.content = append(out.content, f[1])
 		case len(f) == 3 && f[0] == "data":
 			out.data = append(out.data, strings.TrimSuffix(f[2], "/"))
+			out.names = append(out.names, f[1])
 		}
 	}
 	return out, nil
@@ -83,6 +88,18 @@ func simulateSnapraid(ctx context.Context, m *sim.Machine, cmd system.Command) (
 			synced = false
 		}
 	}
+	for _, c := range cfg.content {
+		raw, err := files.ReadFile(ctx, c, 1<<20)
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(raw), "\n") {
+			if name, ok := strings.CutPrefix(line, "disk "); ok && !slices.Contains(cfg.names, name) {
+				return system.Output{ExitCode: 1, Stderr: []byte(fmt.Sprintf("Disk '%s' with uuid '%s' not present in the configuration file!\n"+
+					"If you have removed it from the configuration file, please restore it\n", name, simDiskUUID(name)))}, nil
+			}
+		}
+	}
 	switch command {
 	case "sync":
 		var size int
@@ -98,6 +115,9 @@ func simulateSnapraid(ctx context.Context, m *sim.Machine, cmd system.Command) (
 			}
 		}
 		stamp := []byte("synced " + time.Now().UTC().Format(time.RFC3339) + "\n")
+		for _, name := range cfg.names {
+			stamp = append(stamp, "disk "+name+"\n"...)
+		}
 		for _, c := range cfg.content {
 			if err := files.WriteFile(ctx, c, stamp, 0o600, system.Owner{}); err != nil {
 				return system.Output{ExitCode: 1, Stderr: []byte(err.Error() + "\n")}, nil
@@ -118,4 +138,10 @@ func simulateSnapraid(ctx context.Context, m *sim.Machine, cmd system.Command) (
 		return system.Output{Stdout: []byte("No differences\n")}, nil
 	}
 	return system.Output{}, errors.New("snapraid: the simulator doesn't know " + command)
+}
+
+// simDiskUUID stands in for the filesystem UUID SnapRAID records of a data
+// disk.
+func simDiskUUID(name string) string {
+	return fmt.Sprintf("%08x-0000-4000-8000-000000000000", len(name)*2654435761%(1<<32))
 }

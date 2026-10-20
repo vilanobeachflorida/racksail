@@ -3,6 +3,8 @@ package linux
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -262,7 +264,8 @@ func TestZFSCommands(t *testing.T) {
 	}
 	want := []string{
 		progZpool + " create -f -o ashift=12 -O compression=zstd -O atime=off -O xattr=sa -O acltype=posixacl -m /mnt/racksail/tank tank raidz1 /dev/disk/by-id/ata-A /dev/disk/by-id/ata-B /dev/disk/by-id/ata-C",
-		progZpool + " import -f -d /dev/disk/by-id -o readonly=on -R /mnt/racksail/media -- media",
+		progZpool + " import -f -N -d /dev/disk/by-id -o readonly=on -o cachefile=none -- media",
+		progZfs + " list -H -o name,mountpoint,canmount -t filesystem -r -- media",
 		progZpool + " attach -f tank raidz1-0 /dev/disk/by-id/ata-D",
 		progZfs + " create -o compression=zstd -o quota=1000 -- tank/shares/media",
 	}
@@ -295,5 +298,71 @@ func TestBurnIn(t *testing.T) {
 	}
 	if bs := burnInBlockSize(4e12); bs != 4096 {
 		t.Errorf("a 4 TB disk's block size is %d", bs)
+	}
+}
+
+func TestReadOnlyZFSImport(t *testing.T) {
+	ctx := context.Background()
+	b, runner, _, root := newTestBackend(t, func(cmd system.Command) (system.Output, error) {
+		if cmd.Path == progZfs && cmd.Args[0] == "list" {
+			// An Unraid pool keeps its data at /mnt/cache on its server.
+			return system.Output{Stdout: []byte("cache\t/mnt/cache\ton\ncache/appdata\t/mnt/cache/appdata\ton\ncache/old\t/mnt/cache/old\tnoauto\ncache/vm\tlegacy\ton\n")}, nil
+		}
+		return system.Output{}, nil
+	})
+	if err := b.ZFS.Import(ctx, "cache", "/mnt/racksail/cache", true); err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, c := range runner.calls {
+		lines = append(lines, c.Path+" "+strings.Join(c.Args, " "))
+	}
+	want := []string{
+		progZpool + " import -f -N -d /dev/disk/by-id -o readonly=on -o cachefile=none -- cache",
+		progZfs + " list -H -o name,mountpoint,canmount -t filesystem -r -- cache",
+		progMount + " -t zfs -o ro,zfsutil -- cache /mnt/racksail/cache",
+		progMount + " -t zfs -o ro,zfsutil -- cache/appdata /mnt/racksail/cache/appdata",
+	}
+	if !slices.Equal(lines, want) {
+		t.Errorf("ran:\n%s\nwant:\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
+	}
+	if _, err := os.Stat(filepath.Join(root, "mnt/racksail/cache/appdata")); err != nil {
+		t.Errorf("the dataset's directory: %v", err)
+	}
+}
+
+func TestReadOnlyZFSMounts(t *testing.T) {
+	cases := []struct {
+		name, list string
+		want       []string
+	}{
+		{"a pool where zpool create puts it", "tank\t/tank\ton\ntank/media\t/tank/media\ton\n", []string{"tank /mnt/racksail/tank", "tank/media /mnt/racksail/tank/media"}},
+		{"datasets elsewhere", "tank\tnone\ton\ntank/data\t/srv/data\ton\ntank/home\t/home\toff\n", []string{"tank/data /mnt/racksail/tank/srv/data"}},
+		{"a pool mounted at the root", "tank\t/\ton\ntank/var\t/var\ton\n", []string{"tank /mnt/racksail/tank", "tank/var /mnt/racksail/tank/var"}},
+		{"another pool's lines", "other\t/other\ton\n", nil},
+	}
+	for _, c := range cases {
+		var got []string
+		for _, mt := range readOnlyZFSMounts("tank", "/mnt/racksail/tank", c.list) {
+			got = append(got, mt.Source+" "+mt.Target)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestEnrollKeyKeepsThePasswordOffTheCommandLine(t *testing.T) {
+	ctx := context.Background()
+	b, runner, _, _ := newTestBackend(t, nil)
+	if err := b.ZFS.EnrollKey(ctx, "correct horse"); err != nil {
+		t.Fatal(err)
+	}
+	if len(runner.calls) != 1 {
+		t.Fatalf("calls = %+v", runner.calls)
+	}
+	c := runner.calls[0]
+	if c.Path != progMokutil || strings.Contains(strings.Join(c.Args, " "), "correct horse") || string(c.Stdin) != "correct horse\ncorrect horse\n" {
+		t.Errorf("ran %s %v with %q on its input", c.Path, c.Args, c.Stdin)
 	}
 }

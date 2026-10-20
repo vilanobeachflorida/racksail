@@ -29,7 +29,8 @@ var (
 	ErrNoSnapshots    = i18n.Define("storage.no_snapshots", http.StatusUnprocessableEntity, "Volumes on the {type} pool {pool} can't have snapshots.")
 	ErrNoPool         = i18n.Define("storage.no_pool", http.StatusConflict, "There is no pool to make the volume in. Create a pool first.")
 	ErrPoolFull       = i18n.Define("storage.pool_full", http.StatusConflict, "The pool {pool} has {free} free, less than the {quota} asked for.")
-	ErrEncrypted      = i18n.Define("storage.encrypted_pool", http.StatusUnprocessableEntity, "The pool {pool} is encrypted, which Racksail can't take in yet. Decrypt its disks on the old server first.")
+	ErrEncrypted      = i18n.Define("storage.encrypted_pool", http.StatusUnprocessableEntity, "The pool {pool} is encrypted, and Racksail takes in only disks it can read as they are. Decrypt them on the old server first.")
+	ErrAdoptFS        = i18n.Define("storage.adopt_filesystem", http.StatusUnprocessableEntity, "The disk {slot} of {pool} keeps its files on {fs}, which a parity pool can't take in. Move its files onto a disk with XFS, Btrfs or ext4 on the old server first.")
 	ErrZFSOptIn       = i18n.Define("storage.zfs_not_allowed", http.StatusConflict, "ZFS isn't allowed yet. Allow it in the storage settings, which explain the Secure Boot step first.")
 	ErrBusy           = i18n.Define("storage.busy", http.StatusConflict, "The pool {pool} is busy: {reason}.")
 )
@@ -385,8 +386,9 @@ var Pool = store.Define[PoolSpec, PoolStatus](store.KindInfo{
 		},
 		{
 			Name: "remove_disk", Title: "Remove a disk", Summary: "Take a disk out of the pool",
-			Description: "Moves the data off a disk and takes it out of the pool, for pools that keep their data without it: a Btrfs pool moves the data to " +
-				"its other disks, an mdadm array drops a spare or a mirror, a parity pool drops the disk from its union and its parity.",
+			Description: "Takes a disk out of the pool where the pool keeps all its data without it: a Btrfs pool first moves the disk's data onto its " +
+				"other disks, an mdadm array gives up a spare or one disk of a mirror, and a parity pool gives up its highest parity level, which " +
+				"leaves it surviving one disk failure fewer. A parity pool's data disks and a ZFS pool's disks are replaced instead.",
 			Risk: store.RiskHigh, Input: RemoveDiskInput{}, Past: "disk_removed",
 		},
 		{
@@ -836,7 +838,8 @@ type SettingsSpec struct {
 	// ShortTest and LongTest are how often disks test themselves.
 	ShortTest string `json:"shortTest,omitempty" enum:"daily,weekly,off" doc:"How often disks run their short self-test"`
 	LongTest  string `json:"longTest,omitempty" enum:"weekly,monthly,off" doc:"How often disks run their long self-test"`
-	TestHour  int    `json:"testHour,omitempty" minimum:"0" maximum:"23" doc:"The hour self-tests start at"`
+	// TestHour is a pointer because midnight, 0, is an hour to choose.
+	TestHour *int `json:"testHour,omitempty" minimum:"0" maximum:"23" doc:"The hour self-tests start at"`
 	// TemperatureWarnC and TemperatureCritC are the temperatures of a disk
 	// that are a warning and critical, unless the disk says otherwise.
 	TemperatureWarnC int `json:"temperatureWarnC,omitempty" minimum:"30" maximum:"80" doc:"The temperature of a disk that is a warning, in °C"`
@@ -876,8 +879,9 @@ func withSettingDefaults(s SettingsSpec) SettingsSpec {
 	if s.LongTest == "" {
 		s.LongTest = "monthly"
 	}
-	if s.TestHour == 0 {
-		s.TestHour = 2
+	if s.TestHour == nil {
+		hour := 2
+		s.TestHour = &hour
 	}
 	if s.TemperatureWarnC == 0 {
 		s.TemperatureWarnC = 50
@@ -908,5 +912,5 @@ func validateSettings(ctx context.Context, obj, old *store.Object[SettingsSpec, 
 // smartd returns how smartd watches the disks.
 func (s SettingsSpec) smartd() system.SmartdConfig {
 	s = withSettingDefaults(s)
-	return system.SmartdConfig{ShortTest: s.ShortTest, LongTest: s.LongTest, Hour: s.TestHour, WarnC: s.TemperatureWarnC, CritC: s.TemperatureCritC}
+	return system.SmartdConfig{ShortTest: s.ShortTest, LongTest: s.LongTest, Hour: *s.TestHour, WarnC: s.TemperatureWarnC, CritC: s.TemperatureCritC}
 }

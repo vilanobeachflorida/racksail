@@ -258,13 +258,16 @@ func (m *Module) inboxItems(ctx context.Context, svc *modules.Services) ([]inbox
 		return nil, err
 	}
 	for _, p := range pools {
-		params := map[string]string{"pool": p.Spec.Name}
-		base := inbox.Item{
-			Category: inbox.CategoryResource, Subject: p.ID, Kind: Pool.Name(), Scope: store.ServerScope(), Params: params, Time: p.UpdatedAt, Access: access(p.Meta),
-			Actions: []inbox.Action{{Type: inbox.ActionOpenResource, Title: "Open the pool", Target: string(p.ID)}},
+		// Each item gets its own params, so what one says, such as how full
+		// the pool is, isn't in the others.
+		newItem := func() inbox.Item {
+			return inbox.Item{
+				Category: inbox.CategoryResource, Subject: p.ID, Kind: Pool.Name(), Scope: store.ServerScope(), Params: map[string]string{"pool": p.Spec.Name},
+				Time: p.UpdatedAt, Access: access(p.Meta), Actions: []inbox.Action{{Type: inbox.ActionOpenResource, Title: "Open the pool", Target: string(p.ID)}},
+			}
 		}
 		if p.Status.Health == HealthDegraded || p.Status.Health == HealthFailing {
-			item := base
+			item := newItem()
 			item.ID, item.Version = "storage-pool-"+string(p.ID)+"-health", p.Status.Health
 			item.Code, item.Severity = "pool_degraded", events.SeverityError
 			if p.Status.Health == HealthFailing {
@@ -274,23 +277,23 @@ func (m *Module) inboxItems(ctx context.Context, svc *modules.Services) ([]inbox
 			out = append(out, item)
 		}
 		if p.Status.SizeBytes > 0 && p.Status.UsedBytes*100 >= int64(set.CapacityWarnPercent)*p.Status.SizeBytes {
-			item := base
+			item := newItem()
 			pct := int(p.Status.UsedBytes * 100 / p.Status.SizeBytes)
 			item.ID, item.Version = "storage-pool-"+string(p.ID)+"-full", strconv.Itoa(pct/5)
 			item.Code, item.Severity = "pool_full", events.SeverityWarning
-			params["percent"] = strconv.Itoa(pct)
+			item.Params["percent"] = strconv.Itoa(pct)
 			item.Title, item.Message = "The pool "+p.Spec.Name+" is "+strconv.Itoa(pct)+"% full", "Free some space or add a disk."
 			out = append(out, item)
 		} else if d := p.Status.Forecast.DaysToFull; d != nil && *d <= set.ForecastWarnDays {
-			item := base
+			item := newItem()
 			item.ID, item.Version = "storage-pool-"+string(p.ID)+"-forecast", strconv.Itoa(*d/7)
 			item.Code, item.Severity = "pool_filling", events.SeverityWarning
-			params["days"] = strconv.Itoa(*d)
+			item.Params["days"] = strconv.Itoa(*d)
 			item.Title, item.Message = "The pool "+p.Spec.Name+" fills in about "+strconv.Itoa(*d)+" days", "At the pace it grew this month. Free some space or add a disk."
 			out = append(out, item)
 		}
 		if p.Spec.ReadOnly && p.Labels[capabilities.OwnerLabel] == "" {
-			item := base
+			item := newItem()
 			item.ID, item.Version = "storage-pool-"+string(p.ID)+"-readonly", "1"
 			item.Code, item.Severity = "pool_read_only", events.SeverityNotice
 			item.Title, item.Message = "The pool "+p.Spec.Name+" is read-only", "It was taken in as it came. Make it writable once you've checked it."

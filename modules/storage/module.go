@@ -24,6 +24,8 @@ type Module struct {
 	// reconcilers, jobs and capabilities reach the agent, events and jobs
 	// through them.
 	svc atomic.Pointer[modules.Services]
+	// handled are the job queues the module's jobs are registered on.
+	handled handledJobs
 }
 
 func init() {

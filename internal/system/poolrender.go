@@ -197,20 +197,21 @@ func (u UnionMount) Render() ([]byte, error) {
 		if u.ReadOnly {
 			mode = "RO"
 		}
+		// A branch's own free space keeps new files off it alone, such as a
+		// cache in front of the disks; the others keep mergerfs's default.
+		if b.MinFreeGB > 0 && mode == "" {
+			mode = "RW"
+		}
 		if mode != "" {
 			branches[i] += "=" + mode
+		}
+		if b.MinFreeGB > 0 {
+			branches[i] += "," + strconv.Itoa(b.MinFreeGB) + "G"
 		}
 		needs = append(needs, b.Path)
 	}
 	opts := []string{"allow_other", "cache.files=off", "category.create=" + u.Create, "dropcacheonclose=true",
 		"func.getattr=newest", "moveonenospc=true", "fsname=" + path.Base(u.Where)}
-	minFree := 0
-	for _, b := range u.Branches {
-		minFree = max(minFree, b.MinFreeGB)
-	}
-	if minFree > 0 {
-		opts = append(opts, "minfreespace="+strconv.Itoa(minFree)+"G")
-	}
 	if u.ReadOnly {
 		opts = append(opts, "ro")
 	}
@@ -345,9 +346,10 @@ func (c SnapraidConfig) Render() ([]byte, error) {
 // SnapraidConfigPath is where a parity pool's configuration is written.
 func SnapraidConfigPath(pool string) string { return StorageConfigDir + "/snapraid-" + pool + ".conf" }
 
-// SnapraidLockPath is the lock a parity pool's sync, scrub and rebuild
-// take in turn. SnapRAID refuses to start while another run holds its own
-// lock, so each waits here for the one before it to finish instead.
+// SnapraidLockPath is the lock a parity pool's sync, scrub, rebuild and
+// mover take in turn. SnapRAID refuses to start while another run holds its
+// own lock, so each waits here for the one before it to finish instead, and
+// the mover changes no data disk while SnapRAID reads them.
 func SnapraidLockPath(pool string) string { return "/run/lock/racksail-snapraid-" + pool + ".lock" }
 
 // snapraidCommand runs SnapRAID on a pool's configuration once no other
@@ -483,8 +485,8 @@ func (m Mover) Units() (map[string][]byte, error) {
 	}
 	var svc bytes.Buffer
 	fmt.Fprintf(&svc, "[Unit]\nDescription=Move the files of the pool %s from its cache to its disks\nRequiresMountsFor=%s %s\n\n"+
-		"[Service]\nType=oneshot\nExecStart=/usr/bin/rsync --archive --hard-links --acls --xattrs --remove-source-files -- %s/ %s/\nNice=19\nIOSchedulingClass=idle\n",
-		m.Pool, m.From, m.To, m.From, m.To)
+		"[Service]\nType=oneshot\nExecStart=/usr/bin/flock %s /usr/bin/rsync --archive --hard-links --acls --xattrs --remove-source-files -- %s/ %s/\nNice=19\nIOSchedulingClass=idle\n",
+		m.Pool, m.From, m.To, SnapraidLockPath(m.Pool), m.From, m.To)
 	var timer bytes.Buffer
 	fmt.Fprintf(&timer, "[Unit]\nDescription=Move the files of the pool %s from its cache on schedule\n\n[Timer]\nOnCalendar=%s\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
 		m.Pool, m.Schedule.OnCalendar())

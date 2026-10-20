@@ -62,10 +62,10 @@ Description=Racksail pool media
 RequiresMountsFor=/mnt/racksail/fast/.cache/media /mnt/racksail/media.disk1 /mnt/racksail/media.disk2
 
 [Mount]
-What=/mnt/racksail/fast/.cache/media:/mnt/racksail/media.disk1:/mnt/racksail/media.disk2=NC
+What=/mnt/racksail/fast/.cache/media=RW,50G:/mnt/racksail/media.disk1:/mnt/racksail/media.disk2=NC
 Where=/mnt/racksail/media
 Type=fuse.mergerfs
-Options=allow_other,cache.files=off,category.create=ff,dropcacheonclose=true,func.getattr=newest,moveonenospc=true,fsname=media,minfreespace=50G,nosuid,nodev
+Options=allow_other,cache.files=off,category.create=ff,dropcacheonclose=true,func.getattr=newest,moveonenospc=true,fsname=media,nosuid,nodev
 
 [Install]
 WantedBy=multi-user.target
@@ -114,7 +114,7 @@ RequiresMountsFor=/mnt/racksail/fast/.cache/media /mnt/racksail/media.array
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/rsync --archive --hard-links --acls --xattrs --remove-source-files -- /mnt/racksail/fast/.cache/media/ /mnt/racksail/media.array/
+ExecStart=/usr/bin/flock /run/lock/racksail-snapraid-media.lock /usr/bin/rsync --archive --hard-links --acls --xattrs --remove-source-files -- /mnt/racksail/fast/.cache/media/ /mnt/racksail/media.array/
 Nice=19
 IOSchedulingClass=idle
 

@@ -222,6 +222,21 @@ func TestZFS(t *testing.T) {
 	if err := b.ZFS.Import(ctx, "deep", "/mnt/racksail/deep", true); err != nil {
 		t.Fatal(err)
 	}
+	// Its datasets mount at the pool's place as they sit below the pool's
+	// own mount point, not below it again as an altroot would put them.
+	mounts, _ := b.Mounts.List(ctx)
+	targets := map[string]string{}
+	for _, mt := range mounts {
+		if mt.FSType == "zfs" {
+			targets[mt.Source] = mt.Target
+		}
+	}
+	if targets["deep"] != "/mnt/racksail/deep" || targets["deep/shares/media"] != "/mnt/racksail/deep/shares/media" {
+		t.Errorf("read-only mounts = %v", targets)
+	}
+	if props, _ := b.ZFS.Properties(ctx, "deep"); props["mountpoint"] != "/mnt/racksail/deep" {
+		t.Errorf("the read-only pool's mount point changed: %v", props)
+	}
 	if err := b.Files.WriteFile(ctx, file, []byte("three"), 0o644, system.Owner{}); err == nil {
 		t.Error("wrote to a pool imported read-only")
 	}

@@ -260,6 +260,9 @@ func adoptedName(req capabilities.AdoptRequest) string {
 	return name
 }
 
+// parityFileSystems are the filesystems a parity pool's data disks keep.
+var parityFileSystems = []string{"xfs", "btrfs", "ext4"}
+
 // Adopt implements capabilities.StorageAllocation: the disks become a pool,
 // read-only, mounted where the data is found by the names it had.
 func (a *allocation) Adopt(ctx context.Context, rd store.Reader, req capabilities.AdoptRequest) (capabilities.AdoptPlan, error) {
@@ -296,6 +299,11 @@ func (a *allocation) Adopt(ctx context.Context, rd store.Reader, req capabilitie
 	}
 	data := 0
 	for _, d := range src.Disks {
+		// Unraid formats some array disks with ZFS, each its own pool, which
+		// a parity pool's union can't mount as a disk of its own.
+		if spec.Type == TypeParity && d.Role == RoleData && d.FileSystem != "" && !slices.Contains(parityFileSystems, d.FileSystem) {
+			return capabilities.AdoptPlan{}, ErrAdoptFS.New("slot", d.Slot, "pool", src.Name, "fs", d.FileSystem)
+		}
 		pd := PoolDisk{Serial: d.Serial, Role: d.Role, Slot: d.Slot, FileSystem: d.FileSystem}
 		if spec.Type != TypeParity {
 			pd.Slot, pd.FileSystem = "", ""

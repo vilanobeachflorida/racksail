@@ -896,8 +896,27 @@ func (r *poolReconciler) planRemoveDisk(req reconcile.ActionRequest, obj *store.
 		return reconcile.ActionPlan{}, ErrDiskMissing.New("serial", in.Serial)
 	}
 	gone := ms[i]
-	s.Disks = slices.DeleteFunc(slices.Clone(s.Disks), func(d PoolDisk) bool { return d.Serial == in.Serial })
 	notFor := func(reason string) error { return ErrNotForType.New("type", s.Type, "reason", reason) }
+	if s.Type == TypeParity {
+		// Each file of a parity pool lives on one data disk, and SnapRAID's
+		// content files list every data disk it knows, so a data disk only
+		// leaves by being replaced. SnapRAID numbers its parity levels in
+		// order and only gives up the highest, which keeps the others where
+		// they are.
+		if gone.Role != RoleParity {
+			return reconcile.ActionPlan{}, notFor("its data disks hold the pool's files, so a data disk leaves only by being replaced")
+		}
+		last := ""
+		for _, d := range s.Disks {
+			if d.Role == RoleParity {
+				last = d.Serial
+			}
+		}
+		if gone.Serial != last {
+			return reconcile.ActionPlan{}, notFor("SnapRAID only gives up its highest parity level, so take out the last parity disk or replace this one")
+		}
+	}
+	s.Disks = slices.DeleteFunc(slices.Clone(s.Disks), func(d PoolDisk) bool { return d.Serial == in.Serial })
 	left := 0
 	for _, d := range s.Disks {
 		if d.Role == RoleData {

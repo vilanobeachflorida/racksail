@@ -1,9 +1,10 @@
 {
+  "error.storage.adopt_filesystem": "The disk {slot} of {pool} keeps its files on {fs}, which a parity pool can't take in. Move its files onto a disk with XFS, Btrfs or ext4 on the old server first.",
   "error.storage.busy": "The pool {pool} is busy: {reason}.",
   "error.storage.confirm_mismatch": "Type {expected} to confirm.",
   "error.storage.disk_in_pool": "The disk {serial} is in the pool {pool}.",
   "error.storage.disk_missing": "The disk {serial} isn't in this server.",
-  "error.storage.encrypted_pool": "The pool {pool} is encrypted, which Racksail can't take in yet. Decrypt its disks on the old server first.",
+  "error.storage.encrypted_pool": "The pool {pool} is encrypted, and Racksail takes in only disks it can read as they are. Decrypt them on the old server first.",
   "error.storage.no_pool": "There is no pool to make the volume in. Create a pool first.",
   "error.storage.no_quotas": "Volumes on the {type} pool {pool} can't have quotas.",
   "error.storage.no_snapshots": "Volumes on the {type} pool {pool} can't have snapshots.",

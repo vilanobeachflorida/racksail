@@ -323,14 +323,17 @@ func forecast(history []UsageSample, now time.Time) Forecast {
 	if slope <= 0 || last.SizeBytes <= 0 {
 		return f
 	}
-	days := int(math.Floor(float64(last.SizeBytes-last.UsedBytes) / slope))
-	if days < 0 {
-		days = 0
-	}
+	// A pool that grows very slowly would fill after time.Duration can
+	// count; a century says as much.
+	left := math.Floor(float64(last.SizeBytes-last.UsedBytes) / slope)
+	days := int(min(max(left, 0), maxForecastDays))
 	at := last.Time.Add(time.Duration(days) * 24 * time.Hour).UTC()
 	f.DaysToFull, f.FullAt = &days, &at
 	return f
 }
+
+// maxForecastDays is the furthest a forecast looks.
+const maxForecastDays = 36500
 
 // humanBytes writes a size for messages.
 func humanBytes(b int64) string {

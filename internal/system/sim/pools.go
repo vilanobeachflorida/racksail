@@ -1066,10 +1066,56 @@ func (z simZFS) Import(ctx context.Context, name, mountpoint string, readOnly bo
 		return notFound("an importable pool called " + name)
 	}
 	p.Imported, p.ReadOnly = true, readOnly
+	if readOnly {
+		return m.mountZPoolBelow(p, mountpoint)
+	}
 	if mountpoint != "" {
 		p.Datasets[name].Props["mountpoint"] = mountpoint
 	}
 	return m.mountZPool(p)
+}
+
+// mountZPoolBelow mounts the datasets of a pool taken in read-only, whose
+// mount points can't change, below place as they are below the pool's own
+// mount point, as the Linux backend does. The caller holds m.mu.
+func (m *Machine) mountZPoolBelow(p *zpool, place string) error {
+	root := p.datasetMountpoint(p.Name)
+	if root == "" && p.Datasets[p.Name].Props["mountpoint"] == "" {
+		root = "/" + p.Name
+	}
+	names := make([]string, 0, len(p.Datasets))
+	for n := range p.Datasets {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		mp := p.datasetMountpoint(n)
+		if n == p.Name {
+			mp = root
+		} else if mp == "" && root != "" && p.Datasets[n].Props["mountpoint"] == "" {
+			mp = root + strings.TrimPrefix(n, p.Name)
+		}
+		if mp == "" || !path.IsAbs(mp) || p.Datasets[n].Props["canmount"] == "off" {
+			continue
+		}
+		rel := mp
+		if root != "/" && (rel == root || strings.HasPrefix(rel, root+"/")) {
+			rel = strings.TrimPrefix(rel, root)
+		}
+		target := path.Join(place, rel)
+		if target != place && !strings.HasPrefix(target, place+"/") {
+			continue
+		}
+		if _, ok := m.files[target]; !ok {
+			if err := m.mkdirParents(target + "/x"); err != nil {
+				return err
+			}
+		}
+		if !slices.ContainsFunc(m.mounts, func(mt system.Mount) bool { return mt.Target == target }) {
+			m.mounts = append(m.mounts, system.Mount{Source: n, Target: target, FSType: "zfs", Options: []string{"ro", "xattr", "noacl"}})
+		}
+	}
+	return nil
 }
 
 func (z simZFS) Export(ctx context.Context, name string) error {

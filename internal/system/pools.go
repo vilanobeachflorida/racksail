@@ -311,7 +311,9 @@ var (
 )
 
 // ZFS pool names the kernel keeps for itself.
-var reservedZPools = []string{"mirror", "raidz", "raidz1", "raidz2", "raidz3", "spare", "log", "cache", "draid"}
+// reservedZPools are the names zpool reserves. Unraid's usual pool name,
+// cache, isn't one of them.
+var reservedZPools = []string{"mirror", "raidz", "raidz1", "raidz2", "raidz3", "spare", "log", "draid"}
 
 // ValidZPoolName reports whether a name may name a pool.
 func ValidZPoolName(name string) bool {
