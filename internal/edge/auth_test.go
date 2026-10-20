@@ -104,6 +104,10 @@ func TestForwardAuthentication(t *testing.T) {
 	if err := te.admin.SetRoutes(ctx, owner, []Route{
 		{ID: "web", Hosts: []string{"app.test"}, Handler: proxy, Auth: auth, Headers: []Header{{Name: "X-Frame-Options", Value: "DENY"}}},
 		{ID: "console", Hosts: []string{"vm.test"}, Path: "/console", Handler: proxy, Auth: auth},
+		{ID: "rules", Hosts: []string{"rules.test"}, Handler: proxy, Auth: auth, Rules: &Rules{
+			Answers: []FixedAnswer{{Path: "/robots.txt", Body: "User-agent: *"}},
+			Cache:   &CacheRule{TTL: time.Minute},
+		}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -209,6 +213,21 @@ func TestForwardAuthentication(t *testing.T) {
 	}
 	if _, signIns := panel.asked(); len(signIns) != 2 {
 		t.Errorf("sign-ins = %d", len(signIns))
+	}
+
+	// The route's rules answer only for whom the panel lets in, so neither
+	// a fixed answer nor a cached page goes to anyone else.
+	if resp, body := do("GET", "https://rules.test/robots.txt", "", "", nil); resp.StatusCode != http.StatusFound || strings.Contains(body, "User-agent") {
+		t.Errorf("a rule answered before the panel was asked: %d %q", resp.StatusCode, body)
+	}
+	if resp, body := do("GET", "https://rules.test/robots.txt", "racksail_edge=alice", "", nil); resp.StatusCode != http.StatusOK || body != "User-agent: *" {
+		t.Errorf("a rule's answer once let in = %d %q", resp.StatusCode, body)
+	}
+	if resp, body := do("GET", "https://rules.test/cached", "racksail_edge=alice", "", nil); resp.StatusCode != http.StatusOK || body != "the app" {
+		t.Fatalf("a page to cache = %d %q", resp.StatusCode, body)
+	}
+	if resp, body := do("GET", "https://rules.test/cached", "racksail_edge=bob", "", nil); resp.StatusCode != http.StatusForbidden || body == "the app" {
+		t.Errorf("a cached page went to someone the panel refuses: %d %q", resp.StatusCode, body)
 	}
 }
 

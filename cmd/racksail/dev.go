@@ -197,6 +197,27 @@ func (r devRouter) Certificates(ctx context.Context) ([]edge.Certificate, error)
 	return r.edge.Certificates(ctx), nil
 }
 
+// ExportCertificate returns a certificate the edge obtained, and its key.
+func (r devRouter) ExportCertificate(ctx context.Context, subject string) (edge.ExportedCertificate, error) {
+	cert, key, err := r.edge.ExportCertificate(ctx, subject)
+	return edge.ExportedCertificate{Certificate: string(cert), Key: string(key)}, err
+}
+
+// Activity says how much each route was used.
+func (r devRouter) Activity(context.Context) ([]edge.RouteActivity, error) {
+	return r.edge.Activity(), nil
+}
+
+// PurgeCache drops an owner's cached answers.
+func (r devRouter) PurgeCache(_ context.Context, owner store.ID, paths []string) (int, error) {
+	return r.edge.PurgeCache(owner, paths), nil
+}
+
+// AccessLog reads an owner's access log.
+func (r devRouter) AccessLog(_ context.Context, owner store.ID, q edge.AccessQuery) ([]edge.AccessEntry, error) {
+	return r.edge.AccessLog(owner, q)
+}
+
 // RouteCertificate returns a bundle route's certificate and key.
 func (r devRouter) RouteCertificate(ctx context.Context, owner store.ID, route string) (edge.ExportedCertificate, error) {
 	return r.edge.RouteCertificate(ctx, owner, route)

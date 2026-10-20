@@ -533,6 +533,10 @@ func Leftovers(before, after Footprint, kept ...string) []string {
 
 // Use says how a module is used in its lifecycle test.
 type Use struct {
+	// Setup prepares what the use needs that isn't the module's, such as
+	// an account and its user on the server, before the server's
+	// footprint is taken. It may be nil.
+	Setup func(t *testing.T, e *Env)
 	// Changes create what uses the module, such as a site for the web
 	// module. They are applied as one change set once the module is on.
 	Changes func(e *Env) []changeset.Change
@@ -569,6 +573,9 @@ func Lifecycle(t *testing.T, mod modules.Module, use Use, deps ...modules.Module
 		}
 	}
 	packages = append(packages, use.Packages...)
+	if use.Setup != nil {
+		use.Setup(t, e)
+	}
 	before := e.Footprint(t, packages...)
 
 	on := e.TurnOn(t, id)

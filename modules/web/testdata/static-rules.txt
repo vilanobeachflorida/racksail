@@ -1,0 +1,187 @@
+=== file /etc/racksail/generated/web/site_01k70000000000000000000006/env (600, group "")
+# Managed by Racksail. Changes made here are overwritten.
+HOME="/srv/racksail/accounts/acme/sites/docs/.home"
+PATH="/usr/local/bin:/usr/bin:/bin"
+RACKSAIL_ACCOUNT="acme"
+RACKSAIL_SITE="docs"
+STRIPE_KEY="sk_test_123"
+TMPDIR="/srv/racksail/accounts/acme/sites/docs/tmp"
+
+=== enable 
+=== start 
+=== routes
+[
+  {
+    "id": "main",
+    "owner": "site_01k70000000000000000000006",
+    "hosts": [
+      "docs.example.com"
+    ],
+    "handler": {
+      "type": "static",
+      "root": "/srv/racksail/accounts/acme/sites/docs/files"
+    },
+    "tls": {
+      "mode": "auto"
+    },
+    "headers": [
+      {
+        "name": "X-Content-Type-Options",
+        "value": "nosniff"
+      },
+      {
+        "name": "X-Frame-Options",
+        "value": "SAMEORIGIN"
+      },
+      {
+        "name": "Referrer-Policy",
+        "value": "strict-origin-when-cross-origin"
+      },
+      {
+        "name": "X-Robots-Tag",
+        "value": "noarchive"
+      }
+    ],
+    "rules": {
+      "access": [
+        {
+          "path": "/internal",
+          "allow": [
+            "198.51.100.0/24"
+          ]
+        }
+      ],
+      "answers": [
+        {
+          "path": "/.well-known/racksail-verification/94d520135fd3d4c5829bd9752ad0e1a0",
+          "body": "racksail-verification=94d520135fd3d4c5829bd9752ad0e1a0"
+        }
+      ],
+      "protected": [
+        {
+          "path": "/internal",
+          "users": [
+            {
+              "username": "ann",
+              "hash": "$2a$10$7EqJtq98hPqEX7fNZaFWoOhi5BWgeQ0Q6nKkS7LmTQ5Q5yYQZj1Wy"
+            }
+          ]
+        }
+      ],
+      "hotlink": {
+        "extensions": [
+          "jpg",
+          "jpeg",
+          "png",
+          "gif",
+          "webp",
+          "avif",
+          "svg",
+          "mp4",
+          "webm",
+          "mp3",
+          "ogg",
+          "pdf"
+        ]
+      },
+      "cors": {
+        "origins": [
+          "https://app.example.com"
+        ]
+      },
+      "errorPages": [
+        {
+          "status": 404,
+          "body": "\u003ch1\u003eNot here\u003c/h1\u003e"
+        }
+      ]
+    }
+  },
+  {
+    "id": "main-ask",
+    "owner": "site_01k70000000000000000000006",
+    "hosts": [
+      "docs-acme.web1.racksail.com"
+    ],
+    "handler": {
+      "type": "static",
+      "root": "/srv/racksail/accounts/acme/sites/docs/files"
+    },
+    "tls": {
+      "mode": "on-demand",
+      "ask": true
+    },
+    "headers": [
+      {
+        "name": "X-Content-Type-Options",
+        "value": "nosniff"
+      },
+      {
+        "name": "X-Frame-Options",
+        "value": "SAMEORIGIN"
+      },
+      {
+        "name": "Referrer-Policy",
+        "value": "strict-origin-when-cross-origin"
+      },
+      {
+        "name": "X-Robots-Tag",
+        "value": "noarchive"
+      }
+    ],
+    "rules": {
+      "access": [
+        {
+          "path": "/internal",
+          "allow": [
+            "198.51.100.0/24"
+          ]
+        }
+      ],
+      "answers": [
+        {
+          "path": "/.well-known/racksail-verification/94d520135fd3d4c5829bd9752ad0e1a0",
+          "body": "racksail-verification=94d520135fd3d4c5829bd9752ad0e1a0"
+        }
+      ],
+      "protected": [
+        {
+          "path": "/internal",
+          "users": [
+            {
+              "username": "ann",
+              "hash": "$2a$10$7EqJtq98hPqEX7fNZaFWoOhi5BWgeQ0Q6nKkS7LmTQ5Q5yYQZj1Wy"
+            }
+          ]
+        }
+      ],
+      "hotlink": {
+        "extensions": [
+          "jpg",
+          "jpeg",
+          "png",
+          "gif",
+          "webp",
+          "avif",
+          "svg",
+          "mp4",
+          "webm",
+          "mp3",
+          "ogg",
+          "pdf"
+        ]
+      },
+      "cors": {
+        "origins": [
+          "https://app.example.com"
+        ]
+      },
+      "errorPages": [
+        {
+          "status": 404,
+          "body": "\u003ch1\u003eNot here\u003c/h1\u003e"
+        }
+      ]
+    }
+  }
+]

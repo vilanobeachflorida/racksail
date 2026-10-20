@@ -1,0 +1,177 @@
+package web
+
+import (
+	"bytes"
+	"fmt"
+	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// phpConfig is a PHP site's settings with the defaults filled in.
+type phpConfig struct {
+	Version           string
+	MemoryLimitMB     int
+	UploadMaxMB       int
+	PostMaxMB         int
+	MaxExecutionS     int
+	MaxInputVars      int
+	Workers           int
+	OPcache           bool
+	OPcacheMB         int
+	CheckFiles        bool
+	RevalidateSeconds int
+	MaxFiles          int
+	JIT               bool
+	Timezone          string
+	DisplayErrors     bool
+	INI               string
+}
+
+// phpOf fills in a site's PHP settings from its preset and the defaults.
+func phpOf(s PHPSettings, preset *Preset, rt *resolvedRuntime) *phpConfig {
+	pick := func(site, fromPreset, fallback int) int {
+		switch {
+		case site > 0:
+			return site
+		case fromPreset > 0:
+			return fromPreset
+		}
+		return fallback
+	}
+	var p PHPSettings
+	if preset != nil {
+		p = preset.PHP
+	}
+	c := &phpConfig{
+		MemoryLimitMB: pick(s.MemoryLimitMB, p.MemoryLimitMB, 256),
+		UploadMaxMB:   pick(s.UploadMaxMB, p.UploadMaxMB, 64),
+		MaxExecutionS: pick(s.MaxExecutionS, p.MaxExecutionS, 60),
+		MaxInputVars:  pick(s.MaxInputVars, p.MaxInputVars, 3000),
+		Workers:       pick(s.Workers, p.Workers, 5),
+		OPcache:       !s.OPcache.Disabled,
+		OPcacheMB:     pick(s.OPcache.MemoryMB, 0, 128),
+		CheckFiles:    s.OPcache.CheckFiles,
+		MaxFiles:      pick(s.OPcache.MaxFiles, 0, 20000),
+		JIT:           s.OPcache.JIT,
+		Timezone:      s.Timezone,
+		DisplayErrors: s.DisplayErrors,
+		INI:           s.INI,
+	}
+	c.PostMaxMB = pick(s.PostMaxMB, 0, c.UploadMaxMB)
+	c.RevalidateSeconds = pick(s.OPcache.RevalidateSeconds, 0, 2)
+	if c.Timezone == "" {
+		c.Timezone = "UTC"
+	}
+	if rt != nil {
+		c.Version = rt.Version
+	}
+	return c
+}
+
+// iniValue quotes a php.ini value when it needs it.
+func iniValue(v string) string {
+	if v == "" || strings.ContainsAny(v, " ;\"'=") {
+		return `"` + strings.ReplaceAll(v, `"`, "") + `"`
+	}
+	return v
+}
+
+// renderPHP renders a site's PHP-FPM configuration and php.ini.
+func renderPHP(c *siteConfig) (fpm, ini []byte) {
+	p := c.PHP
+	var f bytes.Buffer
+	fmt.Fprintf(&f, "; %s\n", system.GeneratedHeader)
+	fmt.Fprintf(&f, "[global]\npid = %s\nerror_log = /proc/self/fd/2\nlog_level = notice\ndaemonize = no\n\n", c.appSocket(0, "php-fpm.pid"))
+	fmt.Fprintf(&f, "[%s]\n", c.Stem)
+	pool := c.Pool
+	if pool == nil {
+		pool = poolSettings(c)
+	}
+	writePool(&f, pool)
+
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "; %s\n", system.GeneratedHeader)
+	b.WriteString("[PHP]\n")
+	line := func(k, v string) { fmt.Fprintf(&b, "%s = %s\n", k, v) }
+	line("engine", "On")
+	line("short_open_tag", "Off")
+	line("precision", "14")
+	line("output_buffering", "4096")
+	line("zlib.output_compression", "Off")
+	line("implicit_flush", "Off")
+	line("serialize_precision", "-1")
+	line("zend.enable_gc", "On")
+	line("expose_php", "Off")
+	line("max_execution_time", fmt.Sprint(p.MaxExecutionS))
+	line("max_input_time", "60")
+	line("max_input_vars", fmt.Sprint(p.MaxInputVars))
+	line("memory_limit", fmt.Sprintf("%dM", p.MemoryLimitMB))
+	line("error_reporting", "E_ALL & ~E_DEPRECATED & ~E_STRICT")
+	if p.DisplayErrors {
+		line("display_errors", "On")
+		line("display_startup_errors", "On")
+	} else {
+		line("display_errors", "Off")
+		line("display_startup_errors", "Off")
+	}
+	line("log_errors", "On")
+	line("ignore_repeated_errors", "Off")
+	line("html_errors", "On")
+	line("variables_order", "\"GPCS\"")
+	line("request_order", "\"GP\"")
+	line("register_argc_argv", "Off")
+	line("auto_globals_jit", "On")
+	line("post_max_size", fmt.Sprintf("%dM", p.PostMaxMB))
+	line("default_mimetype", "\"text/html\"")
+	line("default_charset", "\"UTF-8\"")
+	line("file_uploads", "On")
+	line("upload_max_filesize", fmt.Sprintf("%dM", p.UploadMaxMB))
+	line("max_file_uploads", "20")
+	line("allow_url_fopen", "On")
+	line("allow_url_include", "Off")
+	line("default_socket_timeout", "60")
+	line("cgi.fix_pathinfo", "0")
+	b.WriteString("\n[Date]\n")
+	line("date.timezone", iniValue(p.Timezone))
+	b.WriteString("\n[Session]\n")
+	line("session.save_handler", "files")
+	line("session.use_strict_mode", "1")
+	line("session.use_cookies", "1")
+	line("session.cookie_secure", "1")
+	line("session.cookie_httponly", "1")
+	line("session.cookie_samesite", "Lax")
+	line("session.use_only_cookies", "1")
+	line("session.gc_probability", "1")
+	line("session.gc_divisor", "1000")
+	line("session.gc_maxlifetime", "1440")
+	b.WriteString("\n[opcache]\n")
+	if p.OPcache {
+		line("opcache.enable", "1")
+		line("opcache.enable_cli", "0")
+		line("opcache.memory_consumption", fmt.Sprint(p.OPcacheMB))
+		line("opcache.interned_strings_buffer", "16")
+		line("opcache.max_accelerated_files", fmt.Sprint(p.MaxFiles))
+		if p.CheckFiles {
+			line("opcache.validate_timestamps", "1")
+			line("opcache.revalidate_freq", fmt.Sprint(p.RevalidateSeconds))
+		} else {
+			// Deploys reload PHP, which empties the cache.
+			line("opcache.validate_timestamps", "0")
+		}
+		if p.JIT {
+			line("opcache.jit", "tracing")
+			line("opcache.jit_buffer_size", "64M")
+		} else {
+			line("opcache.jit", "disable")
+		}
+	} else {
+		line("opcache.enable", "0")
+	}
+	if ini := strings.TrimSpace(p.INI); ini != "" {
+		b.WriteString("\n; The site's own settings.\n[PHP]\n")
+		b.WriteString(ini)
+		b.WriteString("\n")
+	}
+	return f.Bytes(), b.Bytes()
+}

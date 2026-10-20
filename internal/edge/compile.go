@@ -195,13 +195,17 @@ func proxyHandler(h Handler, transport obj) json.RawMessage {
 // static or FastCGI root is registered under.
 func (e *Edge) compile(r Route, fsName string) (caddyhttp.RouteList, error) {
 	h := r.Handler
-	var headers, handlers []json.RawMessage
+	// pre comes first among the route's handlers: its error pages and headers.
+	var pre, handlers []json.RawMessage
+	if pages := errorPagesHandler(r.Rules); pages != nil {
+		pre = append(pre, pages)
+	}
 	if len(r.Headers) > 0 {
 		set := http.Header{}
 		for _, hd := range r.Headers {
 			set.Add(hd.Name, escapePlaceholders(hd.Value))
 		}
-		headers = append(headers, module("headers", obj{"response": obj{"set": set, "deferred": true}}))
+		pre = append(pre, module("headers", obj{"response": obj{"set": set, "deferred": true}}))
 	}
 	compressible := h.Type == HandleStatic || h.Type == HandleProxy || h.Type == HandleFastCGI
 	if compressible {
@@ -268,20 +272,22 @@ func (e *Edge) compile(r Route, fsName string) (caddyhttp.RouteList, error) {
 		return nil, errors.New("unknown handler type " + string(h.Type))
 	}
 	if r.Auth == nil {
-		return caddyhttp.RouteList{{HandlersRaw: append(headers, handlers...)}}, nil
+		return append(e.compileRules(r), caddyhttp.Route{HandlersRaw: append(pre, handlers...)}), nil
 	}
 	// The browser comes back from the panel's sign-in below the route's
 	// own path, which goes to the panel as it is; everything else is
-	// asked about first.
+	// asked about first, before the route's rules, so nothing they answer,
+	// cached pages among it, reaches anyone the panel wouldn't let in.
 	signIn := r.Auth.SignIn
 	if r.Path != "" && r.Path != "/" {
 		signIn = r.Path + signIn
 	}
 	routes := caddyhttp.RouteList{
 		{MatcherSetsRaw: matchers(obj{"path": []string{signIn}}), HandlersRaw: []json.RawMessage{signInProxy(r.Auth)}, Terminal: true},
-		{HandlersRaw: append(forwardAuth(r.Auth), handlers...)},
+		{HandlersRaw: forwardAuth(r.Auth)},
 	}
-	return caddyhttp.RouteList{{HandlersRaw: append(headers, module("subroute", obj{"routes": routes}))}}, nil
+	routes = append(append(routes, e.compileRules(r)...), caddyhttp.Route{HandlersRaw: handlers})
+	return caddyhttp.RouteList{{HandlersRaw: append(pre, module("subroute", obj{"routes": routes}))}}, nil
 }
 
 // panelTransport is how the edge speaks to the panel: plain HTTP on its

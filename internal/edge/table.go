@@ -138,7 +138,7 @@ type Auth struct {
 }
 
 var (
-	cookiePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	authCookiePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 	// checkPattern is a path with an optional query of the characters a
 	// URL's query has without escapes and percent-escapes, and no braces,
 	// which Caddy would read as placeholders.
@@ -177,7 +177,7 @@ func (a *Auth) validate(route string) error {
 		return fmt.Errorf("route %s: the panel's sign-in path %q must be a clean path", route, a.SignInTo)
 	case len(a.Headers) > maxAuthHeaders:
 		return fmt.Errorf("route %s: the check passes on more than %d headers", route, maxAuthHeaders)
-	case a.Cookie != "" && !cookiePattern.MatchString(a.Cookie):
+	case a.Cookie != "" && !authCookiePattern.MatchString(a.Cookie):
 		return fmt.Errorf("route %s: cookie %q", route, a.Cookie)
 	}
 	for _, h := range a.Headers {
@@ -201,12 +201,16 @@ type Route struct {
 	Handler  Handler  `json:"handler"`
 	TLS      TLS      `json:"tls"`
 	Headers  []Header `json:"headers,omitempty"`
-	// Auth has the panel decide on every request first.
+	// Auth has the panel decide on every request first, before the
+	// route's rules.
 	Auth *Auth `json:"auth,omitempty" doc:"Ask the panel about every request first"`
 	// Passive routes are served only while the table has other routes, so
 	// they never start the edge on their own. The panel's own hostname is
 	// one.
 	Passive bool `json:"passive,omitempty" doc:"Serve only while other routes exist"`
+	// Rules adjust how the route answers before its handler does, such as
+	// a site's redirects, protected paths and page cache.
+	Rules *Rules `json:"rules,omitempty" doc:"What the edge does before the handler answers"`
 }
 
 // CatchAll is the host of a route that answers names no other route has.
@@ -347,6 +351,9 @@ func (r Route) Validate() error {
 	}
 	if h.HealthPath != "" && !cleanURLPath(h.HealthPath) {
 		return fmt.Errorf("route %s: health path %q must start with /", r.ID, h.HealthPath)
+	}
+	if err := r.Rules.Validate(); err != nil {
+		return fmt.Errorf("route %s: %w", r.ID, err)
 	}
 	if h.WakeTimeout < 0 || h.WakeTimeout > maxWakeTimeout {
 		return fmt.Errorf("route %s: wake timeout must be at most %s", r.ID, maxWakeTimeout)
