@@ -1,8 +1,10 @@
 package edge
 
 import (
+	"bufio"
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -108,6 +110,35 @@ func (w *trafficWriter) Write(b []byte) (int, error) {
 func (w *trafficWriter) ReadFrom(r io.Reader) (int64, error) {
 	n, err := w.ResponseWriterWrapper.ReadFrom(r)
 	w.counts.bytes.Add(n)
+	return n, err
+}
+
+// Hijack hands the connection over, as WebSockets and other upgraded
+// connections take it, with what is sent on it from then on counted too.
+func (w *trafficWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	conn, rw, err := http.NewResponseController(w.ResponseWriterWrapper).Hijack()
+	if err != nil {
+		return conn, rw, err
+	}
+	counted := &trafficConn{Conn: conn, counts: w.counts}
+	// The server hands over a writer with nothing in it yet, so it can
+	// write through the count instead.
+	if rw != nil && rw.Writer.Buffered() == 0 {
+		rw.Writer.Reset(counted)
+	}
+	return counted, rw, nil
+}
+
+// trafficConn counts what is written to a connection taken over from the
+// edge's server.
+type trafficConn struct {
+	net.Conn
+	counts *ownerCounts
+}
+
+func (c *trafficConn) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	c.counts.bytes.Add(int64(n))
 	return n, err
 }
 

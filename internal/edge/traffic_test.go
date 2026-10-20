@@ -2,8 +2,12 @@ package edge
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -107,5 +111,42 @@ func TestLinkReadsTrafficOnlyFromARunningEdge(t *testing.T) {
 	tr, err = link.Traffic(ctx)
 	if err != nil || requests.Load() != 1 || !tr.Since.Equal(e.Traffic().Since) {
 		t.Errorf("the traffic of a running edge = %+v, %v", tr, err)
+	}
+}
+
+// What an upgraded connection sends, such as a WebSocket's messages,
+// counts as what the owner served.
+func TestTrafficCountsUpgradedConnections(t *testing.T) {
+	tr := newTraffic(time.Now())
+	owner := store.NewID("site")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w = tr.count(w, owner)
+		conn, rw, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		rw.WriteString("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: echo\r\n\r\n")
+		rw.Flush()
+		conn.Write([]byte("hello over the upgraded connection"))
+	}))
+	defer srv.Close()
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fmt.Fprintf(conn, "GET / HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: echo\r\n\r\n")
+	got, err := io.ReadAll(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(string(got), "hello over the upgraded connection") {
+		t.Fatalf("the connection sent %q", got)
+	}
+	read := tr.read()
+	if len(read.Owners) != 1 || read.Owners[0].Bytes != int64(len(got)) || read.Owners[0].Requests != 1 {
+		t.Errorf("traffic = %+v, sent %d bytes", read, len(got))
 	}
 }
