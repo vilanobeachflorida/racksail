@@ -45,7 +45,10 @@ export default defineModule({
       permission: "databases.user.read",
     },
   ],
-  routes: [{ path: "/", title: m("databases.overview.title"), screen: () => import("./overview") }],
+  routes: [
+    { path: "/", title: m("databases.overview.title"), screen: () => import("./overview") },
+    { path: "/new", title: m("databases.new.title"), screen: () => import("./new-database") },
+  ],
   homeCards: [
     {
       id: "summary",
@@ -72,7 +75,7 @@ export default defineModule({
       icon: Plus,
       keywords: ["create", "mysql", "mariadb", "postgresql", "sql"],
       permission: "databases.database.create",
-      run: ({ navigate }) => navigate(`${paths.databases}/new`),
+      run: ({ navigate }) => navigate(paths.newDatabase),
     },
     {
       id: "new-user",

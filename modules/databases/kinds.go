@@ -157,7 +157,9 @@ var Server = store.Define[ServerSpec, ServerStatus](store.KindInfo{
 
 // DatabaseSpec is a database on a server.
 type DatabaseSpec struct {
-	Server store.ID `json:"server" doc:"The database server it is on"`
+	// Server is where the database is; when a new one names none, the
+	// default server of the MySQL family takes it, or else PostgreSQL's.
+	Server store.ID `json:"server,omitempty" doc:"The database server it is on; when a new database names none, the default MySQL-family server, or else the default PostgreSQL server"`
 	// Name is the database's name on its server; on a shared server it
 	// starts with the account's name.
 	Name      string `json:"name" doc:"The database's name on its server; on a shared server it starts with the account's name and an underscore" example:"acme_shop"`
@@ -298,7 +300,9 @@ var Database = store.Define[DatabaseSpec, DatabaseStatus](store.KindInfo{
 
 // UserSpec is a user of a database server.
 type UserSpec struct {
-	Server   store.ID `json:"server" doc:"The database server the user signs in to"`
+	// Server is where the user signs in; when a new user names none, the
+	// server of the first database it may use.
+	Server   store.ID `json:"server,omitempty" doc:"The database server the user signs in to; when a new user names none, the server of the first database it may use"`
 	Username string   `json:"username" doc:"The user's name on its server; on a shared server it starts with the account's name and an underscore" example:"acme_shop"`
 	// Password and PasswordHash refer to the user's password, or to a hash
 	// of it in the engine's own form, as imported users bring.
@@ -383,7 +387,7 @@ var kinds = []store.Kind{Server, Database, User, Adminer}
 func init() {
 	Server.WithDefaults(defaultServer).WithValidator(validateServer)
 	Database.WithDefaults(defaultDatabase).WithValidator(validateDatabase)
-	User.WithValidator(validateUser)
+	User.WithDefaults(defaultUser).WithValidator(validateUser)
 	Adminer.WithValidator(validateAdminer)
 }
 
@@ -653,9 +657,50 @@ func checkPrefix(ctx context.Context, rd store.Reader, scope store.Scope, srv *s
 	return nil
 }
 
+// placesFor lists the SQL servers a database or user of a scope can be on:
+// the shared servers, and for an account its dedicated ones.
+func placesFor(ctx context.Context, rd store.Reader, scope store.Scope) ([]*store.Object[ServerSpec, ServerStatus], error) {
+	var out []*store.Object[ServerSpec, ServerStatus]
+	err := eachServer(ctx, rd, func(s *store.Object[ServerSpec, ServerStatus]) {
+		e, ok := engineByID(s.Spec.Engine)
+		if !ok || !e.sql() || s.Deleted() || (s.Scope.Level == store.ScopeAccount && s.Scope != scope) {
+			return
+		}
+		out = append(out, s)
+	})
+	return out, err
+}
+
+// defaultPlace is the server a new database that names none goes on: the
+// default server of the MySQL family, or else PostgreSQL's, among those
+// its scope can use, or the only one there is.
+func defaultPlace(places []*store.Object[ServerSpec, ServerStatus]) store.ID {
+	for _, family := range []capabilities.DatabaseFamily{capabilities.DatabaseMySQL, capabilities.DatabasePostgreSQL} {
+		for _, s := range places {
+			if s.Spec.Default && familyOf(s.Spec.Engine) == family {
+				return s.ID
+			}
+		}
+	}
+	if len(places) == 1 {
+		return places[0].ID
+	}
+	return ""
+}
+
 func defaultDatabase(ctx context.Context, obj *store.Object[DatabaseSpec, DatabaseStatus]) error {
 	rd, ok := store.ReaderFrom(ctx)
-	if !ok || obj.Spec.Server == "" {
+	if !ok {
+		return nil
+	}
+	if obj.Spec.Server == "" && obj.Revision == 0 {
+		places, err := placesFor(ctx, rd, obj.Scope)
+		if err != nil {
+			return err
+		}
+		obj.Spec.Server = defaultPlace(places)
+	}
+	if obj.Spec.Server == "" {
 		return nil
 	}
 	srv, err := Server.Get(ctx, rd, obj.Spec.Server)
@@ -668,9 +713,26 @@ func defaultDatabase(ctx context.Context, obj *store.Object[DatabaseSpec, Databa
 	return nil
 }
 
+// defaultUser puts a new user that names no server on the server of the
+// first database it may use.
+func defaultUser(ctx context.Context, obj *store.Object[UserSpec, UserStatus]) error {
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok || obj.Spec.Server != "" || obj.Revision != 0 || len(obj.Spec.Grants) == 0 {
+		return nil
+	}
+	db, err := Database.Get(ctx, rd, obj.Spec.Grants[0].Database)
+	if err == nil {
+		obj.Spec.Server = db.Spec.Server
+	}
+	return nil
+}
+
 func validateDatabase(ctx context.Context, obj, old *store.Object[DatabaseSpec, DatabaseStatus]) error {
 	s := obj.Spec
 	var fields []i18n.FieldError
+	if s.Server == "" {
+		fields = append(fields, i18n.Field("spec.server", i18n.ErrBadValue, "reason", "choose a server; none is the default for new databases"))
+	}
 	if err := checkDatabaseName(s.Name); err != nil {
 		fields = append(fields, i18n.Field("spec.name", i18n.ErrBadValue, "reason", err.Error()))
 	}
@@ -770,6 +832,9 @@ func mayRead(ctx context.Context, m store.Meta) bool {
 func validateUser(ctx context.Context, obj, old *store.Object[UserSpec, UserStatus]) error {
 	s := obj.Spec
 	var fields []i18n.FieldError
+	if s.Server == "" {
+		fields = append(fields, i18n.Field("spec.server", i18n.ErrBadValue, "reason", "choose a server, or a database the user may use"))
+	}
 	if err := checkUserName(s.Username); err != nil {
 		fields = append(fields, i18n.Field("spec.username", i18n.ErrBadValue, "reason", err.Error()))
 	}

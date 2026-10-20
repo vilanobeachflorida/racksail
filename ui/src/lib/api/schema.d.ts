@@ -2824,6 +2824,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/databases/placements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the servers new databases can go on
+         * @description Lists the database servers an account's new databases and users can go on, the default one first: the servers every account shares and those dedicated to the account. Anyone who may make databases for the account may list them, without reading the servers themselves.
+         */
+        get: operations["listDatabasesPlacements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/databases/servers": {
         parameters: {
             query?: never;
@@ -7259,8 +7279,8 @@ export interface components {
              * @description How much the database may take, in bytes; no limit when left out
              */
             quotaBytes?: number;
-            /** @description The database server it is on */
-            server: string;
+            /** @description The database server it is on; when a new database names none, the default MySQL-family server, or else the default PostgreSQL server */
+            server?: string;
             /** @description Another database the new one starts as a copy of, as a clone for staging */
             source?: components["schemas"]["DatabasesDatabaseSource"];
         };
@@ -7462,6 +7482,29 @@ export interface components {
              * @description How many tables it has
              */
             tables: number;
+        };
+        DatabasesPlacement: {
+            /** @description Whether new databases go to it when they name no server */
+            default?: boolean;
+            /**
+             * @description The engine it runs
+             * @enum {string}
+             */
+            engine: "mariadb" | "mysql" | "percona" | "postgresql";
+            /** @description The server's ID */
+            id: string;
+            /**
+             * @description The server's name
+             * @example main
+             */
+            name: string;
+            /** @description Whether every account on this machine uses the server, rather than this account alone */
+            shared?: boolean;
+            /**
+             * @description The engine's version
+             * @example 11.8
+             */
+            version: string;
         };
         DatabasesProblem: {
             /** @description Whether the problem stops the switch */
@@ -7881,8 +7924,8 @@ export interface components {
              *     ]
              */
             remoteHosts?: string[] | null;
-            /** @description The database server the user signs in to */
-            server: string;
+            /** @description The database server the user signs in to; when a new user names none, the server of the first database it may use */
+            server?: string;
             /**
              * @description The user's name on its server; on a shared server it starts with the account's name and an underscore
              * @example acme_shop
@@ -9651,6 +9694,10 @@ export interface components {
             secrets?: boolean;
             /** @description The kinds, and the fields of them, the add-on may change, which it may also see */
             write?: components["schemas"]["DataScope"][] | null;
+        };
+        PlacementsOutputBody: {
+            /** @description The servers, the default first */
+            servers: components["schemas"]["DatabasesPlacement"][] | null;
         };
         PointInfo: {
             /** @description Whether patches pass the service's own configuration test before they are kept */
@@ -19849,6 +19896,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnginesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDatabasesPlacements: {
+        parameters: {
+            query?: {
+                /** @description The account the databases are for; the server's own databases when left out */
+                account?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacementsOutputBody"];
                 };
             };
             /** @description Error */

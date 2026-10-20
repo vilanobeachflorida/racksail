@@ -66,7 +66,7 @@ function Overview() {
         <div className="flex flex-wrap gap-2">
           {allowed("databases.database.create") ? (
             <Button asChild>
-              <Link to={`${paths.databases}/new`}>
+              <Link to={paths.newDatabase}>
                 <Plus aria-hidden="true" />
                 {intl.formatMessage(m("databases.overview.newDatabase"))}
               </Link>

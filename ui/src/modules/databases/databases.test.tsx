@@ -22,6 +22,7 @@ import DatabasesCard from "./home-card";
 import databases from "./index";
 import catalog from "./messages/en.json";
 import screensOwn from "./messages/screens/en.json";
+import NewDatabase from "./new-database";
 import DatabasesOverview from "./overview";
 import Password from "./password";
 import ServerConnect from "./server-connect";
@@ -700,5 +701,75 @@ describe("the module's home card", () => {
       stream?.emit("notice", { op: "updated", id: "db_01", kind: "databases.database" });
     });
     expect(await screen.findByText("A database is over its quota and locked.")).toBeInTheDocument();
+  });
+});
+
+describe("a new database", () => {
+  it("offers the servers the account may use and previews the database", async () => {
+    let sent: { query: string; body: unknown } | undefined;
+    const api = fakeApi({
+      "GET /api/v1/kinds": () =>
+        json({ kinds: [...kinds, kind("core.account", "accounts", "acct", "/api/v1/accounts")] }),
+      "GET /api/v1/accounts": () =>
+        json({
+          items: [
+            resource(
+              "acct_01",
+              { name: "Acme", slug: "acme" },
+              {},
+              {
+                kind: "core.account",
+                scope: { level: "account", id: "acct_01" },
+              },
+            ),
+          ],
+        }),
+      "GET /api/v1/databases/placements": (request) => {
+        expect(new URL(request.url).searchParams.get("account")).toBe("acct_01");
+        return json({
+          servers: [
+            {
+              id: "dbserver_01",
+              name: "main",
+              engine: "mariadb",
+              version: "11.8",
+              shared: true,
+              default: true,
+            },
+            {
+              id: "dbserver_02",
+              name: "reports",
+              engine: "postgresql",
+              version: "17",
+              shared: true,
+            },
+          ],
+        });
+      },
+      "POST /api/v1/databases/databases": async (request) => {
+        sent = { query: new URL(request.url).search, body: await request.json() };
+        return json(changeSet({ title: "Create acme_shop" }));
+      },
+    });
+    renderPart(NewDatabase, {}, api);
+    const server = await screen.findByRole("combobox", { name: "Server" });
+    expect(server).toHaveTextContent("main");
+    const name = screen.getByRole("textbox", { name: "Name" });
+    const create = screen.getByRole("button", { name: "Create database" });
+    await userEvent.type(name, "shop");
+    expect(
+      await screen.findAllByText("On a shared server, names start with acme_."),
+    ).not.toHaveLength(0);
+    expect(create).toBeDisabled();
+    await userEvent.clear(name);
+    await userEvent.type(name, "acme_shop");
+    await userEvent.click(create);
+    await waitFor(() => expect(sent).toBeDefined());
+    expect(sent?.query).toContain("dryRun=true");
+    expect(sent?.body).toMatchObject({
+      spec: { server: "dbserver_01", name: "acme_shop" },
+      scope: { level: "account", id: "acct_01" },
+    });
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 });

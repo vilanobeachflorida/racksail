@@ -81,3 +81,45 @@ func TestAdminerSignsInOnlyAsReadableUsers(t *testing.T) {
 		t.Errorf("the admin opens Adminer as %q: %v", link.Username, err)
 	}
 }
+
+// TestAccountsUseSharedServers lets an account's owner, who can't read the
+// shared servers, see where databases can go and make them there.
+func TestAccountsUseSharedServers(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	scope, slug := te.account(t)
+	reports := te.server(t, "reports", enginePostgreSQL, "")
+	main := store.NewID(Server.Info().Prefix)
+	te.apply(t, "The default server", create(t, Server.Name(), main, store.ServerScope(), ServerSpec{Name: "main", Engine: engineMariaDB, Default: true}, nil))
+	te.apply(t, "A cache", create(t, Server.Name(), store.NewID(Server.Info().Prefix), store.ServerScope(), ServerSpec{Name: "cache", Engine: engineValkey}, nil))
+
+	places, err := placements(ctx, te.Store, scope)
+	if err != nil || len(places) != 2 || places[0].ID != main || !places[0].Default || !places[0].Shared || places[1].ID != reports || places[1].Default {
+		t.Fatalf("the places: %+v %v", places, err)
+	}
+
+	owner := ownerOf(scope)
+	db, pgdb, user := store.NewID("db"), store.NewID("db"), store.NewID("dbuser")
+	cs, err := te.Submit(t, changeset.Request{Actor: owner, Changes: []changeset.Change{
+		create(t, Database.Name(), db, scope, DatabaseSpec{Name: slug + "_shop"}, nil),
+		create(t, Database.Name(), pgdb, scope, DatabaseSpec{Server: reports, Name: slug + "_stats"}, nil),
+	}})
+	if err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("the owner's databases: %v %v", cs.Error, err)
+	}
+	if d := te.dbObj(t, db); d.Spec.Server != main {
+		t.Errorf("a database naming no server went on %s", d.Spec.Server)
+	}
+	cs, err = te.Submit(t, changeset.Request{Actor: owner, Changes: []changeset.Change{
+		create(t, User.Name(), user, scope, UserSpec{Username: slug + "_stats", Grants: []Grant{{Database: pgdb, Access: accessAll}}}, map[string]string{"password": "a-long-password-1"}),
+	}})
+	if err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("the owner's user: %v %v", cs.Error, err)
+	}
+	if u := te.userObj(t, user); u.Spec.Server != reports {
+		t.Errorf("a user naming no server went on %s", u.Spec.Server)
+	}
+	if _, ok := te.state(t, "reports").Users[slug+"_stats"]; !ok {
+		t.Error("the user isn't on the server")
+	}
+}

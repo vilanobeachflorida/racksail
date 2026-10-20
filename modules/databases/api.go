@@ -131,6 +131,48 @@ type adminerOutput struct {
 	Body AdminerLink
 }
 
+// Placement is a server new databases of an account can go on, as those
+// who make them see it: an account's people can't read the shared servers
+// themselves.
+type Placement struct {
+	ID      store.ID `json:"id" doc:"The server's ID"`
+	Name    string   `json:"name" doc:"The server's name" example:"main"`
+	Engine  string   `json:"engine" enum:"mariadb,mysql,percona,postgresql" doc:"The engine it runs"`
+	Version string   `json:"version" doc:"The engine's version" example:"11.8"`
+	// Shared says the server is the machine's, which every account uses,
+	// rather than one dedicated to the account.
+	Shared  bool `json:"shared,omitempty" doc:"Whether every account on this machine uses the server, rather than this account alone"`
+	Default bool `json:"default,omitempty" doc:"Whether new databases go to it when they name no server"`
+}
+
+type placementsInput struct {
+	Account store.ID `query:"account" doc:"The account the databases are for; the server's own databases when left out"`
+}
+
+type placementsOutput struct {
+	Body struct {
+		Servers []Placement `json:"servers" doc:"The servers, the default first"`
+	}
+}
+
+// placements lists where new databases of a scope can go.
+func placements(ctx context.Context, rd store.Reader, scope store.Scope) ([]Placement, error) {
+	places, err := placesFor(ctx, rd, scope)
+	if err != nil {
+		return nil, err
+	}
+	def := defaultPlace(places)
+	out := make([]Placement, 0, len(places))
+	for _, s := range places {
+		out = append(out, Placement{
+			ID: s.ID, Name: s.Spec.Name, Engine: s.Spec.Engine, Version: s.Spec.Version,
+			Shared: s.Scope.Level != store.ScopeAccount, Default: s.ID == def,
+		})
+	}
+	slices.SortStableFunc(out, func(a, b Placement) int { return cmpBool(!a.Default, !b.Default) })
+	return out, nil
+}
+
 // RegisterAPI implements modules.APIProvider.
 func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 	m.use(svc)
@@ -155,6 +197,27 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		}
 		out.Body.Engines = engineCatalog(running)
 		return out, nil
+	})
+
+	op = huma.Operation{
+		OperationID: "listDatabasesPlacements", Method: http.MethodGet, Path: api.Prefix + "/databases/placements", Tags: tags, Security: api.Protected,
+		Summary: "List the servers new databases can go on",
+		Description: "Lists the database servers an account's new databases and users can go on, the default one first: the servers every account " +
+			"shares and those dedicated to the account. Anyone who may make databases for the account may list them, without reading the servers themselves.",
+	}
+	api.Describe(&op, api.Info{Kind: Database.Name(), Operation: "placements", Permission: string(auth.KindPermission(Database.Name(), "create")), Risk: store.RiskRead})
+	huma.Register(a, op, func(ctx context.Context, in *placementsInput) (*placementsOutput, error) {
+		scope := store.ServerScope()
+		if in.Account != "" {
+			scope = store.AccountScope(in.Account)
+		}
+		if err := api.Authorize(ctx, svc.Authorizer, auth.KindPermission(Database.Name(), "create"), auth.Target{Scope: scope}); err != nil {
+			return nil, err
+		}
+		out := &placementsOutput{}
+		var err error
+		out.Body.Servers, err = placements(ctx, svc.Store, scope)
+		return out, err
 	})
 
 	op = huma.Operation{

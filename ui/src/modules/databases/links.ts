@@ -20,6 +20,8 @@ export const paths = {
   servers: "/databases/servers",
   databases: "/databases/databases",
   users: "/databases/users",
+  /** The module's own screen for a new database, which an account's people can use. */
+  newDatabase: "/databases/new",
   server: (id: string) => `/databases/servers/${encodeURIComponent(id)}`,
   database: (id: string) => `/databases/databases/${encodeURIComponent(id)}`,
   user: (id: string) => `/databases/users/${encodeURIComponent(id)}`,

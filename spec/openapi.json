@@ -5340,7 +5340,7 @@
             "type": "integer"
           },
           "server": {
-            "description": "The database server it is on",
+            "description": "The database server it is on; when a new database names none, the default MySQL-family server, or else the default PostgreSQL server",
             "type": "string"
           },
           "source": {
@@ -5349,7 +5349,6 @@
           }
         },
         "required": [
-          "server",
           "name"
         ],
         "type": "object"
@@ -5733,6 +5732,54 @@
         "required": [
           "sizeBytes",
           "tables"
+        ],
+        "type": "object"
+      },
+      "DatabasesPlacement": {
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "description": "Whether new databases go to it when they name no server",
+            "type": "boolean"
+          },
+          "engine": {
+            "description": "The engine it runs",
+            "enum": [
+              "mariadb",
+              "mysql",
+              "percona",
+              "postgresql"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "description": "The server's ID",
+            "type": "string"
+          },
+          "name": {
+            "description": "The server's name",
+            "examples": [
+              "main"
+            ],
+            "type": "string"
+          },
+          "shared": {
+            "description": "Whether every account on this machine uses the server, rather than this account alone",
+            "type": "boolean"
+          },
+          "version": {
+            "description": "The engine's version",
+            "examples": [
+              "11.8"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "engine",
+          "version"
         ],
         "type": "object"
       },
@@ -6516,7 +6563,7 @@
             ]
           },
           "server": {
-            "description": "The database server the user signs in to",
+            "description": "The database server the user signs in to; when a new user names none, the server of the first database it may use",
             "type": "string"
           },
           "username": {
@@ -6528,7 +6575,6 @@
           }
         },
         "required": [
-          "server",
           "username"
         ],
         "type": "object"
@@ -10839,6 +10885,25 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "PlacementsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "servers": {
+            "description": "The servers, the default first",
+            "items": {
+              "$ref": "#/components/schemas/DatabasesPlacement"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "servers"
+        ],
         "type": "object"
       },
       "PointInfo": {
@@ -31448,6 +31513,62 @@
         "x-racksail-kind": "databases.server",
         "x-racksail-operation": "engines",
         "x-racksail-permission": "databases.server.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/databases/placements": {
+      "get": {
+        "description": "Lists the database servers an account's new databases and users can go on, the default one first: the servers every account shares and those dedicated to the account. Anyone who may make databases for the account may list them, without reading the servers themselves.",
+        "operationId": "listDatabasesPlacements",
+        "parameters": [
+          {
+            "description": "The account the databases are for; the server's own databases when left out",
+            "explode": false,
+            "in": "query",
+            "name": "account",
+            "schema": {
+              "description": "The account the databases are for; the server's own databases when left out",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacementsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the servers new databases can go on",
+        "tags": [
+          "Databases"
+        ],
+        "x-racksail-kind": "databases.database",
+        "x-racksail-operation": "placements",
+        "x-racksail-permission": "databases.database.create",
         "x-racksail-risk": "read"
       }
     },
