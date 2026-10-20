@@ -9602,6 +9602,11 @@ export interface components {
              * @description The serial of the zone Knot DNS serves
              */
             serial?: number;
+            /**
+             * Format: int32
+             * @description The TTL records without one of their own have: the zone's, or the server's default
+             */
+            ttl?: number;
         };
         DnsZoneTransfers: {
             /**

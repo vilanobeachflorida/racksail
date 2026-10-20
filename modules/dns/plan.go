@@ -215,7 +215,7 @@ func (r zoneReconciler) Apply(ctx context.Context, req reconcile.Request, plan r
 	if z.Status.ObservedGeneration == 0 || !slices.Equal(st.Nameservers, b.nameservers) {
 		r.m.republishParent(ctx, z, "A zone it delegates to, "+z.Spec.Name+", is new or has other name servers.")
 	}
-	st.Records, st.Nameservers, st.Glue, st.File = b.records, b.nameservers, b.glue, zoneFilePath(z.Spec.Name)
+	st.Records, st.Nameservers, st.Glue, st.File, st.TTL = b.records, b.nameservers, b.glue, zoneFilePath(z.Spec.Name), b.file.TTL
 	before := st.DNSSEC
 	signed, serial, err := r.m.readKeys(ctx, ex, z, before == nil)
 	if err != nil {
@@ -695,6 +695,7 @@ func (r settingsReconciler) Apply(ctx context.Context, req reconcile.Request, pl
 	if err != nil {
 		return st, err
 	}
+	r.m.defaultTTLChanged(ctx, env.settings.ttl())
 	zones, err := r.m.serving(ctx, req.Read, "")
 	switch {
 	case err != nil:
@@ -751,4 +752,33 @@ func (m *Module) checkWaitingZone(ctx context.Context, rec *store.Object[RecordS
 		return missing
 	}
 	return nil
+}
+
+// defaultTTLChanged tells the zones without a TTL of their own what their
+// records' TTL now is; the files publishAll wrote have it already.
+func (m *Module) defaultTTLChanged(ctx context.Context, ttl uint32) {
+	svc := m.services()
+	if svc == nil || svc.Store == nil {
+		return
+	}
+	zones, err := allZones(ctx, svc.Store)
+	if err != nil {
+		return
+	}
+	_ = svc.Store.Write(ctx, store.WriteMeta{Actor: "system:dns"}, func(tx store.Tx) error {
+		for _, z := range zones {
+			if z.Deleted() || z.Spec.mode() != ModePrimary || z.Spec.TTL != 0 || z.Status.TTL == ttl || z.Status.ObservedGeneration == 0 {
+				continue
+			}
+			z.Status.TTL = ttl
+			raw, err := json.Marshal(z.Status)
+			if err != nil {
+				return err
+			}
+			if err := tx.UpdateStatus(ctx, z.ID, raw); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }

@@ -69,6 +69,7 @@ import {
   rowChanged,
   valueExamples,
   withTTL,
+  zoneTTL,
 } from "../model";
 import { FindingLine, TypeSelect, useDnsChange } from "../parts";
 import { TemplatesDialog } from "./templates";
@@ -164,7 +165,7 @@ function RecordRow({
   };
   const ttlText = row.ttl
     ? f.duration(row.ttl)
-    : intl.formatMessage(m("dns.records.ttlZone"), { ttl: f.duration(zone.spec.ttl ?? 3600) });
+    : intl.formatMessage(m("dns.records.ttlZone"), { ttl: f.duration(zoneTTL(zone)) });
   const state = row.deleted ? "deleted" : isNew ? "new" : changed ? "changed" : null;
   return (
     <>
@@ -212,7 +213,7 @@ function RecordRow({
                 }}
                 onKeyDown={keys}
                 aria-label={intl.formatMessage(m("dns.records.ttlSeconds"))}
-                placeholder={String(zone.spec.ttl ?? 3600)}
+                placeholder={String(zoneTTL(zone))}
               />
             </TableCell>
             <TableCell className="min-w-64">

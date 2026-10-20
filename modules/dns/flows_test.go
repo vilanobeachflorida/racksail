@@ -331,6 +331,17 @@ func TestResolverSettings(t *testing.T) {
 	if !strings.Contains(file, "$TTL 600") || !strings.Contains(file, "dns.example.net.") {
 		t.Errorf("the zone doesn't take the settings' TTL and contact:\n%s", file)
 	}
+	// The record editor shows the TTL records without one have.
+	e.Settle(t)
+	zones, err := allZones(context.Background(), e.Store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, z := range zones {
+		if z.Status.TTL != 600 {
+			t.Errorf("%s says its records have a TTL of %d", z.Spec.Name, z.Status.TTL)
+		}
+	}
 }
 
 func TestNameserverSets(t *testing.T) {

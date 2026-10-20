@@ -74,7 +74,9 @@ type ZoneStatus struct {
 	store.Status
 	Serial uint32 `json:"serial,omitempty" doc:"The serial of the zone Knot DNS serves"`
 	// Records counts the zone's records, not those Racksail keeps itself.
-	Records     int         `json:"records" doc:"How many records the zone has, besides the SOA and NS records Racksail keeps"`
+	Records int `json:"records" doc:"How many records the zone has, besides the SOA and NS records Racksail keeps"`
+	// TTL is what records without a TTL of their own have.
+	TTL         uint32      `json:"ttl,omitempty" doc:"The TTL records without one of their own have: the zone's, or the server's default"`
 	Nameservers []string    `json:"nameservers,omitempty" doc:"The name servers the zone's NS records name, which its registrar should list"`
 	Glue        []GlueHost  `json:"glue,omitempty" doc:"Host records, also called glue, to register at the domain's registrar for name servers inside the zone"`
 	DNSSEC      *ZoneSigned `json:"dnssec,omitempty" doc:"The zone's signing keys and the DS records its parent zone needs"`

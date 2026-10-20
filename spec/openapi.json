@@ -8015,6 +8015,12 @@
             "format": "int32",
             "minimum": 0,
             "type": "integer"
+          },
+          "ttl": {
+            "description": "The TTL records without one of their own have: the zone's, or the server's default",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
           }
         },
         "required": [

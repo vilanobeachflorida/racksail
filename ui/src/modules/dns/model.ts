@@ -142,6 +142,14 @@ export function draftOf(records: readonly DnsRecord[]): DraftRecord[] {
     .sort(compareRecords);
 }
 
+/**
+ * The TTL a zone's records have when they set none: the zone's own, or the
+ * server's default, which the zone's status reports once it is served.
+ */
+export function zoneTTL(zone: Pick<Zone, "spec" | "status">): number {
+  return zone.spec.ttl || zone.status?.ttl || 3600;
+}
+
 /** A row with another TTL, or the zone's when there is none. */
 export function withTTL(row: DraftRecord, ttl: number | undefined): DraftRecord {
   const next = { ...row };
