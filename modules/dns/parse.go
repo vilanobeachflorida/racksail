@@ -3,6 +3,7 @@ package dns
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -76,9 +77,24 @@ func ParseZoneFile(zone string, data []byte) (*ImportedZone, error) {
 		}
 	}
 	if err := zp.Err(); err != nil {
-		return nil, fmt.Errorf("the zone file can't be read: %w", err)
+		return nil, errors.New(parseReason(err))
 	}
 	return FromRRs(zone, rrs, defaultTTL, haveTTL)
+}
+
+// parseReason says what the parser found wrong, without its "dns:"
+// prefix, and with the token it quotes shortened: a token can be as long
+// as the file.
+func parseReason(err error) string {
+	text := strings.TrimPrefix(err.Error(), "dns: ")
+	const most = 160
+	if len(text) <= most {
+		return text
+	}
+	if at := strings.LastIndex(text, " at line: "); at > 0 && len(text)-at < most/2 {
+		return strings.ToValidUTF8(text[:most-(len(text)-at)], "") + "…" + text[at:]
+	}
+	return strings.ToValidUTF8(text[:most], "") + "…"
 }
 
 // fileTTL finds a zone file's $TTL directive.

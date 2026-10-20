@@ -9,6 +9,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -107,4 +108,20 @@ func TestRecordsGoOnlyInTheOwnersZones(t *testing.T) {
 	if err != nil || len(plan.Changes) != 1 || len(plan.Conflicts) != 0 {
 		t.Errorf("the owner's own zone didn't take the site's records: %+v %v", plan, err)
 	}
+}
+
+func TestServerConnectionsAreForWhoMaySeeThem(t *testing.T) {
+	e, _ := newEnv(t, nil)
+	provide(t, e, newFakeProvider("example.org"))
+	a := e.Account(t)
+	conn := changeset.Change{Op: changeset.OpCreate, Kind: Connection.Name(), ID: store.NewID("dnsconn"), Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, ConnectionSpec{Title: "The server's DNS", Provider: "fakedns", Settings: map[string]any{"account": "acme"}})}
+	conn.Secrets = map[string]string{"secret": "api-token"}
+	e.MustApply(t, changeset.Request{Title: "Connect", Changes: []changeset.Change{conn}})
+
+	external := ZoneSpec{Name: "example.org", Mode: ModeExternal, Connection: conn.ID}
+	_, err := e.Submit(t, changeset.Request{Title: "Use the server's connection", Actor: owner(a), DryRun: true,
+		Changes: []changeset.Change{zoneChange(t, a, external)}})
+	refused(t, err, "an owner's zone through the server's connection", "belongs to someone else")
+	e.MustApply(t, changeset.Request{Title: "Give the account the zone", Changes: []changeset.Change{zoneChange(t, a, external)}})
 }

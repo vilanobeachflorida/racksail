@@ -217,7 +217,7 @@ func TestZoneKeysRollOver(t *testing.T) {
 
 func TestAliasRecordsAreFlattened(t *testing.T) {
 	net := newFakeNet()
-	net.setAddrs("lb.example.org", "198.51.100.7", "2001:db8:5::7")
+	net.setAddrs("lb.example.org", "198.51.100.7", "2001:db8:5::7", "10.0.0.7", "127.0.0.1", "100.64.0.7", "fe80::7")
 	e, _ := newEnv(t, net)
 	ctx := context.Background()
 	scope := e.Account(t)
@@ -232,6 +232,11 @@ func TestAliasRecordsAreFlattened(t *testing.T) {
 	file := readFile(t, e, zoneFilePath("example.com"))
 	if !strings.Contains(file, "@\t3600\tIN\tAAAA\t2001:db8:5::7") {
 		t.Fatalf("the ALIAS isn't flattened:\n%s", file)
+	}
+	for _, internal := range []string{"10.0.0.7", "127.0.0.1", "100.64.0.7", "fe80::7"} {
+		if strings.Contains(file, internal) {
+			t.Errorf("the ALIAS serves %s, which only the server's network reaches:\n%s", internal, file)
+		}
 	}
 
 	net.setAddrs("lb.example.org", "198.51.100.8")

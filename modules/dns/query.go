@@ -569,9 +569,43 @@ func (m *Module) scan(ctx context.Context, zone string) (*ImportedZone, error) {
 	return FromRRs(zone, rrs, 0, false)
 }
 
-// transfer copies a zone from its current server for an import. The
-// server must be a public address, never this one.
-func (m *Module) transfer(ctx context.Context, zone, server string, port int, key *TSIGKey, own []netip.Addr) (*ImportedZone, error) {
+// reserved are networks that aren't private but aren't the internet
+// either: shared, documentation, benchmarking and reserved space, and the
+// IPv6 ranges that carry IPv4 addresses inside them.
+var reserved = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("192.88.99.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("64:ff9b::/96"),
+	netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("100::/64"),
+	netip.MustParsePrefix("2001::/32"),
+	netip.MustParsePrefix("2001:db8::/32"),
+	netip.MustParsePrefix("2002::/16"),
+}
+
+// publicAddress reports whether anyone on the internet could reach an
+// address: it isn't loopback, private, link-local, multicast or set aside.
+func publicAddress(a netip.Addr) bool {
+	a = a.Unmap().WithZone("")
+	if !a.IsGlobalUnicast() || a.IsPrivate() {
+		return false
+	}
+	return !slices.ContainsFunc(reserved, func(p netip.Prefix) bool { return p.Contains(a) })
+}
+
+// transfer copies a zone from its current server for an import, never
+// from this one. Account owners copy zones only from servers on the
+// internet, as webhooks reach only those: anything else would let them
+// probe the networks behind the server. private allows those networks
+// too, for the server's administrators, whose old server often is there.
+func (m *Module) transfer(ctx context.Context, zone, server string, port int, key *TSIGKey, own []netip.Addr, private bool) (*ImportedZone, error) {
 	r := m.resolver()
 	addrs, err := lookupServer(ctx, r, server)
 	if err != nil {
@@ -581,6 +615,10 @@ func (m *Module) transfer(ctx context.Context, zone, server string, port int, ke
 	for _, a := range addrs {
 		if err := hooks.SourceAddress(a, own); err != nil {
 			reasons = append(reasons, err.Error())
+			continue
+		}
+		if !private && !publicAddress(a) {
+			reasons = append(reasons, a.String()+" isn't an address on the internet")
 			continue
 		}
 		rrs, err := r.Transfer(ctx, zone, net.JoinHostPort(a.String(), strconv.Itoa(port)), key)

@@ -514,7 +514,8 @@ func (m *Module) readImport(ctx context.Context, svc *modules.Services, scope st
 		for _, a := range env.addresses {
 			own = append(own, a.IP, a.Public)
 		}
-		return m.transfer(ctx, name, src.Server, port, src.Key, own)
+		private := api.Authorize(ctx, svc.Authorizer, auth.KindPermission(Zone.Name(), "create"), auth.Target{Scope: store.ServerScope()}) == nil
+		return m.transfer(ctx, name, src.Server, port, src.Key, own, private)
 	case SourceScan:
 		return m.scan(ctx, name)
 	case SourceConnection:

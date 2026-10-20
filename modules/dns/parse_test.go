@@ -147,3 +147,15 @@ func FuzzParseZoneFile(f *testing.F) {
 		}
 	})
 }
+
+func TestParseErrorsAreShort(t *testing.T) {
+	long := strings.Repeat("x", 800<<10)
+	_, err := ParseZoneFile("example.com", []byte("www 3600 IN A "+long+"\n"))
+	if err == nil {
+		t.Fatal("a bad address was read")
+	}
+	msg := ErrBadZoneFile.New("reason", err.Error()).Error()
+	if len(msg) > 300 || strings.Count(strings.ToLower(msg), "can't be read") != 1 || strings.Contains(msg, "dns:") || !strings.Contains(msg, "at line: 1") {
+		t.Errorf("the message is %d bytes: %.400s", len(msg), msg)
+	}
+}

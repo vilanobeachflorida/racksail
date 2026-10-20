@@ -3,6 +3,7 @@ package dns
 import (
 	"context"
 	"encoding/json"
+	"net/netip"
 	"slices"
 	"sort"
 	"time"
@@ -15,6 +16,17 @@ import (
 // the zone serves that name's addresses in their place: a CNAME can't be at
 // a zone's own name. Knot DNS doesn't look names up while it answers, so
 // the panel looks the targets up and the zone's file holds their addresses.
+
+// sharedSpace is the carrier-grade NAT range, private in all but name.
+var sharedSpace = netip.MustParsePrefix("100.64.0.0/10")
+
+// servable reports whether an ALIAS record may serve an address. The
+// server's resolver also answers from /etc/hosts and the server's own
+// zones, which can name hosts on the networks behind it; those addresses
+// mean nothing elsewhere and would tell the world how they are laid out.
+func servable(a netip.Addr) bool {
+	return a.IsGlobalUnicast() && !a.IsPrivate() && !sharedSpace.Contains(a)
+}
 
 // aliasInterval is how often ALIAS targets are looked up again.
 const aliasInterval = 5 * time.Minute
@@ -32,8 +44,8 @@ func (m *Module) flatten(ctx context.Context, z *store.Object[ZoneSpec, ZoneStat
 	}
 	var values []string
 	for _, a := range addrs {
-		a = a.Unmap()
-		if v := a.String(); a.IsValid() && !a.IsUnspecified() && !slices.Contains(values, v) {
+		a = a.Unmap().WithZone("")
+		if v := a.String(); servable(a) && !slices.Contains(values, v) {
 			values = append(values, v)
 		}
 	}

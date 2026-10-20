@@ -194,6 +194,21 @@ func TestImportByTransferAndScan(t *testing.T) {
 		t.Errorf("a transfer from this server: %d %s", resp.Code, resp.Body)
 	}
 
+	// An account's owner copies zones only from servers on the internet.
+	_, owned := humatest.New(t)
+	owned.UseMiddleware(func(ctx huma.Context, next func(huma.Context)) {
+		next(huma.WithContext(ctx, auth.WithActor(ctx.Context(), owner(scope))))
+	})
+	m := New()
+	m.UseResolver(n)
+	m.RegisterAPI(owned, e.Services)
+	for _, server := range []string{"192.0.2.53", "10.0.0.53"} {
+		resp = owned.Post("/api/v1/dns/import/preview", map[string]any{"scope": scope, "name": "example.org", "source": "transfer", "server": server})
+		if resp.Code != http.StatusBadGateway || !strings.Contains(resp.Body.String(), "isn't an address on the internet") {
+			t.Errorf("an owner's transfer from %s: %d %s", server, resp.Code, resp.Body)
+		}
+	}
+
 	resp = a.Post("/api/v1/dns/import/preview", map[string]any{"scope": scope, "name": "example.org", "source": "scan"})
 	if err := json.Unmarshal(resp.Body.Bytes(), &preview); err != nil || resp.Code != http.StatusOK {
 		t.Fatalf("scan: %d %s", resp.Code, resp.Body)
