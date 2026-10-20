@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -143,11 +144,24 @@ func (s *Service) Handler(next http.Handler) http.Handler {
 	mux.HandleFunc("GET "+CallbackPrefix+"{publication}", s.callback)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, edgePaths) {
+			if !fromEdge(r) {
+				http.NotFound(w, r)
+				return
+			}
 			mux.ServeHTTP(w, r)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// fromEdge reports whether a request reached the panel the way the edge
+// reaches it: over the panel's socket, whose peers have no address, or
+// from this machine on its own port. Nobody else asks the panel about
+// publications, wherever panel.allow_from lets them reach it.
+func fromEdge(r *http.Request) bool {
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
+	return err != nil || peer.Addr().Unmap().IsLoopback()
 }
 
 // SignIn is the handler of GET /api/v1/edge/sign-in, which the panel's API

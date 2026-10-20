@@ -123,10 +123,13 @@ func newSignInEnv(t *testing.T, path string) *signInEnv {
 	return e
 }
 
+// edgePeer is the edge as the panel's socket sees it, without an address.
+const edgePeer = "@"
+
 // edgeAsks is the check the edge makes for a request of the browser's.
 func (e *signInEnv) edgeAsks(b *browser, method, uri string) *http.Response {
 	req := httptest.NewRequest(http.MethodGet, CheckPrefix+string(e.pub.ID), nil)
-	req.Host = "media.example.org"
+	req.Host, req.RemoteAddr = "media.example.org", edgePeer
 	req.Header.Set("X-Forwarded-Method", method)
 	req.Header.Set("X-Forwarded-Uri", uri)
 	req.Header.Set("X-Forwarded-Proto", "https")
@@ -158,7 +161,7 @@ func (e *signInEnv) visitPanel(b *browser, target, actor string, header http.Hea
 func (e *signInEnv) comeBack(b *browser, location string) *http.Response {
 	u, _ := url.Parse(location)
 	req := httptest.NewRequest(http.MethodGet, CallbackPrefix+string(e.pub.ID)+"?"+u.RawQuery, nil)
-	req.Host = u.Host
+	req.Host, req.RemoteAddr = u.Host, edgePeer
 	req.Header.Set("X-Forwarded-Proto", "https")
 	b.send(u.Hostname(), req)
 	w := httptest.NewRecorder()
@@ -325,10 +328,32 @@ func TestChecksStayWithTheirPublication(t *testing.T) {
 		t.Errorf("the expired session = %v", err)
 	}
 	req := httptest.NewRequest(http.MethodGet, CheckPrefix+"pub_01h455vb4pex5vsknk084sn02q", nil)
+	req.RemoteAddr = edgePeer
 	w := httptest.NewRecorder()
 	e.panel.ServeHTTP(w, req)
 	if w.Code != http.StatusNotFound {
 		t.Errorf("a publication that isn't = %d", w.Code)
+	}
+	// Only the edge asks: over the socket, or from this machine on the
+	// panel's port; anyone else reaching the panel's port is answered as if
+	// nothing were there.
+	for peer, want := range map[string]int{"127.0.0.1:41234": http.StatusFound, "[::1]:41234": http.StatusFound, "203.0.113.9:41234": http.StatusNotFound, "[2001:db8::9]:41234": http.StatusNotFound} {
+		req := httptest.NewRequest(http.MethodGet, CheckPrefix+string(e.pub.ID), nil)
+		req.Host, req.RemoteAddr = "media.example.org", peer
+		req.Header.Set("X-Forwarded-Method", http.MethodGet)
+		req.Header.Set("X-Forwarded-Uri", "/")
+		w := httptest.NewRecorder()
+		e.panel.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Errorf("the check from %s = %d, want %d", peer, w.Code, want)
+		}
+	}
+	req = httptest.NewRequest(http.MethodGet, CallbackPrefix+string(e.pub.ID)+"?code="+strings.Repeat("a", 43), nil)
+	req.RemoteAddr = "203.0.113.9:41234"
+	w = httptest.NewRecorder()
+	e.panel.ServeHTTP(w, req)
+	if w.Code != http.StatusNotFound {
+		t.Errorf("coming back from elsewhere = %d", w.Code)
 	}
 	// Everything else goes to the API.
 	w = httptest.NewRecorder()
