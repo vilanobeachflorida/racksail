@@ -330,12 +330,11 @@ func phpOptions(p BuildPlan) []string {
 		// Older versions install PEAR by default, which downloads it.
 		opts = append(opts, "--without-pear")
 	}
-	if compareVersions(line, "7.0") >= 0 {
-		// PHP-FPM tells systemd when it is ready, which sites' units wait
-		// for. Earlier versions are built without it, as their configure
-		// scripts look for systemd's libraries by older names.
-		opts = append(opts, "--with-fpm-systemd")
-	}
+	// PHP-FPM tells systemd when it is ready, which sites' units wait for
+	// whatever the version. Every 5.x release builds take finds systemd's
+	// library through pkg-config, as 7.0 does, since the fix of PHP bug
+	// #67635, and the oldest root, Debian 8's, has libsystemd.
+	opts = append(opts, "--with-fpm-systemd")
 	for _, f := range c.Flags {
 		switch f {
 		case "zts":

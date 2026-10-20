@@ -163,3 +163,19 @@ func TestScriptsLoadAndCheckWhatTheyBuild(t *testing.T) {
 		}
 	}
 }
+
+// Sites' PHP-FPM units wait for FPM to say it is ready, so every PHP
+// version is built to tell systemd, the oldest included.
+func TestEveryPHPTellsSystemdItIsReady(t *testing.T) {
+	for _, v := range []string{"5.4.45", "5.5.38", "5.6.40", "7.0.33", "8.5.11"} {
+		s := RecipeSpec{Runtime: PHP, Version: v}
+		normalizeRecipe(&s)
+		p, err := planBuild(s.Content(), AMD64)
+		if err != nil {
+			t.Fatalf("%s: %v", v, err)
+		}
+		if !strings.Contains(RenderScript(p), "--with-fpm-systemd") {
+			t.Errorf("PHP %s is built without --with-fpm-systemd", v)
+		}
+	}
+}

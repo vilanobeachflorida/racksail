@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds PHP 5.4.45 for linux/amd64; recipe 0e865ba3fb5a67111c1468d8da7d89e0419b49cc82e1ea347dc942a285d4cee2.
+# Builds PHP 5.4.45 for linux/amd64; recipe 8a50e857663cd209a9bf2a21cdfd22a533802ba237ebde53651890e564f836db.
 # Written by Racksail's builder; it runs in a Debian jessie build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/builds/0e865ba3fb5a67111c1468d8da7d89e0419b49cc82e1ea347dc942a285d4cee2
+PREFIX=/opt/racksail/runtimes/builds/8a50e857663cd209a9bf2a21cdfd22a533802ba237ebde53651890e564f836db
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
@@ -33,6 +33,7 @@ step 'Configuring PHP 5.4.45'
 	--with-openssl \
 	--with-zlib \
 	--without-pear \
+	--with-fpm-systemd \
 	--with-gmp=/build/tmp/compat \
 	--with-mcrypt \
 	--with-mysql=mysqlnd
