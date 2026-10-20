@@ -9,7 +9,7 @@ Nothing here changes a disk without a preview first. A change that destroys data
 
 ## Disks
 
-**Storage → Disks** lists every disk the server sees: its model, serial number, size, whether it spins, and what uses it now: the system, a pool, or nothing. Choose **Watch** for the disks you care about, or **Watch all**. For a watched disk, Racksail installs smartmontools the first time it is needed, reads the disk's SMART data, and tells you when it starts to fail:
+**Storage → Disks** lists every disk the server sees: its model, serial number, size, whether it spins, and what uses it now: the system, a pool, or nothing. Choose **Watch** for the disks you care about, or **Watch all**, which includes the disk the system runs from. For a watched disk, Racksail installs smartmontools the first time it is needed, reads the disk's SMART data, and tells you when it starts to fail:
 
 - **Failing**: the disk itself says so, a self-test failed, or it is too hot.
 - **Needs attention**: it moved sectors that failed, has sectors it couldn't read, wears out, or runs warm.
@@ -48,13 +48,13 @@ From a pool's page:
 
 ### Parity pools
 
-A parity pool keeps each data disk's own filesystem, XFS unless you choose otherwise, mounted at `/mnt/racksail/<pool>.<slot>`, and shows them as one folder with mergerfs. SnapRAID keeps parity of the data disks on the parity disks, each at least as large as the largest data disk. Parity is brought up to date every night at 02:30, and a scrub checks the oldest 8% of the data every month. **Sync parity now** catches up at once.
+A parity pool keeps each data disk's own filesystem, XFS unless you choose otherwise, mounted at `/mnt/racksail/<pool>.<slot>`, and shows them as one folder with mergerfs. SnapRAID keeps parity of the data disks on the parity disks, each at least as large as the largest data disk. Parity is brought up to date every night at 02:30, and a scrub checks the oldest 8% of the data every month. **Sync parity now** catches up at once. A sync, a scrub and a rebuild of the same pool never run at once: one that starts while another runs waits for it to finish.
 
 Parity covers files as they were at the last sync: a file written since then is only on its own disk. If a data disk fails, its files come back from parity onto the disk that replaces it; if two disks fail with one parity disk, the files of the others are still whole on their own disks. Parity is not a backup, so keep backups of what matters with the [backups module](../backups/).
 
 ### Cache
 
-**Storage → Cache** puts a fast pool, usually SSDs, in front of a parity pool. New files land on the cache while it has more free than you ask for, and the mover moves them onto the pool's disks every night at 03:40, or on the schedule you set. Writes are fast and the disks can sleep meanwhile. Until the mover runs, those files are only as safe as the cache pool, so give it redundancy, such as two SSDs in RAID 1. Before you remove a cache, run the mover so nothing is left on it.
+**Storage → Cache** puts a fast pool, usually SSDs, in front of a parity pool. New files land on the cache while it has more free than you ask for, and the mover moves them onto the pool's disks every night at 03:40, or on the schedule you set. Writes are fast and the disks can sleep meanwhile. Until the mover runs, those files are only as safe as the cache pool, so give it redundancy, such as two SSDs in RAID 1. If the mover fails, such as when the pool's disks are full, the pool needs attention until it runs again. Before you remove a cache, run the mover so nothing is left on it.
 
 ## ZFS
 
