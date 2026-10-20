@@ -549,7 +549,11 @@ func (m *Module) delegate(ctx context.Context, rd store.Reader, parent *store.Ob
 			between = between || hosted[p]
 		}
 		rel, _ := relativeName(name, parent.Spec.Name)
-		if between || slices.ContainsFunc(b.file.Records, func(r FileRecord) bool { return r.Name == rel && r.Type == TypeNS }) {
+		// A CNAME there keeps the name: NS records can't share it, and
+		// Knot DNS would refuse the whole file.
+		if between || slices.ContainsFunc(b.file.Records, func(r FileRecord) bool {
+			return r.Name == rel && (r.Type == TypeNS || r.Type == TypeCNAME)
+		}) {
 			continue
 		}
 		ns, err := nameserversFor(ctx, rd, child.Scope, child.Spec.Nameservers, name, env)
@@ -896,7 +900,12 @@ func strictFromMap(m map[string]any, v any) error {
 	return dec.Decode(v)
 }
 
-// resolverConfig works out the local resolver's configuration.
+// resolverConfig works out the local resolver's configuration. Only the
+// server's own zones are asked for directly: an account's zone answers
+// the server as the world's DNS answers it, through its delegation and
+// with DNSSEC validated, since anyone with an account can add a zone for
+// any name, and the whole server, mail and sites included, resolves
+// through this resolver.
 func resolverConfig(ctx context.Context, rd store.Reader, server store.ID, env environment) (ResolverConfig, error) {
 	zones, err := allZones(ctx, rd)
 	if err != nil {
@@ -904,7 +913,7 @@ func resolverConfig(ctx context.Context, rd store.Reader, server store.ID, env e
 	}
 	var c ResolverConfig
 	for _, z := range zones {
-		if z.Server == server && z.Spec.mode() == ModePrimary {
+		if z.Server == server && z.Spec.mode() == ModePrimary && z.Scope.Level == store.ScopeServer && !z.Deleted() {
 			c.Stubs = append(c.Stubs, z.Spec.Name)
 		}
 	}

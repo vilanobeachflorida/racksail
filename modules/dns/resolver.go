@@ -27,9 +27,9 @@ const (
 // ResolverConfig is the local resolver's configuration. The agent renders
 // Unbound's file from it.
 type ResolverConfig struct {
-	// Stubs are the zones this server serves, which the resolver asks
-	// Knot DNS for directly, so the server sees them before the world does.
-	Stubs []string `json:"stubs,omitempty" doc:"The zones the resolver asks this server's Knot DNS for directly"`
+	// Stubs are the server's own zones, which the resolver asks Knot DNS
+	// for directly, so the server sees them before the world does.
+	Stubs []string `json:"stubs,omitempty" doc:"The server's own zones, which the resolver asks this server's Knot DNS for directly"`
 	// Forwarders are resolvers asked instead of the internet's name
 	// servers.
 	Forwarders []string `json:"forwarders,omitempty" doc:"Resolvers asked instead of the internet's name servers"`
@@ -62,8 +62,8 @@ func (c ResolverConfig) Render() []byte {
 	w("    access-control: 127.0.0.0/8 allow\n    access-control: ::1/128 allow\n")
 	w("    do-not-query-localhost: no\n    hide-identity: yes\n    hide-version: yes\n")
 	w("    qname-minimisation: yes\n    prefetch: yes\n")
-	// The zones served here are trusted as they are: their DS records may
-	// not be at the parent yet.
+	// The server's own zones are trusted as they are: their DS records
+	// may not be at the parent yet.
 	for _, z := range c.Stubs {
 		w("    domain-insecure: %q\n", z)
 	}

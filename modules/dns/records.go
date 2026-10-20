@@ -122,6 +122,12 @@ func (r *records) Ensure(ctx context.Context, rd store.Reader, req capabilities.
 			plan.Manual = append(plan.Manual, rec)
 			continue
 		}
+		// Records go only in the owner's own zones; the server's own
+		// resources, which only administrators make, may use any.
+		if z.Scope != req.Owner.Scope && req.Owner.Scope.Level != store.ScopeServer {
+			plan.Conflicts = append(plan.Conflicts, capabilities.DNSConflict{Record: rec, Reason: "the zone " + z.Spec.Name + " that serves the name belongs to someone else on this server"})
+			continue
+		}
 		info := r.zoneInfo(ctx, rd, z)
 		if !slices.ContainsFunc(plan.Zones, func(have capabilities.DNSZone) bool { return have.ID == info.ID }) {
 			plan.Zones = append(plan.Zones, info)

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -348,7 +349,13 @@ func validateZone(ctx context.Context, obj, old *store.Object[ZoneSpec, ZoneStat
 			f.add(i18n.Field("spec.connection", i18n.ErrRequired))
 		} else if rd, ok := store.ReaderFrom(ctx); ok {
 			c, err := Connection.Get(ctx, rd, s.Connection)
-			if err != nil || c.Deleted() || (c.Scope != obj.Scope && c.Scope.Level != store.ScopeServer) {
+			switch {
+			case err != nil || c.Deleted() || (c.Scope != obj.Scope && c.Scope.Level != store.ScopeServer):
+				f.add(i18n.Field("spec.connection", ErrConnectionMissing, "connection", string(s.Connection)))
+			case c.Scope != obj.Scope && (old == nil || old.Spec.Connection != s.Connection) &&
+				!actorMay(ctx, auth.KindPermission(Connection.Name(), "read"), c.Scope):
+				// The server's connections reach the administrators' accounts
+				// at DNS services, so only who may see them may use them.
 				f.add(i18n.Field("spec.connection", ErrConnectionMissing, "connection", string(s.Connection)))
 			}
 		}
@@ -371,9 +378,16 @@ func validateZone(ctx context.Context, obj, old *store.Object[ZoneSpec, ZoneStat
 	if len(f) > 0 || old != nil {
 		return f.err()
 	}
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok {
+		return nil
+	}
+	if err := checkPlacement(ctx, rd, obj); err != nil {
+		return err
+	}
 	// A new zone may find records waiting for it, as when undoing its
 	// deletion brings them back first: they're held to the zone now.
-	if rd, ok := store.ReaderFrom(ctx); ok && obj.ID != "" {
+	if obj.ID != "" {
 		recs, err := zoneRecords(ctx, rd, obj.ID)
 		if err != nil {
 			return err
@@ -392,6 +406,67 @@ func validateZone(ctx context.Context, obj, old *store.Object[ZoneSpec, ZoneStat
 		}
 	}
 	return f.err()
+}
+
+// actorMay reports whether whoever makes the change may use perm in
+// scope. Without an actor or an authorizer the change isn't someone's
+// request, as when Racksail restores its own state, and nobody is checked.
+func actorMay(ctx context.Context, perm auth.Permission, scope store.Scope) bool {
+	actor, ok := auth.ActorFrom(ctx)
+	if !ok {
+		return true
+	}
+	az, ok := auth.AuthorizerFrom(ctx)
+	if !ok {
+		return true
+	}
+	return az.Authorize(ctx, actor, perm, auth.Target{Scope: scope}) == nil
+}
+
+// checkPlacement keeps a new zone out of other people's names. The zones
+// above and below a zone are served by the same Knot DNS, which answers
+// for the most specific one and delegates to it from the one above, so a
+// zone inside or around someone else's would take names from them. Only
+// who may make zones for both owners may nest them. Reverse zones are for
+// address blocks the server owns, so only its administrators make them,
+// for whichever account they choose.
+func checkPlacement(ctx context.Context, rd store.Reader, obj *store.Object[ZoneSpec, ZoneStatus]) error {
+	create := auth.KindPermission(Zone.Name(), "create")
+	name := obj.Spec.Name
+	if strings.HasSuffix(name, ".arpa") && obj.Scope.Level != store.ScopeServer && !actorMay(ctx, create, store.ServerScope()) {
+		return fieldErrors{i18n.Field("spec.name", ErrReverseOwned, "zone", name)}.err()
+	}
+	zones, err := allZones(ctx, rd)
+	if err != nil {
+		return err
+	}
+	var parent *store.Object[ZoneSpec, ZoneStatus]
+	for _, z := range zones {
+		if z.ID == obj.ID || z.Deleted() || z.Spec.Name == name || !(inZone(name, z.Spec.Name) || inZone(z.Spec.Name, name)) {
+			continue
+		}
+		if z.Scope != obj.Scope && !actorMay(ctx, create, z.Scope) {
+			return fieldErrors{i18n.Field("spec.name", ErrZoneNested, "name", name, "zone", z.Spec.Name)}.err()
+		}
+		if inZone(name, z.Spec.Name) && (parent == nil || len(z.Spec.Name) > len(parent.Spec.Name)) {
+			parent = z
+		}
+	}
+	// The zone above delegates to the new one with NS records, which
+	// can't share their name with a CNAME.
+	if parent != nil && parent.Spec.mode() == ModePrimary {
+		rel, _ := relativeName(name, parent.Spec.Name)
+		recs, err := zoneRecords(ctx, rd, parent.ID)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(recs, func(r *store.Object[RecordSpec, RecordStatus]) bool {
+			return r.Spec.Name == rel && r.Spec.Type == TypeCNAME && !r.Deleted()
+		}) {
+			return fieldErrors{i18n.Field("spec.name", ErrDelegationCNAME, "name", name, "zone", parent.Spec.Name)}.err()
+		}
+	}
+	return nil
 }
 
 // thisRecord is the key the record being validated is linted with.
