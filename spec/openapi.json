@@ -26488,7 +26488,7 @@
         "x-racksail-operation": "delete",
         "x-racksail-permission": "core.publication.delete",
         "x-racksail-reversible": true,
-        "x-racksail-risk": "high"
+        "x-racksail-risk": "low"
       },
       "get": {
         "description": "Returns one publication: its settings (spec), and what Racksail last saw of it (status). A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it.",
@@ -28184,7 +28184,7 @@
         "x-racksail-operation": "delete",
         "x-racksail-permission": "core.service_certificate.delete",
         "x-racksail-reversible": true,
-        "x-racksail-risk": "high"
+        "x-racksail-risk": "low"
       },
       "get": {
         "description": "Returns one service certificate: its settings (spec), and what Racksail last saw of it (status). A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it.",
