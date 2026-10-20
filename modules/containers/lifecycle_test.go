@@ -34,6 +34,16 @@ type fakes struct {
 type keptPasswords struct {
 	*capabilitiestest.Databases
 	secrets secrets.Store
+	// socketOnly answers connections with the server's socket alone.
+	socketOnly bool
+}
+
+func (k *keptPasswords) Connection(ctx context.Context, rd store.Reader, database store.ID) (capabilities.DatabaseConnection, error) {
+	conn, err := k.Databases.Connection(ctx, rd, database)
+	if k.socketOnly {
+		conn.Host, conn.Port = "", 0
+	}
+	return conn, err
 }
 
 func (k *keptPasswords) Provision(ctx context.Context, rd store.Reader, req capabilities.DatabaseRequest) (capabilities.DatabasePlan, error) {

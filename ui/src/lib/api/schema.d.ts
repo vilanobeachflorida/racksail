@@ -6674,7 +6674,7 @@ export interface components {
              */
             engine?: "mariadb" | "mysql" | "percona" | "postgresql" | "valkey" | "memcached";
             /**
-             * @description The app's variables for the connection, each naming what it holds: host, port, socket, database, username, password or url; DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD and DATABASE_URL when left out
+             * @description The app's variables for the connection, each naming what it holds: host, port, database, username, password or url; DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD and DATABASE_URL when left out
              * @example {
              *       "MYSQL_HOST": "host",
              *       "MYSQL_PASSWORD": "password"

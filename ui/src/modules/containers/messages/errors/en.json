@@ -3,6 +3,7 @@
   "error.containers.check_failed": "The registry of {image} couldn't be asked: {reason}.",
   "error.containers.compose_invalid": "The compose file can't be used: {reason}.",
   "error.containers.data_path_in_use": "Apps keep their data in {path}. Move or remove them before the app data location changes.",
+  "error.containers.database_unreachable": "The database of {name} is reached only through its server's socket, which containers aren't given. The Databases module has to offer it over the network.",
   "error.containers.databases_off": "{name} asks for a database, which the Databases module makes. Turn it on first.",
   "error.containers.engine_failed": "{engine} refused: {reason}.",
   "error.containers.engine_stopped": "{engine} isn't running. Turn the Containers module on, or wait for it to start.",

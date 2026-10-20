@@ -196,7 +196,7 @@ type AppDatabase struct {
 	Version string `json:"version,omitempty" maxLength:"16" doc:"The engine's version, when the app needs a particular one" example:"16"`
 	// Env names the variables the connection goes in, by what they hold;
 	// the usual DB_* variables and DATABASE_URL when it is empty.
-	Env map[string]string `json:"env,omitempty" doc:"The app's variables for the connection, each naming what it holds: host, port, socket, database, username, password or url; DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD and DATABASE_URL when left out" example:"{\"MYSQL_HOST\":\"host\",\"MYSQL_PASSWORD\":\"password\"}"`
+	Env map[string]string `json:"env,omitempty" doc:"The app's variables for the connection, each naming what it holds: host, port, database, username, password or url; DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD and DATABASE_URL when left out" example:"{\"MYSQL_HOST\":\"host\",\"MYSQL_PASSWORD\":\"password\"}"`
 	// ID is the database made for the app, which making the app fills in.
 	ID store.ID `json:"id,omitempty" doc:"The database made for the app, filled in when it is made"`
 }

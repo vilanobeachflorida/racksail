@@ -462,7 +462,7 @@ func validateApp(ctx context.Context, obj, old *store.Object[AppSpec, AppStatus]
 				fields = append(fields, badValue("spec.database.env", "%q isn't a variable's name", name))
 			}
 			if !slices.Contains(databaseFields, db.Env[name]) {
-				fields = append(fields, badValue("spec.database.env."+name, "use host, port, socket, database, username, password or url"))
+				fields = append(fields, badValue("spec.database.env."+name, "use host, port, database, username, password or url"))
 			}
 		}
 	}

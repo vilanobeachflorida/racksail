@@ -587,12 +587,6 @@ func TestAppsGetDatabases(t *testing.T) {
 	f := newFakes()
 	e := newEnv(t, f)
 	ctx := context.Background()
-	// The database server runs, with its socket's directory.
-	for _, dir := range []string{"/run/racksail", "/run/racksail/postgresql", "/run/racksail/postgresql/17"} {
-		if err := e.Machine.Backend().Files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
-			t.Fatal(err)
-		}
-	}
 	id := create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{
 		Name: "paperless", Image: "ghcr.io/paperless-ngx/paperless-ngx:2",
 		Env: map[string]string{"PAPERLESS_DBENGINE": "postgresql"},
@@ -624,9 +618,21 @@ func TestAppsGetDatabases(t *testing.T) {
 			t.Errorf("the app's environment %v has no %s", c.Env, kv)
 		}
 	}
-	if !slices.ContainsFunc(c.Mounts, func(m system.ContainerMount) bool { return m.Source == conn.Socket && m.ReadOnly }) {
-		t.Errorf("the database's socket isn't mounted: %+v", c.Mounts)
+	// The server's socket would let a container in as the database's
+	// administrator, so it isn't mounted.
+	if slices.ContainsFunc(c.Mounts, func(m system.ContainerMount) bool { return strings.HasPrefix(conn.Socket, m.Source) }) {
+		t.Errorf("the database's socket is mounted: %+v", c.Mounts)
 	}
+	// A database offered only through its server's socket isn't one a
+	// container may reach.
+	f.passwords.socketOnly = true
+	next := app.Spec
+	next.Description = "Documents"
+	err = refusal(t, e, changeset.Change{Op: changeset.OpUpdate, Kind: AppKind.Name(), ID: id, Spec: spec(t, next)})
+	if !has(err, ErrDatabaseUnreachable) {
+		t.Errorf("an app was given a database through its socket: %v", err)
+	}
+	f.passwords.socketOnly = false
 	// Without the databases module, an app can't ask for one.
 	e.TurnOff(t, "databases")
 	err = refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: store.ServerScope(), Spec: spec(t, AppSpec{

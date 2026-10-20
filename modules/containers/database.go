@@ -5,42 +5,21 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"path"
 	"strconv"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
-	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // What an app's database variables can hold.
-var databaseFields = []string{"host", "port", "socket", "database", "username", "password", "url"}
+var databaseFields = []string{"host", "port", "database", "username", "password", "url"}
 
 // defaultDatabaseEnv is where the connection goes when an app names no
 // variables of its own: the names frameworks look for.
 var defaultDatabaseEnv = map[string]string{
 	"DB_HOST": "host", "DB_PORT": "port", "DB_DATABASE": "database", "DB_USERNAME": "username", "DB_PASSWORD": "password", "DATABASE_URL": "url",
-}
-
-// databaseSocketDirs are the directories database servers keep their
-// sockets in, below which an app whose database is on the same server
-// mounts the socket's directory, read-only, to reach it.
-var databaseSocketDirs = []string{
-	"/run/mysqld", "/run/postgresql", "/run/valkey", "/run/memcached",
-	path.Join(system.RunDir, "mysql"), path.Join(system.RunDir, "postgresql"), path.Join(system.RunDir, "valkey"),
-}
-
-// databaseSocket reports whether a path is a directory database servers
-// keep sockets in.
-func databaseSocket(p string) bool {
-	for _, d := range databaseSocketDirs {
-		if p == d || under(p, d) {
-			return true
-		}
-	}
-	return false
 }
 
 // provisionDatabases asks the databases module for the database each app
@@ -130,30 +109,35 @@ func (m *Module) releaseDatabases(ctx context.Context, c *hooks.Context, id stor
 }
 
 // databaseConnection is how an app reaches its database: the variables
-// that say where it is and as whom, below the app's own, and the socket's
-// directory to mount when it is on the same server. Without the databases
-// module the app runs without them.
-func (m *Module) databaseConnection(ctx context.Context, req reconcile.Request, db *AppDatabase) (map[string]string, []system.ContainerMount, error) {
+// that say where it is and as whom, below the app's own. A container
+// reaches its database server over the network only: a server's socket
+// would let a container that runs as root, or as the server's own user,
+// in as the database's administrator. Without the databases module the
+// app runs without them.
+func (m *Module) databaseConnection(ctx context.Context, req reconcile.Request, name string, db *AppDatabase) (map[string]string, error) {
 	if db == nil || db.ID == "" {
-		return nil, nil, nil
+		return nil, nil
 	}
 	svc := m.services()
 	if svc == nil {
-		return nil, nil, nil
+		return nil, nil
 	}
 	provider, err := capabilities.Databases.Get(svc.Capabilities)
 	if err != nil {
-		return nil, nil, nil
+		return nil, nil
 	}
 	conn, err := provider.Connection(ctx, req.Read, db.ID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("the app's database: %w", err)
+		return nil, fmt.Errorf("the app's database: %w", err)
+	}
+	if conn.Host == "" {
+		return nil, ErrDatabaseUnreachable.New("name", name)
 	}
 	password := ""
 	if conn.Password != "" && req.Secrets != nil {
 		value, err := req.Secrets.Get(ctx, conn.Password)
 		if err != nil {
-			return nil, nil, fmt.Errorf("the app's database password: %w", err)
+			return nil, fmt.Errorf("the app's database password: %w", err)
 		}
 		password = string(value)
 	}
@@ -166,17 +150,7 @@ func (m *Module) databaseConnection(ctx context.Context, req reconcile.Request, 
 	for name, what := range names {
 		env[name] = values[what]
 	}
-	var mounts []system.ContainerMount
-	if conn.Socket != "" {
-		// PostgreSQL names the directory its socket is in, the others the
-		// socket itself.
-		dir := conn.Socket
-		if conn.Family != capabilities.DatabasePostgreSQL {
-			dir = path.Dir(dir)
-		}
-		mounts = append(mounts, system.ContainerMount{Type: "bind", Source: dir, Target: dir, ReadOnly: true})
-	}
-	return env, mounts, nil
+	return env, nil
 }
 
 // connectionValues are what an app's database variables can hold.
@@ -189,9 +163,6 @@ func connectionValues(c capabilities.DatabaseConnection, password string) map[st
 		scheme = "redis"
 	}
 	host := c.Host
-	if host == "" && c.Socket != "" {
-		host = "localhost"
-	}
 	u := url.URL{Scheme: scheme, Host: host, Path: "/" + c.Database}
 	if c.Port > 0 {
 		u.Host += ":" + strconv.Itoa(c.Port)
@@ -201,14 +172,11 @@ func connectionValues(c capabilities.DatabaseConnection, password string) map[st
 	} else if c.Username != "" {
 		u.User = url.User(c.Username)
 	}
-	if c.Socket != "" {
-		u.RawQuery = url.Values{"socket": {c.Socket}}.Encode()
-	}
 	port := ""
 	if c.Port > 0 {
 		port = strconv.Itoa(c.Port)
 	}
 	return map[string]string{
-		"host": host, "port": port, "socket": c.Socket, "database": c.Database, "username": c.Username, "password": password, "url": u.String(),
+		"host": host, "port": port, "database": c.Database, "username": c.Username, "password": password, "url": u.String(),
 	}
 }

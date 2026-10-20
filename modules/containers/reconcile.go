@@ -457,7 +457,7 @@ func (r *appReconciler) Plan(ctx context.Context, obj *store.Object[AppSpec, App
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
-	dbEnv, dbMounts, err := r.m.databaseConnection(ctx, req, obj.Spec.Database)
+	dbEnv, err := r.m.databaseConnection(ctx, req, obj.Spec.Name, obj.Spec.Database)
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
@@ -469,7 +469,6 @@ func (r *appReconciler) Plan(ctx context.Context, obj *store.Object[AppSpec, App
 		}
 		spec.Env = envList(dbEnv)
 	}
-	spec.Mounts = append(spec.Mounts, dbMounts...)
 	pull := obj.Spec.Refresh != obj.Status.Image.Refresh
 	plan.Steps = append(plan.Steps, EnsureContainer.Titled("Run "+obj.Spec.Name, EnsureContainerInput{
 		Engine: eng, Name: spec.Name, Spec: spec, Running: !obj.Spec.Stopped, Pull: pull,
