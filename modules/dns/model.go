@@ -725,7 +725,8 @@ type transferKey struct {
 // a problem of its own zone or secondary alone, whose transfers are left
 // out of the configuration.
 func (c *KnotConfig) declareKeys(ctx context.Context, sr secrets.Reader, users []transferKey, current store.ID, problems map[store.ID]error) map[store.ID]string {
-	// What a change is about to create has no time yet, and comes last.
+	// The resource being changed comes last, and before it what a change
+	// is about to create, which has no time yet.
 	slices.SortStableFunc(users, func(a, b transferKey) int {
 		if (a.owner == current) != (b.owner == current) {
 			return cmp.Compare(btoi(a.owner == current), btoi(b.owner == current))
