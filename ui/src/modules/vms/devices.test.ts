@@ -116,8 +116,27 @@ describe("PCI devices", () => {
     expect(deviceClass("0c03").id).toBe("vms.class.usb");
     expect(deviceClass("ff00").id).toBe("vms.class.other");
     const [console] = host.groups?.[0]?.devices ?? [];
-    expect(console && deviceNote(console, true)?.id).toBe("vms.host.note.console");
-    expect(console && deviceNote(console, false)?.id).toBe("vms.host.note.iommu");
+    expect(console && deviceNote(console, true)?.message.id).toBe("vms.host.note.console");
+    expect(console && deviceNote(console, false)?.message.id).toBe("vms.host.note.iommu");
+    // The server's own disks and network cards, and what shares a group
+    // with them, stay with it.
+    const nvme = pci("0000:05:00.0", {
+      class: "0108",
+      hostUses: ["disk nvme0n1"],
+      passable: false,
+    });
+    expect(deviceNote(nvme, true)).toEqual({
+      message: expect.objectContaining({ id: "vms.host.note.server" }),
+      values: { uses: "disk nvme0n1" },
+    });
+    const sata = pci("0000:05:00.1", { class: "0106", passable: false });
+    expect(deviceNote(sata, true, [nvme, sata])).toEqual({
+      message: expect.objectContaining({ id: "vms.host.note.group" }),
+      values: { device: "0000:05:00.0" },
+    });
+    expect(deviceNote({ ...sata, passable: true }, true, [sata])?.message.id).toBe(
+      "vms.host.note.disks",
+    );
     expect(pciName(pci("0000:03:00.0", { vendor: "Intel", name: "I210" }))).toBe("Intel I210");
     expect(pciName(pci("0000:03:00.0"))).toBe("0000:03:00.0");
   });

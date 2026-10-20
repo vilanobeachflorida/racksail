@@ -66,7 +66,7 @@ Machines made from cloud images are set up by cloud-init on first boot: their ho
 
 ## Passthrough
 
-Pass a PCI device to a virtual machine from its **Devices** tab: a graphics card, a network card, a controller with its disks. Devices the IOMMU can't keep apart are in the same group and go to the machine together, such as a graphics card and its audio function; the Hardware screen shows each group. Racksail refuses, and says why, a device the server's console is on, one the server's own disks or network are on, one in a group with others that weren't passed through with it, and one another machine has.
+Pass a PCI device to a virtual machine from its **Devices** tab: a graphics card, a network card, a controller with its disks. Devices the IOMMU can't keep apart are in the same group and go to the machine together, such as a graphics card and its audio function; the Hardware screen shows each group. Racksail refuses, and says why, a device the server's console is on, one in a group with others that weren't passed through with it, and one another machine has. It also refuses the controller of a disk the server uses, mounted, as swap, or in an array, volume group or Btrfs filesystem, and a network card that is up or part of a bridge or bond, since passing either through would take it away from the running server. A free controller or network card goes to the machine with everything plugged into it.
 
 A graphics card goes to a virtual machine whole. A system container gets the card's render and display devices instead, so several containers can share one card for transcoding.
 

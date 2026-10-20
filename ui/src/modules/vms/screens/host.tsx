@@ -107,7 +107,7 @@ function Groups({ host, passableOnly }: { host: HostReport; passableOnly: boolea
       <TableBody>
         {groups.map((g) =>
           g.devices.map((d, i) => {
-            const note = deviceNote(d, host.iommu);
+            const note = deviceNote(d, host.iommu, g.devices);
             const together = list(d.together);
             return (
               <TableRow
@@ -152,7 +152,7 @@ function Groups({ host, passableOnly }: { host: HostReport; passableOnly: boolea
                     )}
                     {note ? (
                       <span className="text-muted-foreground text-xs">
-                        {intl.formatMessage(note)}
+                        {intl.formatMessage(note.message, note.values)}
                       </span>
                     ) : null}
                     {together.length > 0 && !isBridge(d) ? (

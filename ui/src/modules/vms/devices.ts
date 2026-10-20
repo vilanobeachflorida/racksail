@@ -122,18 +122,44 @@ export function deviceClass(code: string): MessageDescriptor {
   return m("vms.class.other");
 }
 
-/** Why a PCI device can't be passed through, or what to be careful of, as the panel decides it. */
-export function deviceNote(d: PCIReport, iommu: boolean): MessageDescriptor | undefined {
+/** A note on a PCI device, with what it names. */
+export type DeviceNote = { message: MessageDescriptor; values?: Record<string, string> };
+
+/** Why the server keeps a PCI device for itself, as the panel decides it. */
+function keptBy(d: PCIReport, iommu: boolean): DeviceNote | undefined {
   const c = d.class.toLowerCase();
-  if (!iommu || d.iommuGroup < 0) return m("vms.host.note.iommu");
-  if (isBridge(d)) return m("vms.host.note.bridge");
-  if (d.bootVga) return m("vms.host.note.console");
+  if (!iommu || d.iommuGroup < 0) return { message: m("vms.host.note.iommu") };
+  if (isBridge(d)) return { message: m("vms.host.note.bridge") };
+  if (d.bootVga) return { message: m("vms.host.note.console") };
   if (c.startsWith("06") || c === "0500" || c === "0c05" || c === "0800") {
-    return m("vms.host.note.board");
+    return { message: m("vms.host.note.board") };
   }
-  if (c.startsWith("01")) return m("vms.host.note.disks");
-  if (c.startsWith("02")) return m("vms.host.note.network");
-  if (c === "0c03") return m("vms.host.note.usb");
+  const uses = list(d.hostUses);
+  if (uses.length > 0)
+    return { message: m("vms.host.note.server"), values: { uses: uses.join(", ") } };
+  return undefined;
+}
+
+/**
+ * Why a PCI device can't be passed through, or what to be careful of, as
+ * the panel decides it: a device goes with its whole group, so one the
+ * server keeps holds back the rest of its group.
+ */
+export function deviceNote(
+  d: PCIReport,
+  iommu: boolean,
+  group: readonly PCIReport[] = [],
+): DeviceNote | undefined {
+  const kept = keptBy(d, iommu);
+  if (kept) return kept;
+  if (!d.passable) {
+    const stuck = group.find((o) => o.address !== d.address && !isBridge(o) && keptBy(o, iommu));
+    if (stuck) return { message: m("vms.host.note.group"), values: { device: stuck.address } };
+  }
+  const c = d.class.toLowerCase();
+  if (c.startsWith("01")) return { message: m("vms.host.note.disks") };
+  if (c.startsWith("02")) return { message: m("vms.host.note.network") };
+  if (c === "0c03") return { message: m("vms.host.note.usb") };
   return undefined;
 }
 

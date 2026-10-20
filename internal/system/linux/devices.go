@@ -23,6 +23,7 @@ func (f *facts) pciDevices() []system.PCIDeviceFact {
 	if err != nil {
 		return nil
 	}
+	uses := f.pciHostUses()
 	var out []system.PCIDeviceFact
 	for _, e := range entries {
 		addr := e.Name()
@@ -38,6 +39,7 @@ func (f *facts) pciDevices() []system.PCIDeviceFact {
 			IOMMUGroup: -1,
 			Driver:     linkBase(filepath.Join(dev, "driver")),
 			BootVGA:    readTrim(filepath.Join(dev, "boot_vga")) == "1",
+			HostUses:   uses[addr],
 		}
 		if g := linkBase(filepath.Join(dev, "iommu_group")); g != "" {
 			if n, err := strconv.Atoi(g); err == nil {
@@ -52,6 +54,113 @@ func (f *facts) pciDevices() []system.PCIDeviceFact {
 	slices.SortFunc(out, func(a, b system.PCIDeviceFact) int { return strings.Compare(a.Address, b.Address) })
 	f.namePCI(out)
 	return out
+}
+
+// pciHostUses maps PCI addresses to what the server itself has behind
+// them: disks it mounts, swaps on, or builds arrays, volumes or Btrfs
+// filesystems from, and network cards that are up or part of a bridge or
+// bond. Every device on the way to one counts, as the disk or card goes
+// with any of them.
+func (f *facts) pciHostUses() map[string][]string {
+	uses := map[string][]string{}
+	mark := func(link, use string) {
+		target, err := filepath.EvalSymlinks(link)
+		if err != nil {
+			return
+		}
+		for _, part := range strings.Split(filepath.ToSlash(target), "/") {
+			if system.ValidPCIAddress(part) && !slices.Contains(uses[part], use) {
+				uses[part] = append(uses[part], use)
+			}
+		}
+	}
+	busy := f.busyBlockDevices()
+	blocks := f.h.path("/sys/block")
+	disks, _ := os.ReadDir(blocks)
+	for _, e := range disks {
+		if diskBusy(filepath.Join(blocks, e.Name()), e.Name(), busy) {
+			mark(filepath.Join(blocks, e.Name()), "disk "+e.Name())
+		}
+	}
+	nets := f.h.path("/sys/class/net")
+	cards, _ := os.ReadDir(nets)
+	for _, e := range cards {
+		dir := filepath.Join(nets, e.Name())
+		if netBusy(dir) {
+			mark(filepath.Join(dir, "device"), "network card "+e.Name())
+		}
+	}
+	return uses
+}
+
+// busyBlockDevices are the block devices, disks or partitions, the
+// server mounts, swaps on or has in a Btrfs filesystem.
+func (f *facts) busyBlockDevices() map[string]bool {
+	busy := map[string]bool{}
+	add := func(dev string) {
+		if !strings.HasPrefix(dev, "/dev/") {
+			return
+		}
+		if target, err := filepath.EvalSymlinks(f.h.path(dev)); err == nil {
+			busy[filepath.Base(target)] = true
+		}
+		busy[filepath.Base(dev)] = true
+	}
+	for _, file := range []string{"/proc/self/mounts", "/proc/swaps"} {
+		data, err := os.ReadFile(f.h.path(file))
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(string(data), "\n") {
+			if fields := strings.Fields(line); len(fields) > 0 {
+				add(fields[0])
+			}
+		}
+	}
+	filesystems, _ := os.ReadDir(f.h.path("/sys/fs/btrfs"))
+	for _, fs := range filesystems {
+		devs, _ := os.ReadDir(filepath.Join(f.h.path("/sys/fs/btrfs"), fs.Name(), "devices"))
+		for _, d := range devs {
+			busy[d.Name()] = true
+		}
+	}
+	return busy
+}
+
+// diskBusy says whether the server uses a disk: it or one of its
+// partitions is busy, or holds part of an array or a volume group.
+func diskBusy(dir, disk string, busy map[string]bool) bool {
+	held := func(dir string) bool {
+		holders, _ := os.ReadDir(filepath.Join(dir, "holders"))
+		return len(holders) > 0
+	}
+	if busy[disk] || held(dir) {
+		return true
+	}
+	parts, _ := os.ReadDir(dir)
+	for _, p := range parts {
+		sub := filepath.Join(dir, p.Name())
+		if _, err := os.Stat(filepath.Join(sub, "partition")); err != nil {
+			continue
+		}
+		if busy[p.Name()] || held(sub) {
+			return true
+		}
+	}
+	return false
+}
+
+// netBusy says whether the server uses a network card: it is up, or part
+// of a bridge or bond. Virtual interfaces have no device behind them.
+func netBusy(dir string) bool {
+	if _, err := os.Stat(filepath.Join(dir, "device")); err != nil {
+		return false
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "master")); err == nil {
+		return true
+	}
+	flags, err := strconv.ParseUint(strings.TrimPrefix(readTrim(filepath.Join(dir, "flags")), "0x"), 16, 64)
+	return err == nil && flags&1 != 0
 }
 
 // hexID turns sysfs's 0x10de into 10de.

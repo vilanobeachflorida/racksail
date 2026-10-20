@@ -1417,8 +1417,8 @@ func (m *Machine) seedHostDevices(arch string, noVirtualization bool) {
 		{Address: "0000:00:14.0", VendorID: "8086", DeviceID: "7ae0", Vendor: "Intel Corporation", Name: "Alder Lake-S PCH USB 3.2 Gen 2x2 XHCI Controller", Class: "0c03", IOMMUGroup: group(3), Driver: "xhci_hcd"},
 		{Address: "0000:00:14.2", VendorID: "8086", DeviceID: "7aa7", Vendor: "Intel Corporation", Name: "Alder Lake-S PCH Shared SRAM", Class: "0500", IOMMUGroup: group(3)},
 		{Address: "0000:00:17.0", VendorID: "8086", DeviceID: "7ae2", Vendor: "Intel Corporation", Name: "Alder Lake-S PCH SATA Controller [AHCI Mode]", Class: "0106", IOMMUGroup: group(4), Driver: "ahci"},
-		{Address: "0000:02:00.0", VendorID: "144d", DeviceID: "a80a", Vendor: "Samsung Electronics Co Ltd", Name: "NVMe SSD Controller PM9A1/PM9A3/980PRO", Class: "0108", IOMMUGroup: group(5), Driver: "nvme"},
-		{Address: "0000:03:00.0", VendorID: "8086", DeviceID: "125c", Vendor: "Intel Corporation", Name: "Ethernet Controller I226-V", Class: "0200", IOMMUGroup: group(6), Driver: "igc"},
+		{Address: "0000:02:00.0", VendorID: "144d", DeviceID: "a80a", Vendor: "Samsung Electronics Co Ltd", Name: "NVMe SSD Controller PM9A1/PM9A3/980PRO", Class: "0108", IOMMUGroup: group(5), Driver: "nvme", HostUses: []string{"disk nvme0n1"}},
+		{Address: "0000:03:00.0", VendorID: "8086", DeviceID: "125c", Vendor: "Intel Corporation", Name: "Ethernet Controller I226-V", Class: "0200", IOMMUGroup: group(6), Driver: "igc", HostUses: []string{"network card enp3s0"}},
 		{Address: "0000:04:00.0", VendorID: "8086", DeviceID: "1533", Vendor: "Intel Corporation", Name: "I210 Gigabit Network Connection", Class: "0200", IOMMUGroup: group(7), Driver: "igb"},
 	}
 	if arch == "arm64" {
@@ -1426,8 +1426,8 @@ func (m *Machine) seedHostDevices(arch string, noVirtualization bool) {
 			{Address: "0000:00:00.0", VendorID: "1def", DeviceID: "e100", Vendor: "Ampere Computing, LLC", Name: "Altra PCI Express Root Complex A", Class: "0604", IOMMUGroup: group(0), Driver: "pcieport"},
 			{Address: "0000:01:00.0", VendorID: "1002", DeviceID: "73ff", Vendor: "Advanced Micro Devices, Inc. [AMD/ATI]", Name: "Navi 23 [Radeon RX 6600]", Class: "0300", IOMMUGroup: group(1), Driver: "amdgpu"},
 			{Address: "0000:01:00.1", VendorID: "1002", DeviceID: "ab28", Vendor: "Advanced Micro Devices, Inc. [AMD/ATI]", Name: "Navi 21/23 HDMI/DP Audio Controller", Class: "0403", IOMMUGroup: group(1), Driver: "snd_hda_intel"},
-			{Address: "0000:02:00.0", VendorID: "144d", DeviceID: "a80a", Vendor: "Samsung Electronics Co Ltd", Name: "NVMe SSD Controller PM9A1/PM9A3/980PRO", Class: "0108", IOMMUGroup: group(2), Driver: "nvme"},
-			{Address: "0000:03:00.0", VendorID: "8086", DeviceID: "125c", Vendor: "Intel Corporation", Name: "Ethernet Controller I226-V", Class: "0200", IOMMUGroup: group(3), Driver: "igc"},
+			{Address: "0000:02:00.0", VendorID: "144d", DeviceID: "a80a", Vendor: "Samsung Electronics Co Ltd", Name: "NVMe SSD Controller PM9A1/PM9A3/980PRO", Class: "0108", IOMMUGroup: group(2), Driver: "nvme", HostUses: []string{"disk nvme0n1"}},
+			{Address: "0000:03:00.0", VendorID: "8086", DeviceID: "125c", Vendor: "Intel Corporation", Name: "Ethernet Controller I226-V", Class: "0200", IOMMUGroup: group(3), Driver: "igc", HostUses: []string{"network card enp3s0"}},
 		}
 	}
 	m.facts.USB = []system.USBDeviceFact{

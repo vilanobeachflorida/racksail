@@ -224,6 +224,19 @@ func TestPassthrough(t *testing.T) {
 	if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: store.ServerScope(), Spec: spec(t, console)}}}); !ErrDeviceHost.Is(err) {
 		t.Errorf("the console's graphics card: %v", err)
 	}
+	// Nor the controller of the server's root disk or the network card it
+	// is reached through, while a free network card can go.
+	for _, addr := range []string{"0000:02:00.0", "0000:03:00.0"} {
+		own := debian("own")
+		own.PCI = []PCIDevice{{Address: addr}}
+		_, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: store.ServerScope(), Spec: spec(t, own)}}})
+		if !ErrDeviceHost.Is(err) || !strings.Contains(err.Error(), "in use by the server") {
+			t.Errorf("the server's own %s: %v", addr, err)
+		}
+	}
+	router := debian("router")
+	router.PCI = []PCIDevice{{Address: "0000:04:00.0"}}
+	te.create(t, router)
 	// System containers share the server's own graphics card, as for
 	// transcoding, but not one a virtual machine has.
 	for _, name := range []string{"media1", "media2"} {

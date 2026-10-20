@@ -3592,6 +3592,16 @@
             ],
             "type": "string"
           },
+          "hostUses": {
+            "description": "What the server itself uses behind the device: its disks in use and its network cards that are up",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "iommuGroup": {
             "description": "The IOMMU group the device is in; -1 when there is none",
             "format": "int64",

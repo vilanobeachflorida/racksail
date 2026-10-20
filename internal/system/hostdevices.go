@@ -24,6 +24,10 @@ type PCIDeviceFact struct {
 	NUMANode int    `json:"numaNode,omitempty" doc:"The NUMA node it is attached to"`
 	// BootVGA marks the graphics card the firmware showed the console on.
 	BootVGA bool `json:"bootVga,omitempty" doc:"Whether the server's console is on this graphics card"`
+	// HostUses are what the server itself has behind the device, such as
+	// "disk nvme0n1" or "network card enp3s0", which passing it through
+	// would take away from the server.
+	HostUses []string `json:"hostUses,omitempty" doc:"What the server itself uses behind the device: its disks in use and its network cards that are up"`
 }
 
 // GPU reports whether the device is a display controller.

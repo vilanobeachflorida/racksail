@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -147,6 +148,52 @@ func TestHostDevices(t *testing.T) {
 		write(t, root, usb+"/"+k, v+"\n")
 	}
 	write(t, root, "/sys/bus/usb/devices/1-3:1.0/idVendor", "10c4\n")
+	// The server's root disk is on an NVMe controller behind a bridge, and
+	// it is reached through one of two network cards; the other card, the
+	// disk nobody uses and the virtual bridge aren't the server's.
+	for _, addr := range []string{"0000:00:1d.0", "0000:3d:00.0", "0000:04:00.0", "0000:05:00.0", "0000:06:00.0"} {
+		write(t, root, "/sys/bus/pci/devices/"+addr+"/class", "0x010802\n")
+	}
+	link := func(target, name string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Join(root, target), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(root, target), filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link("/sys/devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme0/nvme0n1", "/sys/block/nvme0n1")
+	write(t, root, "/sys/devices/pci0000:00/0000:00:1d.0/0000:3d:00.0/nvme/nvme0/nvme0n1/nvme0n1p2/partition", "2\n")
+	write(t, root, "/proc/self/mounts", "/dev/nvme0n1p2 / btrfs rw 0 0\nproc /proc proc rw 0 0\n")
+	write(t, root, "/proc/swaps", "Filename Type Size Used Priority\n")
+	link("/sys/devices/pci0000:00/0000:04:00.0/ata1/host0/target0:0:0/0:0:0:0/block/sda", "/sys/block/sda")
+	link("/sys/devices/pci0000:00/0000:05:00.0/net/enp5s0", "/sys/class/net/enp5s0")
+	link("/sys/devices/pci0000:00/0000:05:00.0", "/sys/devices/pci0000:00/0000:05:00.0/net/enp5s0/device")
+	write(t, root, "/sys/devices/pci0000:00/0000:05:00.0/net/enp5s0/flags", "0x1003\n")
+	link("/sys/devices/pci0000:00/0000:06:00.0/net/enp6s0", "/sys/class/net/enp6s0")
+	link("/sys/devices/pci0000:00/0000:06:00.0", "/sys/devices/pci0000:00/0000:06:00.0/net/enp6s0/device")
+	write(t, root, "/sys/devices/pci0000:00/0000:06:00.0/net/enp6s0/flags", "0x1002\n")
+	link("/sys/devices/virtual/net/rsbr0", "/sys/class/net/rsbr0")
+	write(t, root, "/sys/devices/virtual/net/rsbr0/flags", "0x1003\n")
+	uses := map[string][]string{}
+	for _, d := range f.pciDevices() {
+		if len(d.HostUses) > 0 {
+			uses[d.Address] = d.HostUses
+		}
+	}
+	want := map[string][]string{"0000:00:1d.0": {"disk nvme0n1"}, "0000:3d:00.0": {"disk nvme0n1"}, "0000:05:00.0": {"network card enp5s0"}}
+	if !maps.EqualFunc(uses, want, slices.Equal) {
+		t.Errorf("host uses = %v, want %v", uses, want)
+	}
+	for _, addr := range []string{"0000:00:1d.0", "0000:3d:00.0", "0000:04:00.0", "0000:05:00.0", "0000:06:00.0"} {
+		if err := os.RemoveAll(filepath.Join(root, "sys/bus/pci/devices", addr)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	pci := f.pciDevices()
 	if len(pci) != 1 || pci[0].IOMMUGroup != 14 || pci[0].Driver != "vfio-pci" || pci[0].Class != "0300" || pci[0].Name != "AD102 [GeForce RTX 4090]" || pci[0].Vendor != "NVIDIA Corporation" {
 		t.Errorf("pci = %+v", pci)

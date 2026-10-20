@@ -12323,6 +12323,8 @@ export interface components {
              * @example nvidia
              */
             driver?: string;
+            /** @description What the server itself uses behind the device: its disks in use and its network cards that are up */
+            hostUses?: string[] | null;
             /**
              * Format: int64
              * @description The IOMMU group the device is in; -1 when there is none
