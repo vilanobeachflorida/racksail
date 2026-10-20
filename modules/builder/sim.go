@@ -72,8 +72,8 @@ func simMmdebstrap(ctx context.Context, m *sim.Machine, cmd system.Command) (sys
 }
 
 // simBuild runs a build as its script would: it reads the build's plan
-// from the work directory, logs the script's steps and writes what the
-// build installs into the writable prefix.
+// from the work directory, logs the script's steps, the last of which says
+// it is done, and writes what the build installs into the writable prefix.
 func simBuild(ctx context.Context, m *sim.Machine, u sim.TransientUnit) (system.Output, error) {
 	unit := u.Unit
 	var prefixBind string
@@ -118,24 +118,27 @@ func simBuild(ctx context.Context, m *sim.Machine, u sim.TransientUnit) (system.
 	c := p.Recipe
 	switch c.Runtime {
 	case PHP:
-		_ = write("bin/php", "ELF php "+c.Version, 0o755)
-		_ = write("sbin/php-fpm", "ELF php-fpm "+c.Version, 0o755)
+		for _, prog := range []string{"bin/php", "sbin/php-fpm"} {
+			name := path.Base(prog)
+			_ = write("libexec/"+name, "ELF "+name+" "+c.Version, 0o755)
+			_ = write(prog, "#!/bin/sh\n# Runs "+name+" from this bundle, wherever it is.\n", 0o755)
+		}
 		_ = write("bin/phpize", "#!/bin/sh\n", 0o755)
 		_ = write("etc/php.ini", "; php.ini-production\n", 0o644)
-		var load []string
+		extdir := "${" + phpRootVar + "}/lib/php/extensions/no-debug-non-zts"
+		load := []string{"; The extensions this build loads, from wherever the bundle is.", `extension_dir = "` + extdir + `"`}
 		for _, e := range p.Extensions {
 			if e.Module == "" {
 				continue
 			}
-			extdir := "lib/php/extensions/no-debug-non-zts"
-			_ = write(extdir+"/"+e.Module+".so", "ELF "+e.Module, 0o755)
+			_ = write("lib/php/extensions/no-debug-non-zts/"+e.Module+".so", "ELF "+e.Module, 0o755)
 			if e.Zend {
-				load = append(load, "zend_extension="+path.Join(p.Prefix, extdir, e.Module+".so"))
+				load = append(load, `zend_extension = "`+extdir+"/"+e.Module+`.so"`)
 			} else {
-				load = append(load, "extension="+e.Module+".so")
+				load = append(load, "extension = "+e.Module+".so")
 			}
 		}
-		_ = write("etc/conf.d/10-extensions.ini", strings.Join(append([]string{"; The extensions this build loads."}, load...), "\n")+"\n", 0o644)
+		_ = write("etc/conf.d/10-extensions.ini", strings.Join(load, "\n")+"\n", 0o644)
 		if len(c.Ini) > 0 {
 			var lines []string
 			for _, k := range sortedKeys(c.Ini) {
@@ -153,6 +156,5 @@ func simBuild(ctx context.Context, m *sim.Machine, u sim.TransientUnit) (system.
 	if !p.Binary {
 		_ = write("lib/racksail/libssl.so.3", "ELF libssl", 0o644)
 	}
-	m.Log(unit, system.PriorityInfo, "==> Done")
 	return system.Output{}, nil
 }

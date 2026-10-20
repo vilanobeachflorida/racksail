@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds PHP 8.4.26 for linux/amd64; recipe 7185a5c109da282449907bb88d7ef77661e7d24dd3adc16107ae49d25c638a4c.
+# Builds PHP 8.4.26 for linux/amd64; recipe 033dec370541a163f34207df3a96d1416e0ca72acc92cf22a78564bfece13d3c.
 # Written by Racksail's builder; it runs in a Debian bookworm build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/php/8.4.26-7185a5c109da
+PREFIX=/opt/racksail/runtimes/builds/033dec370541a163f34207df3a96d1416e0ca72acc92cf22a78564bfece13d3c
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
@@ -32,6 +32,7 @@ step 'Configuring PHP 8.4.26'
 	--disable-cgi \
 	--with-openssl \
 	--with-zlib \
+	--with-fpm-systemd \
 	--with-password-argon2 \
 	--enable-gd \
 	--with-jpeg \
@@ -65,17 +66,36 @@ make -j"$JOBS"
 make install
 step 'Writing the ini files'
 EXTDIR="$("$PREFIX/bin/php-config" --extension-dir)"
+EXTDIR='${RACKSAIL_PHP_ROOT}'"/${EXTDIR#"$PREFIX"/}"
 {
-	echo '; The extensions this build loads.'
-	echo "zend_extension=$EXTDIR/opcache.so"
-	echo "zend_extension=$EXTDIR/xdebug.so"
-	echo 'extension=redis.so'
+	echo '; The extensions this build loads, from wherever the bundle is.'
+	echo "extension_dir = \"$EXTDIR\""
+	echo "zend_extension = \"$EXTDIR/opcache.so\""
+	echo "zend_extension = \"$EXTDIR/xdebug.so\""
+	echo 'extension = redis.so'
 } > "$PREFIX/etc/conf.d/10-extensions.ini"
 cat > "$PREFIX/etc/conf.d/90-defaults.ini" <<'EOF'
 ; Defaults the recipe sets.
 memory_limit = "256M"
 upload_max_filesize = "64M"
 EOF
+step 'Making PHP run from wherever the bundle is'
+mkdir -p "$PREFIX/libexec"
+for f in "$PREFIX"/bin/* "$PREFIX"/sbin/*; do
+	[ -f "$f" ] && [ ! -L "$f" ] || continue
+	file -b "$f" | grep -q '^ELF' || continue
+	name="${f##*/}"
+	mv "$f" "$PREFIX/libexec/$name"
+	cat > "$f" <<EOF
+#!/bin/sh
+# Runs $name from this bundle, wherever it is.
+root="\$(readlink -f -- "\$0")" && root="\${root%/*/*}"
+PHPRC="\$root/etc" PHP_INI_SCAN_DIR="\$root/etc/conf.d" RACKSAIL_PHP_ROOT="\$root"
+export PHPRC PHP_INI_SCAN_DIR RACKSAIL_PHP_ROOT
+exec "\$root/libexec/$name" "\$@"
+EOF
+	chmod 755 "$f"
+done
 step 'Making the links in the bundle relative'
 find "$PREFIX" -type l > "$WORK/links"
 while read -r l; do
@@ -84,6 +104,18 @@ while read -r l; do
 	"$PREFIX"/*) ln -sfn "$(realpath -m --relative-to="$(dirname "$l")" "$t")" "$l" ;;
 	esac
 done < "$WORK/links"
+step 'Making the scripts run from wherever the bundle is'
+for f in "$PREFIX"/bin/*; do
+	[ -f "$f" ] && [ ! -L "$f" ] || continue
+	first="$(head -n 1 "$f" | tr -d '\000')"
+	case "$first" in
+	"#!$PREFIX/bin/php"*)
+		interp="${first##*/}"
+		{ printf '%s\n' '#!/usr/bin/env php'; tail -n +2 "$f"; } > "$WORK/script"
+		cat "$WORK/script" > "$f"
+		;;
+	esac
+done
 step 'Bundling the libraries'
 LIBS="$PREFIX/lib/racksail"
 mkdir -p "$LIBS"

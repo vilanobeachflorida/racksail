@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"log/slog"
 	"path"
 	"strconv"
@@ -56,31 +57,132 @@ func newSigstore(t *testing.T, m *sim.Machine) testSigstore {
 	return testSigstore{Sigstore: s, root: sha}
 }
 
-// publish puts a bundle of a recipe in the simulated registry, signed as
-// identity.
-func publish(t *testing.T, m *sim.Machine, s testSigstore, c RecipeContent, arch string, identity sigstore.Identity) []byte {
+// packBundle packs a bundle of a recipe built for arch, with the statement
+// a build writes into it, and the files given besides its binary.
+func packBundle(t *testing.T, c RecipeContent, arch string, extra fstest.MapFS) []byte {
 	t.Helper()
-	files := fstest.MapFS{bundleBinary(c.Runtime): {Data: []byte("ELF " + c.Version), Mode: 0o755}, "etc/php.ini": {Data: []byte("; ini\n")}}
+	p, err := planBuild(c, arch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	statement, _ := json.Marshal(statementOf(p))
+	files := fstest.MapFS{bundleBinary(c.Runtime): {Data: []byte("ELF " + c.Version), Mode: 0o755}, buildFile: {Data: statement, Mode: 0o644}}
+	for name, f := range extra {
+		files[name] = f
+	}
 	layer, err := PackBundle(files)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return layer
+}
+
+// publish puts a bundle of a recipe in the simulated registry, signed as
+// identity.
+func publish(t *testing.T, m *sim.Machine, s testSigstore, c RecipeContent, arch string, identity sigstore.Identity) []byte {
+	t.Helper()
+	layer := packBundle(t, c, arch, fstest.MapFS{"etc/php.ini": {Data: []byte("; ini\n"), Mode: 0o644}})
+	serve(t, m, s, c, arch, layer, identity)
+	return layer
+}
+
+// registryBase is where the simulated registry answers.
+var registryBase = "https://" + DefaultRegistry[:strings.IndexByte(DefaultRegistry, '/')] + "/v2/" + DefaultRegistry[strings.IndexByte(DefaultRegistry, '/')+1:]
+
+// serve puts a layer in the simulated registry as the bundle of a recipe
+// for arch, signed as identity, whatever the layer holds, as a registry
+// that isn't to be trusted could.
+func serve(t *testing.T, m *sim.Machine, s testSigstore, c RecipeContent, arch string, layer []byte, identity sigstore.Identity) {
+	t.Helper()
 	sum := sha256.Sum256(layer)
 	sig := s.SignDigest(sum[:], identity.Subject, identity.Issuer, sigstoretest.Options{})
-	a, err := NewArtifact(c, arch, layer, sig)
+	layerDesc := oci.Descriptor{MediaType: MediaTypeBundle, Digest: oci.Digest(layer), Size: int64(len(layer))}
+	sigDesc := oci.Descriptor{MediaType: MediaTypeSigstore, Digest: oci.Digest(sig), Size: int64(len(sig))}
+	manifest, _ := json.Marshal(oci.Manifest{
+		SchemaVersion: 2, MediaType: oci.MediaTypeManifest, ArtifactType: ArtifactType,
+		Config:      oci.Descriptor{MediaType: oci.MediaTypeEmpty, Digest: oci.Digest(oci.EmptyConfig), Size: int64(len(oci.EmptyConfig))},
+		Layers:      []oci.Descriptor{layerDesc, sigDesc},
+		Annotations: map[string]string{AnnotationHash: c.Hash()},
+	})
+	desc := oci.Descriptor{MediaType: oci.MediaTypeManifest, ArtifactType: ArtifactType, Digest: oci.Digest(manifest), Size: int64(len(manifest)), Platform: &oci.Platform{OS: "linux", Architecture: arch}}
+	index, err := ArtifactIndex(c.Hash(), []oci.Descriptor{desc})
 	if err != nil {
 		t.Fatal(err)
 	}
-	index, err := ArtifactIndex(c.Hash(), []oci.Descriptor{a.Descriptor})
-	if err != nil {
+	m.SetDownload(registryBase+"/manifests/"+c.Hash(), index)
+	m.SetDownload(registryBase+"/manifests/"+desc.Digest, manifest)
+	m.SetDownload(registryBase+"/blobs/"+layerDesc.Digest, layer)
+	m.SetDownload(registryBase+"/blobs/"+sigDesc.Digest, sig)
+}
+
+// A registry can only serve layers the builds workflow signed, but it
+// could serve one under the tag of another recipe or architecture: an
+// older build, another recipe's, or one for the other processor. The
+// statement inside the signed layer gives it away, so the bundle isn't
+// installed and the cache doesn't keep it.
+func TestSignedBundlesOfOtherBuildsAreRefused(t *testing.T) {
+	m, client := newMachine(t)
+	s := newSigstore(t, m)
+	want := content(RecipeSpec{Runtime: PHP, Version: "8.4", Extensions: []RecipeExtension{{Name: "intl"}}})
+	other := content(RecipeSpec{Runtime: PHP, Version: "8.4", Extensions: []RecipeExtension{{Name: "gd"}}})
+	cases := []struct {
+		name  string
+		layer []byte
+	}{
+		{"another recipe's build", packBundle(t, other, AMD64, nil)},
+		{"a build for arm64", packBundle(t, want, ARM64, nil)},
+		{"a layer without a statement", func() []byte {
+			layer, _ := PackBundle(fstest.MapFS{"bin/php": {Data: []byte("ELF"), Mode: 0o755}})
+			return layer
+		}()},
+	}
+	files := m.Backend().Files
+	for _, c := range cases {
+		serve(t, m, s, want, AMD64, c.layer, BuildsIdentity)
+		_, err := InstallBundle.Call(ctx, client, InstallBundleInput{Recipe: want, Arch: AMD64, Registry: DefaultRegistry, TrustedRoot: s.root}, agent.CallOptions{})
+		if !ErrWrongBundle.Is(err) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if _, err := files.Stat(ctx, BundlePath(want.Hash())); err == nil {
+			t.Errorf("%s was installed", c.name)
+		}
+		if _, err := files.Stat(ctx, blobPath(oci.Digest(c.layer))); err == nil {
+			t.Errorf("%s is kept in the cache", c.name)
+		}
+		if _, ok := readRef(ctx, files, want.Hash(), AMD64); ok {
+			t.Errorf("the cache still leads to %s", c.name)
+		}
+	}
+	// The right layer, signed the same way, is installed.
+	serve(t, m, s, want, AMD64, packBundle(t, want, AMD64, nil), BuildsIdentity)
+	out, err := InstallBundle.Call(ctx, client, InstallBundleInput{Recipe: want, Arch: AMD64, Registry: DefaultRegistry, TrustedRoot: s.root}, agent.CallOptions{})
+	if err != nil || out.State != BundleInstalled {
+		t.Fatalf("install: %+v, %v", out, err)
+	}
+}
+
+// Files of a prebuilt bundle that others than root could change are made
+// root's alone, as a local build's are.
+func TestPrebuiltBundlesAreRootsAlone(t *testing.T) {
+	m, client := newMachine(t)
+	s := newSigstore(t, m)
+	c := content(RecipeSpec{Runtime: PHP, Version: "8.3"})
+	layer := packBundle(t, c, AMD64, fstest.MapFS{
+		"etc":         {Mode: fs.ModeDir | 0o777},
+		"etc/php.ini": {Data: []byte("; ini\n"), Mode: 0o666},
+		"lib/x.so":    {Data: []byte("ELF"), Mode: 0o775},
+	})
+	serve(t, m, s, c, AMD64, layer, BuildsIdentity)
+	if _, err := InstallBundle.Call(ctx, client, InstallBundleInput{Recipe: c, Arch: AMD64, Registry: DefaultRegistry, TrustedRoot: s.root}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	base := "https://" + DefaultRegistry[:strings.IndexByte(DefaultRegistry, '/')] + "/v2/" + DefaultRegistry[strings.IndexByte(DefaultRegistry, '/')+1:]
-	m.SetDownload(base+"/manifests/"+c.Hash(), index)
-	m.SetDownload(base+"/manifests/"+a.Descriptor.Digest, a.Manifest)
-	m.SetDownload(base+"/blobs/"+a.Layer.Digest, layer)
-	m.SetDownload(base+"/blobs/"+a.Signature.Digest, sig)
-	return layer
+	files := m.Backend().Files
+	for name, want := range map[string]fs.FileMode{"etc": 0o755, "etc/php.ini": 0o644, "lib/x.so": 0o755} {
+		info, err := files.Stat(ctx, path.Join(BundlePath(c.Hash()), name))
+		if err != nil || info.Mode.Perm() != want {
+			t.Errorf("%s: %v, %v", name, info.Mode, err)
+		}
+	}
 }
 
 func TestPrebuiltBundlesAreCheckedThenInstalled(t *testing.T) {
@@ -98,7 +200,7 @@ func TestPrebuiltBundlesAreCheckedThenInstalled(t *testing.T) {
 		t.Fatalf("preview: %+v", preview)
 	}
 	files := m.Backend().Files
-	if _, err := files.Stat(ctx, BundlePath(c.Runtime, c.Version, c.Hash())); err == nil {
+	if _, err := files.Stat(ctx, BundlePath(c.Hash())); err == nil {
 		t.Fatal("a preview installed the bundle")
 	}
 	out, err := InstallBundle.Call(ctx, client, in, agent.CallOptions{})
@@ -108,7 +210,7 @@ func TestPrebuiltBundlesAreCheckedThenInstalled(t *testing.T) {
 	if out.State != BundleInstalled || out.Source != "prebuilt" || out.Size == 0 {
 		t.Fatalf("install: %+v", out)
 	}
-	prefix := BundlePath(c.Runtime, c.Version, c.Hash())
+	prefix := BundlePath(c.Hash())
 	if data, err := files.ReadFile(ctx, prefix+"/bin/php", 0); err != nil || string(data) != "ELF 8.4.26" {
 		t.Errorf("bin/php = %q, %v", data, err)
 	}
@@ -140,7 +242,7 @@ func TestBundlesNotSignedByTheBuildsWorkflowAreRefused(t *testing.T) {
 	if !ErrUnsigned.Is(err) {
 		t.Fatalf("an unsigned bundle: %v", err)
 	}
-	if _, err := m.Backend().Files.Stat(ctx, BundlePath(c.Runtime, c.Version, c.Hash())); err == nil {
+	if _, err := m.Backend().Files.Stat(ctx, BundlePath(c.Hash())); err == nil {
 		t.Error("a bundle with the wrong signature was installed")
 	}
 	// A bundle for another architecture isn't one for this server.
@@ -167,7 +269,7 @@ func TestRecipesTheRegistryLacksAreBuiltHere(t *testing.T) {
 		targets = append(targets, string(e.Type)+" "+e.Target)
 	}
 	got := strings.Join(targets, ", ")
-	for _, want := range []string{"package mmdebstrap", "user racksail-builder", "download the Debian 10 build root", "download php", "download pecl-redis", "process racksail-build-", "file /opt/racksail/runtimes/php/7.4.33-"} {
+	for _, want := range []string{"package mmdebstrap", "user racksail-builder", "download the Debian 10 build root", "download php", "download pecl-redis", "process racksail-build-", "file /opt/racksail/runtimes/builds/" + c.Hash()} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the preview lacks %q: %s", want, got)
 		}
@@ -197,10 +299,16 @@ func TestRecipesTheRegistryLacksAreBuiltHere(t *testing.T) {
 	if !built.Changed || built.Size == 0 {
 		t.Errorf("build: %+v", built)
 	}
-	prefix := BundlePath(c.Runtime, c.Version, c.Hash())
+	prefix := BundlePath(c.Hash())
 	ini, err := files.ReadFile(ctx, prefix+"/etc/conf.d/10-extensions.ini", 0)
-	if err != nil || !strings.Contains(string(ini), "extension=redis.so") {
+	if err != nil || !strings.Contains(string(ini), "extension = redis.so") || !strings.Contains(string(ini), "${RACKSAIL_PHP_ROOT}/") {
 		t.Errorf("ini = %q, %v", ini, err)
+	}
+	if s, err := files.ReadFile(ctx, path.Join(prefix, buildFile), 0); err != nil || !strings.Contains(string(s), c.Hash()) {
+		t.Errorf("the build's statement: %q, %v", s, err)
+	}
+	if _, err := files.Stat(ctx, path.Join(prefix, bundleFile)); err != nil {
+		t.Errorf("the bundle isn't marked complete where the web module looks: %v", err)
 	}
 	if info, err := files.Stat(ctx, prefix+"/bin/php"); err != nil || info.Owner != "" && info.Owner != "root" {
 		t.Errorf("the bundle is owned by %q (%v); builds hand it to root", info.Owner, err)
@@ -234,7 +342,7 @@ func TestRecipesTheRegistryLacksAreBuiltHere(t *testing.T) {
 	if !ErrBuildFailed.Is(err) || !strings.Contains(err.Error(), "status 2") {
 		t.Errorf("a failed build: %v", err)
 	}
-	if _, err := files.Stat(ctx, BundlePath(broken.Runtime, broken.Version, broken.Hash())); err == nil {
+	if _, err := files.Stat(ctx, BundlePath(broken.Hash())); err == nil {
 		t.Error("a failed build left a bundle")
 	}
 }
@@ -244,7 +352,7 @@ func TestSwitchingBuilds(t *testing.T) {
 	files := m.Backend().Files
 	install := func(c RecipeContent) {
 		t.Helper()
-		layer, _ := PackBundle(fstest.MapFS{"bin/php": {Data: []byte("ELF"), Mode: 0o755}})
+		layer := packBundle(t, c, AMD64, nil)
 		if err := mkdirAll(ctx, files, blobsDir, 0o755, system.Owner{}); err != nil {
 			t.Fatal(err)
 		}
@@ -283,7 +391,7 @@ func TestSwitchingBuilds(t *testing.T) {
 	if err != nil || !out.Changed || out.Previous != "" {
 		t.Fatalf("first switch: %+v, %v", out, err)
 	}
-	if info, err := files.Stat(ctx, link); err != nil || info.Target != BundlePath(PHP, first.Version, first.Hash()) {
+	if info, err := files.Stat(ctx, link); err != nil || info.Target != BundlePath(first.Hash()) {
 		t.Errorf("link = %+v, %v", info, err)
 	}
 	restarted := false
@@ -299,7 +407,7 @@ func TestSwitchingBuilds(t *testing.T) {
 	install(second)
 	in.Hash = second.Hash()
 	out, err = SwitchBuild.Call(ctx, client, in, agent.CallOptions{})
-	if err != nil || !out.Changed || out.Previous != BundlePath(PHP, first.Version, first.Hash()) {
+	if err != nil || !out.Changed || out.Previous != BundlePath(first.Hash()) {
 		t.Errorf("second switch: %+v, %v", out, err)
 	}
 	for _, bad := range []SwitchBuildInput{
@@ -322,25 +430,25 @@ func TestSwitchingBuilds(t *testing.T) {
 		t.Fatalf("a cleanup within the days: %+v, %v", cleaned, err)
 	}
 	cleaned, err = CleanCache.Call(ctx, client, CacheInput{Keep: []string{second.Hash()}, KeepUnusedDays: 0, KeepRootsDays: 30}, agent.CallOptions{Check: true})
-	if err != nil || len(cleaned.Removed) != 1 || !strings.HasSuffix(cleaned.Removed[0], shortHash(first.Hash())) {
+	if err != nil || len(cleaned.Removed) != 1 || cleaned.Removed[0] != BundlePath(first.Hash()) {
 		t.Fatalf("a preview of removing an unused build: %+v, %v", cleaned, err)
 	}
-	if _, err := files.Stat(ctx, BundlePath(PHP, first.Version, first.Hash())); err != nil {
+	if _, err := files.Stat(ctx, BundlePath(first.Hash())); err != nil {
 		t.Error("a preview removed a build")
 	}
 	if _, err := CleanCache.Call(ctx, client, CacheInput{Keep: []string{second.Hash()}, KeepUnusedDays: 0, KeepRootsDays: 30}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := files.Stat(ctx, BundlePath(PHP, first.Version, first.Hash())); err == nil {
+	if _, err := files.Stat(ctx, BundlePath(first.Hash())); err == nil {
 		t.Error("an unused build was kept past its days")
 	}
-	if _, err := files.Stat(ctx, BundlePath(PHP, second.Version, second.Hash())); err != nil {
+	if _, err := files.Stat(ctx, BundlePath(second.Hash())); err != nil {
 		t.Error("a build in use was removed")
 	}
 	if _, err := CleanCache.Call(ctx, client, CacheInput{Purge: true}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{cacheDir, linksDir, BundlePath(PHP, second.Version, second.Hash()), path.Dir(cacheDir)} {
+	for _, p := range []string{cacheDir, linksDir, BundlePath(second.Hash()), path.Dir(cacheDir)} {
 		if _, err := files.Stat(ctx, p); err == nil {
 			t.Errorf("%s is left after a purge", p)
 		}
@@ -352,7 +460,7 @@ func TestSwitchingBuilds(t *testing.T) {
 func installCached(t *testing.T, m *sim.Machine, client agent.Client, c RecipeContent) {
 	t.Helper()
 	files := m.Backend().Files
-	layer, _ := PackBundle(fstest.MapFS{bundleBinary(c.Runtime): {Data: []byte("ELF"), Mode: 0o755}})
+	layer := packBundle(t, c, AMD64, nil)
 	if err := mkdirAll(ctx, files, blobsDir, 0o755, system.Owner{}); err != nil {
 		t.Fatal(err)
 	}

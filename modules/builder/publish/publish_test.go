@@ -138,7 +138,8 @@ func TestPrebuildsAreBuiltSignedAndPublishedAsServersLookThemUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	names := layerFiles(t, layer)
-	if !slices.Contains(names, "bin/php") || !slices.Contains(names, "lib/php/extensions/no-debug-non-zts/redis.so") || slices.Contains(names, "racksail-bundle.json") {
+	if !slices.Contains(names, "bin/php") || !slices.Contains(names, "lib/php/extensions/no-debug-non-zts/redis.so") ||
+		!slices.Contains(names, ".racksail-build.json") || slices.Contains(names, ".racksail-bundle.json") {
 		t.Errorf("the layer holds %v", names)
 	}
 
@@ -216,8 +217,22 @@ func TestPrebuildsAreBuiltSignedAndPublishedAsServersLookThemUp(t *testing.T) {
 	if err := os.Mkdir(arm, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// The amd64 layer isn't pushed as the arm64 build: its statement says
+	// what it is, which servers check.
 	if err := os.WriteFile(layerFile(arm, php.Hash(), builder.ARM64), layer, 0o644); err != nil {
 		t.Fatal(err)
+	}
+	sign(t, s, arm, builder.BuildsIdentity)
+	if _, err := push(ctx, c, repo, arm, root, builder.BuildsIdentity, &log); err == nil || !strings.Contains(err.Error(), "built for amd64, not arm64") {
+		t.Fatalf("the amd64 layer was pushed as the arm64 build: %v", err)
+	}
+	// The arm64 job runs on a runner of its own, without the amd64 build.
+	if err := m.Backend().Files.RemoveAll(ctx, builder.BundlePath(php.Hash())); err != nil {
+		t.Fatal(err)
+	}
+	o.Arch, o.Out = builder.ARM64, arm
+	if _, err := build(ctx, client, []builder.RecipeContent{php}, o, &log); err != nil {
+		t.Fatalf("%v\n%s", err, log.String())
 	}
 	sign(t, s, arm, builder.BuildsIdentity)
 	if _, err := push(ctx, c, repo, arm, root, builder.BuildsIdentity, &log); err != nil {

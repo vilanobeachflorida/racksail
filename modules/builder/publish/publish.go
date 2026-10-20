@@ -261,7 +261,7 @@ func buildOne(ctx context.Context, client agent.Client, c builder.RecipeContent,
 	if err != nil {
 		return "", err
 	}
-	fsys, err := o.Open(builder.BundlePath(c.Runtime, c.Version, hash))
+	fsys, err := o.Open(builder.BundlePath(hash))
 	if err != nil {
 		return "", err
 	}

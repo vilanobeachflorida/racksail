@@ -301,3 +301,80 @@ func TestFailedBuildsWaitForARebuild(t *testing.T) {
 		t.Errorf("after the rebuild: %+v", obj.Status)
 	}
 }
+
+// A build the builder stops as it is turned off isn't a failure of the
+// recipe's: it is queued again and the recipe's next reconcile, once the
+// builder runs again, builds it. One someone cancels says so and waits for
+// a rebuild.
+func TestStoppedBuildsStartAgainAndCanceledOnesSaySo(t *testing.T) {
+	m := newModule()
+	e := newEnv(t, m)
+	started, release := holdBuilds(e)
+	defer release()
+	id := createRecipes(t, e, store.ServerScope(), RecipeSpec{Runtime: Ruby, Version: "3.4"})[0]
+	select {
+	case <-started:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the build didn't start")
+	}
+	if err := m.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		jobs := buildJobs(t, e)
+		if len(jobs) == 1 && jobs[0].State.Done() {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the build didn't stop: %+v", jobs)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	obj := getRecipe(t, e, id)
+	if obj.Status.Phase == store.PhaseFailed || obj.Status.Build == nil || obj.Status.Build.State != BuildQueued {
+		t.Fatalf("a build stopped with the builder: %+v", obj.Status)
+	}
+	release()
+	if err := m.Start(context.Background(), e.Services); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Runner.Reconcile(context.Background(), id, nil); err != nil {
+		t.Fatal(err)
+	}
+	settleBuilds(t, e, m)
+	if obj := getRecipe(t, e, id); obj.Status.Phase != store.PhaseReady || len(buildJobs(t, e)) != 2 {
+		t.Fatalf("after the builder started again: %+v, %d builds", obj.Status, len(buildJobs(t, e)))
+	}
+
+	started, release = holdBuilds(e)
+	defer release()
+	cs, err := e.Submit(t, changeset.Request{Title: "Rebuild", Changes: []changeset.Change{{Op: changeset.OpAction, Kind: Recipe.Name(), ID: id, Action: "rebuild"}}})
+	if err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("the rebuild: %v, %+v", err, cs)
+	}
+	select {
+	case <-started:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the rebuild didn't start")
+	}
+	obj = getRecipe(t, e, id)
+	if obj.Status.Build == nil || obj.Status.Build.Job == "" {
+		t.Fatalf("the rebuild has no job: %+v", obj.Status)
+	}
+	if _, err := e.Queue.Cancel(context.Background(), obj.Status.Build.Job); err != nil {
+		t.Fatal(err)
+	}
+	settleBuilds(t, e, m)
+	obj = getRecipe(t, e, id)
+	if obj.Status.Build == nil || obj.Status.Build.State != BuildFailed || obj.Status.Build.Code != ErrBuildCanceled.Code {
+		t.Fatalf("a canceled build: %+v", obj.Status.Build)
+	}
+	if err := e.Runner.Reconcile(context.Background(), id, nil); err != nil {
+		t.Fatal(err)
+	}
+	settleBuilds(t, e, m)
+	if n := len(buildJobs(t, e)); n != 3 {
+		t.Errorf("a canceled build started again by itself: %d builds", n)
+	}
+}

@@ -28,6 +28,9 @@ type Module struct {
 
 	mu  sync.RWMutex
 	svc *modules.Services
+	// stopping is set while the module stops, until it starts again: the
+	// builds it cancels then start again rather than count as canceled.
+	stopping atomic.Bool
 	// queue is the job queue the build job type is registered on.
 	queue  jobs.Queue
 	cancel context.CancelFunc
@@ -104,6 +107,7 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.svc = svc
+	m.stopping.Store(false)
 	if svc.Jobs != nil && m.queue != svc.Jobs {
 		err := svc.Jobs.Handle(jobs.Type{Name: BuildJob, Timeout: 26 * time.Hour, Run: m.runBuildJob, Ended: m.buildEnded})
 		if err != nil {
@@ -122,6 +126,7 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 // Stop stops the cleanup and the builds that run, which their recipes'
 // next reconciles start again once the module is on.
 func (m *Module) Stop(ctx context.Context) error {
+	m.stopping.Store(true)
 	m.mu.Lock()
 	cancel, done, svc := m.cancel, m.done, m.svc
 	m.cancel, m.done = nil, nil

@@ -46,6 +46,7 @@ libsodium-dev
 libsqlite3-dev
 libssh2-1-dev
 libssl-dev
+libsystemd-dev
 libtidy-dev
 libtool
 libwebp-dev

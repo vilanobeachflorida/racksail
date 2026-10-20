@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds PHP 5.4.45 for linux/amd64; recipe 07540616cb6b88fe8ac90357224ec2324c4d2b06f93c6ab5fe484d71e9a74363.
+# Builds PHP 5.4.45 for linux/amd64; recipe 0e865ba3fb5a67111c1468d8da7d89e0419b49cc82e1ea347dc942a285d4cee2.
 # Written by Racksail's builder; it runs in a Debian jessie build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/php/5.4.45-07540616cb6b
+PREFIX=/opt/racksail/runtimes/builds/0e865ba3fb5a67111c1468d8da7d89e0419b49cc82e1ea347dc942a285d4cee2
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
@@ -60,11 +60,30 @@ make -j"$JOBS"
 make install
 step 'Writing the ini files'
 EXTDIR="$("$PREFIX/bin/php-config" --extension-dir)"
+EXTDIR='${RACKSAIL_PHP_ROOT}'"/${EXTDIR#"$PREFIX"/}"
 {
-	echo '; The extensions this build loads.'
-	echo "zend_extension=$EXTDIR/opcache.so"
-	echo 'extension=libsodium.so'
+	echo '; The extensions this build loads, from wherever the bundle is.'
+	echo "extension_dir = \"$EXTDIR\""
+	echo "zend_extension = \"$EXTDIR/opcache.so\""
+	echo 'extension = libsodium.so'
 } > "$PREFIX/etc/conf.d/10-extensions.ini"
+step 'Making PHP run from wherever the bundle is'
+mkdir -p "$PREFIX/libexec"
+for f in "$PREFIX"/bin/* "$PREFIX"/sbin/*; do
+	[ -f "$f" ] && [ ! -L "$f" ] || continue
+	file -b "$f" | grep -q '^ELF' || continue
+	name="${f##*/}"
+	mv "$f" "$PREFIX/libexec/$name"
+	cat > "$f" <<EOF
+#!/bin/sh
+# Runs $name from this bundle, wherever it is.
+root="\$(readlink -f -- "\$0")" && root="\${root%/*/*}"
+PHPRC="\$root/etc" PHP_INI_SCAN_DIR="\$root/etc/conf.d" RACKSAIL_PHP_ROOT="\$root"
+export PHPRC PHP_INI_SCAN_DIR RACKSAIL_PHP_ROOT
+exec "\$root/libexec/$name" "\$@"
+EOF
+	chmod 755 "$f"
+done
 step 'Making the links in the bundle relative'
 find "$PREFIX" -type l > "$WORK/links"
 while read -r l; do
@@ -73,6 +92,18 @@ while read -r l; do
 	"$PREFIX"/*) ln -sfn "$(realpath -m --relative-to="$(dirname "$l")" "$t")" "$l" ;;
 	esac
 done < "$WORK/links"
+step 'Making the scripts run from wherever the bundle is'
+for f in "$PREFIX"/bin/*; do
+	[ -f "$f" ] && [ ! -L "$f" ] || continue
+	first="$(head -n 1 "$f" | tr -d '\000')"
+	case "$first" in
+	"#!$PREFIX/bin/php"*)
+		interp="${first##*/}"
+		{ printf '%s\n' '#!/usr/bin/env php'; tail -n +2 "$f"; } > "$WORK/script"
+		cat "$WORK/script" > "$f"
+		;;
+	esac
+done
 step 'Bundling the libraries'
 LIBS="$PREFIX/lib/racksail"
 mkdir -p "$LIBS"

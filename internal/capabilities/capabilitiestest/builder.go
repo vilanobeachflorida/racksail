@@ -134,7 +134,7 @@ func (r *Runtimes) Ensure(ctx context.Context, rd store.Reader, req capabilities
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.requests = append(r.requests, req)
-	plan := capabilities.RuntimePlan{Hash: hash, BundlePath: "/opt/racksail/runtimes/php/" + recipe.Version + "-" + hash[:12], Ready: r.ready[hash]}
+	plan := capabilities.RuntimePlan{Hash: hash, BundlePath: "/opt/racksail/runtimes/builds/" + hash, Ready: r.ready[hash]}
 	for id, made := range r.recipes {
 		if made.owner == req.Owner.ID && made.name == req.Name {
 			plan.Recipe, plan.Path = id, "/opt/racksail/runtimes/current/"+string(id)

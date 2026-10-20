@@ -120,7 +120,7 @@ var runtimeRootPackages = map[string][]string{
 		"enchant", "c-client", "libkrb5-dev", "libpq-dev", "unixodbc-dev", "libpspell-dev", "libsnmp-dev",
 		"libsodium-dev", "libtidy-dev", "libxslt1-dev", "zip", "onig", "libffi-dev", "argon2", "libmcrypt-dev",
 		"libmagickwand-dev", "libmemcached-dev", "libyaml-dev", "uuid-dev", "libssh2-1-dev", "librabbitmq-dev",
-		"librdkafka-dev", "libevent-dev", "gpgme", "mpdec", "maxminddb", "zstd",
+		"librdkafka-dev", "libevent-dev", "gpgme", "mpdec", "maxminddb", "zstd", "libsystemd-dev",
 	},
 	Python: {
 		"libssl-dev", "zlib1g-dev", "libbz2-dev", "libreadline-dev", "libsqlite3-dev", "ncurses", "libffi-dev",

@@ -1,13 +1,12 @@
 #!/bin/sh
-# Builds Node.js 24.22.0 for linux/arm64; recipe 809bc458f77433de543bdc91a88ac444b1657221bf3a111fcc1cd3eb2b40e156.
-# Written by Racksail's builder; it runs in a Debian trixie build root without network.
+# Builds Node.js 24.22.0 for linux/arm64; recipe b01bbdf6c7dc3d6d31ce427a78d3f3d24ac8793dfa8a461be603f9025ccce872.
+# Written by Racksail's builder; it unpacks the project's own build without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/node/24.22.0-809bc458f774
+PREFIX=/build/prefix
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
 export LC_ALL=C.UTF-8 HOME="$WORK" TMPDIR="$WORK"
-MULTIARCH="$(gcc -print-multiarch)"
 
 step() { printf '==> %s\n' "$*"; }
 

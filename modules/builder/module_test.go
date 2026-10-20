@@ -102,7 +102,7 @@ func TestRecipesAreBuiltAndSwitched(t *testing.T) {
 	if obj.Status.Hash != firstHash || obj.Status.Active.Hash != firstHash || obj.Status.Active.Source != "local" && obj.Status.Active.Source != "" {
 		t.Errorf("active: %+v", obj.Status.Active)
 	}
-	if got := linkTarget(t, e, id); got != BundlePath(PHP, "8.4.26", firstHash) {
+	if got := linkTarget(t, e, id); got != BundlePath(firstHash) {
 		t.Errorf("link -> %q", got)
 	}
 	log := buildLog(t, e, id)
@@ -120,7 +120,7 @@ func TestRecipesAreBuiltAndSwitched(t *testing.T) {
 	if obj.Status.Active == nil || obj.Status.Active.Hash != secondHash || obj.Status.Previous == nil || obj.Status.Previous.Hash != firstHash {
 		t.Fatalf("after the change: active %+v previous %+v", obj.Status.Active, obj.Status.Previous)
 	}
-	if got := linkTarget(t, e, id); got != BundlePath(PHP, "8.4.26", secondHash) {
+	if got := linkTarget(t, e, id); got != BundlePath(secondHash) {
 		t.Errorf("link -> %q", got)
 	}
 
@@ -130,7 +130,7 @@ func TestRecipesAreBuiltAndSwitched(t *testing.T) {
 	if obj.Spec.Hash() != firstHash || obj.Status.Active.Hash != firstHash {
 		t.Errorf("after the rollback: spec %s active %s", shortHash(obj.Spec.Hash()), shortHash(obj.Status.Active.Hash))
 	}
-	if got := linkTarget(t, e, id); got != BundlePath(PHP, "8.4.26", firstHash) {
+	if got := linkTarget(t, e, id); got != BundlePath(firstHash) {
 		t.Errorf("link after the rollback -> %q", got)
 	}
 	// Going back builds nothing: the build was kept.
@@ -143,7 +143,7 @@ func TestRecipesAreBuiltAndSwitched(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.Settle(t)
-	if got := linkTarget(t, e, id); got != BundlePath(PHP, "8.4.26", secondHash) {
+	if got := linkTarget(t, e, id); got != BundlePath(secondHash) {
 		t.Errorf("link after undoing the rollback -> %q", got)
 	}
 }
@@ -187,14 +187,14 @@ func TestSwitchesWhoseChecksFailAreRolledBack(t *testing.T) {
 	if obj.Status.Failed == nil || obj.Status.Failed.Hash != obj.Spec.Hash() || obj.Status.Phase != store.PhaseFailed && obj.Status.Phase != store.PhaseDegraded {
 		t.Fatalf("status: phase %s failed %+v", obj.Status.Phase, obj.Status.Failed)
 	}
-	if got := linkTarget(t, e, id); got != BundlePath(PHP, "8.3.35", firstHash) {
+	if got := linkTarget(t, e, id); got != BundlePath(firstHash) {
 		t.Errorf("link -> %q", got)
 	}
 	// A resync leaves it there.
 	if err := e.Runner.Reconcile(context.Background(), id, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := linkTarget(t, e, id); got != BundlePath(PHP, "8.3.35", firstHash) {
+	if got := linkTarget(t, e, id); got != BundlePath(firstHash) {
 		t.Errorf("a resync tried the failed build again: %q", got)
 	}
 	if !hasEvent(t, e, "builder.recipe.switched_back") {
@@ -323,7 +323,7 @@ func TestCacheCleanup(t *testing.T) {
 	// Deleting the recipe leaves its build until a cleanup.
 	e.MustApply(t, changeset.Request{Title: "Remove", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Recipe.Name(), ID: id}}})
 	e.Settle(t)
-	bundle := BundlePath(Python, "3.13.16", hash)
+	bundle := BundlePath(hash)
 	if _, err := e.Machine.Backend().Files.Stat(context.Background(), bundle); err != nil {
 		t.Fatal("the build went with its recipe")
 	}

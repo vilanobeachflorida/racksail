@@ -116,7 +116,7 @@ var CacheInventory = agent.Register(agent.Def[CacheInput, CacheOutput]{
 var CleanCache = agent.Register(agent.Def[CacheInput, CacheOutput]{
 	Name:    "builder.CleanCache",
 	Summary: "Clean up the build cache",
-	Description: "Removes builds under /opt/racksail/runtimes that no recipe uses once their days are up, with their cached " +
+	Description: "Removes builds in /opt/racksail/runtimes/builds that no recipe uses once their days are up, with their cached " +
 		"downloads, and build roots and sources no build used for theirs; with purge, everything the builder put on the server.",
 	Effects: func(in CacheInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "delete", Target: cacheDir, Detail: "builds, build roots and sources nothing uses"}}
@@ -170,30 +170,25 @@ func inventory(ctx context.Context, env *agent.Env, keep []string, now time.Time
 		}
 	}
 	referenced := map[string]bool{}
-	for _, rt := range runtimeNames {
-		dir := path.Join(system.RuntimesDir, rt)
-		entries, err := runtimes.ReadDir(ctx, dir)
-		if err != nil {
-			continue
-		}
+	if entries, err := runtimes.ReadDir(ctx, buildsDir); err == nil {
 		for _, e := range entries {
 			name := path.Base(e.Path)
 			if strings.HasPrefix(name, system.TreeTempPrefix) && now.Sub(e.ModTime) >= staleStaging {
 				out.Leftovers = append(out.Leftovers, e.Path)
 				continue
 			}
-			if !e.IsDir() || strings.HasPrefix(name, ".") {
+			if !e.IsDir() || !ValidHash(name) {
 				continue
 			}
-			data, err := runtimes.ReadFile(ctx, path.Join(dir, name, bundleFile), 1<<20)
+			data, err := runtimes.ReadFile(ctx, path.Join(buildsDir, name, bundleFile), 1<<20)
 			if err != nil {
 				continue
 			}
 			var m BundleManifest
-			if json.Unmarshal(data, &m) != nil || !ValidHash(m.Hash) || path.Join(dir, name) != BundlePath(rt, m.Recipe.Version, m.Hash) {
+			if json.Unmarshal(data, &m) != nil || m.Hash != name || !slices.Contains(runtimeNames, m.Recipe.Runtime) {
 				continue
 			}
-			b := CachedBundle{Hash: m.Hash, Runtime: rt, Version: m.Recipe.Version, Path: path.Join(dir, name), Size: m.Size, Source: m.Source, InUse: slices.Contains(keep, m.Hash)}
+			b := CachedBundle{Hash: m.Hash, Runtime: m.Recipe.Runtime, Version: m.Recipe.Version, Path: BundlePath(m.Hash), Size: m.Size, Source: m.Source, InUse: slices.Contains(keep, m.Hash)}
 			b.LastUsed = m.Installed
 			if t, ok := readTime(ctx, cache, usedStamp(m.Hash)); ok && t.After(b.LastUsed) {
 				b.LastUsed = t

@@ -104,7 +104,7 @@ func planFor(c RecipeContent, arch, hash string) (BuildPlan, error) {
 		return BuildPlan{}, fmt.Errorf("there is no build root for %s %s", c.Runtime, c.Version)
 	}
 	p := BuildPlan{
-		Hash: hash, Recipe: c, Arch: arch, Prefix: BundlePath(c.Runtime, c.Version, hash),
+		Hash: hash, Recipe: c, Arch: arch, Prefix: BundlePath(hash),
 		Debian: deb.Codename, Root: rootName(deb, arch),
 	}
 	if bin, ok := rel.Binaries[arch]; ok {
@@ -200,21 +200,34 @@ func shellQuote(s string) string {
 // /build/tmp and the prefix writable. It compiles, installs into the
 // prefix, writes the ini files of a PHP build, copies the libraries the
 // binaries need from the root into the prefix and points the binaries at
-// them, and checks the result runs.
+// them, makes the bundle find its own files wherever it is, and checks the
+// result runs.
+//
+// The script is the one place the builder runs a shell. It is rendered
+// from the data tables and validated recipes only: names, versions and
+// options the tables list, and ini values the recipe check limits to plain
+// characters, written into a quoted here-document. It runs as the build
+// user without network or privileges, chrooted into the build root.
 func RenderScript(p BuildPlan) string {
 	var b strings.Builder
 	w := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
 	c := p.Recipe
 	w("#!/bin/sh")
 	w("# Builds %s %s for linux/%s; recipe %s.", runtimeTitles[c.Runtime], c.Version, p.Arch, p.Hash)
-	w("# Written by Racksail's builder; it runs in a Debian %s build root without network.", p.Debian)
+	if p.Binary {
+		w("# Written by Racksail's builder; it unpacks the project's own build without network.")
+	} else {
+		w("# Written by Racksail's builder; it runs in a Debian %s build root without network.", p.Debian)
+	}
 	w("set -eu")
-	w("PREFIX=%s", shellQuote(p.Prefix))
+	w("PREFIX=%s", shellQuote(scriptPrefix(p)))
 	w("SRC=/build/src")
 	w("WORK=/build/tmp")
 	w("JOBS=\"${RACKSAIL_JOBS:-2}\"")
 	w("export LC_ALL=C.UTF-8 HOME=\"$WORK\" TMPDIR=\"$WORK\"")
-	w("MULTIARCH=\"$(gcc -print-multiarch)\"")
+	if !p.Binary {
+		w("MULTIARCH=\"$(gcc -print-multiarch)\"")
+	}
 	w("")
 	w("step() { printf '==> %%s\\n' \"$*\"; }")
 	w("")
@@ -229,11 +242,57 @@ func RenderScript(p BuildPlan) string {
 		renderRuby(&b, p)
 	}
 	renderRelativeLinks(&b)
+	renderRelativeScripts(&b, c.Runtime)
 	if !p.Binary {
 		renderBundleLibraries(&b)
 	}
 	renderCheck(&b, p)
 	return b.String()
+}
+
+// scriptPrefix is where a build installs, as its script sees it: the
+// bundle's own path, or, for upstream's own build, which names no path, a
+// directory in the build's empty /build.
+func scriptPrefix(p BuildPlan) string {
+	if p.Binary {
+		return "/build/prefix"
+	}
+	return p.Prefix
+}
+
+// pythonScriptHead starts a Python script that sh runs with the python
+// beside it, wherever the bundle is, and that Python reads as a string.
+const pythonScriptHead = `printf '%s\n' '#!/bin/sh' "'''exec' \"\$(dirname -- \"\$(readlink -f -- \"\$0\")\")/$interp\" \"\$0\" \"\$@\"" "' '''"`
+
+// renderRelativeScripts rewrites the scripts an install wrote with the
+// prefix's interpreter in their first line, as Python's pip, so they run
+// the bundle's own interpreter wherever the bundle is: a Python script
+// gets a first line for sh that runs it with the python beside it, and a
+// PHP one, as phar, asks the PATH for php. Ruby writes its commands that
+// way itself, built with --enable-load-relative.
+func renderRelativeScripts(b *strings.Builder, runtime string) {
+	var pattern, head string
+	switch runtime {
+	case Python:
+		pattern, head = "python", pythonScriptHead
+	case PHP:
+		pattern, head = "php", `printf '%s\n' '#!/usr/bin/env php'`
+	default:
+		return
+	}
+	b.WriteString(`step 'Making the scripts run from wherever the bundle is'
+for f in "$PREFIX"/bin/*; do
+	[ -f "$f" ] && [ ! -L "$f" ] || continue
+	first="$(head -n 1 "$f" | tr -d '\000')"
+	case "$first" in
+	"#!$PREFIX/bin/` + pattern + `"*)
+		interp="${first##*/}"
+		{ ` + head + `; tail -n +2 "$f"; } > "$WORK/script"
+		cat "$WORK/script" > "$f"
+		;;
+	esac
+done
+`)
 }
 
 // renderRelativeLinks makes the links an install wrote with the prefix in
@@ -270,6 +329,12 @@ func phpOptions(p BuildPlan) []string {
 	if compareVersions(line, "7.4") < 0 {
 		// Older versions install PEAR by default, which downloads it.
 		opts = append(opts, "--without-pear")
+	}
+	if compareVersions(line, "7.0") >= 0 {
+		// PHP-FPM tells systemd when it is ready, which sites' units wait
+		// for. Earlier versions are built without it, as their configure
+		// scripts look for systemd's libraries by older names.
+		opts = append(opts, "--with-fpm-systemd")
 	}
 	for _, f := range c.Flags {
 		switch f {
@@ -347,19 +412,23 @@ func renderPHP(b *strings.Builder, p BuildPlan) {
 		w("make install")
 	}
 	w("step 'Writing the ini files'")
-	// Zend extensions load by their full path: PHP before 5.5 takes no
-	// other, and the bundle is always installed at its prefix.
-	w("EXTDIR=\"$(\"$PREFIX/bin/php-config\" --extension-dir)\"")
-	w("{")
-	w("\techo '; The extensions this build loads.'")
+	// PHP finds the extensions through the variable the bundle's commands
+	// set to wherever the bundle is, which PHP reads in ini files. Zend
+	// extensions load by their full path, as PHP before 5.5 takes no other.
+	b.WriteString(`EXTDIR="$("$PREFIX/bin/php-config" --extension-dir)"
+EXTDIR='${` + phpRootVar + `}'"/${EXTDIR#"$PREFIX"/}"
+{
+	echo '; The extensions this build loads, from wherever the bundle is.'
+	echo "extension_dir = \"$EXTDIR\""
+`)
 	for _, e := range p.Extensions {
 		if e.Module != "" && e.Zend {
-			w("\techo \"zend_extension=$EXTDIR/%s.so\"", e.Module)
+			w("\techo \"zend_extension = \\\"$EXTDIR/%s.so\\\"\"", e.Module)
 		}
 	}
 	for _, e := range p.Extensions {
 		if e.Module != "" && !e.Zend {
-			w("\techo 'extension=%s.so'", e.Module)
+			w("\techo 'extension = %s.so'", e.Module)
 		}
 	}
 	w("} > \"$PREFIX/etc/conf.d/10-extensions.ini\"")
@@ -371,6 +440,37 @@ func renderPHP(b *strings.Builder, p BuildPlan) {
 		}
 		w("EOF")
 	}
+	renderPHPCommands(b)
+}
+
+// phpRootVar is set by the bundle's commands to the bundle's directory,
+// where its ini files find the extensions.
+const phpRootVar = "RACKSAIL_PHP_ROOT"
+
+// renderPHPCommands moves PHP's programs to libexec and puts a small sh
+// script in each one's place that finds the bundle from its own path and
+// tells PHP where the bundle's php.ini, conf.d and extensions are, so the
+// bundle runs from any directory it is unpacked or mounted at. A php.ini
+// given with -c, as sites' own, still takes the place of the bundle's.
+func renderPHPCommands(b *strings.Builder) {
+	b.WriteString(`step 'Making PHP run from wherever the bundle is'
+mkdir -p "$PREFIX/libexec"
+for f in "$PREFIX"/bin/* "$PREFIX"/sbin/*; do
+	[ -f "$f" ] && [ ! -L "$f" ] || continue
+	file -b "$f" | grep -q '^ELF' || continue
+	name="${f##*/}"
+	mv "$f" "$PREFIX/libexec/$name"
+	cat > "$f" <<EOF
+#!/bin/sh
+# Runs $name from this bundle, wherever it is.
+root="\$(readlink -f -- "\$0")" && root="\${root%/*/*}"
+PHPRC="\$root/etc" PHP_INI_SCAN_DIR="\$root/etc/conf.d" ` + phpRootVar + `="\$root"
+export PHPRC PHP_INI_SCAN_DIR ` + phpRootVar + `
+exec "\$root/libexec/$name" "\$@"
+EOF
+	chmod 755 "$f"
+done
+`)
 }
 
 func renderNode(b *strings.Builder, p BuildPlan) {
@@ -410,7 +510,10 @@ func renderRuby(b *strings.Builder, p BuildPlan) {
 	w("step %s", shellQuote("Unpacking Ruby "+c.Version))
 	copySource(b, p.Sources[0].Name, `"$WORK/ruby"`)
 	w("cd \"$WORK/ruby\"")
-	opts := []string{`--prefix="$PREFIX"`, "--disable-install-doc"}
+	// Ruby finds its libraries relative to its binary and writes its
+	// commands to run the ruby beside them, so the bundle runs from any
+	// directory.
+	opts := []string{`--prefix="$PREFIX"`, "--disable-install-doc", "--enable-load-relative"}
 	for _, f := range c.Flags {
 		switch f {
 		case "yjit":
@@ -429,8 +532,8 @@ func renderRuby(b *strings.Builder, p BuildPlan) {
 
 // renderBundleLibraries copies every library the bundle's binaries load,
 // apart from glibc, into the bundle, and points each binary and library at
-// that copy with a run path relative to its own directory, so the bundle
-// runs on any later Debian, from any directory.
+// that copy with a run path relative to its own directory, so the bundle's
+// libraries are found on any later Debian, from any directory.
 func renderBundleLibraries(b *strings.Builder) {
 	w := func(format string, args ...any) { fmt.Fprintf(b, format+"\n", args...) }
 	w("step 'Bundling the libraries'")

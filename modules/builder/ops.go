@@ -37,13 +37,15 @@ const (
 
 // Errors the operations report.
 var (
-	ErrBuildFailed  = i18n.Define("builder.build_failed", 500, "The build of {what} failed: {reason}. Its log says what went wrong.")
-	ErrRootFailed   = i18n.Define("builder.root_failed", 500, "Making the Debian {debian} build root failed: {reason}.")
-	ErrNoRoot       = i18n.Define("builder.no_root", 409, "The Debian {debian} build root isn't there yet; it is made before a build starts.")
-	ErrSourceFailed = i18n.Define("builder.source_failed", 502, "{url} couldn't be downloaded and checked: {reason}.")
-	ErrUnsigned     = i18n.Define("builder.unsigned", 502, "The prebuilt bundle {hash} isn't signed by Racksail's builds workflow: {reason}.")
-	ErrNoRequests   = i18n.Define("builder.no_requests", 500, "This server's packages adapter can't talk to registries.")
-	ErrForeignUnit  = i18n.Define("builder.foreign_unit", 403, "{unit} doesn't run in {slice}, the slice of the account the build is for, so the build doesn't restart it.")
+	ErrBuildFailed   = i18n.Define("builder.build_failed", 500, "The build of {what} failed: {reason}. Its log says what went wrong.")
+	ErrRootFailed    = i18n.Define("builder.root_failed", 500, "Making the Debian {debian} build root failed: {reason}.")
+	ErrNoRoot        = i18n.Define("builder.no_root", 409, "The Debian {debian} build root isn't there yet; it is made before a build starts.")
+	ErrSourceFailed  = i18n.Define("builder.source_failed", 502, "{url} couldn't be downloaded and checked: {reason}.")
+	ErrUnsigned      = i18n.Define("builder.unsigned", 502, "The prebuilt bundle {hash} isn't signed by Racksail's builds workflow: {reason}.")
+	ErrWrongBundle   = i18n.Define("builder.wrong_bundle", 502, "The bundle offered as {hash} isn't that build: {reason}.")
+	ErrBuildCanceled = i18n.Define("builder.build_canceled", 409, "The build of {what} was canceled before it finished. Rebuild the recipe to build it again.")
+	ErrNoRequests    = i18n.Define("builder.no_requests", 500, "This server's packages adapter can't talk to registries.")
+	ErrForeignUnit   = i18n.Define("builder.foreign_unit", 403, "{unit} doesn't run in {slice}, the slice of the account the build is for, so the build doesn't restart it.")
 )
 
 var (
@@ -103,9 +105,10 @@ type InstallBundleOutput struct {
 var InstallBundle = agent.Register(agent.Def[InstallBundleInput, InstallBundleOutput]{
 	Name:    "builder.InstallBundle",
 	Summary: "Install a runtime build",
-	Description: "Installs the bundle of a recipe under /opt/racksail/runtimes when it is in the build cache or in the registry, whose " +
-		"bundles must be signed by Racksail's builds workflow. When neither has it, it reports that the recipe has to be built here, " +
-		"and in check mode what that downloads and takes.",
+	Description: "Installs the bundle of a recipe in /opt/racksail/runtimes/builds/<hash> when it is in the build cache or in the " +
+		"registry, whose bundles must be signed by Racksail's builds workflow and state inside the signed layer that they are the " +
+		"recipe's build for the server's architecture. When neither has it, it reports that the recipe has to be built here, and in " +
+		"check mode what that downloads and takes.",
 	Effects: func(in InstallBundleInput) []system.Effect {
 		p, _ := planBuild(in.Recipe, in.Arch)
 		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: p.Prefix, Detail: "the build of recipe " + shortHash(p.Hash)}}
@@ -187,8 +190,9 @@ func buildEffects(ctx context.Context, env *agent.Env, p BuildPlan) []system.Eff
 	cache := env.System.Files.Beneath(cacheDir)
 	var out []system.Effect
 	// The build job installs mmdebstrap and adds the user builds run as,
-	// when they aren't there yet.
-	if have, err := env.System.Packages.Installed(ctx, "mmdebstrap"); err == nil && len(have) == 0 {
+	// when they aren't there yet. Upstream's own build, as of Node.js, is
+	// only unpacked, which takes no build root.
+	if have, err := env.System.Packages.Installed(ctx, "mmdebstrap"); err == nil && len(have) == 0 && !p.Binary {
 		pkgs, err := env.System.Packages.Candidates(ctx, "mmdebstrap")
 		if err != nil || len(pkgs) == 0 {
 			pkgs = []system.Package{{Name: "mmdebstrap"}}
@@ -201,7 +205,7 @@ func buildEffects(ctx context.Context, env *agent.Env, p BuildPlan) []system.Eff
 	if _, err := env.System.Users.LookupUser(ctx, builderUser); errors.Is(err, system.ErrNotFound) {
 		out = append(out, system.Effect{Type: system.EffectUser, Action: "create", Target: builderUser, Detail: "the user builds run as"})
 	}
-	if _, err := cache.Stat(ctx, rootStamp(p.Root)); err != nil {
+	if _, err := cache.Stat(ctx, rootStamp(p.Root)); err != nil && !p.Binary {
 		deb, _ := Debian(p.Debian)
 		out = append(out, system.Effect{
 			Type: system.EffectDownload, Action: "download", Target: "the Debian " + deb.Version + " build root",
@@ -477,24 +481,49 @@ func unpackBundle(ctx context.Context, env *agent.Env, p BuildPlan, digest, sour
 	t.Close()
 	if err != nil {
 		runtimes.RemoveAll(ctx, staging)
-		cache.Remove(ctx, blobPath(digest))
+		forgetLayer(ctx, cache, p, digest)
 		return 0, fmt.Errorf("unpacking the bundle of %s: %w", shortHash(p.Hash), err)
 	}
-	return finishBundle(ctx, env, p, staging, source, digest, false)
+	size, err := finishBundle(ctx, env, p, staging, source, digest, false)
+	if err != nil {
+		// A layer that isn't the build it was taken for is no use to keep.
+		forgetLayer(ctx, cache, p, digest)
+	}
+	return size, err
 }
 
-// finishBundle checks a staged bundle, records what it is and renames it
-// into place, replacing an older copy only when asked.
+// forgetLayer removes a layer from the cache with the reference that led
+// to it.
+func forgetLayer(ctx context.Context, cache system.Files, p BuildPlan, digest string) {
+	cache.Remove(ctx, blobPath(digest))
+	if ref, ok := readRef(ctx, cache, p.Hash, p.Arch); ok && ref.Layer.Digest == digest {
+		cache.Remove(ctx, refPath(p.Hash, p.Arch))
+	}
+}
+
+// finishBundle makes a staged bundle root's alone to change, checks it is
+// the plan's build, records how it was installed and renames it into
+// place, replacing an older copy only when asked. A prebuilt bundle's
+// statement is inside the layer its signature covers, so a registry can't
+// pass one recipe's or architecture's build off as another's.
 func finishBundle(ctx context.Context, env *agent.Env, p BuildPlan, staging, source, digest string, replace bool) (int64, error) {
 	runtimes := env.System.Files.Beneath(system.RuntimesDir)
+	discard := func(err error) (int64, error) {
+		runtimes.RemoveAll(ctx, staging)
+		return 0, err
+	}
+	if err := chownTree(ctx, env.System.Files, staging); err != nil {
+		return discard(err)
+	}
 	size, err := checkBundle(ctx, env.System.Files, staging)
 	if err != nil {
-		runtimes.RemoveAll(ctx, staging)
-		return 0, fmt.Errorf("the bundle of %s: %w", shortHash(p.Hash), err)
+		return discard(fmt.Errorf("the bundle of %s: %w", shortHash(p.Hash), err))
+	}
+	if err := checkStatement(ctx, runtimes, staging, p); err != nil {
+		return discard(ErrWrongBundle.Wrap(err, "hash", shortHash(p.Hash), "reason", err.Error()))
 	}
 	if _, err := runtimes.Stat(ctx, path.Join(staging, bundleBinary(p.Recipe.Runtime))); err != nil {
-		runtimes.RemoveAll(ctx, staging)
-		return 0, fmt.Errorf("the bundle of %s has no %s", shortHash(p.Hash), bundleBinary(p.Recipe.Runtime))
+		return discard(fmt.Errorf("the bundle of %s has no %s", shortHash(p.Hash), bundleBinary(p.Recipe.Runtime)))
 	}
 	m, _ := json.MarshalIndent(BundleManifest{
 		Format: bundleFormat, Hash: p.Hash, Recipe: p.Recipe, Arch: p.Arch, Debian: p.Debian, Source: source, Digest: digest,
@@ -745,7 +774,8 @@ var Build = agent.Register(agent.Def[BuildInput, BuildOutput]{
 	Summary: "Compile a runtime build",
 	Description: "Compiles a recipe in its Debian build root as a sandboxed transient unit, racksail-build-<hash>.service, run as " +
 		"racksail-builder without network and at idle priority, after downloading the sources the builder's tables pin. The build " +
-		"logs to the journal; the finished bundle is installed under /opt/racksail/runtimes.",
+		"logs to the journal; the finished bundle is installed in /opt/racksail/runtimes/builds/<hash>. Node.js, whose own build is " +
+		"unpacked rather than compiled, takes no build root.",
 	Effects: func(in BuildInput) []system.Effect {
 		p, _ := planBuild(in.Recipe, in.Arch)
 		return []system.Effect{
@@ -777,7 +807,7 @@ func runBuild(ctx context.Context, env *agent.Env, in BuildInput) (BuildOutput, 
 		return BuildOutput{}, err
 	}
 	deb, _ := Debian(p.Debian)
-	if _, err := cache.Stat(ctx, rootStamp(p.Root)); err != nil {
+	if _, err := cache.Stat(ctx, rootStamp(p.Root)); err != nil && !p.Binary {
 		return BuildOutput{}, ErrNoRoot.New("debian", deb.Version)
 	}
 	work := workPath(p.Hash)
@@ -828,16 +858,23 @@ func runBuild(ctx context.Context, env *agent.Env, in BuildInput) (BuildOutput, 
 		cache.RemoveAll(context.WithoutCancel(ctx), work)
 		return BuildOutput{Seconds: seconds}, ErrBuildFailed.Wrap(err, "what", runtimeTitles[p.Recipe.Runtime]+" "+p.Recipe.Version, "reason", buildFailure(err))
 	}
-	touchRoot(ctx, cache, p.Root)
-	staging := path.Join(path.Dir(p.Prefix), system.TreeTempPrefix+"build-"+shortHash(p.Hash))
-	if err := mkdirAll(ctx, runtimes, path.Dir(p.Prefix), 0o755, system.Owner{}); err != nil {
+	if !p.Binary {
+		touchRoot(ctx, cache, p.Root)
+	}
+	staging := path.Join(buildsDir, system.TreeTempPrefix+"build-"+shortHash(p.Hash))
+	if err := mkdirAll(ctx, runtimes, buildsDir, 0o755, system.Owner{}); err != nil {
 		return BuildOutput{}, err
 	}
 	_ = runtimes.RemoveAll(ctx, staging)
 	if err := env.System.Files.Rename(ctx, path.Join(work, "prefix"), staging); err != nil {
 		return BuildOutput{}, err
 	}
-	if err := chownTree(ctx, env.System.Files, staging); err != nil {
+	// What the build user left at the statement's name is replaced by
+	// what this server knows it built.
+	statement, _ := json.MarshalIndent(statementOf(p), "", "  ")
+	_ = runtimes.RemoveAll(ctx, path.Join(staging, buildFile))
+	if err := runtimes.WriteFile(ctx, path.Join(staging, buildFile), append(statement, '\n'), 0o644, system.Owner{}); err != nil {
+		runtimes.RemoveAll(ctx, staging)
 		return BuildOutput{}, err
 	}
 	size, err := finishBundle(ctx, env, p, staging, "local", "", true)
@@ -945,14 +982,19 @@ func touchRoot(ctx context.Context, cache system.Files, name string) {
 // the journal under the unit's name.
 func BuildCommand(p BuildPlan, jobs, memoryMB, minutes int) system.Command {
 	work := workPath(p.Hash)
+	// Upstream's own build is unpacked on the server's own system, in an
+	// empty /build, rather than in a build root.
 	props := []string{"RootDirectory=" + rootDir(p.Root)}
+	if p.Binary {
+		props = []string{"TemporaryFileSystem=/build"}
+	}
 	for _, s := range p.Sources {
 		props = append(props, "BindReadOnlyPaths="+sourcePath(s.SHA256)+":/build/src/"+s.Name)
 	}
 	props = append(props,
 		"BindReadOnlyPaths="+work+"/build.sh:/build/build.sh",
 		"BindPaths="+work+"/tmp:/build/tmp",
-		"BindPaths="+work+"/prefix:"+p.Prefix,
+		"BindPaths="+work+"/prefix:"+scriptPrefix(p),
 		"WorkingDirectory=/build/tmp",
 		"Environment=RACKSAIL_JOBS="+strconv.Itoa(jobs),
 		"PrivateNetwork=yes", "PrivateTmp=yes", "PrivateDevices=yes", "ProtectHome=yes", "ProtectSystem=strict",
@@ -1054,7 +1096,7 @@ var SwitchBuild = agent.Register(agent.Def[SwitchBuildInput, SwitchBuildOutput]{
 	Description: "Points a recipe's link under /opt/racksail/runtimes/current at one of its installed builds in a single rename, " +
 		"then restarts the racksail-* services that run on it, which for a recipe of an account must run in the account's slice.",
 	Effects: func(in SwitchBuildInput) []system.Effect {
-		out := []system.Effect{{Type: system.EffectFile, Action: "link", Target: in.Link, Detail: BundlePath(in.Runtime, in.Version, in.Hash)}}
+		out := []system.Effect{{Type: system.EffectFile, Action: "link", Target: in.Link, Detail: BundlePath(in.Hash)}}
 		for _, u := range in.Restart {
 			out = append(out, system.Effect{Type: system.EffectService, Action: "restart", Target: u})
 		}
@@ -1062,7 +1104,7 @@ var SwitchBuild = agent.Register(agent.Def[SwitchBuildInput, SwitchBuildOutput]{
 	},
 	Run: func(ctx context.Context, env *agent.Env, in SwitchBuildInput) (SwitchBuildOutput, error) {
 		runtimes := env.System.Files.Beneath(system.RuntimesDir)
-		target := BundlePath(in.Runtime, in.Version, in.Hash)
+		target := BundlePath(in.Hash)
 		if _, ok := readBundle(ctx, runtimes, target, in.Hash); !ok {
 			return SwitchBuildOutput{Pending: true}, nil
 		}

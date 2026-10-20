@@ -32,12 +32,21 @@ type Artifact struct {
 	Descriptor oci.Descriptor
 }
 
-// NewArtifact makes the manifest of a bundle's layer and its signature.
+// NewArtifact makes the manifest of a bundle's layer and its signature,
+// once the statement the layer holds says it is the recipe's build for the
+// architecture, which servers check after they unpack it.
 func NewArtifact(c RecipeContent, arch string, layer, signature []byte) (Artifact, error) {
 	if !archNames[arch] {
 		return Artifact{}, fmt.Errorf("the builder doesn't build for %s", arch)
 	}
 	hash := c.Hash()
+	s, err := LayerStatement(layer)
+	if err != nil {
+		return Artifact{}, err
+	}
+	if err := s.matches(BuildPlan{Hash: hash, Arch: arch}); err != nil {
+		return Artifact{}, fmt.Errorf("the layer isn't the build of %s for %s: %w", c.Title(), arch, err)
+	}
 	a := Artifact{
 		Config:    oci.Descriptor{MediaType: oci.MediaTypeEmpty, Digest: oci.Digest(oci.EmptyConfig), Size: int64(len(oci.EmptyConfig))},
 		Layer:     oci.Descriptor{MediaType: MediaTypeBundle, Digest: oci.Digest(layer), Size: int64(len(layer))},
@@ -77,11 +86,37 @@ func ArtifactIndex(hash string, manifests []oci.Descriptor) ([]byte, error) {
 	})
 }
 
+// LayerStatement reads the statement a bundle's layer holds.
+func LayerStatement(layer []byte) (BuildStatement, error) {
+	gz, err := gzip.NewReader(bytes.NewReader(layer))
+	if err != nil {
+		return BuildStatement{}, err
+	}
+	tr := tar.NewReader(gz)
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			return BuildStatement{}, fmt.Errorf("the layer has no %s", buildFile)
+		}
+		if err != nil {
+			return BuildStatement{}, err
+		}
+		if path.Clean(hdr.Name) == buildFile && hdr.Typeflag == tar.TypeReg {
+			data, err := io.ReadAll(io.LimitReader(tr, 1<<20))
+			if err != nil {
+				return BuildStatement{}, err
+			}
+			return ParseStatement(data)
+		}
+	}
+}
+
 // PackBundle packs a bundle's directory as the layer of its artifact: a
 // tar.gz whose entries are sorted, owned by root and dated at the epoch,
-// so packing the same bundle twice gives the same digest. The description
-// of an installed bundle is left out, since the server that unpacks it
-// writes its own.
+// so packing the same bundle twice gives the same digest. It holds the
+// bundle's statement of what it is; the description of how a server
+// installed it is left out, since the server that unpacks it writes its
+// own.
 func PackBundle(fsys fs.FS) ([]byte, error) {
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)

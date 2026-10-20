@@ -45,7 +45,7 @@ func TestBuildPlans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Prefix != "/opt/racksail/runtimes/php/8.4.26-"+shortHash(p.Hash) || p.Debian != "bookworm" || !strings.HasPrefix(p.Root, "bookworm-amd64-") {
+	if p.Prefix != "/opt/racksail/runtimes/builds/"+p.Hash || p.Debian != "bookworm" || !strings.HasPrefix(p.Root, "bookworm-amd64-") {
 		t.Errorf("plan: %+v", p)
 	}
 	if names := strings.Join(p.sourceNames(), " "); names != "pecl-redis php" {
@@ -115,10 +115,12 @@ func TestShellQuoting(t *testing.T) {
 }
 
 // Every popular PHP build loads its Zend extensions by their full path,
-// which PHP before 5.5 needs, makes the links its install wrote relative
-// before the bundle is checked, as PHP 5.4's bin/phar is absolute, and
-// checks for each extension by the name php -m lists it by, as the
-// libsodium 1.x of PHP 5 lists itself.
+// which PHP before 5.5 needs, found through the bundle's own directory
+// rather than where it was built, makes the links its install wrote
+// relative and puts the commands that find the bundle in place before the
+// bundle is checked, as PHP 5.4's bin/phar is absolute, and checks for
+// each extension by the name php -m lists it by, as the libsodium 1.x of
+// PHP 5 lists itself.
 func TestScriptsLoadAndCheckWhatTheyBuild(t *testing.T) {
 	for _, c := range PopularRecipes() {
 		if c.Runtime != PHP {
@@ -133,8 +135,17 @@ func TestScriptsLoadAndCheckWhatTheyBuild(t *testing.T) {
 			strings.Index(script, "Making the links in the bundle relative") > strings.Index(script, "Checking the build") {
 			t.Errorf("%s doesn't make its links relative before the check", c.Title())
 		}
+		check := strings.Index(script, "Checking the build")
+		for _, step := range []string{"Making PHP run from wherever the bundle is", "Making the scripts run from wherever the bundle is"} {
+			if i := strings.Index(script, step); i < 0 || i > check {
+				t.Errorf("%s isn't %s before the check", c.Title(), strings.ToLower(step[:1])+step[1:])
+			}
+		}
+		if !strings.Contains(script, `EXTDIR='${RACKSAIL_PHP_ROOT}'`) {
+			t.Errorf("%s doesn't find its extensions through the bundle's directory", c.Title())
+		}
 		for _, e := range p.Extensions {
-			if e.Zend && e.Module != "" && !strings.Contains(script, `echo "zend_extension=$EXTDIR/`+e.Module+`.so"`) {
+			if e.Zend && e.Module != "" && !strings.Contains(script, `echo "zend_extension = \"$EXTDIR/`+e.Module+`.so\""`) {
 				t.Errorf("%s loads %s without its full path", c.Title(), e.Name)
 			}
 			check := script[strings.Index(script, "Checking the build"):]

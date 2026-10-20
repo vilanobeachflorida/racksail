@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -56,8 +57,9 @@ func BuildUser() agent.Step {
 	})
 }
 
-// queueBuild starts a build job for a recipe's hash, as whoever the
-// recipe's last change was made by, so they can follow it.
+// queueBuild starts a build job for a recipe's hash as the actor in ctx,
+// so whoever asked for it, as by rebuilding, can follow it; a build a
+// reconcile starts runs as the builder itself.
 func (m *Module) queueBuild(ctx context.Context, obj *store.Object[RecipeSpec, RecipeStatus], hash string, replace bool) (*jobs.Job, error) {
 	svc := m.services()
 	if svc == nil {
@@ -143,6 +145,11 @@ func (m *Module) runBuildJob(ctx context.Context, job *jobs.Job, raw json.RawMes
 	}, BuildEvent{Hash: args.Hash, Job: job.ID})
 	m.counters.started.Add(1)
 	fail := func(err error) (any, error) {
+		if stopped := jobs.Stopped(ctx); stopped != nil && !i18n.ErrTimeout.Is(stopped) {
+			// A build canceled or stopped with the panel isn't a failure of
+			// the recipe's: buildEnded says what happens to it.
+			return nil, stopped
+		}
 		e := i18n.From(err)
 		m.counters.failed.Add(1)
 		m.markBuilds(context.WithoutCancel(ctx), job.ID, func(st *RecipeStatus) {
@@ -157,26 +164,31 @@ func (m *Module) runBuildJob(ctx context.Context, job *jobs.Job, raw json.RawMes
 	}
 
 	r.Progress(0, 4, "Getting ready to build")
-	if err := m.prepare(ctx, svc, opts, r); err != nil {
+	if err := m.prepare(ctx, svc, opts, r, !p.Binary); err != nil {
 		return fail(err)
 	}
-	r.Progress(1, 4, "Making the Debian "+deb.Version+" build root")
-	r.Log(slog.LevelInfo, "making the build root, from snapshot.debian.org as it was on "+snapshotDay(deb.Snapshot)+", unless it is there already")
-	// Builds that need the same root wait for the one that makes it.
-	unlock, err := m.rootLocks.lock(ctx, p.Root)
-	if err != nil {
-		return fail(err)
-	}
-	root, err := EnsureRoot.Call(ctx, svc.Agent, EnsureRootInput{Debian: deb.Codename, Arch: arch}, opts)
-	unlock()
-	if err != nil {
-		if root.Log != "" {
-			r.Log(slog.LevelError, root.Log)
+	if p.Binary {
+		// Upstream's own build is unpacked without a build root.
+		r.Progress(1, 4, "Unpacking "+recipeTitle(c)+" as its project builds it")
+	} else {
+		r.Progress(1, 4, "Making the Debian "+deb.Version+" build root")
+		r.Log(slog.LevelInfo, "making the build root, from snapshot.debian.org as it was on "+snapshotDay(deb.Snapshot)+", unless it is there already")
+		// Builds that need the same root wait for the one that makes it.
+		unlock, err := m.rootLocks.lock(ctx, p.Root)
+		if err != nil {
+			return fail(err)
 		}
-		return fail(err)
-	}
-	if root.Changed {
-		r.Log(slog.LevelInfo, "the Debian "+deb.Version+" build root is ready", "root", root.Name)
+		root, err := EnsureRoot.Call(ctx, svc.Agent, EnsureRootInput{Debian: deb.Codename, Arch: arch}, opts)
+		unlock()
+		if err != nil {
+			if root.Log != "" {
+				r.Log(slog.LevelError, root.Log)
+			}
+			return fail(err)
+		}
+		if root.Changed {
+			r.Log(slog.LevelInfo, "the Debian "+deb.Version+" build root is ready", "root", root.Name)
+		}
 	}
 
 	r.Progress(2, 4, "Building "+recipeTitle(c))
@@ -203,18 +215,23 @@ func (m *Module) runBuildJob(ctx context.Context, job *jobs.Job, raw json.RawMes
 	return BuildResult{Hash: args.Hash, Size: result.Size, Seconds: result.Seconds}, nil
 }
 
-// prepare installs mmdebstrap and adds the user builds run as, one build
-// at a time, so two builds never make the user at once.
-func (m *Module) prepare(ctx context.Context, svc *modules.Services, opts agent.CallOptions, r jobs.Reporter) error {
+// prepare adds the user builds run as and, for builds in a build root,
+// installs mmdebstrap, one build at a time, so two builds never make the
+// user at once.
+func (m *Module) prepare(ctx context.Context, svc *modules.Services, opts agent.CallOptions, r jobs.Reporter, root bool) error {
 	m.prepMu.Lock()
 	defer m.prepMu.Unlock()
-	steps, err := modules.InstallSteps(ctx, svc.Store, m.Manifest(), "mmdebstrap", modules.Install{})
-	if err != nil {
-		return err
+	var steps []agent.Step
+	if root {
+		install, err := modules.InstallSteps(ctx, svc.Store, m.Manifest(), "mmdebstrap", modules.Install{})
+		if err != nil {
+			return err
+		}
+		steps = install
 	}
 	steps = append(steps, BuildUser())
 	log := func(_ int, s agent.Step) { r.Log(slog.LevelInfo, s.Title) }
-	_, err = agent.Execute(ctx, svc.Agent, steps, opts, log)
+	_, err := agent.Execute(ctx, svc.Agent, steps, opts, log)
 	if agent.ErrConflict.Is(err) {
 		// Something else made the user meanwhile; asking again finds it.
 		_, err = agent.Execute(ctx, svc.Agent, steps, opts, log)
@@ -412,23 +429,42 @@ func (m *Module) waitForQueued(ctx context.Context, job store.ID) {
 	}
 }
 
-// buildEnded marks a build job that ended without its handler saying how,
-// as one canceled before it ran or that the panel stopped under, as failed
-// in the statuses of its recipes, and starts the builds that wait for the
-// slot it frees.
+// buildEnded records how a build job that ended without its handler
+// saying so went in the statuses of its recipes, and starts the builds
+// that wait for the slot it frees. A build the panel stopped under, or the
+// module as it was turned off, is queued again, which the recipe's next
+// reconcile starts; one someone canceled stays canceled until the recipe
+// is rebuilt or changed; any other ended failed.
 func (m *Module) buildEnded(ctx context.Context, job *jobs.Job) {
 	if job.State == jobs.StateCanceled || job.State == jobs.StateFailed {
-		msg := "The build stopped before it finished."
-		if job.Error != nil && job.Error.Message != "" {
-			msg = job.Error.Message
+		ctx := context.WithoutCancel(ctx)
+		var code i18n.Code
+		if job.Error != nil {
+			code = job.Error.Code
+		}
+		restart := m.stopping.Load() || code == jobs.ErrInterrupted.Code
+		e := i18n.From(ErrBuildFailed.New("what", job.Title, "reason", "it stopped before it finished"))
+		switch {
+		case restart:
+		case job.State == jobs.StateCanceled || code == i18n.ErrCanceled.Code:
+			e = i18n.From(ErrBuildCanceled.New("what", strings.TrimPrefix(job.Title, "Build ")))
+		case job.Error != nil && job.Error.Message != "":
+			e.Message, e.Code = job.Error.Message, job.Error.Code
 		}
 		now := time.Now().UTC()
-		m.markBuilds(context.WithoutCancel(ctx), job.ID, func(st *RecipeStatus) {
+		m.markBuilds(ctx, job.ID, func(st *RecipeStatus) {
 			if !st.Build.pending() {
 				return
 			}
-			st.Build.State, st.Build.Message, st.Build.Finished = BuildFailed, msg, now
-			st.Phase, st.Message = store.PhaseFailed, msg
+			if restart {
+				// No job builds the hash now, so the recipe's next
+				// reconcile starts a new one.
+				st.Build.State, st.Build.Started = BuildQueued, time.Time{}
+				st.Phase, st.Message, st.Code = store.PhasePending, "The build stopped with the panel or the builder and starts again.", ""
+				return
+			}
+			st.Build.State, st.Build.Message, st.Build.Code, st.Build.Finished = BuildFailed, e.Message, e.Code, now
+			st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
 		})
 	}
 	m.kick(context.WithoutCancel(ctx))

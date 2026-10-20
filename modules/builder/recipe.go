@@ -420,8 +420,9 @@ func sortedKeys(m map[string]string) []string {
 }
 
 // bundleFormat is the version of how bundles are laid out, which the
-// hash covers besides what builds them.
-const bundleFormat = 1
+// hash covers besides what builds them. Format 2 bundles are installed by
+// their hash, state what they are inside, and run from any directory.
+const bundleFormat = 2
 
 // RecipeContent is what a recipe builds: what its hash covers.
 type RecipeContent struct {
@@ -514,6 +515,10 @@ const (
 	blobsDir = cacheDir + "/oci/blobs/sha256"
 	// refsDir maps recipe hashes to the manifest of their bundle.
 	refsDir = cacheDir + "/oci/refs"
+	// buildsDir holds the bundles, each in a directory named by its
+	// recipe hash, which is where the web module runs a site's runtime
+	// from when the site names a build.
+	buildsDir = system.RuntimesDir + "/builds"
 	// linksDir holds each recipe's link to the build in use.
 	linksDir = system.RuntimesDir + "/current"
 	// builderUser runs builds.
@@ -522,10 +527,8 @@ const (
 	buildSlice = "racksail-builder.slice"
 )
 
-// BundlePath is where the bundle of a recipe is installed.
-func BundlePath(runtime, version, hash string) string {
-	return path.Join(system.RuntimesDir, runtime, version+"-"+shortHash(hash))
-}
+// BundlePath is where the bundle of a recipe hash is installed.
+func BundlePath(hash string) string { return path.Join(buildsDir, hash) }
 
 // LinkPath is the link of a recipe to the build in use.
 func LinkPath(id store.ID) string { return path.Join(linksDir, string(id)) }

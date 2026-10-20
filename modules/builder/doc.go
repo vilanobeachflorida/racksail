@@ -9,8 +9,10 @@
 // signed prebuilt bundle (see package oci), or from a build job that
 // compiles it on the server at idle priority in a sandboxed transient
 // unit, copying its journal into the job's log. Bundles carry their own
-// libraries and are installed under /opt/racksail/runtimes by their hash;
-// each recipe has a link that moves to a new build in one rename,
+// libraries, find their own files wherever they are, state inside what
+// they are, and are installed in /opt/racksail/runtimes/builds/<hash>,
+// where the web module runs a site's runtime from when the site names a
+// build; each recipe has a link that moves to a new build in one rename,
 // restarting what runs on it and moving back when its checks fail. Builds
 // nothing uses are cleaned up after the days the cache keeps them.
 //

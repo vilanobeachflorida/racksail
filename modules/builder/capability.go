@@ -112,7 +112,7 @@ func (rt runtimes) Ensure(ctx context.Context, rd store.Reader, req capabilities
 	}
 	c := spec.Content()
 	hash := c.Hash()
-	plan := capabilities.RuntimePlan{Hash: hash, BundlePath: BundlePath(c.Runtime, c.Version, hash)}
+	plan := capabilities.RuntimePlan{Hash: hash, BundlePath: BundlePath(hash)}
 	b, err := rt.Bundle(ctx, rd, hash)
 	if err != nil {
 		return capabilities.RuntimePlan{}, err
@@ -176,7 +176,7 @@ func (rt runtimes) Bundle(ctx context.Context, rd store.Reader, hash string) (ca
 			c := obj.Spec.Content()
 			if c.Hash() == hash {
 				b.Recipes = append(b.Recipes, obj.ID)
-				b.Runtime, b.Version, b.Path = c.Runtime, c.Version, BundlePath(c.Runtime, c.Version, hash)
+				b.Runtime, b.Version, b.Path = c.Runtime, c.Version, BundlePath(hash)
 				if bu := obj.Status.Build; bu != nil && bu.Hash == hash && bu.pending() {
 					b.Building = true
 				}

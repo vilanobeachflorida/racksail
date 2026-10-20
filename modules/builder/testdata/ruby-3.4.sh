@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds Ruby 3.4.11 for linux/amd64; recipe 1ee51326306071b26a9747d2d6f63d1892c866227af1ec1903bee2888a5685fc.
+# Builds Ruby 3.4.11 for linux/amd64; recipe b8082d814b710e27c68a563fab5a6e64fc16076443419cd53280f20311d0703a.
 # Written by Racksail's builder; it runs in a Debian trixie build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/ruby/3.4.11-1ee513263060
+PREFIX=/opt/racksail/runtimes/builds/b8082d814b710e27c68a563fab5a6e64fc16076443419cd53280f20311d0703a
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
@@ -16,7 +16,7 @@ mkdir -p "$WORK/ruby"
 cp -R "$SRC/ruby/." "$WORK/ruby"/
 cd "$WORK/ruby"
 step 'Configuring Ruby 3.4.11'
-./configure --prefix="$PREFIX" --disable-install-doc --enable-yjit
+./configure --prefix="$PREFIX" --disable-install-doc --enable-load-relative --enable-yjit
 step 'Compiling Ruby 3.4.11'
 make -j"$JOBS"
 step 'Installing Ruby 3.4.11'

@@ -61,7 +61,7 @@ func TestLinesFollowTheirNewestRelease(t *testing.T) {
 		moved.Status.Previous == nil || moved.Status.Previous.Hash != first.Status.Active.Hash {
 		t.Errorf("after the update: %+v", moved.Status)
 	}
-	if got := linkTarget(t, e, line); got != BundlePath(PHP, "8.4.99", moved.Status.Hash) {
+	if got := linkTarget(t, e, line); got != BundlePath(moved.Status.Hash) {
 		t.Errorf("the line's link -> %q", got)
 	}
 	if kept := getRecipe(t, e, pinned); kept.Status.Version != "8.4.26" || kept.Status.Phase != store.PhaseReady {

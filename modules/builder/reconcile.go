@@ -166,7 +166,7 @@ func (m *Module) applyRecipe(ctx context.Context, obj *store.Object[RecipeSpec, 
 	hash := c.Hash()
 	rel, known := LookupRelease(c.Runtime, c.Version)
 	st.ObservedGeneration = obj.Generation
-	st.Hash, st.Version, st.Path, st.Link, st.EOL = hash, c.Version, BundlePath(c.Runtime, c.Version, hash), LinkPath(obj.ID), rel.EndOfLife
+	st.Hash, st.Version, st.Path, st.Link, st.EOL = hash, c.Version, BundlePath(hash), LinkPath(obj.ID), rel.EndOfLife
 	if len(steps) > 0 && steps[0].Op == InstallBundle.Name() {
 		var in InstallBundleInput
 		if raw, err := json.Marshal(steps[0].Input); err == nil {

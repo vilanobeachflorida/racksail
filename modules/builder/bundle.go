@@ -35,7 +35,65 @@ const (
 )
 
 // bundleFile describes an installed bundle, at the top of its directory.
-const bundleFile = "racksail-bundle.json"
+// The web module waits for it before it runs a site from the bundle, and
+// it is only there once the bundle is complete.
+const bundleFile = ".racksail-bundle.json"
+
+// buildFile states what a bundle is, inside the bundle: the build writes
+// it, so it is packed into the layer a prebuilt bundle's signature covers,
+// and a server checks it names the recipe hash and architecture it asked
+// for before it installs a bundle.
+const buildFile = ".racksail-build.json"
+
+// BuildStatement is what a bundle says it was built as.
+type BuildStatement struct {
+	Format int           `json:"format" doc:"The bundle format"`
+	Hash   string        `json:"hash" doc:"The recipe hash"`
+	Recipe RecipeContent `json:"recipe" doc:"What was built"`
+	Arch   string        `json:"arch" doc:"The architecture it was built for"`
+	Debian string        `json:"debian,omitempty" doc:"The Debian release of the build root"`
+}
+
+// statementOf is what a build of a plan states.
+func statementOf(p BuildPlan) BuildStatement {
+	return BuildStatement{Format: bundleFormat, Hash: p.Hash, Recipe: p.Recipe, Arch: p.Arch, Debian: p.Debian}
+}
+
+// matches says why a statement isn't one of the plan's build, or nil.
+func (s BuildStatement) matches(p BuildPlan) error {
+	switch {
+	case s.Format != bundleFormat:
+		return fmt.Errorf("it is in bundle format %d, not %d", s.Format, bundleFormat)
+	case s.Hash != p.Hash || s.Recipe.Hash() != p.Hash:
+		return fmt.Errorf("it is a build of recipe %s, not %s", shortHash(s.Hash), shortHash(p.Hash))
+	case s.Arch != p.Arch:
+		return fmt.Errorf("it was built for %s, not %s", s.Arch, p.Arch)
+	}
+	return nil
+}
+
+// ParseStatement reads a bundle's statement.
+func ParseStatement(data []byte) (BuildStatement, error) {
+	var s BuildStatement
+	if err := json.Unmarshal(data, &s); err != nil {
+		return BuildStatement{}, fmt.Errorf("its %s can't be read: %w", buildFile, err)
+	}
+	return s, nil
+}
+
+// checkStatement checks that the bundle in dir states it is the plan's
+// build.
+func checkStatement(ctx context.Context, files system.Files, dir string, p BuildPlan) error {
+	data, err := files.ReadFile(ctx, path.Join(dir, buildFile), 1<<20)
+	if err != nil {
+		return fmt.Errorf("it has no %s", buildFile)
+	}
+	s, err := ParseStatement(data)
+	if err != nil {
+		return err
+	}
+	return s.matches(p)
+}
 
 // BundleManifest is what an installed bundle is.
 type BundleManifest struct {
@@ -65,8 +123,9 @@ func readBundle(ctx context.Context, files system.Files, dir, hash string) (Bund
 }
 
 // bundleSize walks a tree opened at a bundle's directory, refusing what a
-// bundle can't hold: links that lead out of it, devices, pipes and
-// sockets. It returns the bytes of its files.
+// bundle can't hold: links that lead out of it, devices, pipes, sockets,
+// and files or directories others than root may change. It returns the
+// bytes of its files.
 func bundleSize(t system.Tree, dir string) (int64, error) {
 	entries, err := t.ReadDir(dir)
 	if err != nil {
@@ -74,6 +133,9 @@ func bundleSize(t system.Tree, dir string) (int64, error) {
 	}
 	var total int64
 	for _, e := range entries {
+		if !e.IsSymlink() && e.Mode.Perm()&0o022 != 0 {
+			return 0, fmt.Errorf("%s may be changed by others than root: %w", e.Path, system.ErrInvalid)
+		}
 		switch {
 		case e.IsSymlink():
 			if !system.LinkStaysInside(e.Path, e.Target) {

@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds Python 3.13.16 for linux/amd64; recipe bea57e167cbf75c3993ad699d03e9fd765a669dfb21cbb7231acc57b9e0b48af.
+# Builds Python 3.13.16 for linux/amd64; recipe a67de7b03e38701d1a9ff69698d62236209fa99cf4cec1f5e7173ff38d5daf66.
 # Written by Racksail's builder; it runs in a Debian trixie build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/python/3.13.16-bea57e167cbf
+PREFIX=/opt/racksail/runtimes/builds/a67de7b03e38701d1a9ff69698d62236209fa99cf4cec1f5e7173ff38d5daf66
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
@@ -29,6 +29,18 @@ while read -r l; do
 	"$PREFIX"/*) ln -sfn "$(realpath -m --relative-to="$(dirname "$l")" "$t")" "$l" ;;
 	esac
 done < "$WORK/links"
+step 'Making the scripts run from wherever the bundle is'
+for f in "$PREFIX"/bin/*; do
+	[ -f "$f" ] && [ ! -L "$f" ] || continue
+	first="$(head -n 1 "$f" | tr -d '\000')"
+	case "$first" in
+	"#!$PREFIX/bin/python"*)
+		interp="${first##*/}"
+		{ printf '%s\n' '#!/bin/sh' "'''exec' \"\$(dirname -- \"\$(readlink -f -- \"\$0\")\")/$interp\" \"\$0\" \"\$@\"" "' '''"; tail -n +2 "$f"; } > "$WORK/script"
+		cat "$WORK/script" > "$f"
+		;;
+	esac
+done
 step 'Bundling the libraries'
 LIBS="$PREFIX/lib/racksail"
 mkdir -p "$LIBS"
