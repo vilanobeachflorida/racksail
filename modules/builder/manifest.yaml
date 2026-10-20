@@ -24,7 +24,7 @@ cost:
     200 MB; builds, roots and sources nothing uses are removed after the days the build cache keeps them.
 services:
   - unit: "racksail-build-*.service"
-    description: Compiles a recipe in its build root; it runs only while a build does.
+    description: Compiles a recipe in its build root, or unpacks a Node.js release; it runs only while a build does.
 upstream:
   - id: mmdebstrap
     name: mmdebstrap
@@ -33,7 +33,7 @@ upstream:
     source:
       type: debian
       packages: [mmdebstrap]
-    install: When the first recipe has to be compiled on the server and needs a build root.
+    install: When the first recipe has to be compiled on the server and needs a build root; Node.js builds, which only unpack, don't.
   - id: build-roots
     name: Debian build roots
     license: GPL-2.0-or-later
@@ -59,7 +59,9 @@ upstream:
       url: https://ghcr.io/v2/vilanobeachflorida/racksail/runtimes
       verification: >-
         Each bundle is signed keyless with Sigstore by the builds workflow of Racksail's repository, which
-        the agent checks against the trusted root the binary pins before it unpacks anything.
+        the agent checks against the trusted root the binary pins before it unpacks anything; the signed
+        layer states the recipe hash and architecture it was built as, which the agent checks before it
+        installs the bundle.
     install: When a recipe the registry has a build of is used, instead of compiling it.
     downloadMB: 60
     diskMB: 150

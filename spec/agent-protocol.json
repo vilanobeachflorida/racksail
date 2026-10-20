@@ -17797,7 +17797,7 @@
     },
     "/v1/ops/builder.Build": {
       "post": {
-        "description": "Compiles a recipe in its Debian build root as a sandboxed transient unit, racksail-build-\u003chash\u003e.service, run as racksail-builder without network and at idle priority, after downloading the sources the builder's tables pin. The build logs to the journal; the finished bundle is installed under /opt/racksail/runtimes.",
+        "description": "Compiles a recipe in its Debian build root as a sandboxed transient unit, racksail-build-\u003chash\u003e.service, run as racksail-builder without network and at idle priority, after downloading the sources the builder's tables pin. The build logs to the journal; the finished bundle is installed in /opt/racksail/runtimes/builds/\u003chash\u003e. Node.js, whose own build is unpacked rather than compiled, takes no build root.",
         "operationId": "builder.Build",
         "parameters": [
           {
@@ -18022,7 +18022,7 @@
     },
     "/v1/ops/builder.CleanCache": {
       "post": {
-        "description": "Removes builds under /opt/racksail/runtimes that no recipe uses once their days are up, with their cached downloads, and build roots and sources no build used for theirs; with purge, everything the builder put on the server.",
+        "description": "Removes builds in /opt/racksail/runtimes/builds that no recipe uses once their days are up, with their cached downloads, and build roots and sources no build used for theirs; with purge, everything the builder put on the server.",
         "operationId": "builder.CleanCache",
         "parameters": [
           {
@@ -18248,7 +18248,7 @@
     },
     "/v1/ops/builder.InstallBundle": {
       "post": {
-        "description": "Installs the bundle of a recipe under /opt/racksail/runtimes when it is in the build cache or in the registry, whose bundles must be signed by Racksail's builds workflow. When neither has it, it reports that the recipe has to be built here, and in check mode what that downloads and takes.",
+        "description": "Installs the bundle of a recipe in /opt/racksail/runtimes/builds/\u003chash\u003e when it is in the build cache or in the registry, whose bundles must be signed by Racksail's builds workflow and state inside the signed layer that they are the recipe's build for the server's architecture. When neither has it, it reports that the recipe has to be built here, and in check mode what that downloads and takes.",
         "operationId": "builder.InstallBundle",
         "parameters": [
           {

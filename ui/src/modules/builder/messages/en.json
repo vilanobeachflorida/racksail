@@ -199,6 +199,7 @@
   "error.builder.bad_ini_key": "{key} isn't a php.ini setting.",
   "error.builder.bad_ini_value": "The value of {key} can't have quotes, backslashes or line breaks, and has at most 1024 characters.",
   "error.builder.bad_unit": "{unit} isn't a service Racksail runs, whose names start with racksail- and end in .service.",
+  "error.builder.build_canceled": "The build of {what} was canceled before it finished. Rebuild the recipe to build it again.",
   "error.builder.build_failed": "The build of {what} failed: {reason}. Its log says what went wrong.",
   "error.builder.build_stopped": "The build of {what} failed, so the recipe stays as it is. Rebuild it to try again, or change the recipe.",
   "error.builder.build_stuck": "The build {title} ({job}) has run longer than builds may; cancel it from its job.",
@@ -230,5 +231,6 @@
   "error.builder.unknown_version": "The builder can't build {runtime} {version}. Choose one of the versions it lists.",
   "error.builder.unsigned": "The prebuilt bundle {hash} isn't signed by Racksail's builds workflow: {reason}.",
   "error.builder.uses_admin_only": "Only an admin, or the module a build is made for, chooses which services restart on a build of an account and the checks that confirm it.",
-  "error.builder.version_form": "Give a version such as {example}, or a line such as {line}, which follows its newest release."
+  "error.builder.version_form": "Give a version such as {example}, or a line such as {line}, which follows its newest release.",
+  "error.builder.wrong_bundle": "The bundle offered as {hash} isn't that build: {reason}."
 }
