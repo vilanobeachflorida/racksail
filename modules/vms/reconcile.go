@@ -377,6 +377,8 @@ func (r machineReconciler) Apply(ctx context.Context, obj *store.Object[MachineS
 		st.Phase, st.Message = store.PhaseDegraded, "Incus reports the machine in an error state."
 	case rebooted && st.State == string(StateStopped) && !obj.Spec.Autostart.Enabled:
 		st.Message = "It stopped as the server restarted and doesn't start with the server; start it when you need it."
+	case rebooted && st.State == string(StateStopped):
+		st.Message = "It stopped as the server restarted. Incus starts it in its autostart order, and Racksail does if Incus hasn't within ten minutes of the restart."
 	}
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: obj.Generation}, now)
 	if recovered {

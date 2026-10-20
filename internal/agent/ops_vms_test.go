@@ -485,3 +485,59 @@ func TestKeepBackupAndWait(t *testing.T) {
 		t.Error("a backup kept outside the imports directory was allowed")
 	}
 }
+
+// After the server restarts, a stopped machine that doesn't autostart
+// stays stopped; one that does is left to Incus for a while, then started
+// when Incus didn't.
+func TestSetInstanceStateAfterRestart(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 10, 20, 8, 0, 0, 0, time.UTC)
+	m := sim.New(sim.Options{Hostname: "agent-test", Clock: func() time.Time { return now }})
+	c := NewLocal(m.Backend(), nil)
+	if _, err := InstallPackages.Call(ctx, c, InstallPackagesInput{Packages: []system.PackageRequest{{Name: "incus"}, {Name: "qemu-system-x86"}, {Name: "qemu-utils"}, {Name: "ovmf"}}}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	steps := []Step{
+		EnsureDir.Step(EnsureDirInput{Path: system.DefaultVirtPoolSource, Mode: 0o711, Parents: true}),
+		EnsureVirtPool.Step(PoolInput{Pool: system.VirtPool{Name: system.DefaultVirtPool, Source: system.DefaultVirtPoolSource}}),
+	}
+	for _, name := range []string{"auto", "manual"} {
+		spec := testInstance(name)
+		spec.Config["boot.autostart"] = map[string]string{"auto": "true", "manual": "false"}[name]
+		steps = append(steps, EnsureInstance.Step(InstanceInput{Spec: spec}))
+	}
+	if _, err := Execute(ctx, c, steps, CallOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	seen := now
+	now = now.Add(time.Hour)
+	m.Reboot()
+	for _, name := range []string{"auto", "manual"} {
+		// Whatever Incus did at boot, both are stopped now.
+		if err := m.Backend().Virt.SetInstanceState(ctx, name, system.StateChange{Action: "stop", Force: true}); err != nil && !errors.Is(err, system.ErrInvalid) {
+			t.Logf("stopping %s: %v", name, err)
+		}
+	}
+	set := func(name string) StateOutput {
+		t.Helper()
+		out, err := SetInstanceState.Call(ctx, c, InstanceStateInput{InstanceName: InstanceName{Name: name, Owner: "vm_01k3" + name}, State: "running", SeenRunning: seen}, CallOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	now = now.Add(time.Minute)
+	if out := set("auto"); !out.Rebooted {
+		t.Errorf("right after the restart, the machine that autostarts = %+v", out)
+	}
+	now = now.Add(AutostartGrace)
+	if out := set("manual"); !out.Rebooted {
+		t.Errorf("the machine that doesn't autostart = %+v", out)
+	}
+	if out := set("auto"); out.Rebooted {
+		t.Errorf("once Incus had its time, the machine that autostarts = %+v", out)
+	}
+	if in, _ := m.Backend().Virt.Instance(ctx, "auto"); in.State != system.StateRunning {
+		t.Errorf("the machine that autostarts is %s", in.State)
+	}
+}

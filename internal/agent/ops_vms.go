@@ -424,6 +424,10 @@ type StateOutput struct {
 	Rebooted bool `json:"rebooted,omitempty" doc:"Whether the instance was left stopped because the server restarted since it was last seen running"`
 }
 
+// AutostartGrace is how long after the server boots Incus has to start
+// the machines that autostart before SetInstanceState starts them itself.
+const AutostartGrace = 10 * time.Minute
+
 // SetInstanceState starts, stops, pauses or resumes an instance as asked.
 var SetInstanceState = Register(Def[InstanceStateInput, StateOutput]{
 	Name:    "vms.SetInstanceState",
@@ -467,7 +471,12 @@ var SetInstanceState = Register(Def[InstanceStateInput, StateOutput]{
 			return StateOutput{}, nil
 		}
 		if in.State == "running" && cur.State == system.StateStopped && !in.SeenRunning.IsZero() {
-			if f, err := env.System.Facts.Facts(ctx); err == nil && f.BootTime.After(in.SeenRunning) {
+			// A machine that doesn't autostart stays stopped after the
+			// server restarted. One that does is Incus's to start in its
+			// order, and is started here once Incus had time to and
+			// didn't, as when its bridge wasn't up yet.
+			f, err := env.System.Facts.Facts(ctx)
+			if err == nil && f.BootTime.After(in.SeenRunning) && (cur.Config["boot.autostart"] != "true" || f.CollectedAt.Sub(f.BootTime) < AutostartGrace) {
 				return StateOutput{Rebooted: true}, nil
 			}
 		}
