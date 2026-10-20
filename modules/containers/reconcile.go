@@ -71,13 +71,66 @@ func inputOf[T any](s agent.Step) (T, bool) {
 // engineSetup is the EnsureEngine step of an engine, with the settings
 // files system hooks patched: system.docker.daemon for Docker Engine's
 // daemon.json and system.podman.containers for Podman's containers.conf.
-func (m *Module) engineSetup(ctx context.Context, e system.EngineRef, s EngineSpec) (EnsureEngineInput, error) {
-	in, _, err := m.engineSetupEffects(ctx, e, s)
+func (m *Module) engineSetup(ctx context.Context, rd store.Reader, e system.EngineRef, settings *store.Object[EngineSpec, EngineStatus]) (EnsureEngineInput, error) {
+	in, _, err := m.engineSetupEffects(ctx, rd, e, settings)
 	return in, err
 }
 
-func (m *Module) engineSetupEffects(ctx context.Context, e system.EngineRef, s EngineSpec) (EnsureEngineInput, []system.Effect, error) {
-	in := engineSetup(e, s)
+// daemonNeeds finds what daemon.json needs beyond the engine's settings:
+// IPv6, when the default network or one of the server's networks or
+// stacks has it, and the version of Docker Engine the engine's status
+// last saw.
+func daemonNeeds(ctx context.Context, rd store.Reader, settings *store.Object[EngineSpec, EngineStatus]) (DaemonNeeds, error) {
+	needs := DaemonNeeds{IPv6: settings.Spec.IPv6}
+	if settings.Status.Runtime == system.RuntimeDocker {
+		needs.Version = settings.Status.Version
+	}
+	if needs.IPv6 {
+		return needs, nil
+	}
+	server := store.ServerScope()
+	nets, err := listAll(ctx, rd, NetworkKind, store.Query{Scope: &server})
+	if err != nil {
+		return needs, err
+	}
+	for _, n := range nets {
+		if !n.Deleted() && n.Spec.IPv6 {
+			needs.IPv6 = true
+			return needs, nil
+		}
+	}
+	stacks, err := listAll(ctx, rd, StackKind, store.Query{Scope: &server})
+	if err != nil {
+		return needs, err
+	}
+	for _, st := range stacks {
+		if st.Deleted() {
+			continue
+		}
+		p, err := ParseCompose([]byte(st.Spec.Compose), stackVars(st.Spec))
+		if err != nil {
+			continue
+		}
+		for _, n := range p.Networks {
+			if n.IPv6 && n.External == "" {
+				needs.IPv6 = true
+				return needs, nil
+			}
+		}
+	}
+	return needs, nil
+}
+
+func (m *Module) engineSetupEffects(ctx context.Context, rd store.Reader, e system.EngineRef, settings *store.Object[EngineSpec, EngineStatus]) (EnsureEngineInput, []system.Effect, error) {
+	needs := DaemonNeeds{}
+	if e.Runtime == system.RuntimeDocker && rd != nil {
+		var err error
+		if needs, err = daemonNeeds(ctx, rd, settings); err != nil {
+			return EnsureEngineInput{}, nil, err
+		}
+	}
+	s := settings.Spec
+	in := engineSetup(e, s, needs)
 	svc := m.services()
 	if svc == nil || svc.Hooks == nil || svc.Hooks.Registry == nil {
 		return in, nil, nil
@@ -120,11 +173,14 @@ func podmanConfigDoc(s EngineSpec) map[string]any {
 	}
 }
 
-// renderPodmanConfig writes the drop-in as TOML.
+// renderPodmanConfig writes the drop-in as TOML, its keys not indented, as
+// Podman's own files are.
 func renderPodmanConfig(doc map[string]any) ([]byte, error) {
 	var b bytes.Buffer
 	b.WriteString("# Written by Racksail from the container engine's settings; changes here are replaced.\n")
-	if err := toml.NewEncoder(&b).Encode(doc); err != nil {
+	enc := toml.NewEncoder(&b)
+	enc.Indent = ""
+	if err := enc.Encode(doc); err != nil {
 		return nil, err
 	}
 	return b.Bytes(), nil
@@ -351,6 +407,7 @@ func (r *appReconciler) Plan(ctx context.Context, obj *store.Object[AppSpec, App
 		return reconcile.Plan{}, err
 	}
 	if obj.Deleted() {
+		eng = ranIn(obj.Status.Engine, eng)
 		steps := []agent.Step{RemoveContainer.Titled("Remove the container of "+obj.Spec.Name, ContainerInput{Engine: eng, Name: obj.Spec.Name})}
 		if obj.Spec.DataDir != "" {
 			steps = append(steps, agent.RemovePath.Titled("Remove the data of "+obj.Spec.Name, agent.RemovePathInput{Path: obj.Spec.DataDir, Recursive: true}))
@@ -367,7 +424,7 @@ func (r *appReconciler) Plan(ctx context.Context, obj *store.Object[AppSpec, App
 		return reconcile.Plan{}, err
 	}
 	plan.Steps = append(plan.Steps, install...)
-	setup, effects, err := r.m.engineSetupEffects(ctx, eng, settings.Spec)
+	setup, effects, err := r.m.engineSetupEffects(ctx, rd, eng, settings)
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
@@ -635,7 +692,7 @@ func (r *stackReconciler) Plan(ctx context.Context, obj *store.Object[StackSpec,
 	}
 	p, perr := ParseCompose([]byte(obj.Spec.Compose), vars)
 	if obj.Deleted() {
-		return r.planDelete(ctx, obj, rd, eng, p), nil
+		return r.planDelete(ctx, obj, rd, ranIn(obj.Status.Engine, eng), p), nil
 	}
 	if perr != nil {
 		return reconcile.Plan{}, ErrComposeInvalid.New("reason", perr.Error())
@@ -650,7 +707,7 @@ func (r *stackReconciler) Plan(ctx context.Context, obj *store.Object[StackSpec,
 		return reconcile.Plan{}, err
 	}
 	plan.Steps = append(plan.Steps, install...)
-	setup, effects, err := r.m.engineSetupEffects(ctx, eng, settings.Spec)
+	setup, effects, err := r.m.engineSetupEffects(ctx, rd, eng, settings)
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
@@ -1035,7 +1092,7 @@ func (r *networkReconciler) Plan(ctx context.Context, obj *store.Object[NetworkS
 	}
 	if obj.Deleted() {
 		return reconcile.Plan{Steps: []agent.Step{
-			RemoveNetwork.Titled("Remove the network "+obj.Spec.Name, RemoveNetworkInput{Engine: eng, Name: obj.Spec.Name, IfUnused: true}),
+			RemoveNetwork.Titled("Remove the network "+obj.Spec.Name, RemoveNetworkInput{Engine: ranIn(obj.Status.Engine, eng), Name: obj.Spec.Name, IfUnused: true}),
 		}}, nil
 	}
 	settings, err := engineSettings(ctx, rd)
@@ -1048,7 +1105,7 @@ func (r *networkReconciler) Plan(ctx context.Context, obj *store.Object[NetworkS
 		return reconcile.Plan{}, err
 	}
 	plan.Steps = append(plan.Steps, install...)
-	setup, effects, err := r.m.engineSetupEffects(ctx, eng, settings.Spec)
+	setup, effects, err := r.m.engineSetupEffects(ctx, rd, eng, settings)
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
@@ -1111,17 +1168,17 @@ func (r *engineReconciler) Plan(ctx context.Context, obj *store.Object[EngineSpe
 	if err != nil || !used {
 		return reconcile.Plan{}, err
 	}
-	spec := obj.Spec
+	settings := *obj
 	if obj.Deleted() {
-		spec = EngineSpec{Runtime: spec.Runtime}
+		settings.Spec = EngineSpec{Runtime: obj.Spec.Runtime}
 	}
-	applyEngineDefaults(&spec)
-	eng := system.EngineRef{Runtime: spec.Runtime}
+	applyEngineDefaults(&settings.Spec)
+	eng := system.EngineRef{Runtime: settings.Spec.Runtime}
 	install, err := installSteps(ctx, rd, eng)
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
-	setup, effects, err := r.m.engineSetupEffects(ctx, eng, spec)
+	setup, effects, err := r.m.engineSetupEffects(ctx, rd, eng, &settings)
 	if err != nil {
 		return reconcile.Plan{}, err
 	}

@@ -112,36 +112,202 @@ func (in EnsureEngineInput) Validate() error {
 	return nil
 }
 
-// writeConfig writes one of an engine's settings files when it differs,
-// and removes it when there is nothing to write.
-func writeConfig(ctx context.Context, env *agent.Env, p string, content []byte) (bool, error) {
-	files := env.System.Files
-	current, err := files.ReadFile(ctx, p, maxEngineConfig+1)
-	switch {
-	case err == nil && bytes.Equal(current, content):
-		return false, nil
-	case err == nil && len(content) == 0:
-		if env.Check {
-			return true, nil
-		}
-		return true, files.Remove(ctx, p)
-	case err != nil && !errors.Is(err, system.ErrNotFound):
-		return false, err
-	case err != nil && len(content) == 0:
-		return false, nil
+// settingsFile is one of an engine's settings files as it should be, and
+// as it was before, which a change that the engine doesn't take puts back.
+type settingsFile struct {
+	path       string
+	content    []byte
+	previous   []byte
+	hadOne     bool
+	changes    bool
+	removeOnly bool
+}
+
+// settingsFiles are the files of an engine's settings and how they differ
+// from what the machine has: a file with nothing to write goes.
+func settingsFiles(ctx context.Context, env *agent.Env, in EnsureEngineInput) ([]settingsFile, error) {
+	want := map[string][]byte{}
+	switch in.Engine.Runtime {
+	case system.RuntimeDocker:
+		want[dockerConfigFile] = in.Config
+	default:
+		want[podmanConfigFile] = in.Config
+		want[podmanRegistriesFile] = in.Registries
 	}
-	if env.Check {
-		return true, nil
+	var out []settingsFile
+	for _, p := range sortedKeys(want) {
+		f := settingsFile{path: p, content: want[p]}
+		current, err := env.System.Files.ReadFile(ctx, p, maxEngineConfig+1)
+		switch {
+		case err == nil:
+			f.previous, f.hadOne = current, true
+			f.changes = !bytes.Equal(current, f.content)
+			f.removeOnly = len(f.content) == 0
+		case errors.Is(err, system.ErrNotFound):
+			f.changes = len(f.content) > 0
+		default:
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, nil
+}
+
+// put writes a settings file, or removes it when it has nothing to say,
+// making the directories it is in.
+func put(ctx context.Context, env *agent.Env, p string, content []byte, exists bool) error {
+	files := env.System.Files
+	if len(content) == 0 {
+		if !exists {
+			return nil
+		}
+		return files.Remove(ctx, p)
 	}
 	for _, dir := range []string{path.Dir(path.Dir(p)), path.Dir(p)} {
 		if _, err := files.Stat(ctx, dir); errors.Is(err, system.ErrNotFound) {
 			if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
-				return false, err
+				return err
 			}
 		}
 	}
-	return true, files.WriteFile(ctx, p, content, 0o644, system.Owner{})
+	return files.WriteFile(ctx, p, content, 0o644, system.Owner{})
 }
+
+// putBack puts the settings files back as they were before.
+func putBack(ctx context.Context, env *agent.Env, files []settingsFile) error {
+	var errs []error
+	for _, f := range files {
+		if !f.changes {
+			continue
+		}
+		if err := put(ctx, env, f.path, f.previous, true); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// The engines' programs, which read their settings before they are used.
+const (
+	progDockerd = "/usr/sbin/dockerd"
+	progPodman  = "/usr/bin/podman"
+)
+
+// checkSettings has the engine read settings before they are written, as
+// it would when it starts: dockerd --validate for Docker Engine's
+// daemon.json, and podman info with the drop-in on top of its own for
+// Podman. Settings it refuses never reach it. An engine too old to check
+// them says so, and they are taken as they are.
+func checkSettings(ctx context.Context, env *agent.Env, runtime string, config []byte) error {
+	if len(config) == 0 {
+		return nil
+	}
+	cmd := system.Command{Path: progDockerd, Args: []string{"--validate", "--config-file", "/dev/stdin"}, Stdin: config, Timeout: time.Minute}
+	if runtime == system.RuntimePodman {
+		cmd = system.Command{
+			Path: progPodman, Args: []string{"info", "--format", "{{.Version.Version}}"}, Stdin: config, Timeout: time.Minute,
+			Env: []string{"CONTAINERS_CONF_OVERRIDE=/dev/stdin"},
+		}
+	}
+	_, err := env.System.Exec.Run(ctx, cmd)
+	var exit *system.ExitError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &exit) && strings.Contains(exit.Stderr, "unknown flag: --validate"):
+		return nil
+	case errors.As(err, &exit):
+		return ErrSettingsRefused.New("engine", runtimeName(runtime), "reason", settingsProblem(exit.Stderr))
+	}
+	return err
+}
+
+// settingsProblem is the part of what an engine said about its settings
+// that people need.
+func settingsProblem(stderr string) string {
+	msg := strings.TrimSpace(stderr)
+	for _, prefix := range []string{"unable to configure the Docker daemon with file /dev/stdin: ", "Error: "} {
+		msg = strings.TrimPrefix(msg, prefix)
+	}
+	if i := strings.IndexByte(msg, '\n'); i >= 0 {
+		msg = msg[:i]
+	}
+	if len(msg) > 300 {
+		msg = msg[:300] + "..."
+	}
+	if msg == "" {
+		msg = "it gave no reason"
+	}
+	return msg
+}
+
+// answers waits for an engine to answer after it was started, for as long
+// as Docker Engine needs to come up.
+func answers(ctx context.Context, c system.Containers, e system.EngineRef, within time.Duration) error {
+	deadline := time.Now().Add(within)
+	for {
+		_, err := c.Ping(ctx, e)
+		if err == nil || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}
+
+// SettingsInput is settings an engine reads before they're written.
+type SettingsInput struct {
+	Runtime string `json:"runtime" enum:"docker,podman" doc:"docker for Docker Engine's daemon.json, podman for its containers.conf drop-in"`
+	Config  []byte `json:"config" doc:"The settings"`
+}
+
+// Validate implements agent.Input.
+func (in SettingsInput) Validate() error {
+	if in.Runtime != system.RuntimeDocker && in.Runtime != system.RuntimePodman {
+		return fmt.Errorf("container runtime %q", in.Runtime)
+	}
+	if len(in.Config) == 0 || len(in.Config) > maxEngineConfig {
+		return fmt.Errorf("settings of 1 to %d bytes", maxEngineConfig)
+	}
+	return nil
+}
+
+// SettingsCheck says what an engine made of settings.
+type SettingsCheck struct {
+	// Checked says the engine is installed and read them.
+	Checked bool   `json:"checked" doc:"Whether the engine is installed and read the settings"`
+	Problem string `json:"problem,omitempty" doc:"Why it refused them"`
+}
+
+// CheckEngineSettings has an engine read settings, as it would when it
+// starts, without writing them anywhere.
+var CheckEngineSettings = agent.Register(agent.Def[SettingsInput, SettingsCheck]{
+	Name:        "containers.CheckEngineSettings",
+	Summary:     "Check a container engine's settings",
+	Description: "Has Docker Engine or Podman read settings as it would when it starts, dockerd --validate or podman info, and says whether it takes them. Nothing is written; an engine that isn't installed reads nothing.",
+	ReadOnly:    true,
+	Run: func(ctx context.Context, env *agent.Env, in SettingsInput) (SettingsCheck, error) {
+		_, service := engineUnits(in.Runtime)
+		st, err := env.System.Units.Status(ctx, service)
+		if err != nil {
+			return SettingsCheck{}, err
+		}
+		if st.LoadState == "not-found" {
+			return SettingsCheck{}, nil
+		}
+		if err := checkSettings(ctx, env, in.Runtime, in.Config); err != nil {
+			if ErrSettingsRefused.Is(err) {
+				reason, _ := i18n.From(err).Params["reason"].(string)
+				return SettingsCheck{Checked: true, Problem: reason}, nil
+			}
+			return SettingsCheck{}, err
+		}
+		return SettingsCheck{Checked: true}, nil
+	},
+})
 
 // engineUnits are the units of the server's engines: the socket that
 // starts them and the service.
@@ -152,35 +318,64 @@ func engineUnits(runtime string) (socket, service string) {
 	return "podman.socket", "podman.service"
 }
 
+// podmanRestart starts the containers of root Podman whose restart policy
+// says so when the server boots, which Podman, having no daemon, leaves to
+// it.
+const podmanRestart = "podman-restart.service"
+
 // EnsureEngine makes an engine ready.
 var EnsureEngine = agent.Register(agent.Def[EnsureEngineInput, agent.Result]{
 	Name:    "containers.EnsureEngine",
 	Summary: "Make a container engine ready",
-	Description: "Writes the settings of Docker Engine or Podman and starts it, restarting Docker Engine when its settings changed, which keeps containers running; " +
-		"for an account, starts its rootless Podman in the account's slice, kept running while nobody is signed in.",
+	Description: "Writes the settings of Docker Engine or Podman, once the engine has read them and accepted them, and starts it, restarting Docker Engine when its settings changed, " +
+		"which keeps containers running; when it doesn't come back with them, the settings before are put back. " +
+		"For an account, starts its rootless Podman in the account's slice, kept running while nobody is signed in.",
 	Effects: func(in EnsureEngineInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectService, Action: "start", Target: engineName(in.Engine)}}
 	},
 	Run: func(ctx context.Context, env *agent.Env, in EnsureEngineInput) (agent.Result, error) {
 		var effects []system.Effect
 		changed := false
-		files := map[string][]byte{}
-		switch in.Engine.Runtime {
-		case system.RuntimeDocker:
-			files[dockerConfigFile] = in.Config
-		default:
-			files[podmanConfigFile] = in.Config
-			files[podmanRegistriesFile] = in.Registries
-		}
-		written := false
-		for _, p := range sortedKeys(files) {
-			c, err := writeConfig(ctx, env, p, files[p])
+		units := env.System.Units
+		socket, service := engineUnits(in.Engine.Runtime)
+		if !in.Engine.Rootless() {
+			st, err := units.Status(ctx, service)
 			if err != nil {
 				return agent.Result{}, err
 			}
-			if c {
-				written, changed = true, true
-				effects = append(effects, system.Effect{Type: system.EffectFile, Action: "write", Target: p})
+			if st.LoadState == "not-found" {
+				if env.Check {
+					return agent.Changed(system.Effect{Type: system.EffectService, Action: "start", Target: service}), nil
+				}
+				return agent.Result{}, fmt.Errorf("%s isn't installed: %w", engineName(in.Engine), system.ErrNotFound)
+			}
+		}
+		files, err := settingsFiles(ctx, env, in)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		written := false
+		for _, f := range files {
+			if !f.changes {
+				continue
+			}
+			action := "write"
+			if f.removeOnly {
+				action = "delete"
+			}
+			effects = append(effects, system.Effect{Type: system.EffectFile, Action: action, Target: f.path})
+			written, changed = true, true
+		}
+		if written && !env.Check {
+			if err := checkSettings(ctx, env, in.Engine.Runtime, in.Config); err != nil {
+				return agent.Result{}, err
+			}
+			for _, f := range files {
+				if f.changes {
+					if err := put(ctx, env, f.path, f.content, f.hadOne); err != nil {
+						return agent.Result{}, err
+					}
+				}
 			}
 		}
 		if in.Engine.Rootless() {
@@ -205,20 +400,12 @@ var EnsureEngine = agent.Register(agent.Def[EnsureEngineInput, agent.Result]{
 			}
 			return agent.Result{Changed: changed, Effects: effects}, nil
 		}
-		units := env.System.Units
-		socket, service := engineUnits(in.Engine.Runtime)
-		st, err := units.Status(ctx, service)
-		if err != nil {
-			return agent.Result{}, err
-		}
-		if st.LoadState == "not-found" {
-			if env.Check {
-				return agent.Changed(append(effects, system.Effect{Type: system.EffectService, Action: "start", Target: service})...), nil
-			}
-			return agent.Result{}, fmt.Errorf("%s isn't installed: %w", engineName(in.Engine), system.ErrNotFound)
-		}
 		var enable []string
-		for _, u := range []string{socket, service} {
+		boot := []string{socket, service}
+		if in.Engine.Runtime == system.RuntimePodman {
+			boot = append(boot, podmanRestart)
+		}
+		for _, u := range boot {
 			us, err := units.Status(ctx, u)
 			if err != nil {
 				return agent.Result{}, err
@@ -256,10 +443,24 @@ var EnsureEngine = agent.Register(agent.Def[EnsureEngineInput, agent.Result]{
 			}
 		case written && in.Engine.Runtime == system.RuntimeDocker:
 			effects = append(effects, system.Effect{Type: system.EffectService, Action: "restart", Target: service, Detail: "containers keep running"})
-			if !env.Check {
-				if err := units.Restart(ctx, service); err != nil {
-					return agent.Result{}, err
+			if env.Check {
+				break
+			}
+			failed := units.Restart(ctx, service)
+			if failed == nil {
+				failed = answers(ctx, env.System.Containers, in.Engine, 30*time.Second)
+			}
+			if failed != nil {
+				// Docker Engine didn't come back with its new settings: the
+				// ones before go back, and it starts with them again.
+				rolledBack := ErrSettingsRolledBack.Wrap(failed, "engine", engineName(in.Engine), "reason", i18n.From(failed).Message)
+				if err := putBack(ctx, env, files); err != nil {
+					return agent.Result{}, errors.Join(rolledBack, fmt.Errorf("putting the settings before back: %w", err))
 				}
+				if err := units.Restart(ctx, service); err != nil {
+					return agent.Result{}, errors.Join(rolledBack, fmt.Errorf("starting %s with the settings before: %w", engineName(in.Engine), err))
+				}
+				return agent.Result{}, rolledBack
 			}
 		}
 		return agent.Result{Changed: changed, Effects: effects}, nil
@@ -289,13 +490,53 @@ func engineUsed(ctx context.Context, c system.Containers, e system.EngineRef) (b
 	return len(list) > 0, nil
 }
 
+// stopContainers stops every container of an engine that runs, paused
+// ones too, each given the time its settings give it, and reports what it
+// stopped. Containers don't stop with their engine: Docker Engine keeps
+// them running while it is stopped (live-restore), Podman needs no daemon
+// for them, and an account's Podman would only kill them as its user's
+// systemd stops. An engine that doesn't answer has none to stop.
+func stopContainers(ctx context.Context, env *agent.Env, e system.EngineRef) ([]system.Effect, error) {
+	c := env.System.Containers
+	list, err := c.ListContainers(ctx, e, nil)
+	if errors.Is(err, system.ErrEngineStopped) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, engineErr(e, err)
+	}
+	var effects []system.Effect
+	for _, ctr := range list {
+		if !ctr.Running() && ctr.State != "paused" {
+			continue
+		}
+		effects = append(effects, system.Effect{Type: system.EffectProcess, Action: "stop", Target: "container " + ctr.Name})
+		if env.Check {
+			continue
+		}
+		if ctr.State == "paused" {
+			if err := c.UnpauseContainer(ctx, e, ctr.Name); err != nil && !errors.Is(err, system.ErrNotFound) {
+				return effects, engineErr(e, err)
+			}
+		}
+		if err := c.StopContainer(ctx, e, ctr.Name, 0); err != nil && !errors.Is(err, system.ErrNotFound) {
+			return effects, engineErr(e, err)
+		}
+	}
+	return effects, nil
+}
+
 // StopEngine stops an engine, as turning the module off does.
 var StopEngine = agent.Register(agent.Def[EngineInput, agent.Result]{
-	Name:        "containers.StopEngine",
-	Summary:     "Stop a container engine",
-	Description: "Stops Docker Engine or Podman and keeps it from starting at boot, with every container it runs; an account's rootless Podman stops with its containers. Images, containers and data stay.",
+	Name:    "containers.StopEngine",
+	Summary: "Stop a container engine",
+	Description: "Stops every container of Docker Engine or Podman, which would otherwise keep running without it, then stops the engine and keeps it from starting at boot; " +
+		"an account's rootless Podman stops with its containers. Images, containers and data stay.",
 	Effects: func(in EngineInput) []system.Effect {
-		return []system.Effect{{Type: system.EffectService, Action: "stop", Target: engineName(in.Engine)}}
+		return []system.Effect{
+			{Type: system.EffectProcess, Action: "stop", Target: "the containers of " + engineName(in.Engine)},
+			{Type: system.EffectService, Action: "stop", Target: engineName(in.Engine)},
+		}
 	},
 	Run: func(ctx context.Context, env *agent.Env, in EngineInput) (agent.Result, error) {
 		if in.Engine.Rootless() {
@@ -314,25 +555,36 @@ var StopEngine = agent.Register(agent.Def[EngineInput, agent.Result]{
 					return agent.Unchanged(), err
 				}
 			}
-			effect := system.Effect{Type: system.EffectService, Action: "stop", Target: engineName(e)}
+			effects, err := stopContainers(ctx, env, e)
+			if err != nil {
+				return agent.Result{}, err
+			}
+			effects = append(effects, system.Effect{Type: system.EffectService, Action: "stop", Target: engineName(e)})
 			if env.Check {
-				return agent.Changed(effect), nil
+				return agent.Changed(effects...), nil
 			}
 			if _, err := env.System.Containers.DisableRootless(ctx, e.User, false); err != nil {
 				return agent.Result{}, err
 			}
-			return agent.Changed(effect), nil
+			return agent.Changed(effects...), nil
 		}
 		if in.IfUnused {
 			if used, err := engineUsed(ctx, env.System.Containers, in.Engine); err != nil || used {
 				return agent.Unchanged(), err
 			}
 		}
+		effects, err := stopContainers(ctx, env, in.Engine)
+		if err != nil {
+			return agent.Result{}, err
+		}
 		units := env.System.Units
 		socket, service := engineUnits(in.Engine.Runtime)
-		var effects []system.Effect
 		var disable []string
-		for _, u := range []string{socket, service} {
+		boot := []string{socket, service}
+		if in.Engine.Runtime == system.RuntimePodman {
+			boot = append(boot, podmanRestart)
+		}
+		for _, u := range boot {
 			st, err := units.Status(ctx, u)
 			if err != nil {
 				return agent.Result{}, err
@@ -340,7 +592,7 @@ var StopEngine = agent.Register(agent.Def[EngineInput, agent.Result]{
 			if st.LoadState == "not-found" {
 				continue
 			}
-			if st.Active() || st.ActiveState == "activating" {
+			if u != podmanRestart && (st.Active() || st.ActiveState == "activating") {
 				effects = append(effects, system.Effect{Type: system.EffectService, Action: "stop", Target: u})
 				if !env.Check {
 					if err := units.Stop(ctx, u); err != nil {
@@ -358,6 +610,78 @@ var StopEngine = agent.Register(agent.Def[EngineInput, agent.Result]{
 				if err := units.Disable(ctx, disable...); err != nil {
 					return agent.Result{}, err
 				}
+			}
+		}
+		return agent.Result{Changed: len(effects) > 0, Effects: effects}, nil
+	},
+})
+
+// StartInput names containers of an engine to start, in order.
+type StartInput struct {
+	Engine system.EngineRef `json:"engine" doc:"The engine"`
+	Names  []string         `json:"names" maxItems:"1024" doc:"The containers, in the order they start"`
+}
+
+// Validate implements agent.Input.
+func (in StartInput) Validate() error {
+	if err := checkEngine(in.Engine); err != nil {
+		return err
+	}
+	if len(in.Names) > 1024 {
+		return errors.New("at most 1024 containers at once")
+	}
+	for _, n := range in.Names {
+		if !system.ValidContainerName(n) {
+			return fmt.Errorf("container name %q", n)
+		}
+	}
+	return nil
+}
+
+// StartContainers starts containers that are there, as turning the module
+// on again does for those stopping it stopped.
+var StartContainers = agent.Register(agent.Def[StartInput, agent.Result]{
+	Name:        "containers.StartContainers",
+	Summary:     "Start containers",
+	Description: "Starts the containers named, in their order, those paused going on again; containers that run already, or that aren't there, are left as they are.",
+	Effects: func(in StartInput) []system.Effect {
+		out := make([]system.Effect, 0, len(in.Names))
+		for _, n := range in.Names {
+			out = append(out, system.Effect{Type: system.EffectProcess, Action: "start", Target: "container " + n})
+		}
+		return out
+	},
+	Run: func(ctx context.Context, env *agent.Env, in StartInput) (agent.Result, error) {
+		e, err := resolve(ctx, env, in.Engine)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		c := env.System.Containers
+		var effects []system.Effect
+		for _, name := range in.Names {
+			info, err := c.InspectContainer(ctx, e, name)
+			switch {
+			case errors.Is(err, system.ErrNotFound):
+				continue
+			case errors.Is(err, system.ErrEngineStopped) && env.Check:
+				effects = append(effects, system.Effect{Type: system.EffectProcess, Action: "start", Target: "container " + name})
+				continue
+			case err != nil:
+				return agent.Result{}, engineErr(e, err)
+			case info.State == "running" || info.State == "restarting":
+				continue
+			}
+			effects = append(effects, system.Effect{Type: system.EffectProcess, Action: "start", Target: "container " + name})
+			if env.Check {
+				continue
+			}
+			if info.State == "paused" {
+				err = c.UnpauseContainer(ctx, e, name)
+			} else {
+				err = c.StartContainer(ctx, e, name)
+			}
+			if err != nil {
+				return agent.Result{}, engineErr(e, err)
 			}
 		}
 		return agent.Result{Changed: len(effects) > 0, Effects: effects}, nil
@@ -613,6 +937,26 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 			return ContainerResult{}, engineErr(e, err)
 		}
 		same := exists && current.Labels[system.LabelConfig] == spec.Labels[system.LabelConfig] && (current.ImageID == img.ID || img.ID == "")
+		// A restart policy changes where the container is, as stopping an
+		// app does, so what it wrote stays to read.
+		restart := spec.Restart
+		if restart == "" {
+			restart = "no"
+		}
+		if same && (current.Restart != restart || current.MaxRetries != spec.MaxRetries) {
+			effect := system.Effect{Type: system.EffectProcess, Action: "update", Target: "container " + spec.Name, Detail: "restart policy " + restart}
+			if env.Check {
+				effects = append(effects, effect)
+			} else if err := c.UpdateRestart(ctx, e, spec.Name, restart, spec.MaxRetries); err == nil {
+				effects = append(effects, effect)
+			} else if errors.Is(err, system.ErrInvalid) {
+				// An engine that can't change it there gets the container
+				// made again with it.
+				same = false
+			} else {
+				return ContainerResult{}, engineErr(e, err)
+			}
+		}
 		if !same {
 			action := "create"
 			if exists {

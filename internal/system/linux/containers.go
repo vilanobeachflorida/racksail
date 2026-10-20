@@ -243,6 +243,14 @@ func (c *containers) EnableRootless(ctx context.Context, s system.RootlessSetup)
 		}
 		changed = true
 	}
+	// Podman has no daemon to start containers when the server boots; its
+	// restart service does, for the user's systemd that lingers.
+	if _, err := c.h.exec(ctx, progSystemctl, "--user", machine, "is-enabled", "--quiet", "podman-restart.service"); err != nil {
+		if _, err := c.h.exec(ctx, progSystemctl, "--user", machine, "enable", "podman-restart.service"); err != nil {
+			return false, err
+		}
+		changed = true
+	}
 	return changed, nil
 }
 
@@ -302,6 +310,13 @@ var engineData = map[string][]string{
 	system.RuntimePodman: {"/var/lib/containers", "/etc/containers/containers.conf.d/racksail.conf", "/etc/containers/registries.conf.d/racksail.conf"},
 }
 
+// engineScopes are the systemd scopes the server's engines run their
+// containers in, with the systemd cgroup driver Debian's engines use.
+var engineScopes = map[string][]string{
+	system.RuntimeDocker: {"docker-*.scope"},
+	system.RuntimePodman: {"libpod-*.scope", "libpod-conmon-*.scope"},
+}
+
 // engineUnits are the units that run the server's engines.
 var engineUnits = map[string][]string{
 	system.RuntimeDocker: {"docker.service", "docker.socket"},
@@ -324,8 +339,25 @@ func (c *containers) RemoveEngineData(ctx context.Context, e system.EngineRef) (
 			return false, fmt.Errorf("%s is running; stop it first: %w", u, system.ErrInvalid)
 		}
 	}
-	f := &files{c.h}
+	// Containers keep running without their engine: Docker Engine's while
+	// it is stopped with live-restore on, and Podman's, which needs no
+	// daemon. Whatever still runs in its scopes is stopped before the data
+	// it runs on goes.
 	changed := false
+	scopes, err := c.units.List(ctx, engineScopes[e.Runtime]...)
+	if err != nil {
+		return false, err
+	}
+	for _, sc := range scopes {
+		if !sc.Active() && sc.ActiveState != "activating" && sc.ActiveState != "deactivating" {
+			continue
+		}
+		if err := c.units.Stop(ctx, sc.Name); err != nil {
+			return false, fmt.Errorf("stopping the container in %s: %w", sc.Name, err)
+		}
+		changed = true
+	}
+	f := &files{c.h}
 	for _, p := range engineData[e.Runtime] {
 		if _, err := f.Stat(ctx, p); err != nil {
 			continue
@@ -716,7 +748,13 @@ type engineContainer struct {
 			Status string `json:"Status"`
 		} `json:"Health"`
 	} `json:"State"`
-	RestartCount    int `json:"RestartCount"`
+	RestartCount int `json:"RestartCount"`
+	HostConfig   struct {
+		RestartPolicy struct {
+			Name              string `json:"Name"`
+			MaximumRetryCount int    `json:"MaximumRetryCount"`
+		} `json:"RestartPolicy"`
+	} `json:"HostConfig"`
 	NetworkSettings struct {
 		Ports map[string][]struct {
 			HostIP   string `json:"HostIp"`
@@ -743,6 +781,10 @@ func (c engineContainer) info() system.ContainerInfo {
 		ID: c.ID, Name: strings.TrimPrefix(c.Name, "/"), Image: c.Config.Image, ImageID: c.Image, State: c.State.Status,
 		StartedAt: engineTime(c.State.StartedAt), FinishedAt: engineTime(c.State.FinishedAt), ExitCode: c.State.ExitCode,
 		RestartCount: c.RestartCount, Labels: c.Config.Labels,
+		Restart: c.HostConfig.RestartPolicy.Name, MaxRetries: c.HostConfig.RestartPolicy.MaximumRetryCount,
+	}
+	if out.Restart == "" {
+		out.Restart = "no"
 	}
 	if c.State.Health != nil {
 		out.Health = c.State.Health.Status
@@ -859,19 +901,30 @@ func (c *containers) RemoveContainer(ctx context.Context, e system.EngineRef, na
 	return c.call(ctx, e, http.MethodDelete, "/containers/"+url.PathEscape(name), url.Values{"force": {"true"}}, nil, nil, nil)
 }
 
+// logQuery is what the engine's log call is asked: both streams with their
+// timestamps, the last lines, the lines since a time, and whether to follow.
+func logQuery(opts system.LogOptions, follow bool) url.Values {
+	q := url.Values{"stdout": {"true"}, "stderr": {"true"}, "timestamps": {"true"}}
+	if opts.Tail > 0 {
+		q.Set("tail", strconv.Itoa(opts.Tail))
+	} else if follow {
+		q.Set("tail", "0")
+	}
+	if !opts.Since.IsZero() {
+		q.Set("since", strconv.FormatFloat(float64(opts.Since.UnixNano())/1e9, 'f', 9, 64))
+	}
+	if follow {
+		q.Set("follow", "true")
+	}
+	return q
+}
+
 func (c *containers) Logs(ctx context.Context, e system.EngineRef, name string, opts system.LogOptions) ([]system.LogLine, error) {
 	ctr, err := c.inspect(ctx, e, name)
 	if err != nil {
 		return nil, err
 	}
-	q := url.Values{"stdout": {"true"}, "stderr": {"true"}, "timestamps": {"true"}}
-	if opts.Tail > 0 {
-		q.Set("tail", strconv.Itoa(opts.Tail))
-	}
-	if !opts.Since.IsZero() {
-		q.Set("since", strconv.FormatFloat(float64(opts.Since.UnixNano())/1e9, 'f', 9, 64))
-	}
-	resp, err := c.send(ctx, e, http.MethodGet, "/containers/"+url.PathEscape(name)+"/logs", q, nil, nil, time.Minute)
+	resp, err := c.send(ctx, e, http.MethodGet, "/containers/"+url.PathEscape(name)+"/logs", logQuery(opts, false), nil, nil, time.Minute)
 	if err != nil {
 		return nil, err
 	}
@@ -879,67 +932,151 @@ func (c *containers) Logs(ctx context.Context, e system.EngineRef, name string, 
 	return readLogs(io.LimitReader(resp.Body, maxLogBytes), ctr.Config.Tty, opts.Since)
 }
 
+// FollowLogs follows the engine's own log stream, which it ends when the
+// container stops.
+func (c *containers) FollowLogs(ctx context.Context, e system.EngineRef, name string, opts system.LogOptions, fn func(system.LogLine) error) error {
+	ctr, err := c.inspect(ctx, e, name)
+	if err != nil {
+		return err
+	}
+	resp, err := c.send(ctx, e, http.MethodGet, "/containers/"+url.PathEscape(name)+"/logs", logQuery(opts, true), nil, nil, 0)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	// The answer ends when ctx does only once the connection is closed.
+	stop := context.AfterFunc(ctx, func() { resp.Body.Close() })
+	defer stop()
+	err = decodeLogs(resp.Body, ctr.Config.Tty, opts.Since, fn)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
+}
+
 // readLogs reads an engine's log answer: lines with timestamps in front,
 // as frames that say which stream they come from, or as they are for
 // containers with a terminal.
 func readLogs(r io.Reader, tty bool, since time.Time) ([]system.LogLine, error) {
 	var out []system.LogLine
-	add := func(stream string, data []byte) {
-		for _, line := range strings.Split(strings.TrimRight(string(data), "\n"), "\n") {
-			line = strings.TrimSuffix(line, "\r")
-			ts, text, _ := strings.Cut(line, " ")
-			t, err := time.Parse(time.RFC3339Nano, ts)
-			if err != nil {
-				t, text = time.Time{}, line
-			}
-			if !since.IsZero() && !t.IsZero() && !t.After(since) {
-				continue
-			}
-			out = append(out, system.LogLine{Time: t.UTC(), Stream: stream, Text: text})
+	err := decodeLogs(r, tty, since, func(l system.LogLine) error {
+		out = append(out, l)
+		return nil
+	})
+	return out, err
+}
+
+// maxLogLine bounds a line the engine sends; longer ones are cut there.
+const maxLogLine = 1 << 20
+
+// decodeLogs reads an engine's log answer as it comes, calling fn for
+// each whole line. Lines without a timestamp keep a zero time. A line at
+// since itself is the engine's own answer to since, so it is kept.
+func decodeLogs(r io.Reader, tty bool, since time.Time, fn func(system.LogLine) error) error {
+	emit := func(stream string, line []byte) error {
+		text := strings.TrimSuffix(string(line), "\r")
+		ts, rest, _ := strings.Cut(text, " ")
+		t, err := time.Parse(time.RFC3339Nano, ts)
+		if err != nil {
+			t, rest = time.Time{}, text
 		}
+		if !since.IsZero() && !t.IsZero() && t.Before(since) {
+			return nil
+		}
+		return fn(system.LogLine{Time: t.UTC(), Stream: stream, Text: rest})
+	}
+	partial := map[string][]byte{}
+	// lines hands each whole line of data to emit and keeps what follows
+	// the last newline for the next part.
+	lines := func(stream string, data []byte) error {
+		buf := append(partial[stream], data...)
+		for {
+			i := bytes.IndexByte(buf, '\n')
+			if i < 0 {
+				break
+			}
+			if err := emit(stream, buf[:i]); err != nil {
+				return err
+			}
+			buf = buf[i+1:]
+		}
+		if len(buf) > maxLogLine {
+			if err := emit(stream, buf[:maxLogLine]); err != nil {
+				return err
+			}
+			buf = nil
+		}
+		partial[stream] = append([]byte(nil), buf...)
+		return nil
+	}
+	flush := func() error {
+		for _, stream := range []string{"stdout", "stderr"} {
+			if rest := partial[stream]; len(rest) > 0 {
+				partial[stream] = nil
+				if err := emit(stream, rest); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	}
 	if tty {
-		data, err := io.ReadAll(r)
-		if err != nil {
-			return nil, err
+		buf := make([]byte, 32<<10)
+		for {
+			n, err := r.Read(buf)
+			if n > 0 {
+				if err := lines("stdout", buf[:n]); err != nil {
+					return err
+				}
+			}
+			if errors.Is(err, io.EOF) {
+				return flush()
+			}
+			if err != nil {
+				return err
+			}
 		}
-		if len(data) > 0 {
-			add("stdout", data)
-		}
-		return out, nil
 	}
 	br := bufio.NewReader(r)
-	var partial = map[string][]byte{}
 	for {
 		var header [8]byte
 		if _, err := io.ReadFull(br, header[:]); errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
-			break
+			return flush()
 		} else if err != nil {
-			return nil, err
+			return err
 		}
 		size := binary.BigEndian.Uint32(header[4:])
+		if size > maxLogLine {
+			return fmt.Errorf("the engine sent a frame of %d bytes", size)
+		}
 		frame := make([]byte, size)
 		if _, err := io.ReadFull(br, frame); err != nil {
-			break
+			if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+				return flush()
+			}
+			return err
 		}
 		stream := "stdout"
 		if header[0] == 2 {
 			stream = "stderr"
 		}
-		data := append(partial[stream], frame...)
-		if i := bytes.LastIndexByte(data, '\n'); i >= 0 {
-			add(stream, data[:i+1])
-			partial[stream] = append([]byte(nil), data[i+1:]...)
-		} else {
-			partial[stream] = data
+		if err := lines(stream, frame); err != nil {
+			return err
 		}
 	}
-	for stream, rest := range partial {
-		if len(rest) > 0 {
-			add(stream, rest)
-		}
+}
+
+func (c *containers) UpdateRestart(ctx context.Context, e system.EngineRef, name, policy string, maxRetries int) error {
+	switch policy {
+	case "", "no", "always", "unless-stopped", "on-failure":
+	default:
+		return fmt.Errorf("restart policy %q: %w", policy, system.ErrInvalid)
 	}
-	return out, nil
+	if policy == "" {
+		policy = "no"
+	}
+	body, _ := json.Marshal(map[string]any{"RestartPolicy": map[string]any{"Name": policy, "MaximumRetryCount": maxRetries}})
+	return c.call(ctx, e, http.MethodPost, "/containers/"+url.PathEscape(name)+"/update", nil, body, nil, nil)
 }
 
 func (c *containers) Stats(ctx context.Context, e system.EngineRef, name string) (system.ContainerStats, error) {

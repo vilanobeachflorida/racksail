@@ -63,7 +63,15 @@ type Containers interface {
 	PauseContainer(ctx context.Context, e EngineRef, name string) error
 	UnpauseContainer(ctx context.Context, e EngineRef, name string) error
 	RemoveContainer(ctx context.Context, e EngineRef, name string) error
+	// UpdateRestart changes a container's restart policy where it is, as
+	// stopping an app does, so it isn't created again; an engine that can't
+	// answers ErrInvalid.
+	UpdateRestart(ctx context.Context, e EngineRef, name, policy string, maxRetries int) error
 	Logs(ctx context.Context, e EngineRef, name string, opts LogOptions) ([]LogLine, error)
+	// FollowLogs calls fn with the lines Logs would return, then with each
+	// line the container writes, as the engine's own follow does, until
+	// ctx ends, fn fails or the container stops.
+	FollowLogs(ctx context.Context, e EngineRef, name string, opts LogOptions, fn func(LogLine) error) error
 	Stats(ctx context.Context, e EngineRef, name string) (ContainerStats, error)
 	// Exec starts a command in a running container and connects to it.
 	Exec(ctx context.Context, e EngineRef, name string, spec ExecSpec) (ExecSession, error)
@@ -367,8 +375,15 @@ func (s ContainerSpec) Validate() error {
 	default:
 		errs = append(errs, fmt.Errorf("restart policy %q", s.Restart))
 	}
-	if s.Network == "" {
-		errs = append(errs, errors.New("the container needs a network: host, none or a network's name"))
+	if other, ok := s.SharesNetworkOf(); ok {
+		if !ValidContainerName(other) || other == s.Name {
+			errs = append(errs, fmt.Errorf("network %q", s.Network))
+		}
+		if len(s.Networks) > 0 || len(s.Ports) > 0 || s.Hostname != "" || len(s.DNS) > 0 || len(s.ExtraHosts) > 0 {
+			errs = append(errs, fmt.Errorf("a container on the network of %s takes its ports, names and networks from it", other))
+		}
+	} else if s.Network == "" {
+		errs = append(errs, errors.New("the container needs a network: host, none, container:<name> or a network's name"))
 	} else if s.Network != "host" && s.Network != "none" && !ValidContainerName(s.Network) {
 		errs = append(errs, fmt.Errorf("network %q", s.Network))
 	}
@@ -392,9 +407,12 @@ func invalid(errs []error) error {
 }
 
 // Hash is a digest of the settings, which LabelConfig carries so a
-// container created with the same settings is left as it is.
+// container created with the same settings is left as it is. The restart
+// policy is left out: it changes where the container is, as stopping an
+// app does, without creating it again.
 func (s ContainerSpec) Hash() string {
 	c := s
+	c.Restart, c.MaxRetries = "", 0
 	c.Labels = nil
 	for k, v := range s.Labels {
 		if k == LabelConfig {
@@ -578,10 +596,18 @@ func (s ContainerSpec) CreateBody(image string) ([]byte, error) {
 	return json.MarshalIndent(b, "", "  ")
 }
 
+// SharesNetworkOf returns the container whose network this one shares,
+// for a network written container:<name>, as compose's network_mode
+// service:<name> is.
+func (s ContainerSpec) SharesNetworkOf() (string, bool) {
+	return strings.CutPrefix(s.Network, "container:")
+}
+
 // FirstNetwork is the attachment of the network the container joins as it
-// is created; nil for containers on the host's network or none.
+// is created; nil for containers on the host's network, none, or another
+// container's.
 func (s ContainerSpec) FirstNetwork() *NetworkAttachment {
-	if s.Network == "host" || s.Network == "none" {
+	if _, shared := s.SharesNetworkOf(); shared || s.Network == "host" || s.Network == "none" {
 		return nil
 	}
 	for i := range s.Networks {
@@ -594,6 +620,9 @@ func (s ContainerSpec) FirstNetwork() *NetworkAttachment {
 
 // LaterNetworks are the networks a container joins once it exists.
 func (s ContainerSpec) LaterNetworks() []NetworkAttachment {
+	if s.FirstNetwork() == nil {
+		return nil
+	}
 	var out []NetworkAttachment
 	for _, n := range s.Networks {
 		if n.Network != s.Network {
@@ -613,14 +642,17 @@ type ContainerInfo struct {
 	State string `json:"state" enum:"created,running,paused,restarting,exited,removing,dead" doc:"What it is doing"`
 	// Health is starting, healthy or unhealthy for containers with a
 	// health check.
-	Health       string                     `json:"health,omitempty" enum:"starting,healthy,unhealthy" doc:"What its health check found"`
-	StartedAt    time.Time                  `json:"startedAt,omitzero" doc:"When it last started"`
-	FinishedAt   time.Time                  `json:"finishedAt,omitzero" doc:"When it last stopped"`
-	ExitCode     int                        `json:"exitCode,omitempty" doc:"How its last run ended"`
-	RestartCount int                        `json:"restartCount,omitempty" doc:"How often the engine started it again"`
-	Labels       map[string]string          `json:"labels,omitempty" doc:"Its labels"`
-	Ports        []PortBinding              `json:"ports,omitempty" doc:"The ports it publishes"`
-	Networks     map[string]NetworkEndpoint `json:"networks,omitempty" doc:"Its addresses, by network"`
+	Health       string    `json:"health,omitempty" enum:"starting,healthy,unhealthy" doc:"What its health check found"`
+	StartedAt    time.Time `json:"startedAt,omitzero" doc:"When it last started"`
+	FinishedAt   time.Time `json:"finishedAt,omitzero" doc:"When it last stopped"`
+	ExitCode     int       `json:"exitCode,omitempty" doc:"How its last run ended"`
+	RestartCount int       `json:"restartCount,omitempty" doc:"How often the engine started it again"`
+	// Restart and MaxRetries are its restart policy.
+	Restart    string                     `json:"restart,omitempty" doc:"When the engine starts it again: no, always, unless-stopped or on-failure"`
+	MaxRetries int                        `json:"maxRetries,omitempty" doc:"How often an on-failure restart is tried"`
+	Labels     map[string]string          `json:"labels,omitempty" doc:"Its labels"`
+	Ports      []PortBinding              `json:"ports,omitempty" doc:"The ports it publishes"`
+	Networks   map[string]NetworkEndpoint `json:"networks,omitempty" doc:"Its addresses, by network"`
 }
 
 // Running reports whether the container's processes run.

@@ -314,9 +314,11 @@ func TestContainersLogsAndStats(t *testing.T) {
 	if len(lines) != 3 || lines[0].Text != "started" || lines[1].Text != "listening on :80" || lines[2].Stream != "stderr" || lines[2].Time.Second() != 2 {
 		t.Errorf("lines = %+v", lines)
 	}
+	// Lines from the time asked for on, as the engine's own since keeps
+	// them, that one included.
 	since, _ := time.Parse(time.RFC3339, "2026-10-19T10:00:01Z")
 	lines, err = b.Containers.Logs(ctx, dockerRef, "web", system.LogOptions{Tail: 50, Since: since})
-	if err != nil || len(lines) != 1 || lines[0].Text != "warning: no TLS" {
+	if err != nil || len(lines) != 2 || lines[0].Text != "listening on :80" || lines[1].Text != "warning: no TLS" {
 		t.Errorf("lines since = %+v (%v)", lines, err)
 	}
 	stats, err := b.Containers.Stats(ctx, dockerRef, "web")
@@ -326,6 +328,76 @@ func TestContainersLogsAndStats(t *testing.T) {
 	if stats.CPUPercent != 80 || stats.MemoryBytes != 500 || stats.MemoryLimitBytes != 1000 || stats.NetRxBytes != 11 || stats.NetTxBytes != 22 ||
 		stats.BlockReadBytes != 7 || stats.BlockWriteBytes != 9 || stats.PIDs != 12 {
 		t.Errorf("stats = %+v", stats)
+	}
+}
+
+func TestContainersFollowLogs(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	more := make(chan string)
+	b, _, _, _, _ := engineBackend(t, map[string]http.HandlerFunc{
+		"GET /containers/web/json": answer(map[string]any{"Id": "c1", "Name": "/web", "Config": map[string]any{"Tty": false}}),
+		"GET /containers/web/logs": func(w http.ResponseWriter, r *http.Request) {
+			q := r.URL.Query()
+			if q.Get("follow") != "true" || q.Get("timestamps") != "true" || q.Get("tail") != "2" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			rc := http.NewResponseController(w)
+			_, _ = w.Write(frame(1, "2026-10-19T10:00:00Z one\n2026-10-19T10:00:00Z two\n"))
+			_ = rc.Flush()
+			// The engine sends each line as the container writes it, and
+			// ends once it stops.
+			for text := range more {
+				_, _ = w.Write(frame(2, text))
+				_ = rc.Flush()
+			}
+		},
+	})
+	var got []system.LogLine
+	done := make(chan error, 1)
+	go func() {
+		done <- b.Containers.FollowLogs(ctx, dockerRef, "web", system.LogOptions{Tail: 2}, func(l system.LogLine) error {
+			got = append(got, l)
+			if len(got) == 2 {
+				more <- "2026-10-19T10:00:00Z three, at the same time as the others\n"
+			}
+			if len(got) == 3 {
+				close(more)
+			}
+			return nil
+		})
+	}()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 || got[0].Text != "one" || got[2].Stream != "stderr" || got[2].Text != "three, at the same time as the others" {
+		t.Errorf("followed %+v", got)
+	}
+}
+
+func TestContainersUpdateRestart(t *testing.T) {
+	ctx := context.Background()
+	b, f, _, _, _ := engineBackend(t, map[string]http.HandlerFunc{
+		"POST /containers/web/update": answer(map[string]any{"Warnings": []string{}}),
+		"GET /containers/web/json": answer(map[string]any{
+			"Id": "c1", "Name": "/web", "HostConfig": map[string]any{"RestartPolicy": map[string]any{"Name": "on-failure", "MaximumRetryCount": 3}},
+		}),
+	})
+	if err := b.Containers.UpdateRestart(ctx, dockerRef, "web", "no", 0); err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]any
+	_ = json.Unmarshal(f.body("POST /containers/web/update"), &body)
+	if policy, _ := body["RestartPolicy"].(map[string]any); policy["Name"] != "no" {
+		t.Errorf("asked for %v", body)
+	}
+	if err := b.Containers.UpdateRestart(ctx, dockerRef, "web", "sometimes", 0); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("an unknown policy: %v", err)
+	}
+	info, err := b.Containers.InspectContainer(ctx, dockerRef, "web")
+	if err != nil || info.Restart != "on-failure" || info.MaxRetries != 3 {
+		t.Errorf("inspected %+v (%v)", info, err)
 	}
 }
 
@@ -494,8 +566,8 @@ func TestRootlessPodman(t *testing.T) {
 	ctx := context.Background()
 	b, _, runner, sd, root := engineBackend(t, nil)
 	runner.handler = func(cmd system.Command) (system.Output, error) {
-		// podman.socket isn't on yet.
-		if cmd.Path == progSystemctl && strings.Contains(strings.Join(cmd.Args, " "), "is-active") {
+		// podman.socket isn't on yet, nor its restart service enabled.
+		if args := strings.Join(cmd.Args, " "); cmd.Path == progSystemctl && (strings.Contains(args, "is-active") || strings.Contains(args, "is-enabled")) {
 			return system.Output{}, errors.New("inactive")
 		}
 		return system.Output{}, nil
@@ -509,7 +581,7 @@ func TestRootlessPodman(t *testing.T) {
 		t.Errorf("drop-in = %q (%v)", dropIn, err)
 	}
 	argv := strings.Join(runner.argv(), "\n")
-	for _, want := range []string{"/usr/bin/loginctl enable-linger blog", "--user --machine=blog@ enable --now podman.socket"} {
+	for _, want := range []string{"/usr/bin/loginctl enable-linger blog", "--user --machine=blog@ enable --now podman.socket", "--user --machine=blog@ enable podman-restart.service"} {
 		if !strings.Contains(argv, want) {
 			t.Errorf("no %q in:\n%s", want, argv)
 		}
@@ -519,5 +591,35 @@ func TestRootlessPodman(t *testing.T) {
 	}
 	if _, err := b.Containers.EnableRootless(ctx, system.RootlessSetup{User: "blog", UID: 20001, Slice: "system.slice"}); !errors.Is(err, system.ErrInvalid) {
 		t.Errorf("a rootless engine outside the account's slice: %v", err)
+	}
+}
+
+func TestRemoveEngineDataStopsWhatStillRuns(t *testing.T) {
+	ctx := context.Background()
+	b, _, _, sd, root := engineBackend(t, nil)
+	sd.props["docker.service"] = map[string]any{"LoadState": "loaded", "ActiveState": "inactive", "SubState": "dead"}
+	sd.props["docker.socket"] = map[string]any{"LoadState": "loaded", "ActiveState": "inactive", "SubState": "dead"}
+	// A container live-restore kept running after its engine stopped, and
+	// one that ended.
+	sd.props["docker-c1.scope"] = map[string]any{"LoadState": "loaded", "ActiveState": "active", "SubState": "running"}
+	sd.props["docker-c2.scope"] = map[string]any{"LoadState": "loaded", "ActiveState": "inactive", "SubState": "dead"}
+	if err := os.MkdirAll(filepath.Join(root, "var/lib/docker/containers"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := b.Containers.RemoveEngineData(ctx, dockerRef)
+	if err != nil || !changed {
+		t.Fatalf("changed %v: %v", changed, err)
+	}
+	ops := strings.Join(sd.ops, "\n")
+	if !strings.Contains(ops, "stop docker-c1.scope") || strings.Contains(ops, "stop docker-c2.scope") {
+		t.Errorf("systemd = %v", sd.ops)
+	}
+	if _, err := os.Stat(filepath.Join(root, "var/lib/docker")); !os.IsNotExist(err) {
+		t.Errorf("the engine's data stayed: %v", err)
+	}
+	// An engine that runs keeps its data.
+	sd.props["docker.service"]["ActiveState"] = "active"
+	if _, err := b.Containers.RemoveEngineData(ctx, dockerRef); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("removing the data of a running engine: %v", err)
 	}
 }

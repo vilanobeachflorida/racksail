@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"maps"
@@ -27,6 +28,15 @@ import (
 // for exec. An engine only answers while it would run: Docker while
 // docker.service is active, Podman as root while podman.socket is, and an
 // account's rootless Podman while EnableRootless left it on.
+//
+// Containers outlive their engines as they do on a real server: Docker
+// Engine stops its containers with it unless its daemon.json has
+// live-restore, Podman runs them without a daemon, and only a reboot, or an
+// account's Podman being turned off, stops them all. When an engine starts
+// again, it starts what its restart policies say: Docker those that are
+// always restarted, unless-stopped ones nobody stopped and on-failure ones
+// it stopped itself; Podman, through podman-restart.service, those that
+// are always or unless-stopped.
 
 // simEngine is one engine's state.
 type simEngine struct {
@@ -58,8 +68,13 @@ type simContainer struct {
 	Stopped    bool                              `json:"stopped,omitempty"`
 	Networks   map[string]system.NetworkEndpoint `json:"networks,omitempty"`
 	Logs       []system.LogLine                  `json:"logs,omitempty"`
-	// Logged is when the running container last wrote a line.
-	Logged time.Time `json:"logged,omitzero"`
+	// Logged is when the running container last wrote a line, and Written
+	// how many lines it wrote, the last of them those Logs keeps.
+	Logged  time.Time `json:"logged,omitzero"`
+	Written int       `json:"written,omitempty"`
+	// Downed says the container was running when its engine or the
+	// server went down, which on-failure policies start again.
+	Downed bool `json:"downed,omitempty"`
 }
 
 type simEngineNetwork struct {
@@ -188,15 +203,94 @@ func (m *Machine) engine(e system.EngineRef) (*simEngine, error) {
 	}
 	if since.After(eng.Boot) {
 		eng.Boot = since
-		for _, c := range eng.Containers {
-			wasRunning := c.State == "running" || c.State == "paused"
-			c.State, c.FinishedAt = "exited", since
-			if !c.Stopped && (c.Spec.Restart == "always" || c.Spec.Restart == "unless-stopped" || wasRunning && c.Spec.Restart == "on-failure") {
+		for _, name := range sortedContainers(eng) {
+			c := eng.Containers[name]
+			if c.State == "exited" && restartsWithEngine(e, c) {
 				m.startContainer(eng, c)
 			}
 		}
 	}
 	return eng, nil
+}
+
+// restartsWithEngine reports whether an engine starts a container that
+// isn't running when the engine itself starts.
+func restartsWithEngine(e system.EngineRef, c *simContainer) bool {
+	switch c.Spec.Restart {
+	case "always":
+		return true
+	case "unless-stopped":
+		return !c.Stopped
+	case "on-failure":
+		return e.Runtime == system.RuntimeDocker && c.Downed && !c.Stopped
+	}
+	return false
+}
+
+// sortedContainers names an engine's containers in order, so what a
+// simulated engine does in turn is the same every time.
+func sortedContainers(eng *simEngine) []string {
+	names := make([]string, 0, len(eng.Containers))
+	for name := range eng.Containers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// down stops a running container as its engine or the server going down
+// does. The caller holds m.mu.
+func (m *Machine) down(c *simContainer, at time.Time) {
+	if c.State != "running" && c.State != "paused" && c.State != "restarting" {
+		return
+	}
+	c.write(at, "stdout", "Received SIGTERM, shutting down")
+	c.State, c.FinishedAt, c.ExitCode, c.Downed = "exited", at, 0, true
+}
+
+// liveRestore reports whether Docker Engine's settings keep containers
+// running while it is stopped. The caller holds m.mu.
+func (m *Machine) liveRestore() bool {
+	n, ok := m.files["/etc/docker/daemon.json"]
+	if !ok {
+		return false
+	}
+	var cfg struct {
+		LiveRestore bool `json:"live-restore"`
+	}
+	return json.Unmarshal(n.data, &cfg) == nil && cfg.LiveRestore
+}
+
+// engineUnitStopped is what a unit stopping does to containers: Docker
+// Engine's service takes its containers down with it, unless live-restore
+// keeps them running; Podman's units run no containers. The caller holds
+// m.mu.
+func (m *Machine) engineUnitStopped(unit string) {
+	if unit != "docker.service" || m.liveRestore() {
+		return
+	}
+	eng := m.engines[system.EngineRef{Runtime: system.RuntimeDocker}.String()]
+	if eng == nil {
+		return
+	}
+	now := m.now()
+	for _, name := range sortedContainers(eng) {
+		m.down(eng.Containers[name], now)
+	}
+}
+
+// containersRebooted stops every container, as a reboot does. An
+// account's rootless Podman comes back at boot while it lingers. The
+// caller holds m.mu.
+func (m *Machine) containersRebooted(at time.Time) {
+	for _, eng := range m.engines {
+		for _, name := range sortedContainers(eng) {
+			m.down(eng.Containers[name], at)
+		}
+	}
+	for user := range m.rootless {
+		m.rootless[user] = at
+	}
 }
 
 type simContainers struct{ m *Machine }
@@ -280,10 +374,10 @@ func (s simContainers) DisableRootless(ctx context.Context, user string, purge b
 	}
 	key := system.EngineRef{Runtime: system.RuntimePodman, User: user}.String()
 	if eng := m.engines[key]; eng != nil {
-		for _, c := range eng.Containers {
-			if c.State == "running" || c.State == "paused" {
-				c.State, c.FinishedAt = "exited", m.now()
-			}
+		// The user's systemd instance stops, and their containers with it.
+		now := m.now()
+		for _, name := range sortedContainers(eng) {
+			m.down(eng.Containers[name], now)
 		}
 		if purge {
 			delete(m.engines, key)
@@ -657,7 +751,16 @@ func (m *Machine) containerInfo(e system.EngineRef, eng *simEngine, c *simContai
 	info := system.ContainerInfo{
 		ID: c.ID, Name: c.Spec.Name, Image: c.Spec.Image, ImageID: c.ImageID, State: c.State, StartedAt: c.StartedAt,
 		FinishedAt: c.FinishedAt, ExitCode: c.ExitCode, RestartCount: c.Restarts, Labels: maps.Clone(c.Spec.Labels),
-		Networks: maps.Clone(c.Networks),
+		Networks: maps.Clone(c.Networks), Restart: c.Spec.Restart, MaxRetries: c.Spec.MaxRetries,
+	}
+	if info.Restart == "" {
+		info.Restart = "no"
+	}
+	if other, shared := c.Spec.SharesNetworkOf(); shared {
+		// It is where the container it shares the network of is.
+		if o := eng.container(other); o != nil {
+			info.Networks = maps.Clone(o.Networks)
+		}
 	}
 	if c.Spec.Health != nil && (len(c.Spec.Health.Test) == 0 || c.Spec.Health.Test[0] != "NONE") && c.State == "running" {
 		info.Health = "healthy"
@@ -760,7 +863,11 @@ func (s simContainers) CreateContainer(ctx context.Context, e system.EngineRef, 
 	}
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s %s %s", e, spec.Name, m.now().Format(time.RFC3339Nano)))
 	c := &simContainer{ID: hex.EncodeToString(sum[:]), Spec: spec, ImageID: img.ID, State: "created"}
-	if spec.Network != "host" && spec.Network != "none" {
+	if other, shared := spec.SharesNetworkOf(); shared {
+		if eng.container(other) == nil {
+			return "", fmt.Errorf("the container %s whose network %s would share: %w", other, spec.Name, system.ErrNotFound)
+		}
+	} else if spec.Network != "host" && spec.Network != "none" {
 		if err := eng.join(c, spec.Network, *spec.FirstNetwork()); err != nil {
 			return "", err
 		}
@@ -795,7 +902,7 @@ func (eng *simEngine) portTaken(c *simContainer) (string, bool) {
 
 // startContainer runs a container. The caller holds m.mu.
 func (m *Machine) startContainer(eng *simEngine, c *simContainer) {
-	c.State, c.StartedAt, c.ExitCode = "running", m.now(), 0
+	c.State, c.StartedAt, c.ExitCode, c.Downed = "running", m.now(), 0, false
 	c.Logged = c.StartedAt
 	c.write(c.StartedAt, "stdout", fmt.Sprintf("Starting %s", c.Spec.Image))
 	for _, p := range c.Spec.Ports {
@@ -805,6 +912,10 @@ func (m *Machine) startContainer(eng *simEngine, c *simContainer) {
 
 // write adds a line to a container's output.
 func (c *simContainer) write(t time.Time, stream, text string) {
+	if c.Written < len(c.Logs) {
+		c.Written = len(c.Logs)
+	}
+	c.Written++
 	c.Logs = append(c.Logs, system.LogLine{Time: t.UTC(), Stream: stream, Text: text})
 	if len(c.Logs) > maxContainerLogs {
 		c.Logs = slices.Clone(c.Logs[len(c.Logs)-maxContainerLogs:])
@@ -837,8 +948,28 @@ func (s simContainers) StartContainer(ctx context.Context, e system.EngineRef, n
 		if p, taken := eng.portTaken(c); taken {
 			return fmt.Errorf("the port %s is already allocated: %w", p, system.ErrExists)
 		}
+		if other, shared := c.Spec.SharesNetworkOf(); shared {
+			if o := eng.container(other); o == nil || o.State != "running" {
+				return fmt.Errorf("cannot join the network of %s, which isn't running: %w", other, system.ErrInvalid)
+			}
+		}
 		c.Stopped = false
 		m.startContainer(eng, c)
+		return nil
+	})
+}
+
+func (s simContainers) UpdateRestart(ctx context.Context, e system.EngineRef, name, policy string, maxRetries int) error {
+	switch policy {
+	case "", "no", "always", "unless-stopped", "on-failure":
+	default:
+		return invalid("restart policy %q", policy)
+	}
+	return s.change(ctx, e, name, "update", func(eng *simEngine, c *simContainer) error {
+		if policy == "no" {
+			policy = ""
+		}
+		c.Spec.Restart, c.Spec.MaxRetries = policy, maxRetries
 		return nil
 	})
 }
@@ -873,7 +1004,7 @@ func (s simContainers) StopContainer(ctx context.Context, e system.EngineRef, na
 		if c.State != "running" && c.State != "paused" {
 			return nil
 		}
-		c.State, c.FinishedAt, c.ExitCode = "exited", m.now(), 0
+		c.State, c.FinishedAt, c.ExitCode, c.Downed = "exited", m.now(), 0, false
 		c.write(c.FinishedAt, "stdout", "Received SIGTERM, shutting down")
 		return nil
 	})
@@ -924,21 +1055,90 @@ func (s simContainers) RemoveContainer(ctx context.Context, e system.EngineRef, 
 	})
 }
 
+// linesOf are a container's lines from since on, the last tail of them
+// when tail is positive. The caller holds m.mu.
+func linesOf(c *simContainer, opts system.LogOptions) []system.LogLine {
+	var out []system.LogLine
+	for _, l := range c.Logs {
+		if opts.Since.IsZero() || !l.Time.Before(opts.Since) {
+			out = append(out, l)
+		}
+	}
+	if opts.Tail > 0 && len(out) > opts.Tail {
+		out = out[len(out)-opts.Tail:]
+	}
+	return slices.Clone(out)
+}
+
 func (s simContainers) Logs(ctx context.Context, e system.EngineRef, name string, opts system.LogOptions) ([]system.LogLine, error) {
 	var out []system.LogLine
 	err := s.change(ctx, e, name, "logs", func(eng *simEngine, c *simContainer) error {
-		for _, l := range c.Logs {
-			if opts.Since.IsZero() || l.Time.After(opts.Since) {
-				out = append(out, l)
-			}
-		}
-		if opts.Tail > 0 && len(out) > opts.Tail {
-			out = out[len(out)-opts.Tail:]
-		}
-		out = slices.Clone(out)
+		out = linesOf(c, opts)
 		return nil
 	})
 	return out, err
+}
+
+// followEvery is how often a simulated follow looks for new lines.
+const followEvery = 100 * time.Millisecond
+
+// FollowLogs follows a container's output as a real engine does: the
+// lines Logs would return, then each new one, until the container stops
+// or goes, or its engine does.
+func (s simContainers) FollowLogs(ctx context.Context, e system.EngineRef, name string, opts system.LogOptions, fn func(system.LogLine) error) error {
+	m := s.m
+	var lines []system.LogLine
+	written, running := 0, false
+	if opts.Tail == 0 && opts.Since.IsZero() {
+		// Only what comes from now on.
+		opts.Tail = -1
+	}
+	err := s.change(ctx, e, name, "follow_logs", func(eng *simEngine, c *simContainer) error {
+		if opts.Tail >= 0 {
+			lines = linesOf(c, opts)
+		}
+		written, running = max(c.Written, len(c.Logs)), c.State == "running" || c.State == "paused" || c.State == "restarting"
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for {
+		for _, l := range lines {
+			if err := fn(l); err != nil {
+				return err
+			}
+		}
+		if !running {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(followEvery):
+		}
+		lines = nil
+		if err := m.lock(ctx); err != nil {
+			return err
+		}
+		eng, err := m.engine(e)
+		var c *simContainer
+		if err == nil {
+			c = eng.container(name)
+		}
+		if c == nil {
+			m.mu.Unlock()
+			// The engine stopped or the container went: the follow ends.
+			return nil
+		}
+		m.logActivity(c)
+		total := max(c.Written, len(c.Logs))
+		if fresh := total - written; fresh > 0 {
+			lines = slices.Clone(c.Logs[max(0, len(c.Logs)-fresh):])
+		}
+		written, running = total, c.State == "running" || c.State == "paused" || c.State == "restarting"
+		m.mu.Unlock()
+	}
 }
 
 func (s simContainers) Stats(ctx context.Context, e system.EngineRef, name string) (system.ContainerStats, error) {

@@ -195,7 +195,14 @@ function EngineSettings() {
           {engine ? (
             <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-[minmax(10rem,auto)_1fr]">
               <Fact term={intl.formatMessage(m.engineRuntime)}>
-                {intl.formatMessage(m.engineRuntimeName, { runtime: spec.runtime ?? "docker" })}
+                <span className="flex flex-col gap-0.5">
+                  <span>
+                    {intl.formatMessage(m.engineRuntimeName, { runtime: spec.runtime ?? "docker" })}
+                  </span>
+                  <span className="text-muted-foreground text-xs">
+                    {intl.formatMessage(m.engineRuntimeFixed)}
+                  </span>
+                </span>
               </Fact>
               <Fact term={intl.formatMessage(m.engineDataPath)}>
                 {spec.dataPath ? (
@@ -224,6 +231,9 @@ function EngineSettings() {
               <p className="font-medium">{intl.formatMessage(m.engineDefaults)}</p>
               <p className="text-muted-foreground text-sm">
                 {intl.formatMessage(m.engineDefaultsHelp)}
+              </p>
+              <p className="text-muted-foreground text-xs">
+                {intl.formatMessage(m.engineRuntimeFixed)}
               </p>
             </div>
           )}

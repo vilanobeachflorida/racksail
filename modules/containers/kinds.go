@@ -360,7 +360,7 @@ type NetworkStatus struct {
 // own rootless Podman.
 type EngineSpec struct {
 	// Runtime is the engine of the server's own apps.
-	Runtime string `json:"runtime,omitempty" enum:"docker,podman" doc:"The engine of the server's own apps: docker for Docker Engine or podman; docker when left out. It can't change while the server has apps."`
+	Runtime string `json:"runtime,omitempty" enum:"docker,podman" doc:"The engine of the server's own apps: docker for Docker Engine or podman; docker when left out. It can't change while the server has apps, stacks or networks."`
 	// LogMaxSizeMB and LogMaxFiles bound what the engine keeps of each
 	// container's output.
 	LogMaxSizeMB int `json:"logMaxSizeMB,omitempty" minimum:"0" maximum:"1024" doc:"How large a container's log file grows before the next one starts, in MB; 10 when left out"`

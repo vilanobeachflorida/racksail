@@ -53,13 +53,29 @@ func TestEngineConfigGolden(t *testing.T) {
 		DefaultSubnet: "172.30.0.0/16", RegistryMirrors: []string{"https://mirror.gcr.io"},
 	}
 	applyEngineDefaults(&s)
-	golden(t, "daemon.json", DaemonConfig(s))
+	// With IPv6, on the Docker Engine Debian 13 ships, which has ip6tables
+	// among its experimental features.
+	golden(t, "daemon.json", DaemonConfig(s, DaemonNeeds{IPv6: true, Version: "26.1.5"}))
 	golden(t, "podman-containers.conf", PodmanConfig(s))
 	golden(t, "podman-registries.conf", PodmanRegistries(s))
 	// The defaults alone, as a server that never changed them has them.
 	var plain EngineSpec
 	applyEngineDefaults(&plain)
-	golden(t, "daemon-defaults.json", DaemonConfig(plain))
+	golden(t, "daemon-defaults.json", DaemonConfig(plain, DaemonNeeds{}))
+	// From 27 on, ip6tables is a feature like any other.
+	var doc map[string]any
+	if err := json.Unmarshal(DaemonConfig(s, DaemonNeeds{IPv6: true, Version: "27.3.1"}), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc["ip6tables"] != true || doc["experimental"] != nil {
+		t.Errorf("daemon.json for Docker Engine 27 = %v", doc)
+	}
+	// The drop-in the golden file holds is the one written, through the
+	// hooks of system.podman.containers.
+	written, err := renderPodmanConfig(podmanConfigDoc(s))
+	if err != nil || !bytes.Equal(written, PodmanConfig(s)) {
+		t.Errorf("the drop-in written differs from the golden one: %s (%v)", written, err)
+	}
 }
 
 // jellyfin is an app with a little of everything an app can have.

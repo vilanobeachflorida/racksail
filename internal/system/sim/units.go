@@ -318,6 +318,7 @@ func (m *Machine) stopUnit(name string) {
 	rt.active, rt.sub, rt.pid = "inactive", "dead", 0
 	if wasActive {
 		m.logSystemd(name, system.PriorityInfo, "Stopped %s.", m.describe(name))
+		m.engineUnitStopped(name)
 	}
 }
 

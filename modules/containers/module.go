@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -27,6 +28,7 @@ type Module struct {
 	svc     atomic.Pointer[modules.Services]
 	updates *updateCache
 	health  *healthWatch
+	autos   *autoTries
 
 	mu   sync.Mutex
 	stop context.CancelFunc
@@ -35,7 +37,7 @@ type Module struct {
 
 // New returns the module, as its init registers it and tests build it.
 func New() *Module {
-	return &Module{Base: modules.NewBase(manifest), updates: newUpdateCache(), health: newHealthWatch()}
+	return &Module{Base: modules.NewBase(manifest), updates: newUpdateCache(), health: newHealthWatch(), autos: newAutoTries()}
 }
 
 func init() {
@@ -208,34 +210,14 @@ const (
 )
 
 func (m *Module) loop(ctx context.Context) {
-	svc := m.services()
-	if svc == nil {
+	if m.services() == nil {
 		return
 	}
-	log := svc.Log
-	nextCheck := time.Now().Add(firstCheckIn)
+	s := &schedule{started: time.Now()}
 	tick := time.NewTicker(watchEvery)
 	defer tick.Stop()
 	for {
-		if err := m.watch(ctx); err != nil && ctx.Err() == nil && log != nil {
-			log.Debug("watching containers", "error", err)
-		}
-		if !time.Now().Before(nextCheck) {
-			eng, err := engineSettings(ctx, svc.Store)
-			if err == nil {
-				if err := m.checkAll(ctx, false); err != nil && ctx.Err() == nil && log != nil {
-					log.Warn("checking container images for updates", "error", err)
-				}
-				if err := m.autoUpdate(ctx, eng.Spec, time.Now().UTC()); err != nil && ctx.Err() == nil && log != nil {
-					log.Warn("updating container apps", "error", err)
-				}
-				hours := eng.Spec.UpdateCheckHours
-				if eng.Spec.NoUpdateChecks || hours <= 0 {
-					hours = 24 * 365
-				}
-				nextCheck = time.Now().Add(time.Duration(hours) * time.Hour)
-			}
-		}
+		m.tick(ctx, s, time.Now())
 		select {
 		case <-ctx.Done():
 			return
@@ -244,11 +226,64 @@ func (m *Module) loop(ctx context.Context) {
 	}
 }
 
+// schedule is when the background work started and last checked images.
+type schedule struct {
+	started, checked time.Time
+}
+
+// checkDue reports whether images are due to be checked: a little after
+// the panel starts, then as often as the engine's settings say, which are
+// read again every time, so a change of them counts at once.
+func (s *schedule) checkDue(settings EngineSpec, now time.Time) bool {
+	hours := settings.UpdateCheckHours
+	if settings.NoUpdateChecks || hours <= 0 {
+		return false
+	}
+	if s.checked.IsZero() {
+		return !now.Before(s.started.Add(firstCheckIn))
+	}
+	return !now.Before(s.checked.Add(time.Duration(hours) * time.Hour))
+}
+
+// tick is one round of the background work: it watches the containers,
+// checks images when a check is due, and updates the apps and stacks that
+// want it while the update window is open, which it looks at every round,
+// however the checks fall.
+func (m *Module) tick(ctx context.Context, s *schedule, now time.Time) {
+	svc := m.services()
+	if svc == nil {
+		return
+	}
+	log := svc.Log
+	if log == nil {
+		log = slog.Default()
+	}
+	if err := m.watch(ctx); err != nil && ctx.Err() == nil {
+		log.Debug("watching containers", "error", err)
+	}
+	eng, err := engineSettings(ctx, svc.Store)
+	if err != nil {
+		if ctx.Err() == nil {
+			log.Warn("reading the container engine's settings", "error", err)
+		}
+		return
+	}
+	if s.checkDue(eng.Spec, now) {
+		s.checked = now
+		if err := m.checkAll(ctx, false); err != nil && ctx.Err() == nil {
+			log.Warn("checking container images for updates", "error", err)
+		}
+	}
+	if err := m.autoUpdate(ctx, eng.Spec, now.UTC()); err != nil && ctx.Err() == nil {
+		log.Warn("updating container apps", "error", err)
+	}
+}
+
 // PlanTransition implements modules.TransitionPlanner: turning the module
-// off stops the engines with every container, keeping images and data;
-// turning it on starts them again, and the apps' reconciles start their
-// containers; removing it removes what the engines kept, once their
-// software is gone.
+// off stops every container and then the engines, keeping images and
+// data; turning it on starts the engines and the containers of the apps
+// and stacks that aren't stopped, which their reconciles then look after;
+// removing it removes what the engines kept, once their software is gone.
 func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionRequest) (reconcile.Plan, error) {
 	engines, err := enginesInUse(ctx, req.Read)
 	if err != nil {
@@ -280,14 +315,65 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 				return reconcile.Plan{}, err
 			}
 			plan.Steps = append(plan.Steps, install...)
-			setup, err := m.engineSetup(ctx, e, settings.Spec)
+			setup, err := m.engineSetup(ctx, req.Read, e, settings)
 			if err != nil {
 				return reconcile.Plan{}, err
 			}
 			plan.Steps = append(plan.Steps, EnsureEngine.Titled("Start "+engineName(e), setup))
 		}
+		running, err := runningContainers(ctx, req.Read)
+		if err != nil {
+			return reconcile.Plan{}, err
+		}
+		for _, e := range engines {
+			if names := running[e.String()]; len(names) > 0 {
+				plan.Steps = append(plan.Steps, StartContainers.Titled("Start the containers of "+engineName(e), StartInput{Engine: e, Names: names}))
+			}
+		}
 	}
 	return plan, nil
+}
+
+// runningContainers are the containers of the apps and stacks that run, by
+// engine, in the order they start: apps, then each stack's services after
+// those they depend on.
+func runningContainers(ctx context.Context, rd store.Reader) (map[string][]string, error) {
+	out := map[string][]string{}
+	apps, err := listAll(ctx, rd, AppKind, store.Query{})
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range apps {
+		if a.Deleted() || a.Spec.Stopped {
+			continue
+		}
+		e, err := engineOf(ctx, rd, a.Scope)
+		if err != nil {
+			return nil, err
+		}
+		out[e.String()] = append(out[e.String()], a.Spec.Name)
+	}
+	stacks, err := listAll(ctx, rd, StackKind, store.Query{})
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range stacks {
+		if s.Deleted() || s.Spec.Stopped {
+			continue
+		}
+		e, err := engineOf(ctx, rd, s.Scope)
+		if err != nil {
+			return nil, err
+		}
+		p, err := ParseCompose([]byte(s.Spec.Compose), stackVars(s.Spec))
+		if err != nil {
+			continue
+		}
+		for _, svc := range p.Services {
+			out[e.String()] = append(out[e.String()], s.Spec.Name+"-"+svc.Name)
+		}
+	}
+	return out, nil
 }
 
 // enginesInUse are the engines apps, stacks and networks run in.

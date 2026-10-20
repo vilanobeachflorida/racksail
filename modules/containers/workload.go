@@ -44,13 +44,44 @@ func engineOf(ctx context.Context, rd store.Reader, scope store.Scope) (system.E
 	return system.EngineRef{Runtime: eng.Spec.Runtime}, nil
 }
 
+// ranIn is the engine a resource ran in, as its status names it, which
+// removing it goes to even when the engine's settings change in the same
+// change set; the engine it would run in now when it never ran.
+func ranIn(label string, now system.EngineRef) system.EngineRef {
+	if e, ok := parseEngine(label); ok {
+		return e
+	}
+	return now
+}
+
 // engineLabel names an engine in statuses.
 func engineLabel(e system.EngineRef) string { return e.String() }
 
+// DaemonNeeds is what Docker Engine's daemon.json needs beyond the
+// engine's settings.
+type DaemonNeeds struct {
+	// IPv6 says a network of the server's engine has IPv6, the default one
+	// or another, which Docker Engine only routes with ip6tables.
+	IPv6 bool
+	// Version is Docker Engine's version, when it is known.
+	Version string
+}
+
+// ip6tablesExperimental reports whether a version of Docker Engine has
+// ip6tables only among its experimental features, as before 27, the one
+// Debian 13 ships among them, and as an engine whose version isn't known
+// yet is taken to.
+func ip6tablesExperimental(version string) bool {
+	major, _, _ := strings.Cut(strings.TrimPrefix(version, "v"), ".")
+	n, err := strconv.Atoi(major)
+	return err != nil || n < 27
+}
+
 // DaemonConfig renders Docker Engine's daemon.json from the engine's
-// settings: the size of containers' logs, mirrors, and containers that
-// keep running while the daemon restarts.
-func DaemonConfig(s EngineSpec) []byte {
+// settings: the size of containers' logs, mirrors, containers that keep
+// running while the daemon restarts, and with IPv6 the rules that route
+// it, published ports included.
+func DaemonConfig(s EngineSpec, needs DaemonNeeds) []byte {
 	applyEngineDefaults(&s)
 	cfg := map[string]any{
 		"log-driver":     "json-file",
@@ -61,6 +92,12 @@ func DaemonConfig(s EngineSpec) []byte {
 	if len(s.RegistryMirrors) > 0 {
 		cfg["registry-mirrors"] = s.RegistryMirrors
 	}
+	if needs.IPv6 {
+		cfg["ip6tables"] = true
+		if ip6tablesExperimental(needs.Version) {
+			cfg["experimental"] = true
+		}
+	}
 	raw, _ := json.MarshalIndent(cfg, "", "  ")
 	return append(raw, '\n')
 }
@@ -68,14 +105,12 @@ func DaemonConfig(s EngineSpec) []byte {
 // PodmanConfig renders the part of containers.conf Racksail sets for
 // Podman, root and rootless alike: the size of containers' logs.
 func PodmanConfig(s EngineSpec) []byte {
-	applyEngineDefaults(&s)
-	var b strings.Builder
-	b.WriteString("# Written by Racksail from the container engine's settings; changes here are replaced.\n")
-	b.WriteString("[containers]\n")
-	fmt.Fprintf(&b, "log_size_max = %d\n", int64(s.LogMaxSizeMB)<<20)
-	b.WriteString("\n[engine]\n")
-	b.WriteString("events_logger = \"journald\"\n")
-	return []byte(b.String())
+	out, err := renderPodmanConfig(podmanConfigDoc(s))
+	if err != nil {
+		// The document is the module's own, of strings and numbers.
+		panic(err)
+	}
+	return out
 }
 
 // PodmanRegistries renders the registries.conf drop-in that sends Docker
@@ -95,11 +130,11 @@ func PodmanRegistries(s EngineSpec) []byte {
 }
 
 // engineSetup is the EnsureEngine step of an engine.
-func engineSetup(e system.EngineRef, s EngineSpec) EnsureEngineInput {
+func engineSetup(e system.EngineRef, s EngineSpec, needs DaemonNeeds) EnsureEngineInput {
 	in := EnsureEngineInput{Engine: e}
 	switch {
 	case e.Runtime == system.RuntimeDocker:
-		in.Config = DaemonConfig(s)
+		in.Config = DaemonConfig(s, needs)
 	default:
 		in.Config, in.Registries = PodmanConfig(s), PodmanRegistries(s)
 	}

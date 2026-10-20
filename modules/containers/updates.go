@@ -370,32 +370,104 @@ func (m *Module) checkAll(ctx context.Context, everything bool) error {
 	return errors.Join(errs...)
 }
 
-// inWindow reports whether a time of day is in an update window written
-// HH:MM-HH:MM, which may run past midnight.
-func inWindow(window string, now time.Time) bool {
-	from, to, ok := strings.Cut(window, "-")
+// clockMinutes reads a time of day written HH:MM as minutes after
+// midnight.
+func clockMinutes(s string) (int, bool) {
+	h, m, ok := strings.Cut(strings.TrimSpace(s), ":")
 	if !ok {
-		return false
+		return 0, false
 	}
-	minutes := func(s string) int {
-		h, m, _ := strings.Cut(s, ":")
-		hh, _ := strconv.Atoi(h)
-		mm, _ := strconv.Atoi(m)
-		return hh*60 + mm
+	hh, err1 := strconv.Atoi(h)
+	mm, err2 := strconv.Atoi(m)
+	if err1 != nil || err2 != nil || hh < 0 || hh > 23 || mm < 0 || mm > 59 {
+		return 0, false
 	}
-	a, b, t := minutes(from), minutes(to), now.Hour()*60+now.Minute()
-	if a <= b {
-		return t >= a && t < b
-	}
-	return t >= a || t < b
+	return hh*60 + mm, true
 }
 
-// autoUpdate updates, in the engine's update window, the apps and stacks
-// that want automatic updates and have one waiting, each as a change set
-// of its own that can be undone or rolled back.
+// windowOpened reports whether a time is in an update window written
+// HH:MM-HH:MM, which may run past midnight, and when that opening of the
+// window began, which tells one night's window from the next.
+func windowOpened(window string, now time.Time) (time.Time, bool) {
+	from, to, ok := strings.Cut(window, "-")
+	if !ok {
+		return time.Time{}, false
+	}
+	a, okA := clockMinutes(from)
+	b, okB := clockMinutes(to)
+	if !okA || !okB || a == b {
+		return time.Time{}, false
+	}
+	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	opened := func(d time.Time) time.Time { return d.Add(time.Duration(a) * time.Minute) }
+	t := now.Hour()*60 + now.Minute()
+	switch {
+	case a < b && t >= a && t < b:
+		return opened(day), true
+	case a > b && t >= a:
+		return opened(day), true
+	case a > b && t < b:
+		// Past midnight, the window opened the evening before.
+		return opened(day.AddDate(0, 0, -1)), true
+	}
+	return time.Time{}, false
+}
+
+// autoTries remembers which automatic updates were submitted, by resource:
+// the images they went to and the opening of the window they were tried
+// in, so one that failed isn't tried again until the next window or a
+// newer image.
+type autoTries struct {
+	mu    sync.Mutex
+	tried map[store.ID]string
+}
+
+func newAutoTries() *autoTries { return &autoTries{tried: map[store.ID]string{}} }
+
+// try records an attempt and reports whether it is a new one.
+func (a *autoTries) try(id store.ID, target string, window time.Time) bool {
+	key := target + "@" + window.UTC().Format(time.RFC3339)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.tried[id] == key {
+		return false
+	}
+	a.tried[id] = key
+	return true
+}
+
+// forget drops what was tried for a resource that is gone.
+func (a *autoTries) forget(id store.ID) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	delete(a.tried, id)
+}
+
+// busy reports whether a change of a resource is still on its way to the
+// machine: its settings changed and weren't reconciled yet, or a change
+// set that touches it is still being applied, as an update is while it
+// pulls. An automatic update waits for it rather than ask again.
+func busy(ctx context.Context, pipe changeset.Pipeline, meta store.Meta, observed int64) (bool, error) {
+	if meta.Generation != observed {
+		return true, nil
+	}
+	list, _, err := pipe.List(ctx, changeset.ListQuery{State: changeset.StateApplying, Resource: meta.ID, Limit: 1})
+	if err != nil {
+		return false, err
+	}
+	return len(list) > 0, nil
+}
+
+// autoUpdate updates, while the engine's update window is open, the apps
+// and stacks that want automatic updates and have one waiting, each as a
+// change set of its own that can be undone or rolled back. It runs every
+// round of the background work: what is being updated, by it or by
+// someone, is left to finish, and an update that failed is tried again in
+// the next window, or once a newer image is out.
 func (m *Module) autoUpdate(ctx context.Context, settings EngineSpec, now time.Time) error {
 	applyEngineDefaults(&settings)
-	if !inWindow(settings.UpdateWindow, now) {
+	window, open := windowOpened(settings.UpdateWindow, now)
+	if !open {
 		return nil
 	}
 	svc, err := m.serviceSet()
@@ -419,10 +491,22 @@ func (m *Module) autoUpdate(ctx context.Context, settings EngineSpec, now time.T
 		if a.Deleted() || a.Spec.Stopped || a.Spec.Updates.Policy != UpdateAuto || a.Spec.Digest != "" {
 			continue
 		}
-		if latest := m.updates.latest(a.ID, "", checkedImage(a.Spec.Image)); latest != "" && latest != a.Status.Image.Digest && a.Status.Image.Digest != "" {
-			if err := submit(AppKind.Name(), a.ID, "Update "+a.Spec.Name+" automatically"); err != nil {
+		current := a.Status.Image.Digest
+		latest := m.updates.latest(a.ID, "", checkedImage(a.Spec.Image))
+		if latest == "" || current == "" || latest == current {
+			continue
+		}
+		if b, err := busy(ctx, svc.pipe, a.Meta, a.Status.ObservedGeneration); err != nil || b {
+			if err != nil {
 				errs = append(errs, err)
 			}
+			continue
+		}
+		if !m.autos.try(a.ID, latest, window) {
+			continue
+		}
+		if err := submit(AppKind.Name(), a.ID, "Update "+a.Spec.Name+" automatically"); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", a.Spec.Name, err))
 		}
 	}
 	stacks, err := listAll(ctx, svc.store, StackKind, store.Query{})
@@ -433,13 +517,26 @@ func (m *Module) autoUpdate(ctx context.Context, settings EngineSpec, now time.T
 		if s.Deleted() || s.Spec.Stopped || s.Spec.Updates.Policy != UpdateAuto || len(s.Spec.Digests) > 0 {
 			continue
 		}
+		var targets []string
 		for _, state := range s.Status.Services {
 			if latest := m.updates.latest(s.ID, state.Name, checkedImage(state.Image.Reference)); latest != "" && state.Image.Digest != "" && latest != state.Image.Digest {
-				if err := submit(StackKind.Name(), s.ID, "Update the stack "+s.Spec.Name+" automatically"); err != nil {
-					errs = append(errs, err)
-				}
-				break
+				targets = append(targets, state.Name+"="+latest)
 			}
+		}
+		if len(targets) == 0 {
+			continue
+		}
+		if b, err := busy(ctx, svc.pipe, s.Meta, s.Status.ObservedGeneration); err != nil || b {
+			if err != nil {
+				errs = append(errs, err)
+			}
+			continue
+		}
+		if !m.autos.try(s.ID, strings.Join(targets, ","), window) {
+			continue
+		}
+		if err := submit(StackKind.Name(), s.ID, "Update the stack "+s.Spec.Name+" automatically"); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", s.Spec.Name, err))
 		}
 	}
 	return errors.Join(errs...)

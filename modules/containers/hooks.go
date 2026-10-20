@@ -8,11 +8,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // hookOwner is who the module's hooks are, in previews.
@@ -38,7 +40,7 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 		_ = svc.Hooks.Registry.DeclareConfig(hooks.ConfigService{
 			Point:       pointDockerDaemon,
 			Description: "Docker Engine's daemon.json as Racksail renders it from the container engine's settings, before it is written.",
-			Check:       checkDaemonConfig,
+			Check:       m.checkDaemonConfig,
 			Invariants: []hooks.Invariant{
 				hooks.KeepValue("hosts", "Docker Engine listens only on its own socket, which only root reaches"),
 				hooks.KeepValue("authorization-plugins", "nothing stands between the panel and the engine"),
@@ -47,10 +49,7 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 		_ = svc.Hooks.Registry.DeclareConfig(hooks.ConfigService{
 			Point:       pointPodmanContainers,
 			Description: "Podman's containers.conf drop-in as Racksail renders it from the container engine's settings, before it is written.",
-			Check: func(ctx context.Context, doc map[string]any) error {
-				_, err := renderPodmanConfig(doc)
-				return err
-			},
+			Check:       m.checkPodmanConfig,
 		})
 	}
 	modify := func(kind, op string, fn func(ctx context.Context, c *hooks.Context) error) hooks.Registration {
@@ -82,14 +81,20 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 		modify(engine, "update", m.allocateAppData),
 		modify(engine, "delete", m.releaseAppData),
 		validate(network, "delete", m.networkInUse),
-		validate(engine, "delete", m.appDataInUse),
+		validate(engine, "delete", m.engineInUse),
 	}
 }
 
-// checkDaemonConfig is what Docker Engine itself asks of daemon.json that
-// can be told without running it: a document of known shapes.
-func checkDaemonConfig(ctx context.Context, doc map[string]any) error {
-	if _, err := json.Marshal(doc); err != nil {
+// checkDaemonConfig has Docker Engine read a patched daemon.json as it
+// would when it starts (dockerd --validate), so a patch it would refuse is
+// thrown away before anything is written. Until Docker Engine is
+// installed, which happens when the first app needs it, only the shape of
+// the document is checked; EnsureEngine has it read the settings again
+// before it writes them, and puts the settings before back when Docker
+// Engine doesn't come back with them.
+func (m *Module) checkDaemonConfig(ctx context.Context, doc map[string]any) error {
+	raw, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
 		return err
 	}
 	for _, key := range []string{"log-driver", "data-root", "storage-driver", "default-runtime"} {
@@ -103,6 +108,32 @@ func checkDaemonConfig(ctx context.Context, doc map[string]any) error {
 		if _, isMap := opts.(map[string]any); !isMap {
 			return fmt.Errorf("log-opts must be a mapping")
 		}
+	}
+	return m.engineReads(ctx, system.RuntimeDocker, append(raw, '\n'))
+}
+
+// checkPodmanConfig has Podman read a patched containers.conf drop-in.
+func (m *Module) checkPodmanConfig(ctx context.Context, doc map[string]any) error {
+	raw, err := renderPodmanConfig(doc)
+	if err != nil {
+		return err
+	}
+	return m.engineReads(ctx, system.RuntimePodman, raw)
+}
+
+// engineReads has an engine that is installed read settings, and says why
+// it refuses them.
+func (m *Module) engineReads(ctx context.Context, runtime string, config []byte) error {
+	svc := m.services()
+	if svc == nil || svc.Agent == nil {
+		return nil
+	}
+	check, err := CheckEngineSettings.Call(ctx, svc.Agent, SettingsInput{Runtime: runtime, Config: config}, agent.CallOptions{})
+	if err != nil {
+		return err
+	}
+	if check.Problem != "" {
+		return ErrSettingsRefused.New("engine", runtimeName(runtime), "reason", check.Problem)
 	}
 	return nil
 }
@@ -281,6 +312,7 @@ func (m *Module) releaseOwners(ctx context.Context, c *hooks.Context) error {
 			}
 		}
 		m.updates.remove(id)
+		m.autos.forget(id)
 	}
 	return nil
 }
@@ -553,15 +585,27 @@ func (m *Module) networkInUse(ctx context.Context, c *hooks.Context) error {
 	return nil
 }
 
-// appDataInUse refuses deleting the engine's settings while apps keep
-// their data in the volume they made.
-func (m *Module) appDataInUse(ctx context.Context, c *hooks.Context) error {
+// engineInUse refuses deleting the engine's settings while what they set
+// is in use: the server's apps, stacks and networks run in Podman, which
+// going back to the defaults would move to Docker Engine, or apps keep
+// their data in the volume the settings made.
+func (m *Module) engineInUse(ctx context.Context, c *hooks.Context) error {
 	rd, ok := store.ReaderFrom(ctx)
 	if !ok || c.Change == nil {
 		return nil
 	}
 	var spec EngineSpec
 	_ = json.Unmarshal(c.Change.Before, &spec)
+	applyEngineDefaults(&spec)
+	if spec.Runtime != system.RuntimeDocker {
+		used, err := serverInUse(ctx, rd)
+		if err != nil {
+			return err
+		}
+		if used {
+			return ErrRuntimeInUse.New("runtime", runtimeName(spec.Runtime))
+		}
+	}
 	if spec.DataPath == "" {
 		return nil
 	}

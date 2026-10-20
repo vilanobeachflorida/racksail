@@ -1160,6 +1160,25 @@ func validateEngine(ctx context.Context, obj, old *store.Object[EngineSpec, Engi
 	if !ok {
 		return nil
 	}
+	// The server's apps, stacks and networks run in the engine the settings
+	// named before, or in Docker Engine while there were none, and they
+	// can't move to another.
+	current := EngineSpec{}
+	if old != nil {
+		current = old.Spec
+	}
+	applyEngineDefaults(&current)
+	wanted := s
+	applyEngineDefaults(&wanted)
+	if wanted.Runtime != current.Runtime {
+		used, err := serverInUse(ctx, rd)
+		if err != nil {
+			return err
+		}
+		if used {
+			return i18n.Invalid(ErrRuntimeInUse.New("runtime", runtimeName(current.Runtime)).At("spec.runtime"))
+		}
+	}
 	server := store.ServerScope()
 	apps, err := listAll(ctx, rd, AppKind, store.Query{Scope: &server})
 	if err != nil {
@@ -1168,9 +1187,6 @@ func validateEngine(ctx context.Context, obj, old *store.Object[EngineSpec, Engi
 	stacks, err := listAll(ctx, rd, StackKind, store.Query{Scope: &server})
 	if err != nil {
 		return err
-	}
-	if old != nil && old.Spec.Runtime != s.Runtime && (len(apps) > 0 || len(stacks) > 0) {
-		return i18n.Invalid(ErrRuntimeInUse.New("runtime", runtimeName(old.Spec.Runtime)).At("spec.runtime"))
 	}
 	if old != nil && old.Spec.DataPath != "" && old.Spec.DataPath != s.DataPath {
 		for _, a := range apps {

@@ -242,6 +242,7 @@
   "containers.engine.noImages": "No images yet",
   "containers.engine.noImagesHelp": "Images are pulled when apps are installed.",
   "containers.engine.runtime": "Engine of the server's apps",
+  "containers.engine.runtimeFixed": "It can only change while the server has no apps, stacks or networks, which run in the engine they were made in.",
   "containers.engine.dataPath": "App data",
   "containers.engine.systemDisk": "On the system disk",
   "containers.engine.logs": "Logs kept",

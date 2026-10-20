@@ -18,7 +18,7 @@ var (
 	ErrPathNotAllowed   = i18n.Define("containers.path_not_allowed", http.StatusUnprocessableEntity, "{path} can't be used: {reason}.")
 	ErrNetworkMissing   = i18n.Define("containers.network_missing", http.StatusUnprocessableEntity, "The network {network} isn't one of this owner's container networks. Create it first, or choose another.")
 	ErrNetworkInUse     = i18n.Define("containers.network_in_use", http.StatusConflict, "The network {network} is used by {users}. Move them to another network first.")
-	ErrRuntimeInUse     = i18n.Define("containers.runtime_in_use", http.StatusConflict, "The server's apps run in {runtime}, and moving them to another engine isn't possible while there are some. Remove them first.")
+	ErrRuntimeInUse     = i18n.Define("containers.runtime_in_use", http.StatusConflict, "The server's apps, stacks and networks run in {runtime}, and they can't move to another engine. Remove them first to change the engine.")
 	ErrDataPathInUse    = i18n.Define("containers.data_path_in_use", http.StatusConflict, "Apps keep their data in {path}. Move or remove them before the app data location changes.")
 	ErrEngineStopped    = i18n.Define("containers.engine_stopped", http.StatusConflict, "{engine} isn't running. Turn the Containers module on, or wait for it to start.")
 	ErrEngineFailed     = i18n.Define("containers.engine_failed", http.StatusBadGateway, "{engine} refused: {reason}.")
@@ -36,4 +36,9 @@ var (
 	ErrNoSnapshot       = i18n.Define("containers.no_snapshot", http.StatusConflict, "There is no snapshot of {name}'s data from before an update to put back. Roll back without its data.")
 	ErrNoParent         = i18n.Define("containers.no_parent", http.StatusUnprocessableEntity, "The server has no LAN bridge or main interface to put the network on. Name the interface in parent.")
 	ErrCheckFailed      = i18n.Define("containers.check_failed", http.StatusBadGateway, "The registry of {image} couldn't be asked: {reason}.")
+	// ErrSettingsRefused and ErrSettingsRolledBack are settings an engine
+	// didn't take: refused when it read them, before they were written, or
+	// put back after it didn't come back with them.
+	ErrSettingsRefused    = i18n.Define("containers.settings_refused", http.StatusUnprocessableEntity, "{engine} refused its new settings: {reason}. They weren't written, and the ones before stay.")
+	ErrSettingsRolledBack = i18n.Define("containers.settings_rolled_back", http.StatusBadGateway, "{engine} didn't come back with its new settings, so the ones before were put back: {reason}.")
 )

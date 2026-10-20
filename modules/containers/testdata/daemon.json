@@ -1,4 +1,6 @@
 {
+  "experimental": true,
+  "ip6tables": true,
   "live-restore": true,
   "log-driver": "json-file",
   "log-opts": {
