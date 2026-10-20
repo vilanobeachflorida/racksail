@@ -23,6 +23,8 @@ Choose **Start empty** to leave them out. Sites that use a zone add the records 
 
 A zone is either served by this server, which signs it, or by an outside DNS service, such as one an add-on connects to. The second kind is described in [Outside DNS services](#outside-dns-services).
 
+A zone can sit inside another zone on this server, such as `shop.example.com` inside `example.com`, when both belong to the same account; the zone above then delegates the name to it. A zone inside or around another account's zone is refused, since the server would answer for that account's names, unless an administrator, who may manage both accounts, adds it. A name with a CNAME record in the zone above can't become a zone of its own until the CNAME is gone.
+
 From the command line:
 
 ```sh
@@ -70,7 +72,7 @@ The editor checks the records as you type, the way Knot DNS and resolvers would 
 
 ### ALIAS records
 
-A CNAME can't be at a zone's own name, since that name has the zone's SOA and NS records. To point `example.com` at a name elsewhere, such as a load balancer, use an ALIAS record. The panel looks its target up every few minutes and the zone serves the target's addresses in its place, so it works with every resolver.
+A CNAME can't be at a zone's own name, since that name has the zone's SOA and NS records. To point `example.com` at a name elsewhere, such as a load balancer, use an ALIAS record. The panel looks its target up every few minutes and the zone serves the target's addresses in its place, so it works with every resolver. Only addresses the internet reaches are served: private, loopback and link-local addresses the target has are left out, since they mean nothing elsewhere.
 
 ## Templates
 
@@ -124,7 +126,7 @@ racksail dns zone propagation zone_01j9… --name www --type A
 To move a domain to this server, **Import a zone** brings its records from where it's hosted now:
 
 - **Zone file**: paste or upload a file in the RFC 1035 format, as BIND and most DNS hosts export it.
-- **Zone transfer**: ask the current name server for the zone with AXFR. It has to allow transfers to this server. If it signs transfers, give its TSIG key; it's used for this transfer only and isn't kept.
+- **Zone transfer**: ask the current name server for the zone with AXFR. It has to allow transfers to this server. If it signs transfers, give its TSIG key; it's used for this transfer only and isn't kept. Account owners can transfer from servers on the internet only; administrators can also reach servers on the networks behind this one, such as the old server on a home network.
 - **Scan of public records**: look up the zone's own name and common names, such as `www`, `mail`, `autodiscover` and the DKIM selectors of well-known mail providers, in public DNS. A scan can't see names nobody guesses, so prefer a file or a transfer when you can.
 - **Outside DNS service**: read the records an outside service holds, through a connection.
 
@@ -147,7 +149,7 @@ A single zone can also have secondaries of its own, in its **Secondaries** tab. 
 
 ## Reverse zones
 
-A reverse zone says which names the addresses of a block you own have, such as `113.0.203.in-addr.arpa` for `203.0.113.0/24`, which mail servers check before they accept mail. **Add a reverse zone** takes the block, an IPv4 `/8`, `/16` or `/24`, an IPv6 prefix of whole nibbles or a smaller IPv4 block, and can add PTR records for this server's addresses in it. The block's provider then delegates the reverse zone to this server's name servers.
+A reverse zone says which names the addresses of a block you own have, such as `113.0.203.in-addr.arpa` for `203.0.113.0/24`, which mail servers check before they accept mail. Address blocks belong to whoever runs the server, so administrators add reverse zones, for the server or for an account that was given a block. **Add a reverse zone** takes the block, an IPv4 `/8`, `/16` or `/24`, an IPv6 prefix of whole nibbles or a smaller IPv4 block, and can add PTR records for this server's addresses in it. The block's provider then delegates the reverse zone to this server's name servers.
 
 ```sh
 racksail dns zone reverse --block 203.0.113.0/24 --addresses --scope server
@@ -171,7 +173,7 @@ A zone can also be served by an outside DNS service, such as a cloud provider's,
 
 ## The local resolver
 
-Unbound answers the server's own questions about other domains, checking DNSSEC as it goes, and knows the zones this server serves without asking the internet. The server's own resolver settings point at it while the module runs, and the ones it had before come back when the module is turned off. In **Settings → DNS** you can forward its questions to resolvers of your choice instead of asking the internet's name servers directly, keep the server's own resolver settings, or turn it off.
+Unbound answers the server's own questions about other domains, checking DNSSEC as it goes, and knows the server's own zones, those that belong to the server rather than to an account, without asking the internet. Accounts' zones are looked up the way the rest of the internet looks them up, through their registrar's delegation and with DNSSEC checked: anyone with an account can add a zone for any name, and the server's mail and sites shouldn't take that zone's word for it. The server's own resolver settings point at it while the module runs, and the ones it had before come back when the module is turned off. In **Settings → DNS** you can forward its questions to resolvers of your choice instead of asking the internet's name servers directly, keep the server's own resolver settings, or turn it off.
 
 Unbound takes port 53 on the loopback addresses, so it runs once Knot DNS knows which addresses to answer on: the server's own, from the network settings, or those listed under **Listening**. Until then Knot DNS answers on every address and the server keeps its own resolver.
 
