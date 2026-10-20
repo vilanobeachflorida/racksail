@@ -397,6 +397,20 @@ func stackContainers(id store.ID, s StackSpec, p *Project, e system.EngineRef, v
 		nets = append(nets, spec)
 	}
 	volumes := map[string]bool{}
+	// The service whose network each service is on, itself for most.
+	owner := map[string]string{}
+	var ownerOf func(name string, hops int) string
+	ownerOf = func(name string, hops int) string {
+		for _, svc := range p.Services {
+			if other, ok := svc.sharedNetwork(); ok && svc.Name == name && hops < len(p.Services) {
+				return ownerOf(other, hops+1)
+			}
+		}
+		return name
+	}
+	for _, svc := range p.Services {
+		owner[svc.Name] = ownerOf(svc.Name, 0)
+	}
 	var out []system.ContainerSpec
 	for _, svc := range p.Services {
 		image := svc.Image
@@ -442,9 +456,14 @@ func stackContainers(id store.ID, s StackSpec, p *Project, e system.EngineRef, v
 		if s.Stopped {
 			c.Restart = "no"
 		}
-		switch svc.NetworkMode {
-		case "host", "none":
+		_, shares := svc.sharedNetwork()
+		switch {
+		case svc.NetworkMode == "host" || svc.NetworkMode == "none":
 			c.Network = svc.NetworkMode
+		case shares:
+			// Its ports, its web interface's among them, are published by
+			// the service whose network it is.
+			c.Network = "container:" + s.Name + "-" + owner[svc.Name]
 		default:
 			for i, att := range svc.Networks {
 				name := names[att.Network]
@@ -458,7 +477,7 @@ func stackContainers(id store.ID, s StackSpec, p *Project, e system.EngineRef, v
 				c.Ports = append(c.Ports, system.PortBinding{HostIP: pt.HostIP, HostPort: pt.Host, ContainerPort: pt.Container, Protocol: pt.Protocol})
 			}
 			for _, w := range s.Web {
-				if w.Service == svc.Name && w.LocalPort != 0 {
+				if owner[w.Service] == svc.Name && w.LocalPort != 0 {
 					c.Ports = append(c.Ports, system.PortBinding{HostIP: "127.0.0.1", HostPort: w.LocalPort, ContainerPort: w.Port, Protocol: "tcp"})
 				}
 			}

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -794,6 +795,93 @@ type EnsureContainerInput struct {
 	// WaitSeconds waits for the container to run and, with a health check,
 	// not to be unhealthy, failing when it stops.
 	WaitSeconds int `json:"waitSeconds,omitempty" doc:"How long to wait for the container to run, failing when it stops or turns unhealthy"`
+	// EnvFiles are read in order, each over the one before, and the spec's
+	// own variables go over them all.
+	EnvFiles []EnvFile `json:"envFiles,omitempty" doc:"Files of variables the container reads, in order, below its own variables"`
+	// EnvRoot is the directory the env files are read beneath, following
+	// no link: a stack's data directory, which an account may own.
+	EnvRoot string `json:"envRoot,omitempty" doc:"The directory the env files are in: the stack's data directory"`
+}
+
+// EnvFile is a file of variables a container reads when it is made: one
+// in its stack's data directory, or the stack's own variables, which its
+// .env stands for.
+type EnvFile struct {
+	Path     string            `json:"path,omitempty" doc:"The file, below envRoot"`
+	Required bool              `json:"required,omitempty" doc:"Whether a missing file is an error rather than nothing"`
+	Vars     map[string]string `json:"vars,omitempty" doc:"The stack's own variables, in place of a file"`
+}
+
+// maxEnvFile bounds a file of variables.
+const maxEnvFile = 256 << 10
+
+// envFromFiles reads a container's env files in order, later ones over
+// earlier ones, and puts the container's own variables over them.
+func envFromFiles(ctx context.Context, env *agent.Env, in EnsureContainerInput) ([]string, error) {
+	vars := map[string]string{}
+	files := env.System.Files.Beneath(in.EnvRoot)
+	for _, f := range in.EnvFiles {
+		if f.Path == "" {
+			maps.Copy(vars, f.Vars)
+			continue
+		}
+		raw, err := files.ReadFile(ctx, f.Path, maxEnvFile)
+		if errors.Is(err, system.ErrNotFound) && !f.Required {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("reading the env file %s: %w", f.Path, err)
+		}
+		parsed, err := parseEnvFile(raw)
+		if err != nil {
+			return nil, fmt.Errorf("the env file %s: %w", f.Path, err)
+		}
+		maps.Copy(vars, parsed)
+	}
+	for _, kv := range in.Spec.Env {
+		k, v, _ := strings.Cut(kv, "=")
+		vars[k] = v
+	}
+	return envList(vars), nil
+}
+
+// parseEnvFile reads KEY=value lines as compose does: blank lines and
+// comments are skipped, export in front is allowed, and a value may be
+// quoted, double quotes with escapes; a name alone sets nothing.
+func parseEnvFile(raw []byte) (map[string]string, error) {
+	out := map[string]string{}
+	for n, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(strings.TrimSuffix(line, "\r"))
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimPrefix(line, "export ")
+		k, v, ok := strings.Cut(line, "=")
+		k = strings.TrimSpace(k)
+		if !envNamePattern.MatchString(k) {
+			return nil, fmt.Errorf("line %d doesn't start with a variable's name", n+1)
+		}
+		if !ok {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		switch {
+		case len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"':
+			unquoted, err := strconv.Unquote(v)
+			if err != nil {
+				return nil, fmt.Errorf("line %d has a value that isn't quoted properly", n+1)
+			}
+			v = unquoted
+		case len(v) >= 2 && v[0] == '\'' && v[len(v)-1] == '\'':
+			v = v[1 : len(v)-1]
+		default:
+			if i := strings.Index(v, " #"); i >= 0 {
+				v = strings.TrimSpace(v[:i])
+			}
+		}
+		out[k] = v
+	}
+	return out, nil
 }
 
 // Validate implements agent.Input.
@@ -833,6 +921,27 @@ func (in EnsureContainerInput) Validate() error {
 	}
 	if in.WaitSeconds < 0 || in.WaitSeconds > maxWaitSeconds {
 		return fmt.Errorf("waiting is limited to %d seconds", maxWaitSeconds)
+	}
+	if len(in.EnvFiles) > 32 {
+		return errors.New("a container reads at most 32 env files")
+	}
+	for _, f := range in.EnvFiles {
+		if f.Path == "" {
+			for k := range f.Vars {
+				if !envNamePattern.MatchString(k) {
+					return fmt.Errorf("variable %q", k)
+				}
+			}
+			continue
+		}
+		if in.EnvRoot == "" || !path.IsAbs(f.Path) || path.Clean(f.Path) != f.Path || !under(f.Path, in.EnvRoot) {
+			return fmt.Errorf("the env file %s isn't in %s", f.Path, in.EnvRoot)
+		}
+	}
+	if in.EnvRoot != "" {
+		if err := allowedSource(in.Engine, system.ContainerMount{Type: "bind", Source: in.EnvRoot}); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -923,6 +1032,13 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 			img = pulled
 		} else if err != nil {
 			return ContainerResult{}, engineErr(e, err)
+		}
+		if len(in.EnvFiles) > 0 {
+			// What the files hold counts towards the settings, so a change
+			// of them makes the container again.
+			if spec.Env, err = envFromFiles(ctx, env, in); err != nil {
+				return ContainerResult{}, err
+			}
 		}
 		if spec.Labels == nil {
 			spec.Labels = map[string]string{}

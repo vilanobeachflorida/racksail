@@ -39,7 +39,8 @@ type ComposeService struct {
 	Env        map[string]string `json:"env,omitempty"`
 	Ports      []ComposePort     `json:"ports,omitempty"`
 	Mounts     []ComposeMount    `json:"mounts,omitempty"`
-	// NetworkMode is host or none; the service joins Networks otherwise.
+	// NetworkMode is host, none or service:<name>, for the network of
+	// another of the stack's services; the service joins Networks otherwise.
 	NetworkMode string              `json:"networkMode,omitempty"`
 	Networks    []ComposeAttachment `json:"networks,omitempty"`
 	DependsOn   []string            `json:"dependsOn,omitempty"`
@@ -70,6 +71,8 @@ type ComposeService struct {
 	Tty         bool                `json:"tty,omitempty"`
 	StdinOpen   bool                `json:"stdinOpen,omitempty"`
 	HostPID     bool                `json:"hostPid,omitempty"`
+	// EnvFiles are read in order, below what Env sets.
+	EnvFiles []ComposeEnvFile `json:"envFiles,omitempty"`
 }
 
 // ComposePort is a port a service publishes.
@@ -97,6 +100,9 @@ type ComposeMount struct {
 	Target   string `json:"target"`
 	ReadOnly bool   `json:"readOnly,omitempty"`
 	Size     int64  `json:"size,omitempty"`
+	// File is a single file of the stack's directory, as secrets and
+	// configs are, rather than a directory.
+	File bool `json:"file,omitempty"`
 }
 
 // ComposeAttachment is a network a service joins.
@@ -174,7 +180,6 @@ func ParseCompose(data []byte, vars map[string]string) (*Project, error) {
 		switch {
 		case key == "services", key == "networks", key == "volumes", key == "version", key == "name", strings.HasPrefix(key, "x-"):
 		case key == "secrets" || key == "configs":
-			return nil, composeErr("top-level %s aren't supported; pass them as environment variables or keep them in a volume", key)
 		default:
 			return nil, composeErr("it has a top-level %s, which isn't part of the compose specification", key)
 		}
@@ -185,6 +190,15 @@ func ParseCompose(data []byte, vars map[string]string) (*Project, error) {
 	}
 	if len(services) > maxComposeServices {
 		return nil, composeErr("it has %d services; a stack runs at most %d", len(services), maxComposeServices)
+	}
+	if err := resolveExtends(services); err != nil {
+		return nil, err
+	}
+	files := map[string]map[string]fileObject{}
+	for _, kind := range []string{"secrets", "configs"} {
+		if files[kind], err = parseFileObjects(top[kind], kind); err != nil {
+			return nil, err
+		}
 	}
 	networks, err := parseNetworks(top["networks"])
 	if err != nil {
@@ -208,7 +222,7 @@ func ParseCompose(data []byte, vars map[string]string) (*Project, error) {
 		if !serviceNamePattern.MatchString(name) {
 			return nil, composeErr("%q can't be a service's name: use letters, digits, dots, dashes and underscores", name)
 		}
-		svc, skip, err := parseService(name, raw, volumes, p)
+		svc, skip, err := parseService(name, raw, volumes, files, p)
 		if err != nil {
 			return nil, err
 		}
@@ -229,6 +243,20 @@ func ParseCompose(data []byte, vars map[string]string) (*Project, error) {
 	}
 	if len(p.Services) == 0 {
 		return nil, composeErr("every service is in a profile, so nothing would run")
+	}
+	for i, svc := range p.Services {
+		other, ok := svc.sharedNetwork()
+		if !ok {
+			continue
+		}
+		if !slices.ContainsFunc(p.Services, func(o ComposeService) bool { return o.Name == other }) {
+			return nil, composeErr("the service %s shares the network of %s, which the file doesn't run", svc.Name, other)
+		}
+		// The service starts once the one whose network it shares runs.
+		if !slices.Contains(svc.DependsOn, other) {
+			p.Services[i].DependsOn = append(p.Services[i].DependsOn, other)
+			slices.Sort(p.Services[i].DependsOn)
+		}
 	}
 	if ports > maxComposePorts {
 		return nil, composeErr("it publishes %d ports; a stack publishes at most %d", ports, maxComposePorts)
@@ -507,7 +535,7 @@ var (
 	}
 )
 
-func parseService(name string, raw map[string]any, volumes map[string]composeVolume, p *Project) (ComposeService, bool, error) {
+func parseService(name string, raw map[string]any, volumes map[string]composeVolume, files map[string]map[string]fileObject, p *Project) (ComposeService, bool, error) {
 	s := ComposeService{Name: name, Env: map[string]string{}}
 	warn := func(format string, args ...any) {
 		p.Warnings = append(p.Warnings, fmt.Sprintf("%s: ", name)+fmt.Sprintf(format, args...))
@@ -555,7 +583,9 @@ func parseService(name string, raw map[string]any, volumes map[string]composeVol
 				s.Env[k] = val
 			}
 		case "env_file":
-			return s, false, composeErr("the service %s reads env_file, which stacks can't; put its variables in the stack's variables", name)
+			if s.EnvFiles, err = parseEnvFiles(v); err != nil {
+				return s, false, composeErr("env_file of %s: %s", name, err)
+			}
 		case "ports":
 			list, ok := v.([]any)
 			if !ok {
@@ -608,8 +638,13 @@ func parseService(name string, raw map[string]any, volumes map[string]composeVol
 			case mode == "host" || mode == "none":
 				s.NetworkMode = mode
 			case mode == "bridge" || mode == "":
+			case strings.HasPrefix(mode, "service:") && serviceNamePattern.MatchString(strings.TrimPrefix(mode, "service:")):
+				if strings.TrimPrefix(mode, "service:") == name {
+					return s, false, composeErr("the service %s can't share its own network", name)
+				}
+				s.NetworkMode = mode
 			default:
-				return s, false, composeErr("the service %s has network_mode %s; stacks run services on host, none or networks", name, mode)
+				return s, false, composeErr("the service %s has network_mode %s; stacks run services on host, none, networks or the network of another of their services", name, mode)
 			}
 		case "networks":
 			atts, err := parseAttachments(v)
@@ -730,9 +765,11 @@ func parseService(name string, raw map[string]any, volumes map[string]composeVol
 				return s, false, composeErr("the service %s shares the server's IPC namespace, which stacks don't allow", name)
 			}
 		case "secrets", "configs":
-			return s, false, composeErr("the service %s uses %s, which stacks don't support; pass them as environment variables or keep them in a volume", name, key)
-		case "extends":
-			return s, false, composeErr("the service %s extends another file's service, which stacks can't read; write the service out in full", name)
+			mounts, err := fileMounts(v, key, files[key], warn)
+			if err != nil {
+				return s, false, composeErr("the %s of %s: %s", key, name, err)
+			}
+			s.Mounts = append(s.Mounts, mounts...)
 		case "scale":
 			if n, _ := number(v); n > 1 {
 				warn("it runs as one container, not %v", v)
@@ -760,6 +797,9 @@ func parseService(name string, raw map[string]any, volumes map[string]composeVol
 	}
 	if s.NetworkMode != "" && len(s.Networks) > 0 {
 		return s, false, composeErr("the service %s has network_mode %s and networks; it can have only one of them", name, s.NetworkMode)
+	}
+	if other, ok := s.sharedNetwork(); ok && (len(s.Ports) > 0 || s.Hostname != "" || len(s.DNS) > 0 || len(s.ExtraHosts) > 0) {
+		return s, false, composeErr("the service %s shares the network of %s, which publishes its ports and has its names; move them to %s", name, other, other)
 	}
 	if len(s.Env) == 0 {
 		s.Env = nil

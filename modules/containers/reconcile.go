@@ -753,13 +753,33 @@ func (r *stackReconciler) Plan(ctx context.Context, obj *store.Object[StackSpec,
 	for _, n := range nets {
 		plan.Steps = append(plan.Steps, EnsureNetwork.Titled("Make the network "+n.Name, NetworkInput{Engine: eng, Name: n.Name, Network: n}))
 	}
+	// What services read from files next to the compose file: their env
+	// files, read when their containers are made, and the files of their
+	// secrets and configs, which are mounted as they are.
+	envFiles := map[string][]EnvFile{}
+	files := map[string]bool{}
+	for _, svc := range p.Services {
+		name := obj.Spec.Name + "-" + svc.Name
+		for _, f := range svc.EnvFiles {
+			if f.IsStackVariables() {
+				envFiles[name] = append(envFiles[name], EnvFile{Vars: vars})
+				continue
+			}
+			envFiles[name] = append(envFiles[name], EnvFile{Path: path.Join(obj.Spec.DataDir, f.Path), Required: f.Required})
+		}
+		for _, m := range svc.Mounts {
+			if m.File {
+				files[path.Join(obj.Spec.DataDir, m.Source)] = true
+			}
+		}
+	}
 	var dirs []string
 	for _, v := range vols {
 		dirs = append(dirs, v.Path)
 	}
 	for _, c := range containers {
 		for _, mnt := range c.Mounts {
-			if mnt.Type == "bind" && under(mnt.Source, obj.Spec.DataDir) && !slices.Contains(dirs, mnt.Source) {
+			if mnt.Type == "bind" && under(mnt.Source, obj.Spec.DataDir) && !files[mnt.Source] && !slices.Contains(dirs, mnt.Source) {
 				dirs = append(dirs, mnt.Source)
 			}
 		}
@@ -768,9 +788,13 @@ func (r *stackReconciler) Plan(ctx context.Context, obj *store.Object[StackSpec,
 	plan.Steps = append(plan.Steps, dataDirSteps(eng, obj.Spec.DataDir, dirs)...)
 	wanted := map[string]bool{}
 	for _, c := range containers {
-		plan.Steps = append(plan.Steps, EnsureContainer.Titled("Run "+c.Name, EnsureContainerInput{
+		in := EnsureContainerInput{
 			Engine: eng, Name: c.Name, Spec: c, Running: !obj.Spec.Stopped, Pull: obj.Spec.Refresh != obj.Status.Refresh, WaitSeconds: 60,
-		}))
+		}
+		if f := envFiles[c.Name]; len(f) > 0 {
+			in.EnvFiles, in.EnvRoot = f, obj.Spec.DataDir
+		}
+		plan.Steps = append(plan.Steps, EnsureContainer.Titled("Run "+c.Name, in))
 		wanted[c.Name] = true
 	}
 	// Services and networks the compose file no longer has go.

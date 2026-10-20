@@ -1,6 +1,7 @@
 package containers
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -47,11 +48,20 @@ func TestComposeRefusesWhatStacksCantRun(t *testing.T) {
 		{"empty", "", "empty"},
 		{"not yaml", "services: [", "valid YAML"},
 		{"no services", "volumes: {}\n", "no services"},
-		{"secrets", "services:\n  a: {image: nginx}\nsecrets: {x: {file: ./x}}\n", "secrets"},
+		{"external secret", "services:\n  a: {image: nginx}\nsecrets: {x: {external: true}}\n", "swarm"},
+		{"secret from a variable", "services:\n  a: {image: nginx}\nsecrets: {x: {environment: PASSWORD}}\n", "from files"},
+		{"undefined secret", "services:\n  a: {image: nginx, secrets: [y]}\nsecrets: {x: {file: ./x}}\n", "isn't defined"},
+		{"secret outside the stack", "services:\n  a: {image: nginx}\nsecrets: {x: {file: ../x}}\n", "leaves"},
+		{"absolute env file", "services:\n  a:\n    image: nginx\n    env_file: /etc/app.env\n", "relative"},
+		{"env file outside the stack", "services:\n  a:\n    image: nginx\n    env_file: ../app.env\n", "leaves"},
+		{"another file's service", "services:\n  a:\n    image: nginx\n    extends: {file: base.yml, service: web}\n", "base.yml"},
+		{"extending a missing service", "services:\n  a:\n    image: nginx\n    extends: web\n", "doesn't have"},
+		{"extending in a circle", "services:\n  a: {image: nginx, extends: b}\n  b: {image: nginx, extends: a}\n", "circle"},
+		{"network of a missing service", "services:\n  a: {image: nginx, network_mode: 'service:vpn'}\n", "doesn't run"},
+		{"ports on a shared network", "services:\n  vpn: {image: nginx}\n  a: {image: nginx, network_mode: 'service:vpn', ports: ['80:80']}\n", "move them to vpn"},
 		{"build only", "services:\n  a:\n    build: .\n", "builds its image"},
 		{"no image", "services:\n  a:\n    command: true\n", "no image"},
 		{"bad image", "services:\n  a:\n    image: 'Not An Image'\n", "isn't an image reference"},
-		{"env file", "services:\n  a:\n    image: nginx\n    env_file: .env\n", "env_file"},
 		{"unknown network", "services:\n  a:\n    image: nginx\n    networks: [nowhere]\n", "doesn't define"},
 		{"cycle", "services:\n  a: {image: nginx, depends_on: [b]}\n  b: {image: nginx, depends_on: [a]}\n", "circle"},
 		{"container network", "services:\n  a: {image: nginx, network_mode: 'container:b'}\n", "network_mode"},
@@ -245,4 +255,92 @@ func validAppName(name string) bool {
 		}
 	}
 	return true
+}
+
+// What services share with each other and with files next to the compose
+// file: a service extending another, env files, secrets and configs kept
+// as files, and a service on another's network.
+func TestComposeSharesBetweenServices(t *testing.T) {
+	p, err := ParseCompose([]byte(`services:
+  base:
+    image: ghcr.io/example/app:2
+    environment: {TZ: UTC, MODE: base}
+    ports: ["8080:80"]
+    volumes: ["./config:/config", "./data:/data"]
+    depends_on: [db]
+  app:
+    extends: base
+    environment: [MODE=app]
+    ports: ["8443:443"]
+    volumes: ["./app-data:/data:ro"]
+    env_file:
+      - .env
+      - path: ./app.env
+        required: false
+    secrets: [db_password, {source: api_key, target: key}]
+    configs: [{source: proxy, target: /etc/proxy.conf}]
+  db:
+    image: postgres:17
+    secrets: [db_password]
+  vpn:
+    image: qmcgaw/gluetun
+    ports: ["8888:8888"]
+  torrent:
+    image: linuxserver/qbittorrent
+    network_mode: service:vpn
+secrets:
+  db_password: {file: ./secrets/db.txt}
+  api_key: {file: secrets/api.txt}
+configs:
+  proxy: {file: ./proxy.conf}
+`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]ComposeService{}
+	for _, s := range p.Services {
+		byName[s.Name] = s
+	}
+	app := byName["app"]
+	if app.Image != "ghcr.io/example/app:2" || app.Env["TZ"] != "UTC" || app.Env["MODE"] != "app" {
+		t.Errorf("app didn't take base's image and environment: %+v", app)
+	}
+	if len(app.Ports) != 2 {
+		t.Errorf("app publishes %+v, base's ports and its own", app.Ports)
+	}
+	if len(app.DependsOn) != 0 {
+		t.Errorf("app took base's dependencies: %v", app.DependsOn)
+	}
+	mounts := map[string]ComposeMount{}
+	for _, m := range app.Mounts {
+		mounts[m.Target] = m
+	}
+	if m := mounts["/data"]; m.Source != "./app-data" || !m.ReadOnly {
+		t.Errorf("app's /data is %+v, its own volume in place of base's", m)
+	}
+	if m := mounts["/config"]; m.Source != "./config" {
+		t.Errorf("app's /config is %+v, base's", m)
+	}
+	for target, source := range map[string]string{"/run/secrets/db_password": "./secrets/db.txt", "/run/secrets/key": "./secrets/api.txt", "/etc/proxy.conf": "./proxy.conf"} {
+		if m := mounts[target]; m.Source != source || !m.File || !m.ReadOnly {
+			t.Errorf("app's %s is %+v, the file %s read-only", target, m, source)
+		}
+	}
+	if want := []ComposeEnvFile{{Path: ".env", Required: true}, {Path: "app.env"}}; !slices.Equal(app.EnvFiles, want) {
+		t.Errorf("app's env files are %+v, want %+v", app.EnvFiles, want)
+	}
+	if !app.EnvFiles[0].IsStackVariables() {
+		t.Error(".env isn't the stack's variables")
+	}
+	torrent := byName["torrent"]
+	if other, ok := torrent.sharedNetwork(); !ok || other != "vpn" || !slices.Contains(torrent.DependsOn, "vpn") || len(torrent.Networks) != 0 {
+		t.Errorf("torrent isn't on vpn's network after it: %+v", torrent)
+	}
+	order := make([]string, 0, len(p.Services))
+	for _, s := range p.Services {
+		order = append(order, s.Name)
+	}
+	if slices.Index(order, "vpn") > slices.Index(order, "torrent") {
+		t.Errorf("torrent starts before vpn: %v", order)
+	}
 }

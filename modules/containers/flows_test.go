@@ -498,3 +498,84 @@ func TestAppsMountShares(t *testing.T) {
 		t.Errorf("an app mounted another app as a share: %v", err)
 	}
 }
+
+// A stack's services read env files and secrets from its data directory,
+// .env being the stack's own variables, and one runs on another's network.
+func TestStackReadsFilesNextToItsComposeFile(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := context.Background()
+	compose := `services:
+  vpn:
+    image: qmcgaw/gluetun:v3
+    ports: ["8888:8888"]
+  app:
+    image: nginx:1.27
+    network_mode: service:vpn
+    environment: {MODE: app}
+    env_file:
+      - .env
+      - path: app.env
+        required: false
+    secrets: [token]
+secrets:
+  token: {file: ./secrets/token.txt}
+`
+	// The secret's file is in the stack's data directory, as it would be
+	// next to the compose file.
+	files := e.Machine.Backend().Files
+	for _, dir := range []string{"/srv/racksail/apps", "/srv/racksail/apps/tunnel", "/srv/racksail/apps/tunnel/secrets"} {
+		if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			t.Fatal(err)
+		}
+	}
+	if err := files.WriteFile(ctx, "/srv/racksail/apps/tunnel/secrets/token.txt", []byte("t0ken"), 0o600, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	id := create(t, e, StackKind.Name(), store.ServerScope(), StackSpec{
+		Name: "tunnel", Compose: compose, Env: map[string]string{"REGION": "nl", "MODE": "stack"}, SecretEnvNames: []string{"KEY"},
+	}, map[string]string{"secretEnv": "KEY=s3cret"})
+	st, err := StackKind.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Status.Phase != store.PhaseReady {
+		t.Fatalf("status %+v", st.Status)
+	}
+	app, ok := e.Machine.ContainerSpecOf(docker, "tunnel-app")
+	if !ok {
+		t.Fatal("the app service has no container")
+	}
+	if app.Network != "container:tunnel-vpn" || len(app.Ports) != 0 {
+		t.Errorf("the app isn't on the vpn's network: %q %+v", app.Network, app.Ports)
+	}
+	for _, kv := range []string{"REGION=nl", "KEY=s3cret", "MODE=app"} {
+		if !slices.Contains(app.Env, kv) {
+			t.Errorf("the app's environment %v has no %s", app.Env, kv)
+		}
+	}
+	secret := path.Join(st.Spec.DataDir, "secrets/token.txt")
+	if !slices.ContainsFunc(app.Mounts, func(m system.ContainerMount) bool {
+		return m.Source == secret && m.Target == "/run/secrets/token" && m.ReadOnly
+	}) {
+		t.Errorf("the secret isn't mounted: %+v", app.Mounts)
+	}
+	if info, err := files.Stat(ctx, secret); err != nil || info.IsDir() {
+		t.Errorf("the secret's file became %+v: %v", info, err)
+	}
+	// The env file appears; the next apply reads it, below the service's
+	// own variables.
+	if err := files.WriteFile(ctx, path.Join(st.Spec.DataDir, "app.env"), []byte("# the app's own\nexport LEVEL=\"debug\"\nMODE=file\n"), 0o600, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	next := st.Spec
+	next.Description = "Downloads through the tunnel"
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: StackKind.Name(), ID: id, Spec: spec(t, next)}}})
+	app, _ = e.Machine.ContainerSpecOf(docker, "tunnel-app")
+	if !slices.Contains(app.Env, "LEVEL=debug") || !slices.Contains(app.Env, "MODE=app") {
+		t.Errorf("the env file wasn't read below the service's variables: %v", app.Env)
+	}
+	if strings.Contains(string(spec(t, st.Spec)), "s3cret") {
+		t.Error("the secret is in the stack's settings")
+	}
+}
