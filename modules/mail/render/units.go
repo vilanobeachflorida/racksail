@@ -30,11 +30,13 @@ const (
 // whose says who connects to each of the service's sockets: Postfix for
 // its lookups, policy, reports and sign-ins, and Cyrus for its sign-ins.
 var whose = map[string]string{
-	mailauth.SocketPostfixSASL: "postfix",
-	mailauth.SocketCyrusSASL:   "cyrus",
-	mailauth.SocketMaps:        "postfix",
-	mailauth.SocketPolicy:      "postfix",
-	mailauth.SocketReports:     "postfix",
+	mailauth.SocketPostfixSASL:      "postfix",
+	mailauth.SocketPostfixLocalSASL: "postfix",
+	mailauth.SocketCyrusSASL:        "cyrus",
+	mailauth.SocketCyrusLocalSASL:   "cyrus",
+	mailauth.SocketMaps:             "postfix",
+	mailauth.SocketPolicy:           "postfix",
+	mailauth.SocketReports:          "postfix",
 }
 
 // AuthSocketUnit names the socket unit of one of the service's sockets.

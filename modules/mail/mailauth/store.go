@@ -186,8 +186,6 @@ type Account struct {
 	// PerHour caps what all of the account's mailboxes send together in an
 	// hour, over the server's default; zero keeps the default.
 	PerHour int `json:"perHour,omitempty"`
-	// Suspended accounts keep receiving mail, but nobody signs in or sends.
-	Suspended bool `json:"suspended,omitempty"`
 }
 
 var (

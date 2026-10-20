@@ -89,8 +89,8 @@ func ReadSASLAnswer(r io.Reader) (bool, string, error) {
 	return strings.HasPrefix(answer, "OK"), answer, nil
 }
 
-// serveSASL answers one connection.
-func serveSASL(ctx context.Context, a *Authenticator, conn net.Conn) {
+// serveSASL answers one connection, from a client that serves on.
+func serveSASL(ctx context.Context, a *Authenticator, on Listener, conn net.Conn) {
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
 	req, err := ReadSASLRequest(bufio.NewReader(conn))
@@ -98,7 +98,7 @@ func serveSASL(ctx context.Context, a *Authenticator, conn net.Conn) {
 		return
 	}
 	answer := "NO authentication failed"
-	if a.Check(ctx, req.User(), req.Password, req.Service) {
+	if a.CheckOn(ctx, on, req.User(), req.Password, req.Service) {
 		answer = "OK"
 	}
 	_ = writeCounted(conn, answer)

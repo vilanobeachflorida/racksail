@@ -167,3 +167,19 @@ func TestFixChange(t *testing.T) {
 func testDomain(spec DomainSpec) *store.Object[DomainSpec, DomainStatus] {
 	return &store.Object[DomainSpec, DomainStatus]{Meta: store.Meta{ID: store.NewID("mdom"), Kind: kindDomain, Revision: 3}, Spec: spec}
 }
+
+func TestPruneKeepsLongerDomains(t *testing.T) {
+	in := PruneFilesInput{Dir: "/etc/racksail/generated/mail/dkim", Prefix: "example.co.", Suffix: ".key", Keep: []string{"example.co.rs2.key"}}
+	for name, want := range map[string]bool{
+		"example.co.rs1.key":    true,
+		"example.co.rs2.key":    false,
+		"example.co.uk.rs1.key": false,
+		"example.co..key":       false,
+		"example.com.rs1.key":   false,
+		"example.co.rs1.pub":    false,
+	} {
+		if got := in.pruned(name); got != want {
+			t.Errorf("pruned(%s) = %v", name, got)
+		}
+	}
+}

@@ -41,14 +41,19 @@ func IMAPDDoc(s Server) Patched {
 		"sievelocal_allowplaintext": true,
 		"httplocal_allowplaintext":  true,
 
-		"sasl_pwcheck_method":       "saslauthd",
-		"sasl_saslauthd_path":       mailauth.SocketPath(mailauth.SocketCyrusSASL),
-		"sasl_mech_list":            "PLAIN LOGIN",
-		"sasl_minimum_layer":        0,
-		"tls_server_cert":           s.Chain,
-		"tls_server_key":            s.Key,
-		"tls_versions":              "tls1_2 tls1_3",
-		"tls_prefer_server_ciphers": true,
+		"sasl_pwcheck_method": "saslauthd",
+		"sasl_saslauthd_path": mailauth.SocketPath(mailauth.SocketCyrusSASL),
+		// The loopback services' sign-ins are checked on a socket of
+		// their own, where the administrator alone signs in. JMAP isn't
+		// one of them: the edge publishes it.
+		"imaplocal_sasl_saslauthd_path":  mailauth.SocketPath(mailauth.SocketCyrusLocalSASL),
+		"sievelocal_sasl_saslauthd_path": mailauth.SocketPath(mailauth.SocketCyrusLocalSASL),
+		"sasl_mech_list":                 "PLAIN LOGIN",
+		"sasl_minimum_layer":             0,
+		"tls_server_cert":                s.Chain,
+		"tls_server_key":                 s.Key,
+		"tls_versions":                   "tls1_2 tls1_3",
+		"tls_prefer_server_ciphers":      true,
 
 		"lmtp_downcase_rcpt":           true,
 		"lmtp_fuzzy_mailbox_match":     true,

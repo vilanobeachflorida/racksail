@@ -60,6 +60,26 @@ func TestPostfixGolden(t *testing.T) {
 	}
 	golden(t, "postfix/master.cf", WriteMaster(master))
 	golden(t, "postfix/smtpd.conf", SASLConfig())
+	golden(t, "postfix/local.conf", LocalSASLConfig())
+
+	// Port 25 relays for nobody, and refuses the server itself, whose
+	// sites send through sendmail or a submission port; only the loopback
+	// submission port checks sign-ins on the loopback socket.
+	for _, k := range []string{"smtpd_relay_restrictions", "smtpd_helo_restrictions", "smtpd_recipient_restrictions", "smtpd_client_restrictions"} {
+		if strings.Contains(scalar(main[k]), "permit_mynetworks") {
+			t.Errorf("%s permits the server's own networks: %s", k, main[k])
+		}
+	}
+	if !strings.HasSuffix(scalar(main["smtpd_relay_restrictions"]), "reject_unauth_destination") ||
+		!strings.Contains(scalar(main["smtpd_client_restrictions"]), "127 = REJECT") {
+		t.Errorf("port 25: relay %q, clients %q", main["smtpd_relay_restrictions"], main["smtpd_client_restrictions"])
+	}
+	for name, svc := range master["services"].(Patched) {
+		opts, _ := svc.(Patched)["options"].(map[string]any)
+		if local := name == LocalSubmission+"/inet"; local != (opts["smtpd_sasl_path"] == LocalSASLName) {
+			t.Errorf("%s checks sign-ins with %v", name, opts["smtpd_sasl_path"])
+		}
+	}
 
 	// A patch can't sneak another line in.
 	main["myhostname"] = "x\nrelayhost = [evil]"

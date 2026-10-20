@@ -19,6 +19,12 @@ import (
 // signed in, without TLS since it never leaves the server.
 const LocalSubmission = "127.0.0.1:10587"
 
+// LoopbackRefused is the table port 25 refuses the server's own addresses
+// with. Postfix looks clients up by address and by its leading octets, so
+// 127 covers all of 127.0.0.0/8.
+const LoopbackRefused = "inline:{ { 127 = REJECT Send with the sendmail command or a submission port }, " +
+	"{ ::1 = REJECT Send with the sendmail command or a submission port } }"
+
 func socketmap(name string) string {
 	return "socketmap:unix:" + mailauth.SocketPath(mailauth.SocketMaps) + ":" + name
 }
@@ -84,10 +90,15 @@ func MainDoc(s Server) Patched {
 		"cyrus_sasl_config_path":   SASLDir,
 		"broken_sasl_auth_clients": false,
 
+		// Port 25 takes mail for the server's domains alone, from anyone
+		// but the server itself: sites reach loopback, so what runs here
+		// sends through the sendmail command or signs in on a submission
+		// port, where its account is known and held to its limits.
+		"smtpd_client_restrictions":      "check_client_access " + LoopbackRefused,
 		"smtpd_helo_required":            true,
-		"smtpd_helo_restrictions":        "permit_mynetworks, reject_invalid_helo_hostname",
+		"smtpd_helo_restrictions":        "reject_invalid_helo_hostname",
 		"smtpd_sender_restrictions":      "reject_non_fqdn_sender, reject_unknown_sender_domain",
-		"smtpd_relay_restrictions":       "permit_mynetworks, permit_sasl_authenticated, defer_unauth_destination",
+		"smtpd_relay_restrictions":       "permit_sasl_authenticated, reject_unauth_destination",
 		"smtpd_recipient_restrictions":   "reject_unauth_pipelining, reject_non_fqdn_recipient, reject_unknown_recipient_domain",
 		"smtpd_data_restrictions":        "reject_unauth_pipelining",
 		"smtpd_end_of_data_restrictions": "check_policy_service unix:" + mailauth.SocketPath(mailauth.SocketPolicy),
@@ -235,6 +246,7 @@ func MasterDoc(s Server) Patched {
 	local.Options = submissionOptions("local-submission")
 	local.Options["smtpd_tls_security_level"] = "none"
 	local.Options["smtpd_tls_auth_only"] = "no"
+	local.Options["smtpd_sasl_path"] = LocalSASLName
 	services[LocalSubmission+"/inet"] = local
 	for _, t := range s.Transports {
 		tr := svc("-", "-", "-", "-", "smtp")
@@ -320,11 +332,22 @@ func WriteMaster(doc Patched) []byte {
 	return []byte(b.String())
 }
 
+// LocalSASLName names the SASL settings of the loopback submission port,
+// local.conf beside smtpd.conf.
+const LocalSASLName = "local"
+
 // SASLConfig is Cyrus SASL's smtpd.conf for Postfix: passwords are checked
 // by the mail service, over saslauthd's protocol.
-func SASLConfig() []byte {
+func SASLConfig() []byte { return saslConfig(mailauth.SocketPostfixSASL) }
+
+// LocalSASLConfig is local.conf, for the loopback submission port, whose
+// sign-ins the mail service checks on a socket of their own: the panel's
+// sender signs in there alone.
+func LocalSASLConfig() []byte { return saslConfig(mailauth.SocketPostfixLocalSASL) }
+
+func saslConfig(socket string) []byte {
 	return []byte(header("#") +
 		"pwcheck_method: saslauthd\n" +
-		"saslauthd_path: " + mailauth.SocketPath(mailauth.SocketPostfixSASL) + "\n" +
+		"saslauthd_path: " + mailauth.SocketPath(socket) + "\n" +
 		"mech_list: PLAIN LOGIN\n")
 }

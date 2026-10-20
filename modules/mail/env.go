@@ -3,6 +3,7 @@ package mail
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/netip"
 	"path"
 	"slices"
@@ -482,6 +483,7 @@ func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
 				file(render.PostfixDir+"/main.cf", render.WriteMain(mainDoc), 0o644, system.Owner{}),
 				file(render.PostfixDir+"/master.cf", render.WriteMaster(masterDoc), 0o644, system.Owner{}),
 				file(render.SASLDir+"/smtpd.conf", render.SASLConfig(), 0o644, system.Owner{}),
+				file(render.SASLDir+"/"+render.LocalSASLName+".conf", render.LocalSASLConfig(), 0o644, system.Owner{}),
 			}, []string{"postfix.service"}, nil))
 
 		valkeySteps, password, err := p.valkeySteps()
@@ -503,6 +505,11 @@ func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
 			files = append(files, file(render.RspamdLocal+"/"+name, written[name], 0o644, system.Owner{}))
 		}
 		files = append(files, file(render.RspamdLocalLua, render.RspamdLua(), 0o644, system.Owner{}))
+		uids, err := p.accountUIDs()
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, file(render.AccountUIDs, uids, 0o644, system.Owner{}))
 		maps := render.SenderMaps(in.Spam.AllowList, in.Spam.BlockList)
 		for _, name := range sortedNames(maps) {
 			files = append(files, file(name, maps[name], 0o644, system.Owner{}))
@@ -510,12 +517,10 @@ func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
 		steps = append(steps,
 			dir(render.RspamdLocal, 0o755, system.Owner{}),
 			dir(render.RspamdMapDir, 0o755, system.Owner{}),
-			dir(render.AccountUIDsDir, 0o755, system.Owner{}),
 			dir(render.DomainOwnersDir, 0o755, system.Owner{}),
 			dir(render.DKIMDir, 0o750, ownerRspamd),
 			dir(render.DKIMSelectorsDir, 0o750, ownerRspamd),
 			AssembleMap.Titled("Assemble the DKIM selectors", AssembleMapInput{Dir: render.DKIMSelectorsDir, Out: render.DKIMSelectors}),
-			AssembleMap.Titled("Assemble the accounts' user IDs", AssembleMapInput{Dir: render.AccountUIDsDir, Out: render.AccountUIDs}),
 			AssembleMap.Titled("Assemble the domains' accounts", AssembleMapInput{Dir: render.DomainOwnersDir, Out: render.DomainOwners}),
 			writeConfig("Configure Rspamd", files, []string{"rspamd.service"}, nil),
 		)
@@ -552,6 +557,41 @@ func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
 		}
 	}
 	return steps, nil
+}
+
+// accountUIDs is Rspamd's map of every account's Linux user ID to the
+// account, whether or not it has mail domains: sites of any account send
+// through the local mail command.
+func (p *planEnv) accountUIDs() ([]byte, error) {
+	var b strings.Builder
+	b.WriteString("# Racksail's accounts by Linux user ID, which the mail module keeps.\n")
+	q := store.Query{Kind: accountKind, Limit: store.MaxLimit}
+	for {
+		page, err := p.rd.List(p.ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range page.Items {
+			if r.Deleted() {
+				continue
+			}
+			var spec struct {
+				Slug string `json:"slug"`
+			}
+			var status struct {
+				UID int `json:"uid"`
+			}
+			_ = json.Unmarshal(r.Spec, &spec)
+			_ = json.Unmarshal(r.Status, &status)
+			if status.UID > 0 {
+				b.Write(render.MapEntry(fmt.Sprint(status.UID), ownerName(mailauth.Account{ID: string(r.ID), Slug: spec.Slug})))
+			}
+		}
+		if page.Next == "" {
+			return []byte(b.String()), nil
+		}
+		q.Cursor = page.Next
+	}
 }
 
 // valkeySteps put Rspamd's own Valkey in place, and return the password

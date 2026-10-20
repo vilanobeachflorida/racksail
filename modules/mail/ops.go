@@ -333,6 +333,18 @@ type PruneFilesInput struct {
 	Keep   []string `json:"keep,omitempty" doc:"Names that stay"`
 }
 
+// pruned reports whether a file is one of those to remove: the prefix,
+// then a single label without dots, such as a DKIM selector, then the
+// suffix. A prefix of example.co. thus leaves example.co.uk's files alone.
+func (in PruneFilesInput) pruned(name string) bool {
+	rest, ok := strings.CutPrefix(name, in.Prefix)
+	if !ok {
+		return false
+	}
+	label, ok := strings.CutSuffix(rest, in.Suffix)
+	return ok && label != "" && !strings.Contains(label, ".") && !slices.Contains(in.Keep, name)
+}
+
 var pruneNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._@+-]{0,250}$`)
 
 // Validate implements agent.Input.
@@ -351,7 +363,7 @@ func (in PruneFilesInput) Validate() error {
 var PruneFiles = agent.Register(agent.Def[PruneFilesInput, agent.Result]{
 	Name:        "mail.PruneFiles",
 	Summary:     "Remove mail files no longer wanted",
-	Description: "Removes the files of a directory of the mail module's configuration whose names start with a prefix, apart from those to keep.",
+	Description: "Removes the files of a directory of the mail module's configuration named by a prefix, one label without dots and a suffix, apart from those to keep.",
 	Run: func(ctx context.Context, env *agent.Env, in PruneFilesInput) (agent.Result, error) {
 		var res agent.Result
 		info, err := invoke[agent.PathInfo](ctx, env, agent.StatPath, agent.PathInput{Path: in.Dir})
@@ -363,8 +375,7 @@ var PruneFiles = agent.Register(agent.Def[PruneFilesInput, agent.Result]{
 			return res, err
 		}
 		for _, e := range list.Entries {
-			name := path.Base(e.Path)
-			if !strings.HasPrefix(name, in.Prefix) || !strings.HasSuffix(name, in.Suffix) || slices.Contains(in.Keep, name) {
+			if !in.pruned(path.Base(e.Path)) {
 				continue
 			}
 			r, err := invoke[agent.Result](ctx, env, agent.RemovePath, agent.RemovePathInput{Path: e.Path})

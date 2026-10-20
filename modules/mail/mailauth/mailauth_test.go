@@ -128,25 +128,38 @@ func TestAuthenticator(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
+		on                      Listener
 		user, password, service string
 		ok                      bool
 	}{
-		{"jo@example.com", "correct horse", ServiceIMAP, true},
-		{"JO@Example.com", "correct horse", ServiceSMTP, true},
-		{"jo@example.com", "app-pass-1234", ServiceIMAP, true},
-		{"jo@example.com", "app-pass-1234", ServiceSMTP, false},
-		{"jo@example.com", token, ServiceIMAP, true},
-		{"jo@example.com", token, ServicePOP3, false},
-		{"old@example.com", "Hello world!", ServiceIMAP, true},
-		{"ann@suspended.example", "ann pass", ServiceIMAP, false},
-		{"nobody@example.com", "whatever", ServiceIMAP, false},
-		{AdminUser, "admin pass", ServiceIMAP, true},
-		{"racksail-platform", "platform pass", ServiceSMTP, true},
-		{"racksail-platform", "platform pass", ServiceIMAP, false},
+		{Public, "jo@example.com", "correct horse", ServiceIMAP, true},
+		{Public, "JO@Example.com", "correct horse", ServiceSMTP, true},
+		{Loopback, "jo@example.com", "correct horse", ServiceIMAP, true},
+		{Public, "jo@example.com", "app-pass-1234", ServiceIMAP, true},
+		{Public, "jo@example.com", "app-pass-1234", ServiceSMTP, false},
+		{Public, "jo@example.com", token, ServiceIMAP, true},
+		{Public, "jo@example.com", token, ServicePOP3, false},
+		{Public, "old@example.com", "Hello world!", ServiceIMAP, true},
+		{Public, "ann@suspended.example", "ann pass", ServiceIMAP, false},
+		{Public, "nobody@example.com", "whatever", ServiceIMAP, false},
+		{Loopback, AdminUser, "admin pass", ServiceIMAP, true},
+		{Public, AdminUser, "admin pass", ServiceIMAP, false},
+		{Loopback, "racksail-platform", "platform pass", ServiceSMTP, true},
+		{Public, "racksail-platform", "platform pass", ServiceSMTP, false},
+		{Loopback, "racksail-platform", "platform pass", ServiceIMAP, false},
 	} {
-		if got := a.Check(ctx, tc.user, tc.password, tc.service); got != tc.ok {
-			t.Errorf("Check(%s, %s, %s) = %v", tc.user, tc.password, tc.service, got)
+		if got := a.CheckOn(ctx, tc.on, tc.user, tc.password, tc.service); got != tc.ok {
+			t.Errorf("CheckOn(%v, %s, %s, %s) = %v", tc.on, tc.user, tc.password, tc.service, got)
 		}
+	}
+	// No number of failures locks the server's own names out.
+	for range 20 {
+		a.CheckOn(ctx, Public, AdminUser, "wrong", ServiceIMAP)
+		a.CheckOn(ctx, Loopback, AdminUser, "wrong", ServiceIMAP)
+		a.CheckOn(ctx, Public, "racksail-platform", "wrong", ServiceSMTP)
+	}
+	if !a.CheckOn(ctx, Loopback, AdminUser, "admin pass", ServiceIMAP) || !a.CheckOn(ctx, Loopback, "racksail-platform", "platform pass", ServiceSMTP) {
+		t.Error("failures locked the server's own names out")
 	}
 	// Three failures lock the name, even for the right password.
 	for range 3 {
@@ -175,14 +188,26 @@ func TestSASLProtocol(t *testing.T) {
 	_, st := fixture(t)
 	a := &Authenticator{Store: st, Log: quiet}
 	client, server := net.Pipe()
-	go serveSASL(context.Background(), a, server)
+	go serveSASL(context.Background(), a, Public, server)
 	go WriteSASLRequest(client, SASLRequest{Login: "jo", Password: "correct horse", Service: "smtp", Realm: "example.com"})
 	ok, answer, err := ReadSASLAnswer(client)
 	if err != nil || !ok {
 		t.Fatalf("got %v %q %v", ok, answer, err)
 	}
 	client, server = net.Pipe()
-	go serveSASL(context.Background(), a, server)
+	go serveSASL(context.Background(), a, Public, server)
+	go WriteSASLRequest(client, SASLRequest{Login: AdminUser, Password: "admin pass", Service: "imap"})
+	if ok, answer, _ := ReadSASLAnswer(client); ok {
+		t.Errorf("the administrator signed in on a public port: %q", answer)
+	}
+	client, server = net.Pipe()
+	go serveSASL(context.Background(), a, Loopback, server)
+	go WriteSASLRequest(client, SASLRequest{Login: AdminUser, Password: "admin pass", Service: "imap"})
+	if ok, answer, _ := ReadSASLAnswer(client); !ok {
+		t.Errorf("the administrator couldn't sign in on loopback: %q", answer)
+	}
+	client, server = net.Pipe()
+	go serveSASL(context.Background(), a, Public, server)
 	go WriteSASLRequest(client, SASLRequest{Login: "jo@example.com", Password: "nope", Service: "imap"})
 	if ok, answer, _ := ReadSASLAnswer(client); ok || !strings.HasPrefix(answer, "NO") {
 		t.Errorf("a wrong password got %q", answer)

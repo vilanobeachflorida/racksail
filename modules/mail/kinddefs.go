@@ -35,6 +35,10 @@ const (
 	kindAppPassword   = "mail.app_password"
 	kindImport        = "mail.import"
 	kindWebmail       = "mail.webmail"
+
+	// accountKind is the panel's accounts, whose Linux users sites send
+	// mail as.
+	accountKind = "core.account"
 )
 
 // Server is mail.server, the mail server's settings.

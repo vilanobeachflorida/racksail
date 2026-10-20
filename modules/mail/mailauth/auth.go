@@ -21,6 +21,7 @@ const (
 	reasonService   = "not allowed for this service"
 	reasonExpired   = "app password expired"
 	reasonNoServer  = "mail server not set up"
+	reasonListener  = "signs in on loopback only"
 )
 
 // Lockout says when repeated failures lock a name out for a while. The
@@ -69,12 +70,32 @@ func (a *Authenticator) log() *slog.Logger {
 // way.
 var dummy = HashPassword("racksail does not use this password", []byte("racksail-dummy-salt"))
 
-// Check reports whether password signs user in to service. user is an
-// address, or the administrator's or the panel's own name.
+// Listener says where a sign-in came in: the ports the world reaches, or
+// the loopback ones only the server's own processes reach.
+type Listener int
+
+// Listeners.
+const (
+	Public Listener = iota
+	Loopback
+)
+
+// Check reports whether password signs user in to service on a port the
+// world reaches. user is an address; the administrator's and the panel's
+// own names never sign in there.
 func (a *Authenticator) Check(ctx context.Context, user, password, service string) bool {
+	return a.CheckOn(ctx, Public, user, password, service)
+}
+
+// CheckOn reports whether password signs user in to service on a
+// listener. The administrator and the panel's sender sign in on loopback
+// alone, and failures never lock them: their passwords are long random
+// secrets, and a lock anyone could trip would stop the mail tool and the
+// panel's mail.
+func (a *Authenticator) CheckOn(ctx context.Context, on Listener, user, password, service string) bool {
 	user = strings.ToLower(strings.TrimSpace(user))
 	service = strings.ToLower(service)
-	ok, reason, who := a.check(ctx, user, password, service)
+	ok, reason, who := a.check(ctx, on, user, password, service)
 	if ok {
 		a.recordLogin(who)
 		return true
@@ -83,26 +104,29 @@ func (a *Authenticator) Check(ctx context.Context, user, password, service strin
 	return false
 }
 
-func (a *Authenticator) check(ctx context.Context, user, password, service string) (bool, string, string) {
+func (a *Authenticator) check(ctx context.Context, on Listener, user, password, service string) (bool, string, string) {
 	if password == "" || len(password) > 4096 {
 		return false, reasonPassword, ""
-	}
-	if a.isLocked(user) {
-		return false, reasonLocked, ""
 	}
 	srv, err := a.Store.Server()
 	if err != nil {
 		a.log().Error("reading the mail server's settings", "error", err)
 		return false, reasonNoServer, ""
 	}
+	internal := user == AdminUser || srv.Platform.Username != "" && user == srv.Platform.Username
 	switch {
+	case internal && on != Loopback:
+		return false, reasonListener, ""
 	case user == AdminUser:
-		return a.verified(ctx, user, srv.AdminHash, password, "")
-	case srv.Platform.Username != "" && user == srv.Platform.Username:
+		return a.verifiedInternal(ctx, srv.AdminHash, password, user)
+	case internal:
 		if service != ServiceSMTP {
 			return false, reasonService, ""
 		}
-		return a.verified(ctx, user, srv.Platform.Hash, password, "")
+		return a.verifiedInternal(ctx, srv.Platform.Hash, password, user)
+	}
+	if a.isLocked(user) {
+		return false, reasonLocked, ""
 	}
 	mb, found, err := a.Store.Mailbox(user)
 	if err != nil {
@@ -161,23 +185,20 @@ func (a *Authenticator) check(ctx context.Context, user, password, service strin
 	return false, reasonPassword, ""
 }
 
-func (a *Authenticator) verified(ctx context.Context, user, hash, password, who string) (bool, string, string) {
+// verifiedInternal checks the password of the administrator or the
+// panel's sender, which counts no failures.
+func (a *Authenticator) verifiedInternal(ctx context.Context, hash, password, user string) (bool, string, string) {
 	if hash == "" {
 		return false, reasonUnknown, ""
 	}
-	ok, err := Verify(ctx, hash, password)
-	if err != nil || !ok {
-		a.failed(user)
+	if ok, err := Verify(ctx, hash, password); err != nil || !ok {
 		return false, reasonPassword, ""
 	}
-	if who == "" {
-		who = user
-	}
-	return true, "", who
+	return true, "", user
 }
 
-// suspended reports whether a mailbox, its domain or its account is
-// suspended.
+// suspended reports whether a mailbox or its domain is suspended. A
+// suspended account's domains are suspended through their own action.
 func (a *Authenticator) suspended(mb *Mailbox) (bool, error) {
 	if mb.Suspended {
 		return true, nil
@@ -187,19 +208,7 @@ func (a *Authenticator) suspended(mb *Mailbox) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if ok && d.Suspended {
-		return true, nil
-	}
-	if mb.Account != "" {
-		acct, ok, err := a.Store.Account(mb.Account)
-		if err != nil {
-			return false, err
-		}
-		if ok && acct.Suspended {
-			return true, nil
-		}
-	}
-	return false, nil
+	return ok && d.Suspended, nil
 }
 
 func (a *Authenticator) lockout() Lockout {

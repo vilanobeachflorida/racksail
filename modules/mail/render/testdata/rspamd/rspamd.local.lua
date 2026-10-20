@@ -12,10 +12,18 @@ local owners = rspamd_config:add_map({
   description = "Racksail accounts by mail domain",
 })
 
+local ACCOUNT_UID_MIN, ACCOUNT_UID_MAX = 20000, 59999
+local SERVER = "_server"
+
 -- Postfix's pickup writes who submitted a message into the first Received
--- header: "by mail.example.com (Postfix, from userid 20001)".
-local function local_account(task)
+-- header: "by mail.example.com (Postfix, from userid 20001)". Mail that
+-- came in over SMTP has none, and port 25 refuses the server itself.
+local function local_sender(task)
   if task:get_user() then
+    return nil
+  end
+  local ip = task:get_from_ip()
+  if ip and ip:is_valid() and not ip:is_local() then
     return nil
   end
   local received = task:get_header_full("Received")
@@ -26,13 +34,38 @@ local function local_account(task)
   if not uid then
     return nil
   end
-  return uids:get_key(uid)
+  local account = uids:get_key(uid)
+  if account then
+    return account
+  end
+  local n = tonumber(uid)
+  if n and n >= ACCOUNT_UID_MIN and n <= ACCOUNT_UID_MAX then
+    return "uid-" .. uid
+  end
+  return SERVER
+end
+
+-- The domains a message claims to be from: its envelope's and its From
+-- header's.
+local function sender_domains(task)
+  local out = {}
+  for _, kind in ipairs({ "smtp", "mime" }) do
+    local from = task:get_from(kind)
+    if from then
+      for _, addr in ipairs(from) do
+        if addr.domain and addr.domain ~= "" then
+          table.insert(out, string.lower(addr.domain))
+        end
+      end
+    end
+  end
+  return out
 end
 
 lua_selectors.register_extractor(rspamd_config, "racksail_account", {
   get_value = function(task, args)
-    local account = local_account(task)
-    if account then
+    local account = local_sender(task)
+    if account and account ~= SERVER then
       return account, "string"
     end
     return nil
@@ -48,17 +81,26 @@ rspamd_config:register_symbol({
   group = "racksail",
   description = "Mail a site sent, tagged with its account",
   callback = function(task)
-    local account = local_account(task)
+    local account = local_sender(task)
     if not account then
+      -- Only the server says which account sent a message.
+      task:set_milter_reply({ remove_headers = { ["X-Racksail-Account"] = 0 } })
       return
     end
-    task:insert_result("RACKSAIL_LOCAL_ACCOUNT", 1.0, account)
-    task:set_milter_reply({ add_headers = { ["X-Racksail-Account"] = account } })
-    local from = task:get_from("smtp")
-    if from and from[1] and from[1].domain then
-      local owner = owners:get_key(string.lower(from[1].domain))
+    if account == SERVER then
+      task:set_milter_reply({ remove_headers = { ["X-Racksail-Account"] = 0 } })
+    else
+      task:insert_result("RACKSAIL_LOCAL_ACCOUNT", 1.0, account)
+      task:set_milter_reply({
+        remove_headers = { ["X-Racksail-Account"] = 0 },
+        add_headers = { ["X-Racksail-Account"] = account },
+      })
+    end
+    for _, domain in ipairs(sender_domains(task)) do
+      local owner = owners:get_key(domain)
       if owner and owner ~= account then
         task:set_pre_result("reject", "The sender's domain belongs to another account")
+        return
       end
     end
   end,

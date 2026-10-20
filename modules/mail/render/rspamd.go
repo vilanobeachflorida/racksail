@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // Rspamd's configuration: the local.d files that make it Postfix's milter,
@@ -23,7 +25,6 @@ const (
 	DKIMSelectors     = DKIMDir + "/selectors.map"
 	DKIMSelectorsDir  = DKIMDir + "/selectors.d"
 	AccountUIDs       = RspamdMapDir + "/uids.map"
-	AccountUIDsDir    = RspamdMapDir + "/uids.d"
 	DomainOwners      = RspamdMapDir + "/domains.map"
 	DomainOwnersDir   = RspamdMapDir + "/domains.d"
 	AllowedSenders    = RspamdMapDir + "/allow_from.map"
@@ -34,6 +35,11 @@ const (
 	rspamdLuaComment  = "--"
 	rspamdConfComment = "#"
 )
+
+// ServerOwner stands for the server in Rspamd's maps: the owner of the
+// domains no account has, and the sender of mail its own users send. No
+// account's short name starts with an underscore.
+const ServerOwner = "_server"
 
 // DKIMKeyPath is where a domain's key for a selector is kept.
 func DKIMKeyPath(domain, selector string) string {
@@ -271,10 +277,12 @@ func SenderMaps(allow, block []string) map[string][]byte {
 // domain's signing selector.
 func MapEntry(key, value string) []byte { return []byte(key + " " + value + "\n") }
 
-// RspamdLua is rspamd.local.lua: it finds the account of mail a site sent
-// through the local mail command, by the user Postfix's pickup recorded,
-// tags it with the account, refuses senders at another account's domains,
-// and offers the account to the rate limit as a selector.
+// RspamdLua is rspamd.local.lua: it finds who sent mail through the
+// local mail command, by the user Postfix's pickup recorded, tags it with
+// the account, refuses it when its envelope or its From header names a
+// domain of another account, and offers the account to the rate limit as
+// a selector. A user in the accounts' range the map doesn't list yet is
+// an account all the same, and any other user is the server's own.
 func RspamdLua() []byte {
 	return []byte(header(rspamdLuaComment) + `
 local lua_selectors = require "lua_selectors"
@@ -288,10 +296,18 @@ local owners = rspamd_config:add_map({
   description = "Racksail accounts by mail domain",
 })
 
+local ACCOUNT_UID_MIN, ACCOUNT_UID_MAX = ` + fmt.Sprint(system.AccountUIDMin) + `, ` + fmt.Sprint(system.AccountUIDMax) + `
+local SERVER = "` + ServerOwner + `"
+
 -- Postfix's pickup writes who submitted a message into the first Received
--- header: "by mail.example.com (Postfix, from userid 20001)".
-local function local_account(task)
+-- header: "by mail.example.com (Postfix, from userid 20001)". Mail that
+-- came in over SMTP has none, and port 25 refuses the server itself.
+local function local_sender(task)
   if task:get_user() then
+    return nil
+  end
+  local ip = task:get_from_ip()
+  if ip and ip:is_valid() and not ip:is_local() then
     return nil
   end
   local received = task:get_header_full("Received")
@@ -302,13 +318,38 @@ local function local_account(task)
   if not uid then
     return nil
   end
-  return uids:get_key(uid)
+  local account = uids:get_key(uid)
+  if account then
+    return account
+  end
+  local n = tonumber(uid)
+  if n and n >= ACCOUNT_UID_MIN and n <= ACCOUNT_UID_MAX then
+    return "uid-" .. uid
+  end
+  return SERVER
+end
+
+-- The domains a message claims to be from: its envelope's and its From
+-- header's.
+local function sender_domains(task)
+  local out = {}
+  for _, kind in ipairs({ "smtp", "mime" }) do
+    local from = task:get_from(kind)
+    if from then
+      for _, addr in ipairs(from) do
+        if addr.domain and addr.domain ~= "" then
+          table.insert(out, string.lower(addr.domain))
+        end
+      end
+    end
+  end
+  return out
 end
 
 lua_selectors.register_extractor(rspamd_config, "racksail_account", {
   get_value = function(task, args)
-    local account = local_account(task)
-    if account then
+    local account = local_sender(task)
+    if account and account ~= SERVER then
       return account, "string"
     end
     return nil
@@ -324,17 +365,26 @@ rspamd_config:register_symbol({
   group = "racksail",
   description = "Mail a site sent, tagged with its account",
   callback = function(task)
-    local account = local_account(task)
+    local account = local_sender(task)
     if not account then
+      -- Only the server says which account sent a message.
+      task:set_milter_reply({ remove_headers = { ["X-Racksail-Account"] = 0 } })
       return
     end
-    task:insert_result("RACKSAIL_LOCAL_ACCOUNT", 1.0, account)
-    task:set_milter_reply({ add_headers = { ["X-Racksail-Account"] = account } })
-    local from = task:get_from("smtp")
-    if from and from[1] and from[1].domain then
-      local owner = owners:get_key(string.lower(from[1].domain))
+    if account == SERVER then
+      task:set_milter_reply({ remove_headers = { ["X-Racksail-Account"] = 0 } })
+    else
+      task:insert_result("RACKSAIL_LOCAL_ACCOUNT", 1.0, account)
+      task:set_milter_reply({
+        remove_headers = { ["X-Racksail-Account"] = 0 },
+        add_headers = { ["X-Racksail-Account"] = account },
+      })
+    end
+    for _, domain in ipairs(sender_domains(task)) do
+      local owner = owners:get_key(domain)
       if owner and owner ~= account then
         task:set_pre_result("reject", "The sender's domain belongs to another account")
+        return
       end
     end
   end,

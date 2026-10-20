@@ -288,14 +288,11 @@ func (r *domainReconciler) Plan(ctx context.Context, obj *store.Object[DomainSpe
 			return reconcile.Plan{}, err
 		}
 		if !others && obj.Scope.Level == store.ScopeAccount {
-			cleanup = append(cleanup,
-				agent.RemovePath.Titled("Forget the account", agent.RemovePathInput{Path: acctFile}),
-				agent.RemovePath.Titled("Forget the account's user", agent.RemovePathInput{Path: render.AccountUIDsDir + "/" + string(obj.Scope.ID)}))
+			cleanup = append(cleanup, agent.RemovePath.Titled("Forget the account", agent.RemovePathInput{Path: acctFile}))
 		}
 		return reconcile.Plan{Steps: r.m.whenInstalled(ctx, req, append(cleanup,
 			AssembleMap.Titled("Assemble the DKIM selectors", AssembleMapInput{Dir: render.DKIMSelectorsDir, Out: render.DKIMSelectors}),
 			AssembleMap.Titled("Assemble the domains' accounts", AssembleMapInput{Dir: render.DomainOwnersDir, Out: render.DomainOwners}),
-			AssembleMap.Titled("Assemble the accounts' user IDs", AssembleMapInput{Dir: render.AccountUIDsDir, Out: render.AccountUIDs}),
 		))}, nil
 	}
 	p, err := r.m.newPlan(ctx, req)
@@ -354,20 +351,17 @@ func (r *domainReconciler) Plan(ctx context.Context, obj *store.Object[DomainSpe
 	}
 	steps = append(steps, PruneFiles.Titled("Remove "+name+"'s retired DKIM keys", PruneFilesInput{Dir: render.DKIMDir, Prefix: name + ".", Suffix: ".key", Keep: keep}))
 	owner := []ConfigFile{file(render.DomainOwnersDir+"/"+name, render.MapEntry(name, ownerName(acct)), 0o644, system.Owner{})}
-	if acct.UID > 0 {
-		owner = append(owner, file(render.AccountUIDsDir+"/"+acct.ID, render.MapEntry(fmt.Sprint(acct.UID), ownerName(acct)), 0o644, system.Owner{}))
-	}
 	steps = append(steps,
 		writeConfig("Tell Rspamd whose domain "+name+" is", owner, nil, nil),
 		AssembleMap.Titled("Assemble the DKIM selectors", AssembleMapInput{Dir: render.DKIMSelectorsDir, Out: render.DKIMSelectors}),
 		AssembleMap.Titled("Assemble the domains' accounts", AssembleMapInput{Dir: render.DomainOwnersDir, Out: render.DomainOwners}),
-		AssembleMap.Titled("Assemble the accounts' user IDs", AssembleMapInput{Dir: render.AccountUIDsDir, Out: render.AccountUIDs}),
 	)
 	return reconcile.Plan{Steps: steps, Effects: p.effects, Checks: baseChecks(need)}, nil
 }
 
-// ownerName names an account in Rspamd's maps: its slug, or its ID for
-// what belongs to no account.
+// ownerName names an account in Rspamd's maps: its slug, which is its
+// Linux user's name, or its ID until it has one; what belongs to no
+// account is the server's.
 func ownerName(a mailauth.Account) string {
 	if a.Slug != "" {
 		return a.Slug
@@ -375,7 +369,7 @@ func ownerName(a mailauth.Account) string {
 	if a.ID != "" {
 		return a.ID
 	}
-	return "server"
+	return render.ServerOwner
 }
 
 func (r *domainReconciler) Apply(ctx context.Context, obj *store.Object[DomainSpec, DomainStatus], plan reconcile.Plan, ex reconcile.Executor) (DomainStatus, error) {

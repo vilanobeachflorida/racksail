@@ -41,13 +41,14 @@ smtp_tls_loglevel = 1
 smtp_tls_protocols = >=TLSv1.2
 smtp_tls_security_level = may
 smtpd_banner = $myhostname ESMTP
+smtpd_client_restrictions = check_client_access inline:{ { 127 = REJECT Send with the sendmail command or a submission port }, { ::1 = REJECT Send with the sendmail command or a submission port } }
 smtpd_data_restrictions = reject_unauth_pipelining
 smtpd_end_of_data_restrictions = check_policy_service unix:/run/racksail-mail/postfix-policy.sock
 smtpd_helo_required = yes
-smtpd_helo_restrictions = permit_mynetworks, reject_invalid_helo_hostname
+smtpd_helo_restrictions = reject_invalid_helo_hostname
 smtpd_milters = inet:127.0.0.1:11332
 smtpd_recipient_restrictions = reject_unauth_pipelining, reject_non_fqdn_recipient, reject_unknown_recipient_domain
-smtpd_relay_restrictions = permit_mynetworks, permit_sasl_authenticated, defer_unauth_destination
+smtpd_relay_restrictions = permit_sasl_authenticated, reject_unauth_destination
 smtpd_sasl_auth_enable = no
 smtpd_sasl_path = smtpd
 smtpd_sasl_type = cyrus
