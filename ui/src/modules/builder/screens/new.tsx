@@ -6,6 +6,7 @@ import { ErrorState } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
 import { createRecipe, useOffers } from "../api";
+import { withBuilderMessages } from "../catalog";
 import { ChangeDialog, useChange } from "../change";
 import { type Draft, newDraft, specOf } from "../editor";
 import { RecipeForm } from "../form";
@@ -17,7 +18,7 @@ function created(cs: ChangeSet): string | undefined {
 }
 
 /** A new build recipe. */
-export default function NewBuildScreen() {
+function NewBuildScreen() {
   const intl = useIntl();
   const api = useApi();
   const navigate = useNavigate();
@@ -67,3 +68,5 @@ export default function NewBuildScreen() {
     </div>
   );
 }
+
+export default withBuilderMessages(NewBuildScreen);

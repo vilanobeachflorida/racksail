@@ -17,6 +17,7 @@ import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, json, renderShell, renderWithProviders } from "@/test/render";
 import type { Recipe } from "./api";
 import BuildsCard from "./cards/builds";
+import { loadBuilderMessages } from "./catalog";
 import {
   changeVersion,
   draftOf,
@@ -31,8 +32,10 @@ import {
 } from "./editor";
 import builder from "./index";
 import messages from "./messages/en.json";
+import errorMessages from "./messages/errors/en.json";
 import { loadOptionMessages } from "./options";
 import optionMessages from "./options/messages/en.json";
+import screenMessages from "./screens/messages/en.json";
 import SiteRuntimeTab from "./tabs/site-runtime";
 
 const offers: Offer[] = [
@@ -370,6 +373,20 @@ describe("the builder's screens", () => {
     expect(await loadOptionMessages("en")).toEqual(optionMessages);
     expect((await loadOptionMessages("en-XA"))["builder.extension.intl"]).toBe(
       pseudoMessage(optionMessages["builder.extension.intl"], "en-XA"),
+    );
+  });
+});
+
+describe("the builder's catalogs", () => {
+  it("keep the screens' words apart from the shell's, with no word in two", async () => {
+    const ids = [messages, screenMessages, errorMessages, optionMessages].flatMap((c) =>
+      Object.keys(c),
+    );
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+    expect(Object.keys(errorMessages).every((id) => id.startsWith("error.builder."))).toBe(true);
+    expect(await loadBuilderMessages("en")).toEqual(screenMessages);
+    expect((await loadBuilderMessages("en-XA"))["builder.site.none"]).toBe(
+      pseudoMessage(screenMessages["builder.site.none"], "en-XA"),
     );
   });
 });

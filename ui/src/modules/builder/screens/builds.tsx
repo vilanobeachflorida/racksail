@@ -16,12 +16,13 @@ import {
 } from "@/design/components/ui/table";
 import { useFormat } from "@/lib/format";
 import { builderKey, building, type Recipe, recipeStatus, useRecipes } from "../api";
+import { withBuilderMessages } from "../catalog";
 import { shortHash } from "../editor";
 import { m } from "../messages";
 import { usePhaseLabel } from "../status";
 
 /** Every build recipe, with the state of its build. */
-export default function BuildsScreen() {
+function BuildsScreen() {
   const intl = useIntl();
   const recipes = useRecipes();
   useResourceUpdates(["builder.recipe"], [builderKey]);
@@ -154,3 +155,5 @@ function RecipeTable({ recipes }: { recipes: Recipe[] }) {
     </Table>
   );
 }
+
+export default withBuilderMessages(BuildsScreen);

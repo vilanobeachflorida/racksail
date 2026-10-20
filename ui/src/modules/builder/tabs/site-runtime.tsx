@@ -14,6 +14,7 @@ import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState, ErrorState, StatusDot } from "@/design/components/ui/states";
 import type { ResourceContext } from "@/modules/types";
 import { builderKey, building, recipeStatus, recipesFor, useRecipes } from "../api";
+import { withBuilderMessages } from "../catalog";
 import { shortHash } from "../editor";
 import { m } from "../messages";
 import { usePhaseLabel } from "../status";
@@ -30,7 +31,7 @@ export function siteBuild(resource: ResourceContext["resource"]): string | undef
  * runtime settings, or that its module asked the builder for, what is in
  * use and how its latest build went.
  */
-export default function SiteRuntimeTab({ resource }: ResourceContext) {
+function SiteRuntimeTab({ resource }: ResourceContext) {
   const intl = useIntl();
   const phase = usePhaseLabel();
   const recipes = useRecipes();
@@ -136,3 +137,5 @@ export default function SiteRuntimeTab({ resource }: ResourceContext) {
     </div>
   );
 }
+
+export default withBuilderMessages(SiteRuntimeTab);

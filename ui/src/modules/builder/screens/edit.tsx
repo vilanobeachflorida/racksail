@@ -7,6 +7,7 @@ import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
 import { ownerOf, updateRecipe, useOffers, useRecipe } from "../api";
+import { withBuilderMessages } from "../catalog";
 import { ChangeDialog, useChange } from "../change";
 import { type Draft, draftOf, sameBuild, specOf } from "../editor";
 import { RecipeForm } from "../form";
@@ -18,7 +19,7 @@ import { useOwnerPath } from "../owner";
  * downloads or compiles, and the recipe switches to it once it is ready,
  * restarting what runs on it.
  */
-export default function EditBuildScreen() {
+function EditBuildScreen() {
   const intl = useIntl();
   const api = useApi();
   const navigate = useNavigate();
@@ -102,3 +103,5 @@ export default function EditBuildScreen() {
     </div>
   );
 }
+
+export default withBuilderMessages(EditBuildScreen);

@@ -27,6 +27,7 @@ import {
 import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
 import { builderKey, type Cache, type CacheSpec, cleanCache, saveCache, useCache } from "../api";
+import { withBuilderMessages } from "../catalog";
 import { ChangeDialog, useChange } from "../change";
 import { type Runtime, runtimes, shortHash } from "../editor";
 import { m } from "../messages";
@@ -34,7 +35,7 @@ import { m } from "../messages";
 const defaults: CacheSpec = { keepUnusedDays: 14, keepRootsDays: 30 };
 
 /** The build cache: how long builds nothing uses stay, where prebuilt bundles come from, the limits of builds, and what the cache holds. */
-export default function CacheSettings() {
+function CacheSettings() {
   const intl = useIntl();
   const cache = useCache();
   useResourceUpdates(["builder.cache", "builder.recipe"], [builderKey]);
@@ -307,3 +308,5 @@ function Contents({ cache }: { cache: Cache | null }) {
     </Card>
   );
 }
+
+export default withBuilderMessages(CacheSettings);

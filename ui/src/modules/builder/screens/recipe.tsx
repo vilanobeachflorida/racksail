@@ -34,6 +34,7 @@ import {
   rollbackRecipe,
   useRecipe,
 } from "../api";
+import { withBuilderMessages } from "../catalog";
 import { ChangeDialog, useChange } from "../change";
 import { isLine, shortHash } from "../editor";
 import { m } from "../messages";
@@ -43,7 +44,7 @@ import { usePhaseLabel } from "../status";
 type BuildRef = NonNullable<NonNullable<Recipe["status"]>["active"]>;
 
 /** One recipe: the build in use and the one before, the latest build with its live log, and what it asks for. */
-export default function RecipeScreen() {
+function RecipeScreen() {
   const intl = useIntl();
   const { recipeId } = useParams({ strict: false }) as { recipeId: string };
   const recipe = useRecipe(recipeId);
@@ -416,3 +417,5 @@ function RecipeCard({ recipe: r }: { recipe: Recipe }) {
     </Card>
   );
 }
+
+export default withBuilderMessages(RecipeScreen);
