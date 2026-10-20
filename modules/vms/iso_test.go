@@ -167,3 +167,83 @@ func sha(t *testing.T, te *testEnv, url string) string {
 	h.Write(buf.Bytes())
 	return hex.EncodeToString(h.Sum(nil))
 }
+
+// fetched counts what the simulated server downloaded from a URL.
+func (te *testEnv) fetched(url string) int {
+	n := 0
+	for _, c := range te.Machine.Calls() {
+		if c.Area == "packages" && strings.HasPrefix(c.Op, "fetch") && c.Target == url {
+			n++
+		}
+	}
+	return n
+}
+
+// An image in the library is checked once: reconciling it again neither
+// downloads its checksums nor reads it, so the list moving on to a newer
+// release, or the server being offline, leaves it and its machines be.
+func TestISOResync(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	iso := te.iso(t, debianISO())
+	if iso.Status.ModTime.IsZero() {
+		t.Fatalf("status = %+v", iso.Status)
+	}
+	s := debian("installer")
+	s.Source = Source{Type: "empty"}
+	s.Media = []Media{{ISO: iso.ID, Boot: true}}
+	obj := te.create(t, s)
+	before := te.fetched(SampleISOChecksums) + te.fetched(SampleISO)
+	te.Machine.SetDownload(SampleISOChecksums, []byte(strings.Repeat("4", 64)+"  debian-13.1.0-amd64-netinst.iso\n"))
+	te.resync(t, iso.ID, iso.ID, iso.ID, obj.ID)
+	if n := te.fetched(SampleISOChecksums) + te.fetched(SampleISO) - before; n != 0 {
+		t.Errorf("reconciling the image fetched %d times", n)
+	}
+	if got, err := ISO.Get(ctx, te.Store, iso.ID); err != nil || got.Status.Phase != store.PhaseReady {
+		t.Errorf("the image after resyncs = %+v, %v", got.Status, err)
+	}
+	if got := te.machine(t, obj.ID); got.Status.Phase != store.PhaseReady {
+		t.Errorf("the machine after resyncs = %+v", got.Status)
+	}
+}
+
+// An account's image only comes from the public internet.
+func TestAccountISO(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	acct := te.Account(t)
+	for _, src := range []ISOSource{
+		{Type: "url", URL: "https://10.0.0.1/a.iso", Checksum: &ISOChecksum{Algorithm: "sha256", Value: strings.Repeat("a", 64)}},
+		{Type: "url", URL: "https://169.254.169.254/latest/a.iso", Checksum: &ISOChecksum{Algorithm: "sha256", Value: strings.Repeat("a", 64)}},
+		{Type: "url", URL: SampleISO, Checksum: &ISOChecksum{Algorithm: "sha256", List: "https://[fd00::1]/SHA256SUMS"}},
+	} {
+		_, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: ISO.Name(), Scope: acct, Spec: spec(t, ISOSpec{Name: "a.iso", Source: src})}}})
+		if err == nil {
+			t.Errorf("an account's image from %s %v was allowed", src.URL, src.Checksum.List)
+		}
+	}
+	id := store.NewID("iso")
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: ISO.Name(), ID: id, Scope: acct, Spec: spec(t, debianISO())}}})
+	if got, err := ISO.Get(ctx, te.Store, id); err != nil || got.Status.Phase != store.PhaseReady {
+		t.Errorf("an account's public image = %+v, %v", got, err)
+	}
+	if te.fetched(SampleISO) == 0 {
+		t.Error("the image wasn't downloaded")
+	}
+}
+
+// Windows media is made again when it is asked for another Windows.
+func TestWindowsMediaChanges(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	drivers := te.iso(t, ISOSpec{Name: VirtioDriversName, OS: "other", Source: ISOSource{Type: "url", URL: VirtioDriversURL, Checksum: &ISOChecksum{Algorithm: "sha256", Value: sha(t, te, VirtioDriversURL)}}})
+	win := ISOSpec{Name: "Win.iso", OS: "windows", Drivers: drivers.ID, WindowsVersion: "w11", Source: debianISO().Source}
+	media := te.iso(t, win)
+	win.WindowsVersion = "w10"
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: ISO.Name(), ID: media.ID, Spec: spec(t, win)}}})
+	data, _ := te.Machine.Backend().Files.ReadFile(ctx, preparedPath(media.ID), 0)
+	if !bytes.Contains(data, []byte("Windows w10 on amd64")) {
+		t.Errorf("the media after the change = %q", data[max(0, len(data)-120):])
+	}
+	got, _ := ISO.Get(ctx, te.Store, media.ID)
+	if !strings.HasPrefix(got.Status.PreparedFrom, "w10 amd64 ") {
+		t.Errorf("status = %+v", got.Status)
+	}
+}

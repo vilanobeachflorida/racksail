@@ -96,6 +96,7 @@ func (m *Module) Backups() []modules.Backup {
 				}
 				return []agent.Step{agent.ExportInstance.Titled("Back up "+obj.Spec.Name, agent.ExportInput{
 					InstanceName: agent.InstanceName{Name: obj.Spec.Name, Owner: string(obj.ID)}, Path: path.Join(dir, obj.Spec.Name+".tar.gz"),
+					Volumes: volumeFiles(obj.Spec, dir),
 				})}, nil
 			},
 			Restore: func(ctx context.Context, r *store.Resource, dir string) ([]agent.Step, error) {
@@ -107,6 +108,7 @@ func (m *Module) Backups() []modules.Backup {
 				return []agent.Step{
 					agent.ImportInstance.Titled("Restore "+obj.Spec.Name+" from its backup", agent.ImportInput{
 						InstanceName: id, Pool: poolFor(obj.Spec, obj.Spec.Name), Path: path.Join(dir, obj.Spec.Name+".tar.gz"), Replace: true,
+						Volumes: volumeFiles(obj.Spec, dir),
 					}),
 					agent.SetInstanceState.Titled("Bring "+obj.Spec.Name+" back to how it should be", agent.InstanceStateInput{InstanceName: id, State: string(obj.Spec.State)}),
 				}, nil
@@ -119,6 +121,17 @@ func (m *Module) Backups() []modules.Backup {
 			},
 		},
 	}
+}
+
+// volumeFiles are where the backups of a machine's disks besides its root
+// disk go in dir, one file each beside the machine's.
+func volumeFiles(s MachineSpec, dir string) []system.VolumeFile {
+	var out []system.VolumeFile
+	for _, d := range s.Disks[min(1, len(s.Disks)):] {
+		vol := s.Name + "-" + d.Name
+		out = append(out, system.VolumeFile{Volume: vol, Path: path.Join(dir, vol+".tar.gz")})
+	}
+	return out
 }
 
 // accountArchive is the machines' part of accounts' portable archives:
@@ -148,10 +161,14 @@ func archiveDisks(s MachineSpec) (names, disks []string, sizes []int64) {
 	return names, disks, sizes
 }
 
+// archiveSnapshot is the snapshot a virtual machine's disks are read from
+// while it keeps running, for an archive.
+const archiveSnapshot = "racksail-archive"
+
 // Export implements capabilities.AccountArchive: a virtual machine becomes
-// a vm item, its disks raw images written while it is stopped for a
-// moment; a system container's backup as Incus writes it goes with the
-// machine's resource.
+// a vm item, its disks raw images read from a snapshot taken for it, so it
+// keeps running; a system container's backup as Incus writes it goes with
+// the machine's resource.
 func (a accountArchive) Export(ctx context.Context, rd store.Reader, r *store.Resource, dir string) (capabilities.ArchiveExport, error) {
 	obj, err := Machine.Decode(r)
 	if err != nil {
@@ -179,7 +196,12 @@ func (a accountArchive) Export(ctx context.Context, rd store.Reader, r *store.Re
 		vm.Firmware = "uefi"
 	}
 	item := capabilities.ArchiveItem{Type: capabilities.ItemVM, Key: key, Title: s.Name, Resource: obj.ID, VM: vm}
-	steps := []agent.Step{mkdir, agent.SetInstanceState.Titled("Stop "+s.Name+" while its disks are copied", agent.InstanceStateInput{InstanceName: id, State: string(StateStopped), TimeoutSeconds: 120})}
+	snap := agent.SnapshotName{InstanceName: id, Snapshot: archiveSnapshot}
+	steps := []agent.Step{
+		mkdir,
+		agent.DeleteInstanceSnapshot.Titled("Remove a snapshot of "+s.Name+" an earlier archive left", snap),
+		agent.CreateInstanceSnapshot.Titled("Take a snapshot of "+s.Name+" to copy its disks from", agent.InstanceSnapshotInput{InstanceName: id, Snapshot: system.SnapshotRequest{Name: archiveSnapshot}}),
+	}
 	var contents []capabilities.ArchiveContent
 	for i, name := range names {
 		bus := map[string]string{"": "virtio", "virtio-scsi": "scsi", "virtio-blk": "virtio", "nvme": "virtio"}[s.Disks[i].Bus]
@@ -188,13 +210,13 @@ func (a accountArchive) Export(ctx context.Context, rd store.Reader, r *store.Re
 		file := path.Join(base, name+".img")
 		contents = append(contents, capabilities.ArchiveContent{Type: capabilities.ContentVMDisk, Resource: obj.ID, Item: key, Name: name, Path: file, Format: capabilities.FormatRaw})
 		steps = append(steps, agent.ReadInstanceDisk.Titled(fmt.Sprintf("Write %s's disk %s into the archive", s.Name, s.Disks[i].Name), agent.DiskReadInput{
-			InstanceName: id, Disk: system.DiskRead{Instance: s.Name, Disk: disks[i], Path: path.Join(dir, file), Format: "raw"},
+			InstanceName: id, Disk: system.DiskRead{Instance: s.Name, Disk: disks[i], Snapshot: archiveSnapshot, Path: path.Join(dir, file), Format: "raw"},
 		}))
 	}
 	for _, n := range s.Networks {
 		vm.Networks = append(vm.Networks, n.Mode)
 	}
-	steps = append(steps, agent.SetInstanceState.Titled("Bring "+s.Name+" back to how it should be", agent.InstanceStateInput{InstanceName: id, State: string(s.State)}))
+	steps = append(steps, agent.DeleteInstanceSnapshot.Titled("Remove the snapshot of "+s.Name+" its disks were copied from", snap))
 	return capabilities.ArchiveExport{Items: []capabilities.ArchiveItem{item}, Contents: contents, Steps: steps}, nil
 }
 

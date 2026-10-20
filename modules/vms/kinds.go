@@ -218,6 +218,13 @@ type MachineStatus struct {
 	Imported bool `json:"imported,omitempty" doc:"Whether the disk images or the backup it is made from were written into it"`
 	// Hugepages says the server keeps huge pages for it.
 	Hugepages bool `json:"hugepages,omitempty" doc:"Whether the server keeps huge pages for it"`
+	// AppliedState is the state the panel last put it in, and LastRunning
+	// when it was last seen running. A machine that should run but doesn't
+	// is started again when it stopped by itself, and left to Incus when
+	// the server restarted since: Incus starts those that autostart, in
+	// their order.
+	AppliedState string    `json:"appliedState,omitempty" doc:"The state the panel last put the machine in"`
+	LastRunning  time.Time `json:"lastRunning,omitzero" doc:"When the machine was last seen running"`
 }
 
 // Address is one of a machine's network addresses.
@@ -778,8 +785,13 @@ type ISOStatus struct {
 	Path      string `json:"path,omitempty" doc:"Where the image is on the server"`
 	SizeBytes int64  `json:"sizeBytes,omitempty" doc:"The image's size, in bytes"`
 	SHA256    string `json:"sha256,omitempty" doc:"The image's SHA-256"`
-	// Prepared is the Windows media with the drivers in it.
-	Prepared string `json:"prepared,omitempty" doc:"Where the Windows media with the virtio drivers in it is"`
+	// ModTime is when the image was written, which with its size tells
+	// that it is still the image that was checked without reading it.
+	ModTime time.Time `json:"modTime,omitzero" doc:"When the image was written on the server"`
+	// Prepared is the Windows media with the drivers in it, and
+	// PreparedFrom what it was made from.
+	Prepared     string `json:"prepared,omitempty" doc:"Where the Windows media with the virtio drivers in it is"`
+	PreparedFrom string `json:"preparedFrom,omitempty" doc:"What the Windows media with the drivers was made from: the Windows version, the architecture and the drivers image"`
 }
 
 // ISO is vms.iso.
@@ -814,10 +826,16 @@ func validateISO(ctx context.Context, obj, old *store.Object[ISOSpec, ISOStatus]
 		fields = append(fields, i18n.Field("spec.source", i18n.ErrImmutable))
 	}
 	src := s.Source
+	// An account's downloads only reach the public internet, which the
+	// agent checks again once names resolve.
+	check := system.CheckFetchURL
+	if obj.Scope.Level != store.ScopeServer {
+		check = system.CheckPublicURL
+	}
 	switch src.Type {
 	case "url":
-		if err := system.CheckFetchURL(src.URL); err != nil || !strings.HasPrefix(src.URL, "https://") {
-			bad("spec.source.url", "give an https URL")
+		if err := check(src.URL); err != nil || !strings.HasPrefix(src.URL, "https://") {
+			bad("spec.source.url", "give an https URL of a public address")
 		}
 		switch c := src.Checksum; {
 		case c == nil:
@@ -828,8 +846,8 @@ func validateISO(ctx context.Context, obj, old *store.Object[ISOSpec, ISOStatus]
 			bad("spec.source.checksum", "give the checksum or the list of checksums, one of them")
 		case c.Value != "" && len(c.Value) != map[string]int{"sha256": 64, "sha512": 128}[c.Algorithm]:
 			bad("spec.source.checksum.value", "the checksum's length doesn't fit the algorithm")
-		case c.List != "" && !strings.HasPrefix(c.List, "https://"):
-			bad("spec.source.checksum.list", "give an https URL")
+		case c.List != "" && (!strings.HasPrefix(c.List, "https://") || check(c.List) != nil):
+			bad("spec.source.checksum.list", "give an https URL of a public address")
 		}
 		if src.Upload != "" || src.SizeBytes != 0 || src.SHA256 != "" {
 			bad("spec.source", "a download has no upload")

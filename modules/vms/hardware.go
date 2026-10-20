@@ -110,9 +110,20 @@ func hostReport(f system.MachineFacts, machines []*store.Object[MachineSpec, Mac
 		devs := byGroup[id]
 		slices.SortFunc(devs, func(a, b system.PCIDeviceFact) int { return strings.Compare(a.Address, b.Address) })
 		g := IOMMUGroup{ID: id}
+		// A device goes through with its whole group, so one the server
+		// can't give up keeps every device of its group.
+		stuck := ""
+		for _, o := range devs {
+			if ok, _ := passable(f, o); !ok && !o.Bridge() && stuck == "" {
+				stuck = o.Address
+			}
+		}
 		for _, d := range devs {
 			rep := PCIReport{PCIDeviceFact: d, ClassName: system.PCIClassName(d.Class), UsedBy: pciUser[d.Address]}
 			rep.Passable, rep.Reason = passable(f, d)
+			if rep.Passable && stuck != "" {
+				rep.Passable, rep.Reason = false, "Its IOMMU group holds "+stuck+", which can't be passed through, and a group only goes through whole."
+			}
 			for _, o := range devs {
 				if o.Address != d.Address && !o.Bridge() {
 					rep.Together = append(rep.Together, o.Address)
@@ -234,7 +245,13 @@ func checkHardware(f system.MachineFacts, id store.ID, s MachineSpec, others []*
 		}
 		var missing []string
 		for _, o := range f.PCI {
-			if o.IOMMUGroup == d.IOMMUGroup && o.Address != d.Address && !o.Bridge() && !mine[o.Address] {
+			if o.IOMMUGroup != d.IOMMUGroup || o.Address == d.Address || o.Bridge() {
+				continue
+			}
+			if ok, reason := passable(f, o); !ok {
+				return ErrDeviceHost.New("device", deviceName(o), "use", strings.TrimSuffix(strings.ToLower(reason[:1])+reason[1:], "."))
+			}
+			if !mine[o.Address] {
 				missing = append(missing, o.Address)
 			}
 		}

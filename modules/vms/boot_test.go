@@ -1,0 +1,73 @@
+package vms
+
+import (
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// resync reconciles machines again, as the panel does when it starts and
+// every few minutes after.
+func (te *testEnv) resync(t *testing.T, ids ...store.ID) {
+	t.Helper()
+	for _, id := range ids {
+		if err := te.Runner.Reconcile(ctx, id, nil); err != nil {
+			t.Fatalf("reconciling %s: %v", id, err)
+		}
+	}
+}
+
+func (te *testEnv) recovered(t *testing.T, id store.ID) int {
+	t.Helper()
+	evs, _, err := te.Events.QueryEvents(ctx, events.Query{Subject: id, Types: []string{EventRecovered}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(evs)
+}
+
+// After the server restarts, Incus starts the machines that autostart and
+// the panel leaves the others stopped, without calling it a recovery; a
+// machine that stops by itself while the server runs is started again.
+func TestServerRestart(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	first, second, manual := debian("first"), debian("second"), debian("manual")
+	first.Autostart = Autostart{Enabled: true, Order: 1}
+	second.Autostart = Autostart{Enabled: true, Order: 2, DelaySeconds: 30}
+	a, b, m := te.create(t, first), te.create(t, second), te.create(t, manual)
+	if in := instance(t, te.Machine, "first"); in.Config["boot.autostart.priority"] != "100" || in.Config["boot.autostart"] != "true" {
+		t.Fatalf("config = %v", in.Config)
+	}
+
+	te.Machine.Reboot()
+	te.resync(t, a.ID, b.ID, m.ID)
+	for name, want := range map[string]string{"first": system.StateRunning, "second": system.StateRunning, "manual": system.StateStopped} {
+		if in := instance(t, te.Machine, name); in.State != want {
+			t.Errorf("%s is %s after the restart, not %s", name, in.State, want)
+		}
+	}
+	if obj := te.machine(t, m.ID); obj.Status.State != string(StateStopped) || obj.Status.Phase != store.PhaseReady {
+		t.Errorf("the machine that doesn't autostart = %s %s", obj.Status.State, obj.Status.Phase)
+	}
+	for _, id := range []store.ID{a.ID, b.ID, m.ID} {
+		if n := te.recovered(t, id); n != 0 {
+			t.Errorf("%s: %d recoveries after a restart", id, n)
+		}
+	}
+
+	if err := te.Machine.Backend().Virt.SetInstanceState(ctx, "first", system.StateChange{Action: "stop", Force: true}); err != nil {
+		t.Fatal(err)
+	}
+	te.resync(t, a.ID)
+	if in := instance(t, te.Machine, "first"); in.State != system.StateRunning || te.recovered(t, a.ID) != 1 {
+		t.Errorf("a machine that stopped by itself = %s, %d recoveries", in.State, te.recovered(t, a.ID))
+	}
+
+	te.action(t, m.ID, "start", nil)
+	if in := instance(t, te.Machine, "manual"); in.State != system.StateRunning {
+		t.Errorf("starting the machine after the restart = %s", in.State)
+	}
+}

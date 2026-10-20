@@ -11809,6 +11809,11 @@ export interface components {
             /** @description English summary of the current state */
             message?: string;
             /**
+             * Format: date-time
+             * @description When the image was written on the server
+             */
+            modTime?: string;
+            /**
              * Format: int64
              * @description The generation the reconciler last acted on
              */
@@ -11822,6 +11827,8 @@ export interface components {
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
             /** @description Where the Windows media with the virtio drivers in it is */
             prepared?: string;
+            /** @description What the Windows media with the drivers was made from: the Windows version, the architecture and the drivers image */
+            preparedFrom?: string;
             /** @description The image's SHA-256 */
             sha256?: string;
             /**
@@ -12103,6 +12110,8 @@ export interface components {
         VmsMachineStatus: {
             /** @description Its network addresses, as the guest reports them */
             addresses?: components["schemas"]["VmsAddress"][] | null;
+            /** @description The state the panel last put the machine in */
+            appliedState?: string;
             /** @description The bridges its network cards are on, by card */
             bridges?: {
                 [key: string]: string;
@@ -12121,6 +12130,11 @@ export interface components {
             imported?: boolean;
             /** @description Its name in Incus */
             instance?: string;
+            /**
+             * Format: date-time
+             * @description When the machine was last seen running
+             */
+            lastRunning?: string;
             /** @description English summary of the current state */
             message?: string;
             /**

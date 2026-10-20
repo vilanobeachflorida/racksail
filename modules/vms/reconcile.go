@@ -244,8 +244,17 @@ func (r machineReconciler) Plan(ctx context.Context, obj *store.Object[MachineSp
 			}))
 		}
 	}
+	state := agent.InstanceStateInput{InstanceName: id, State: string(s.State), TimeoutSeconds: 60}
+	if obj.Status.AppliedState == string(s.State) {
+		// Once the machine was put in its state, one the server stopped as
+		// it restarted is Incus's to start: those that autostart start in
+		// their order, after their delays, and the others stay stopped
+		// until someone starts them. One that stopped by itself while the
+		// server ran is started again.
+		state.SeenRunning = obj.Status.LastRunning
+	}
 	steps = append(steps,
-		agent.SetInstanceState.Titled(stateTitle(s), agent.InstanceStateInput{InstanceName: id, State: string(s.State), TimeoutSeconds: 60}),
+		agent.SetInstanceState.Titled(stateTitle(s), state),
 		agent.InstanceStatus.Titled("Read "+s.Name+"'s state", agent.InstanceStatusInput{Name: s.Name}),
 	)
 	return reconcile.Plan{Steps: steps}, nil
@@ -285,7 +294,7 @@ func (r machineReconciler) Apply(ctx context.Context, obj *store.Object[MachineS
 	st.ObservedGeneration = obj.Generation
 	st.Instance, st.Pool = obj.Spec.Name, ""
 	st.Hugepages = obj.Spec.Hugepages && !obj.Deleted()
-	recovered, waitingFor := false, ""
+	recovered, rebooted, waitingFor := false, false, ""
 	// The machine has its disks once every import step ran: one that
 	// failed runs again, with those before it.
 	imports := 0
@@ -310,6 +319,10 @@ func (r machineReconciler) Apply(ctx context.Context, obj *store.Object[MachineS
 			var out agent.StateOutput
 			if json.Unmarshal(res.Output, &out) == nil {
 				waitingFor = out.Waiting
+				if out.Waiting == "" {
+					st.AppliedState = string(obj.Spec.State)
+				}
+				rebooted = out.Rebooted
 				if out.Changed && before == string(StateRunning) && obj.Spec.State == StateRunning {
 					recovered = true
 				}
@@ -318,6 +331,9 @@ func (r machineReconciler) Apply(ctx context.Context, obj *store.Object[MachineS
 			var out agent.InstanceStatusOutput
 			if json.Unmarshal(res.Output, &out) == nil {
 				observe(&st, out)
+				if st.State == string(StateRunning) {
+					st.LastRunning = now
+				}
 			}
 		}
 	}
@@ -339,8 +355,11 @@ func (r machineReconciler) Apply(ctx context.Context, obj *store.Object[MachineS
 		return st, nil
 	}
 	st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
-	if st.State == "error" {
+	switch {
+	case st.State == "error":
 		st.Phase, st.Message = store.PhaseDegraded, "Incus reports the machine in an error state."
+	case rebooted && st.State == string(StateStopped) && !obj.Spec.Autostart.Enabled:
+		st.Message = "It stopped as the server restarted and doesn't start with the server; start it when you need it."
 	}
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: obj.Generation}, now)
 	if recovered {
@@ -626,11 +645,15 @@ func (r isoReconciler) Plan(ctx context.Context, obj *store.Object[ISOSpec, ISOS
 		if c.List != "" {
 			sum.Name = urlBase(s.Source.URL)
 		}
-		steps = append(steps, agent.FetchMedia.Titled("Download "+s.Name+" and check it", agent.FetchMediaInput{URL: s.Source.URL, Path: file, Checksum: sum}))
+		// An account's image comes only from the public internet; the
+		// server's admins may use a mirror of their own network.
+		steps = append(steps, agent.FetchMedia.Titled("Download "+s.Name+" and check it", agent.FetchMediaInput{
+			URL: s.Source.URL, Path: file, Checksum: sum, Public: obj.Scope.Level != store.ScopeServer, Have: checked(obj.Status),
+		}))
 	case "upload":
 		chunks := int((s.Source.SizeBytes + uploadChunkBytes - 1) / uploadChunkBytes)
 		steps = append(steps, agent.AssembleUpload.Titled("Put "+s.Name+" together from its upload", agent.AssembleInput{
-			Upload: s.Source.Upload, Chunks: chunks, SizeBytes: s.Source.SizeBytes, SHA256: s.Source.SHA256, Path: file,
+			Upload: s.Source.Upload, Chunks: chunks, SizeBytes: s.Source.SizeBytes, SHA256: s.Source.SHA256, Path: file, Have: checked(obj.Status),
 		}))
 	}
 	if s.Drivers != "" {
@@ -650,6 +673,11 @@ func (r isoReconciler) Plan(ctx context.Context, obj *store.Object[ISOSpec, ISOS
 			arch = "ARM64"
 		}
 		steps = append(steps, more...)
+		// Media made for another Windows version or other drivers is made
+		// again; the repack keeps media that is there.
+		if obj.Status.Prepared != "" && obj.Status.PreparedFrom != preparedFrom(s.WindowsVersion, arch, drivers.Status.Path) {
+			steps = append(steps, agent.RemovePath.Titled("Remove the Windows media made with other drivers or for another version", agent.RemovePathInput{Path: prepared}))
+		}
 		steps = append(steps, agent.RepackWindowsMedia.Titled("Put the virtio drivers into "+s.Name, agent.RepackInput{
 			Source: file, Drivers: drivers.Status.Path, Path: prepared, Version: s.WindowsVersion, Arch: arch,
 		}))
@@ -657,6 +685,21 @@ func (r isoReconciler) Plan(ctx context.Context, obj *store.Object[ISOSpec, ISOS
 		steps = append(steps, agent.RemovePath.Titled("Remove Windows media with drivers no longer asked for", agent.RemovePathInput{Path: prepared}))
 	}
 	return reconcile.Plan{Steps: steps}, nil
+}
+
+// checked is an image as it was when it was last checked, which needn't be
+// read or downloaded again while it is there unchanged.
+func checked(st ISOStatus) *agent.MediaFile {
+	if st.Path == "" || st.SHA256 == "" || st.ModTime.IsZero() {
+		return nil
+	}
+	return &agent.MediaFile{SHA256: st.SHA256, SizeBytes: st.SizeBytes, ModTime: st.ModTime}
+}
+
+// preparedFrom says what Windows media with drivers is made from: the
+// drivers image's path names it, since an image's source never changes.
+func preparedFrom(version, arch, drivers string) string {
+	return version + " " + arch + " " + drivers
 }
 
 // urlBase is the last element of a URL's path, which a list of checksums
@@ -678,14 +721,18 @@ func (r isoReconciler) Apply(ctx context.Context, obj *store.Object[ISOSpec, ISO
 		case agent.FetchMedia.Name(), agent.AssembleUpload.Name():
 			var out agent.MediaOutput
 			if json.Unmarshal(res.Output, &out) == nil && out.SizeBytes > 0 {
-				st.Path, st.SizeBytes, st.SHA256 = isoPath(obj.ID), out.SizeBytes, out.SHA256
+				st.Path, st.SizeBytes, st.SHA256, st.ModTime = isoPath(obj.ID), out.SizeBytes, out.SHA256, out.ModTime
 			}
 		case agent.RepackWindowsMedia.Name():
-			st.Prepared = preparedPath(obj.ID)
+			var in agent.RepackInput
+			st.Prepared, st.PreparedFrom = preparedPath(obj.ID), ""
+			if stepInput(res.Step, &in) == nil {
+				st.PreparedFrom = preparedFrom(in.Version, in.Arch, in.Drivers)
+			}
 		case agent.RemovePath.Name():
 			var in agent.RemovePathInput
 			if stepInput(res.Step, &in) == nil && in.Path == preparedPath(obj.ID) {
-				st.Prepared = ""
+				st.Prepared, st.PreparedFrom = "", ""
 			}
 		}
 	}

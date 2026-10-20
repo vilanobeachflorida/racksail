@@ -29,6 +29,10 @@ type Module struct {
 	// stop ends the module's background work while it is on.
 	stop context.CancelFunc
 	done chan struct{}
+	// started is when each machine that waited for its bridge was last
+	// started, and opened when each person last opened each console.
+	started attempts
+	opened  openings
 }
 
 // New returns the module.
@@ -85,7 +89,7 @@ func (m *Module) Reconcilers() []reconcile.Reconciler {
 const (
 	EventConsoleOpened = "vms.machine.console_opened"
 	EventRecovered     = "vms.machine.recovered"
-	EventUploadStarted = "vms.upload.started"
+	EventUploadStarted = "vms.iso.upload_started"
 )
 
 // Events implements modules.EventProvider.

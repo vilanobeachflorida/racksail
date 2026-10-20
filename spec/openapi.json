@@ -14103,6 +14103,11 @@
             "description": "English summary of the current state",
             "type": "string"
           },
+          "modTime": {
+            "description": "When the image was written on the server",
+            "format": "date-time",
+            "type": "string"
+          },
           "observedGeneration": {
             "description": "The generation the reconciler last acted on",
             "format": "int64",
@@ -14126,6 +14131,10 @@
           },
           "prepared": {
             "description": "Where the Windows media with the virtio drivers in it is",
+            "type": "string"
+          },
+          "preparedFrom": {
+            "description": "What the Windows media with the drivers was made from: the Windows version, the architecture and the drivers image",
             "type": "string"
           },
           "sha256": {
@@ -14764,6 +14773,10 @@
               "null"
             ]
           },
+          "appliedState": {
+            "description": "The state the panel last put the machine in",
+            "type": "string"
+          },
           "bridges": {
             "additionalProperties": {
               "type": "string"
@@ -14809,6 +14822,11 @@
           },
           "instance": {
             "description": "Its name in Incus",
+            "type": "string"
+          },
+          "lastRunning": {
+            "description": "When the machine was last seen running",
+            "format": "date-time",
             "type": "string"
           },
           "message": {

@@ -91,6 +91,11 @@ func TestHostAPI(t *testing.T) {
 			if d.BootVGA && d.Passable {
 				t.Errorf("the console's card is passable: %+v", d)
 			}
+			// The USB controller shares its group with the chipset's
+			// memory controller, which the server can't give up.
+			if d.Address == "0000:00:14.0" && (d.Passable || !strings.Contains(d.Reason, "0000:00:14.2")) {
+				t.Errorf("a device whose group can't go through = %+v", d)
+			}
 		}
 	}
 	if !found {

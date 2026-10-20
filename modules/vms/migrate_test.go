@@ -58,6 +58,20 @@ func TestLiveMigration(t *testing.T) {
 	if installed, _ := other.Backend().Packages.Installed(ctx, "incus"); len(installed) != 1 {
 		t.Error("web2 didn't get Incus")
 	}
+	// Incus answered web2 on the module's own port, not the panel's, and
+	// stopped once the move was done.
+	if st, err := te.Machine.Backend().Virt.Status(ctx); err != nil || st.Listen != "" {
+		t.Errorf("Incus still listens on %q after the move: %v", st.Listen, err)
+	}
+	sends := 0
+	for _, c := range te.Machine.Calls() {
+		if c.Area == "virt" && c.Op == "send" {
+			sends++
+		}
+	}
+	if sends != 1 {
+		t.Errorf("%d sends", sends)
+	}
 }
 
 // A machine that can't move is refused before anything happens: what

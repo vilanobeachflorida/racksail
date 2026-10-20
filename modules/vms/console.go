@@ -163,7 +163,7 @@ func (m *Module) serveConsole(w http.ResponseWriter, r *http.Request, svc *modul
 		return
 	}
 	defer con.Close()
-	if opened.first(actor.String(), obj.ID, time.Now()) {
+	if m.opened.first(actor.String(), obj.ID, time.Now()) {
 		m.recordConsole(ctx, svc, obj, kind, actor)
 	}
 	var mu sync.Mutex
@@ -261,14 +261,15 @@ type openings struct {
 	last map[string]time.Time
 }
 
-var opened = openings{last: map[string]time.Time{}}
-
 // first reports whether a connection opens a console rather than joining
 // one the person opened a moment ago.
 func (o *openings) first(who string, machine store.ID, now time.Time) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	key := who + "/" + string(machine)
+	if o.last == nil {
+		o.last = map[string]time.Time{}
+	}
 	prev, seen := o.last[key]
 	o.last[key] = now
 	for k, t := range o.last {

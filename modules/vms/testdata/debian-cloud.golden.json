@@ -6,7 +6,7 @@
   "config": {
     "agent.nic_config": "true",
     "boot.autostart": "false",
-    "cloud-init.network-config": "ethernets:\n  eth0:\n    dhcp4: false\n    addresses:\n      - 10.64.0.20/24\n    routes:\n      - to: default\n        via: 10.64.0.1\n    nameservers:\n      addresses:\n        - 10.64.0.1\n  eth1:\n    dhcp4: false\n    addresses:\n      - 10.64.2.5/24\nversion: 2\n",
+    "cloud-init.network-config": "ethernets:\n  eth0:\n    match:\n      macaddress: 10:66:6a:e5:39:12\n    set-name: eth0\n    dhcp4: false\n    addresses:\n      - 10.64.0.20/24\n    routes:\n      - to: default\n        via: 10.64.0.1\n    nameservers:\n      addresses:\n        - 10.64.0.1\n  eth1:\n    match:\n      macaddress: 10:66:6a:e5:3a:a5\n    set-name: eth1\n    dhcp4: false\n    addresses:\n      - 10.64.2.5/24\nversion: 2\n",
     "cloud-init.user-data": "#cloud-config\nhostname: web1\npackage_update: true\npackages:\n  - nginx\n  - qemu-guest-agent\n  - curl\nruncmd:\n  - - systemctl\n    - enable\n    - --now\n    - nginx\nssh_pwauth: false\ntimezone: Europe/Madrid\nusers:\n  - default\n  - groups: sudo\n    lock_passwd: true\n    name: ana\n    shell: /bin/bash\n    ssh_authorized_keys:\n      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFw7LvwMxHf0FpGF5oxM8D5Gd+wMx3sVQyBO9g0R4e7 ana@laptop\n    sudo: ALL=(ALL) NOPASSWD:ALL\n",
     "limits.cpu": "2",
     "limits.memory": "2048MiB",
@@ -30,12 +30,14 @@
     },
     "nic-eth0": {
       "hwaddr": "10:66:6a:e5:39:12",
+      "name": "eth0",
       "nictype": "bridged",
       "parent": "rsbr0",
       "type": "nic"
     },
     "nic-eth1": {
       "hwaddr": "10:66:6a:e5:3a:a5",
+      "name": "eth1",
       "nictype": "bridged",
       "parent": "rsbr2",
       "type": "nic"

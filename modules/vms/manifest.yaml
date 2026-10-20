@@ -30,6 +30,8 @@ cost:
   notes: >-
     Incus and QEMU themselves; machines use the memory and disks you give them, and each image a
     machine is made from is kept once.
+ports:
+  - {port: 8446, protocol: tcp, description: "Incus, for the cluster's other servers while a machine moves to one of them"}
 services:
   - {unit: incus.service, description: Runs the virtual machines and system containers.}
 upstream:

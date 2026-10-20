@@ -140,6 +140,17 @@ func (m *Module) contribute(ctx context.Context, c *hooks.Context, op string) er
 			return err
 		}
 		var changes []changeset.Change
+		// A bridge the machine no longer uses isn't kept for it: it is
+		// taken off its bridges, and back onto those it still uses.
+		if op == "update" && droppedBridges(ch.Before, s) {
+			if bridges, err := capabilities.Bridges.Get(caps); err == nil {
+				more, err := bridges.Release(ctx, rd, ch.ID)
+				if err != nil {
+					return err
+				}
+				changes = append(changes, more...)
+			}
+		}
 		if len(s.Networks) > 0 {
 			bridges, err := capabilities.Bridges.Get(caps)
 			if err != nil {
@@ -374,6 +385,20 @@ func (m *Module) validateISODelete(ctx context.Context, c *hooks.Context) error 
 	return ErrISOInUse.New("iso", name, "machines", strings.Join(using, ", "))
 }
 
+// droppedBridges reports whether a machine no longer has a network card of
+// a mode and uplink it had before.
+func droppedBridges(before json.RawMessage, s MachineSpec) bool {
+	var old MachineSpec
+	if json.Unmarshal(before, &old) != nil {
+		return false
+	}
+	keep := map[string]bool{}
+	for _, n := range s.Networks {
+		keep[n.Mode+"/"+n.Uplink] = true
+	}
+	return slices.ContainsFunc(old.Networks, func(n NIC) bool { return !keep[n.Mode+"/"+n.Uplink] })
+}
+
 // waitRetry is how long a machine that waited for its bridge waits before
 // it is started again.
 const waitRetry = 30 * time.Second
@@ -384,7 +409,20 @@ type attempts struct {
 	last map[store.ID]time.Time
 }
 
-var started = attempts{last: map[store.ID]time.Time{}}
+// due reports whether a waiting machine may be started again now, and
+// notes that it is.
+func (a *attempts) due(id store.ID, now time.Time) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if now.Sub(a.last[id]) < waitRetry {
+		return false
+	}
+	if a.last == nil {
+		a.last = map[store.ID]time.Time{}
+	}
+	a.last[id] = now
+	return true
+}
 
 // startWaiting starts the machines that waited for a bridge once a change
 // set has been applied, as when the one that made the bridge is.
@@ -406,13 +444,7 @@ func (m *Module) startWaiting(ctx context.Context, c *hooks.Context) {
 		if mc.Deleted() || mc.Spec.State != StateRunning || !waiting(mc.Status.Status) {
 			continue
 		}
-		started.mu.Lock()
-		recent := now.Sub(started.last[mc.ID]) < waitRetry
-		if !recent {
-			started.last[mc.ID] = now
-		}
-		started.mu.Unlock()
-		if recent {
+		if !m.started.due(mc.ID, now) {
 			continue
 		}
 		_, err := svc.Pipeline.Submit(ctx, changeset.Request{

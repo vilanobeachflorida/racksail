@@ -13,9 +13,6 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
-// incusPort is where Incus answers other servers while a machine moves.
-const incusPort = 8443
-
 // cluster is the cluster module's servers, or why there are none.
 func (m *Module) cluster() (capabilities.ClusterServers, error) {
 	servers, err := capabilities.Servers.Get(capsOf(m.services()))
@@ -162,7 +159,11 @@ func (m *Module) migrate(ctx context.Context, rd store.Reader, obj *store.Object
 	if err != nil {
 		return MigrateOutput{}, err
 	}
+	s := obj.Spec
 	i := slices.IndexFunc(list, func(s capabilities.ClusterServer) bool { return s.ID == obj.Server })
+	if i < 0 {
+		return MigrateOutput{}, ErrMigrate.New("machine", s.Name, "server", target.Name, "reason", "the server it runs on left the cluster")
+	}
 	source := list[i]
 	from, err := servers.Agent(ctx, obj.Server)
 	if err != nil {
@@ -172,10 +173,18 @@ func (m *Module) migrate(ctx context.Context, rd store.Reader, obj *store.Object
 	if err != nil {
 		return MigrateOutput{}, err
 	}
-	s := obj.Spec
 	facts, err := agent.GetFacts.Call(ctx, to, agent.Empty{}, agent.CallOptions{})
 	if err != nil {
 		return MigrateOutput{}, err
+	}
+	// The other server's hardware must hold the machine beside its own:
+	// its pinned cores, memory and huge pages.
+	there, err := listMachines(ctx, rd, &target.ID)
+	if err != nil {
+		return MigrateOutput{}, err
+	}
+	if err := checkHardware(facts, obj.ID, s, there); err != nil {
+		return MigrateOutput{}, ErrMigrate.New("machine", s.Name, "server", target.Name, "reason", reasonOf(err))
 	}
 	p, err := machineReconciler{m: m}.render(ctx, obj, rd, facts)
 	if err != nil {
@@ -189,6 +198,9 @@ func (m *Module) migrate(ctx context.Context, rd store.Reader, obj *store.Object
 		agent.EnsureDir.Titled("Make the directory machines' disks are kept in", agent.EnsureDirInput{Path: p.source, Mode: 0o711, Parents: true}),
 		agent.EnsureVirtPool.Titled("Make the storage pool for machines' disks", agent.PoolInput{Pool: system.VirtPool{Name: p.spec.Pool, Source: p.source}}),
 	)
+	if s.Hugepages {
+		prepare = append(prepare, hugepagesStep(hugepagesMiB(obj.ID, s, there)))
+	}
 	opts := agent.CallOptions{Owner: obj.ID}
 	if _, err := agent.Execute(ctx, to, prepare, opts, nil); err != nil {
 		return MigrateOutput{}, err
@@ -200,7 +212,7 @@ func (m *Module) migrate(ctx context.Context, rd store.Reader, obj *store.Object
 			return MigrateOutput{}, err
 		}
 	}
-	listen := netip.AddrPortFrom(source.Address, incusPort).String()
+	listen := netip.AddrPortFrom(source.Address, system.MigrationPort).String()
 	src, err := agent.SendInstance.Call(ctx, from, agent.SendInput{InstanceName: id, Send: system.MigrationSend{Listen: listen, Live: in.Live}}, opts)
 	if err != nil {
 		return MigrateOutput{}, err
@@ -212,16 +224,28 @@ func (m *Module) migrate(ctx context.Context, rd store.Reader, obj *store.Object
 		}
 		return MigrateOutput{}, ErrMigrate.New("machine", s.Name, "server", target.Name, "reason", reasonOf(err))
 	}
+	// The machine is the other server's before the copy here goes, so
+	// that whatever cuts the move short leaves it where it can be found.
+	if err := servers.Moved(ctx, obj.ID, target.ID); err != nil {
+		_, _ = agent.DeleteInstance.Call(context.WithoutCancel(ctx), to, id, opts)
+		_, _ = agent.AbortSend.Call(context.WithoutCancel(ctx), from, id, opts)
+		if !in.Live && running {
+			_, _ = agent.SetInstanceState.Call(context.WithoutCancel(ctx), from, agent.InstanceStateInput{InstanceName: id, State: string(s.State)}, opts)
+		}
+		return MigrateOutput{}, err
+	}
 	if _, err := agent.CompleteSend.Call(ctx, from, id, opts); err != nil {
 		return MigrateOutput{}, err
+	}
+	if s.Hugepages {
+		if here, err := listMachines(ctx, rd, &source.ID); err == nil {
+			_, _ = agent.Execute(ctx, from, []agent.Step{hugepagesStep(hugepagesMiB(obj.ID, MachineSpec{}, here))}, opts, nil)
+		}
 	}
 	if !in.Live && running {
 		if _, err := agent.SetInstanceState.Call(ctx, to, agent.InstanceStateInput{InstanceName: id, State: string(s.State)}, opts); err != nil {
 			return MigrateOutput{}, err
 		}
-	}
-	if err := servers.Moved(ctx, obj.ID, target.ID); err != nil {
-		return MigrateOutput{}, err
 	}
 	return MigrateOutput{Server: target.ID, Live: in.Live}, nil
 }

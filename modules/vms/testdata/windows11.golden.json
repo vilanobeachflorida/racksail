@@ -37,6 +37,7 @@
     },
     "nic-eth0": {
       "hwaddr": "52:54:00:3a:5c:7e",
+      "name": "eth0",
       "nictype": "bridged",
       "parent": "rsbr1",
       "type": "nic"

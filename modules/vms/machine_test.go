@@ -13,6 +13,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
 // A virtual machine is made with everything it asks for: Incus and QEMU
@@ -340,5 +341,70 @@ func TestStoragePool(t *testing.T) {
 	st, _ = te.Machine.Backend().Virt.Status(ctx)
 	if slices.ContainsFunc(st.Pools, func(p system.VirtPool) bool { return p.Name == "rs-tanked" }) {
 		t.Errorf("the machine's pool stayed: %+v", st.Pools)
+	}
+}
+
+// A system container is made from a backup too, a crafted one included,
+// with only what Racksail gives a machine itself.
+func TestContainerFromBackup(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	te.run(t, []agent.Step{agent.EnsureDir.Step(agent.EnsureDirInput{Path: importsDir, Mode: 0o700, Parents: true})})
+	crafted := system.InstanceSpec{
+		Name: "old", Type: system.InstanceContainer, Owner: "elsewhere", Pool: "default",
+		Config: map[string]string{"security.privileged": "true", "raw.lxc": "lxc.apparmor.profile=unconfined", "limits.cpu": "4"},
+		Devices: map[string]system.Device{
+			"root":   {"type": "disk", "path": "/", "pool": "default"},
+			"hostfs": {"type": "disk", "source": "/", "path": "/mnt/host"},
+		},
+	}
+	backup := importsDir + "/old.tar.gz"
+	if err := te.Machine.Backend().Files.WriteFile(ctx, backup, sim.SimBackup(crafted, []string{"default"}, nil, 2<<30), 0o600, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	s := MachineSpec{
+		Name: "restored", Type: TypeContainer, OS: "linux", Source: Source{Type: "backup", Backup: backup},
+		CPUs: 1, MemoryMB: 512, Disks: []Disk{{Name: "root", SizeGB: 8}}, State: StateRunning,
+	}
+	obj := te.create(t, s)
+	if obj.Status.Phase != store.PhaseReady || obj.Status.State != "running" || !obj.Status.Imported {
+		t.Fatalf("status = %+v", obj.Status)
+	}
+	in := instance(t, te.Machine, "restored")
+	if in.Type != system.InstanceContainer || in.Owner != string(obj.ID) || in.Config["limits.cpu"] != "1" {
+		t.Errorf("instance = %+v", in)
+	}
+	if in.Config["security.privileged"] != "" || in.Config["raw.lxc"] != "" || in.Devices["hostfs"] != nil {
+		t.Errorf("the backup's own settings came with it: %v %v", in.Config, in.Devices)
+	}
+}
+
+// A machine that no longer has a network card of a mode no longer keeps
+// that mode's bridge.
+func TestDroppedBridge(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	te.bridge(t, "rsbr0")
+	te.bridge(t, "rsbr1")
+	s := debian("two")
+	s.Networks = []NIC{{Name: "eth0", Mode: "nat"}, {Name: "eth1", Mode: "isolated"}}
+	obj := te.create(t, s)
+	users := func(mode string) []store.ID {
+		list, err := te.bridges.Bridges(ctx, te.Store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, b := range list {
+			if string(b.Mode) == mode {
+				return b.Users
+			}
+		}
+		return nil
+	}
+	if !slices.Contains(users("isolated"), obj.ID) {
+		t.Fatalf("the isolated bridge's users = %v", users("isolated"))
+	}
+	s.Networks = s.Networks[:1]
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Machine.Name(), ID: obj.ID, Spec: spec(t, s)}}})
+	if slices.Contains(users("isolated"), obj.ID) || !slices.Contains(users("nat"), obj.ID) {
+		t.Errorf("after the change: nat %v, isolated %v", users("nat"), users("isolated"))
 	}
 }

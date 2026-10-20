@@ -153,7 +153,7 @@ func renderInstance(in renderInput) (system.InstanceSpec, error) {
 		}
 		cfg["cloud-init.user-data"] = data
 	}
-	if netcfg, err := renderNetworkConfig(s); err != nil {
+	if netcfg, err := renderNetworkConfig(in.ID, s); err != nil {
 		return system.InstanceSpec{}, err
 	} else if netcfg != "" && s.Source.Type == "image" {
 		cfg["cloud-init.network-config"] = netcfg
@@ -189,10 +189,9 @@ func renderInstance(in renderInput) (system.InstanceSpec, error) {
 		if bridge == "" {
 			return system.InstanceSpec{}, fmt.Errorf("the network card %s has no bridge", n.Name)
 		}
-		dev := system.Device{"type": "nic", "nictype": "bridged", "parent": bridge, "hwaddr": macFor(in.ID, n)}
-		if !vm {
-			dev["name"] = n.Name
-		}
+		// The card has its name in the guest: a container's Incus names,
+		// and a virtual machine's the Incus agent, as agent.nic_config asks.
+		dev := system.Device{"type": "nic", "nictype": "bridged", "parent": bridge, "hwaddr": macFor(in.ID, n), "name": n.Name}
 		if n.VLAN > 0 {
 			dev["vlan"] = strconv.Itoa(n.VLAN)
 		}
@@ -228,10 +227,14 @@ func renderInstance(in renderInput) (system.InstanceSpec, error) {
 		out.Source = system.InstanceSource{Type: "image", Server: imageServer, Image: s.Source.Image}
 	case "clone":
 		out.Source = system.InstanceSource{Type: "copy", Instance: in.Clone, Snapshot: s.Source.Snapshot}
+	case "backup":
+		// Importing the backup makes the instance, which is then updated
+		// to this spec.
+		out.Source = system.InstanceSource{Type: "backup"}
 	default:
 		out.Source = system.InstanceSource{Type: "empty"}
 		if !vm {
-			return system.InstanceSpec{}, errors.New("a system container is made from an image")
+			return system.InstanceSpec{}, errors.New("a system container is made from an image or a backup")
 		}
 	}
 	if err := out.Validate(); err != nil {
@@ -362,8 +365,10 @@ func checkUserData(s string) error {
 
 // renderNetworkConfig writes the network config of a machine whose cards
 // have fixed addresses, in cloud-init's version 2 format; empty when none
-// has one. Cards without a fixed address use DHCP.
-func renderNetworkConfig(s MachineSpec) (string, error) {
+// has one. Cards without a fixed address use DHCP. Each card is found by
+// its MAC address and given its name, since a virtual machine's cards are
+// named by the guest's kernel until the Incus agent runs.
+func renderNetworkConfig(id store.ID, s MachineSpec) (string, error) {
 	fixed := slices.ContainsFunc(s.Networks, func(n NIC) bool { return n.Address != "" })
 	if !fixed {
 		return "", nil
@@ -379,7 +384,7 @@ func renderNetworkConfig(s MachineSpec) (string, error) {
 	eth := map[string]ethernet{}
 	gatewaySet := false
 	for _, n := range s.Networks {
-		e := ethernet{DHCP4: n.Address == ""}
+		e := ethernet{DHCP4: n.Address == "", Match: map[string]string{"macaddress": strings.ToLower(macFor(id, n))}, SetName: n.Name}
 		if n.Address != "" {
 			pfx, err := netip.ParsePrefix(n.Address)
 			if err != nil {
