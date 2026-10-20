@@ -697,13 +697,17 @@ func (z *zfsAdapter) Import(ctx context.Context, name, mountpoint string, readOn
 	if !strings.HasPrefix(mountpoint, system.DataDisksDir+"/") {
 		return fmt.Errorf("mount point %q: %w", mountpoint, system.ErrInvalid)
 	}
+	// Disks moved in from another server hold a pool that server never
+	// exported, which zpool takes in only when forced. A read-only import
+	// writes nothing to them, and the read-write one follows the typed
+	// confirmation that makes the pool this server's.
 	if readOnly {
 		// A read-only pool's mount points can't be changed, so its datasets
 		// mount where they say, below the pool's place.
-		_, err := z.h.exec(ctx, progZpool, "import", "-d", system.DiskByIDDir, "-o", "readonly=on", "-R", mountpoint, "--", name)
+		_, err := z.h.exec(ctx, progZpool, "import", "-f", "-d", system.DiskByIDDir, "-o", "readonly=on", "-R", mountpoint, "--", name)
 		return wrap("importing the ZFS pool "+name, err)
 	}
-	if _, err := z.h.exec(ctx, progZpool, "import", "-d", system.DiskByIDDir, "--", name); err != nil {
+	if _, err := z.h.exec(ctx, progZpool, "import", "-f", "-d", system.DiskByIDDir, "--", name); err != nil {
 		return wrap("importing the ZFS pool "+name, err)
 	}
 	_, err := z.h.exec(ctx, progZfs, "set", "mountpoint="+mountpoint, "--", name)

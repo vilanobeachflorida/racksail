@@ -207,7 +207,7 @@ func TestZFSCommands(t *testing.T) {
 	}
 	want := []string{
 		progZpool + " create -f -o ashift=12 -O compression=zstd -O atime=off -O xattr=sa -O acltype=posixacl -m /mnt/racksail/tank tank raidz1 /dev/disk/by-id/ata-A /dev/disk/by-id/ata-B /dev/disk/by-id/ata-C",
-		progZpool + " import -d /dev/disk/by-id -o readonly=on -R /mnt/racksail/media -- media",
+		progZpool + " import -f -d /dev/disk/by-id -o readonly=on -R /mnt/racksail/media -- media",
 		progZpool + " attach -f tank raidz1-0 /dev/disk/by-id/ata-D",
 		progZfs + " create -o compression=zstd -o quota=1000 -- tank/shares/media",
 	}
