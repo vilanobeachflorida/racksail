@@ -36,6 +36,11 @@ var outsidePipeline = map[string]string{
 	"uploadThemePackage":   "keeps the files of a theme's package; the theme changes when its core.theme resource does, through the pipeline",
 	"enrollStorageZFSKey":  "asks the firmware to enroll the key ZFS's module is signed with, at the next start, with a one-time password, a credential; the audit log records it",
 
+	// The web module: a site's files arrive before the deploy that uses
+	// them, and a Git host's push asks for changes the webhook submits.
+	"uploadWebSiteArchive":  "keeps an archive of a site's files; the site changes when its deploy action does, through the pipeline",
+	"receiveWebSiteWebhook": "submits the deploy or the preview a push asks for through the change pipeline, whose changes reach their hook points",
+
 	// How people sign in is kept apart from their users, in the identity
 	// service's own tables, and never goes through change sets; the audit
 	// log records every change of it.

@@ -1,0 +1,197 @@
+=== /etc/racksail/generated/web/apache/acme/apache2.conf
+# # Managed by Racksail. Changes made here are overwritten.
+ServerRoot /etc/apache2
+DefaultRuntimeDir /run/racksail-sites/apache-acme
+PidFile /run/racksail-sites/apache-acme/apache2.pid
+Mutex file:/run/racksail-sites/apache-acme default
+Listen 127.0.0.1:30000
+ServerName acme.localhost
+ServerTokens Prod
+ServerSignature Off
+TraceEnable Off
+LoadModule mpm_event_module /usr/lib/apache2/modules/mod_mpm_event.so
+LoadModule unixd_module /usr/lib/apache2/modules/mod_unixd.so
+LoadModule log_config_module /usr/lib/apache2/modules/mod_log_config.so
+LoadModule mime_module /usr/lib/apache2/modules/mod_mime.so
+LoadModule dir_module /usr/lib/apache2/modules/mod_dir.so
+LoadModule alias_module /usr/lib/apache2/modules/mod_alias.so
+LoadModule env_module /usr/lib/apache2/modules/mod_env.so
+LoadModule setenvif_module /usr/lib/apache2/modules/mod_setenvif.so
+LoadModule headers_module /usr/lib/apache2/modules/mod_headers.so
+LoadModule expires_module /usr/lib/apache2/modules/mod_expires.so
+LoadModule rewrite_module /usr/lib/apache2/modules/mod_rewrite.so
+LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so
+LoadModule authz_host_module /usr/lib/apache2/modules/mod_authz_host.so
+LoadModule authz_user_module /usr/lib/apache2/modules/mod_authz_user.so
+LoadModule authz_groupfile_module /usr/lib/apache2/modules/mod_authz_groupfile.so
+LoadModule authn_core_module /usr/lib/apache2/modules/mod_authn_core.so
+LoadModule authn_file_module /usr/lib/apache2/modules/mod_authn_file.so
+LoadModule auth_basic_module /usr/lib/apache2/modules/mod_auth_basic.so
+LoadModule access_compat_module /usr/lib/apache2/modules/mod_access_compat.so
+LoadModule filter_module /usr/lib/apache2/modules/mod_filter.so
+LoadModule deflate_module /usr/lib/apache2/modules/mod_deflate.so
+LoadModule proxy_module /usr/lib/apache2/modules/mod_proxy.so
+LoadModule proxy_fcgi_module /usr/lib/apache2/modules/mod_proxy_fcgi.so
+LoadModule remoteip_module /usr/lib/apache2/modules/mod_remoteip.so
+LoadModule negotiation_module /usr/lib/apache2/modules/mod_negotiation.so
+ErrorLog /proc/self/fd/2
+LogLevel warn
+TypesConfig /etc/mime.types
+AddDefaultCharset UTF-8
+StartServers 1
+ServerLimit 4
+ThreadsPerChild 25
+MinSpareThreads 5
+MaxSpareThreads 50
+MaxRequestWorkers 100
+Timeout 300
+KeepAlive On
+KeepAliveTimeout 5
+RemoteIPHeader X-Forwarded-For
+RemoteIPInternalProxy 127.0.0.1 ::1
+SetEnvIf X-Forwarded-Proto https HTTPS=on
+AccessFileName .htaccess
+<Directory />
+    AllowOverride None
+    Require all denied
+</Directory>
+<FilesMatch "^\.(ht|git|env)">
+    Require all denied
+</FilesMatch>
+
+<VirtualHost 127.0.0.1:30000>
+    ServerName legacy.example.com
+    ServerAlias legacy-acme.web1.racksail.com
+    DocumentRoot /srv/racksail/accounts/acme/sites/legacy/files
+    DirectoryIndex index.php index.html index.htm
+    <Directory /srv/racksail/accounts/acme/sites/legacy/files>
+        Options SymLinksIfOwnerMatch
+        AllowOverride All
+        Require all granted
+    </Directory>
+    <FilesMatch "\.php$">
+        SetHandler "proxy:unix:/run/racksail-sites/acme-legacy/php.sock|fcgi://acme-legacy/"
+    </FilesMatch>
+    <Proxy "fcgi://acme-legacy/" enablereuse=on>
+        ProxySet timeout=90
+    </Proxy>
+</VirtualHost>
+
+<VirtualHost 127.0.0.1:30000>
+    ServerName forum.example.com
+    ServerAlias forum-acme.web1.racksail.com
+    DocumentRoot /srv/racksail/accounts/acme/sites/forum/files
+    DirectoryIndex index.php index.html index.htm
+    <Directory /srv/racksail/accounts/acme/sites/forum/files>
+        Options SymLinksIfOwnerMatch
+        AllowOverride All
+        Require all granted
+    </Directory>
+    <FilesMatch "\.php$">
+        SetHandler "proxy:unix:/run/racksail-sites/acme-forum/php.sock|fcgi://acme-forum/"
+    </FilesMatch>
+    <Proxy "fcgi://acme-forum/" enablereuse=on>
+        ProxySet timeout=90
+    </Proxy>
+</VirtualHost>
+
+=== unit racksail-apache-acme-proxy.service
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Apache for the .htaccess sites of acme (wake proxy)
+Requires=racksail-apache-acme.service racksail-apache-acme.socket
+After=racksail-apache-acme.service racksail-apache-acme.socket
+
+[Service]
+Type=exec
+Slice=racksail-accounts-acme.slice
+ExecStart=/usr/bin/racksail wake-proxy --upstream 127.0.0.1:30000 --idle-timeout 900s --start-timeout 90s
+User=acme
+Group=acme
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/run/racksail
+MemoryDenyWriteExecute=yes
+SocketBindDeny=any
+
+=== unit racksail-apache-acme.service
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Apache for the .htaccess sites of acme
+Requires=racksail-site-acme-legacy.service racksail-site-acme-forum.service
+After=racksail-site-acme-legacy.service racksail-site-acme-forum.service
+StopWhenUnneeded=yes
+
+[Service]
+Type=exec
+Slice=racksail-accounts-acme.slice
+ExecStart=/usr/sbin/apache2 -f /etc/racksail/generated/web/apache/acme/apache2.conf -D FOREGROUND
+ExecReload=/usr/bin/kill -s USR1 $MAINPID
+RuntimeDirectory=racksail-sites/apache-acme
+RuntimeDirectoryMode=0750
+WorkingDirectory=/srv/racksail/accounts/acme
+Restart=on-failure
+RestartSec=2s
+LogNamespace=acme
+SyslogIdentifier=apache-acme
+User=acme
+Group=acme
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/run/racksail
+MemoryDenyWriteExecute=yes
+SocketBindDeny=any
+SocketBindAllow=tcp:30000
+
+=== unit racksail-apache-acme.socket
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Apache for the .htaccess sites of acme (socket)
+
+[Socket]
+ListenStream=/run/racksail/sites/apache-acme.sock
+SocketUser=root
+SocketGroup=racksail-edge
+SocketMode=0660
+Service=racksail-apache-acme-proxy.service
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
+
+=== enable racksail-apache-acme.socket

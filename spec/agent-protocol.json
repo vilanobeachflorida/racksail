@@ -89,6 +89,9 @@
           "dest": {
             "type": "string"
           },
+          "file": {
+            "type": "string"
+          },
           "format": {
             "type": "string"
           },
@@ -6218,6 +6221,1224 @@
           "exists",
           "usedBytes",
           "snapshots"
+        ],
+        "type": "object"
+      },
+      "WebArchiveSource": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "description": "The archive's format; worked out from the address when left out",
+            "enum": [
+              "",
+              "zip",
+              "tar.gz",
+              "tar.zst",
+              "tar"
+            ],
+            "type": "string"
+          },
+          "sha256": {
+            "description": "Its SHA-256 checksum, which the download must match",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "size": {
+            "description": "Its size in bytes, which the download must match",
+            "format": "int64",
+            "maximum": 2147483648,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "strip": {
+            "description": "How many leading folders of the archive's paths to drop, as for an archive with everything in one folder",
+            "format": "int64",
+            "maximum": 5,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "url": {
+            "description": "Where the release is, over HTTPS",
+            "examples": [
+              "https://wordpress.org/wordpress-6.8.3.zip"
+            ],
+            "maxLength": 2048,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "sha256",
+          "size"
+        ],
+        "type": "object"
+      },
+      "WebBuildInput": {
+        "additionalProperties": false,
+        "properties": {
+          "commands": {
+            "description": "The commands, each the program and its arguments",
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "copies": {
+            "description": "Directories copied after the build",
+            "items": {
+              "$ref": "#/components/schemas/WebCopyRule"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "framework": {
+            "description": "The framework preset whose build runs when there are no commands; auto to detect it",
+            "type": "string"
+          },
+          "log": {
+            "description": "The deploy log, under the site's logs",
+            "type": "string"
+          },
+          "programs": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "description": "How the commands' programs are run, by name",
+            "type": "object"
+          },
+          "release": {
+            "description": "The release",
+            "type": "string"
+          },
+          "root": {
+            "description": "The directory served, relative to the release",
+            "type": "string"
+          },
+          "run": {
+            "$ref": "#/components/schemas/WebSandboxRun",
+            "description": "How the commands run: the site, its environment and the build's limits"
+          },
+          "what": {
+            "description": "What the commands are, for the log",
+            "enum": [
+              "build",
+              "before",
+              "after",
+              "clone"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "run",
+          "release"
+        ],
+        "type": "object"
+      },
+      "WebBuildResult": {
+        "additionalProperties": false,
+        "properties": {
+          "commands": {
+            "description": "The commands that ran",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "detection": {
+            "$ref": "#/components/schemas/WebDetection",
+            "description": "What the release's files look like"
+          },
+          "output": {
+            "description": "What they printed, the last 64 KiB at most",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detection"
+        ],
+        "type": "object"
+      },
+      "WebBundleInput": {
+        "additionalProperties": false,
+        "properties": {
+          "build": {
+            "description": "The recipe hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "build"
+        ],
+        "type": "object"
+      },
+      "WebBundleState": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "Where it is",
+            "type": "string"
+          },
+          "ready": {
+            "description": "Whether the bundle is built and complete",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ready",
+          "path"
+        ],
+        "type": "object"
+      },
+      "WebCheckoutInput": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "description": "Whether the site's deploy key reads the repository",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "The repository's directory that holds the site",
+            "type": "string"
+          },
+          "ref": {
+            "description": "The branch, tag or commit",
+            "type": "string"
+          },
+          "release": {
+            "description": "The release to fill",
+            "type": "string"
+          },
+          "site": {
+            "$ref": "#/components/schemas/WebSiteDir",
+            "description": "The site"
+          },
+          "url": {
+            "description": "The repository",
+            "type": "string"
+          }
+        },
+        "required": [
+          "site",
+          "release",
+          "url",
+          "ref"
+        ],
+        "type": "object"
+      },
+      "WebCommit": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "description": "Who made it",
+            "type": "string"
+          },
+          "commit": {
+            "description": "The commit",
+            "type": "string"
+          },
+          "message": {
+            "description": "Its subject line",
+            "type": "string"
+          }
+        },
+        "required": [
+          "commit"
+        ],
+        "type": "object"
+      },
+      "WebContainerUnitInput": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "description": "A command run instead of the image's own",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "cpuPercent": {
+            "description": "The CPU time it may use",
+            "format": "int64",
+            "type": "integer"
+          },
+          "description": {
+            "description": "What the service is",
+            "type": "string"
+          },
+          "envFile": {
+            "description": "The site's environment file",
+            "type": "string"
+          },
+          "envNames": {
+            "description": "The variables passed into the container",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "image": {
+            "description": "The image",
+            "type": "string"
+          },
+          "innerPort": {
+            "description": "The port it listens on inside the container",
+            "format": "int64",
+            "type": "integer"
+          },
+          "memoryMB": {
+            "description": "The memory the container may use, in MiB",
+            "format": "int64",
+            "type": "integer"
+          },
+          "port": {
+            "description": "The loopback port the container's server is published on",
+            "format": "int64",
+            "type": "integer"
+          },
+          "site": {
+            "$ref": "#/components/schemas/WebSiteDir",
+            "description": "The site"
+          },
+          "unit": {
+            "description": "The service's name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "site",
+          "unit",
+          "description",
+          "image",
+          "port",
+          "innerPort",
+          "envFile"
+        ],
+        "type": "object"
+      },
+      "WebCopyRule": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "description": "What is copied",
+            "type": "string"
+          },
+          "to": {
+            "description": "Where it goes",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "WebCopyTreeInput": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "description": "The account both directories belong to",
+            "type": "string"
+          },
+          "from": {
+            "description": "The directory copied",
+            "type": "string"
+          },
+          "ifExists": {
+            "description": "Do nothing when the source doesn't exist",
+            "type": "boolean"
+          },
+          "merge": {
+            "description": "Copy into a directory that exists, replacing files",
+            "type": "boolean"
+          },
+          "replace": {
+            "description": "Replace what is at the destination with the copy once it is complete",
+            "type": "boolean"
+          },
+          "to": {
+            "description": "Where it goes; it must not exist yet unless Merge is set",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "WebDetection": {
+        "additionalProperties": false,
+        "properties": {
+          "framework": {
+            "description": "The framework preset the files match",
+            "type": "string"
+          },
+          "hints": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Entry points found in the files",
+            "type": "object"
+          },
+          "stack": {
+            "description": "The stack the files need",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "WebEdgeAccessInput": {
+        "additionalProperties": false,
+        "properties": {
+          "site": {
+            "$ref": "#/components/schemas/WebSiteDir",
+            "description": "The site"
+          }
+        },
+        "required": [
+          "site"
+        ],
+        "type": "object"
+      },
+      "WebEmptyDirsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "paths": {
+            "description": "The directories, removed only when empty",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 8,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "paths"
+        ],
+        "type": "object"
+      },
+      "WebFetchReleaseInput": {
+        "additionalProperties": false,
+        "properties": {
+          "archive": {
+            "$ref": "#/components/schemas/WebArchiveSource",
+            "description": "The release, with the checksum and size it must have"
+          },
+          "dest": {
+            "description": "Where to unpack it within the site's directory: releases/\u003crelease\u003e, or files",
+            "type": "string"
+          },
+          "onlyIfEmpty": {
+            "description": "Unpack only when the destination is empty or missing, leaving files already there alone",
+            "type": "boolean"
+          },
+          "site": {
+            "$ref": "#/components/schemas/WebSiteDir",
+            "description": "The site"
+          }
+        },
+        "required": [
+          "site",
+          "archive",
+          "dest"
+        ],
+        "type": "object"
+      },
+      "WebFetchedRelease": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "kept": {
+            "description": "Whether files were already there and were left alone",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "changed"
+        ],
+        "type": "object"
+      },
+      "WebFinishReleaseInput": {
+        "additionalProperties": false,
+        "properties": {
+          "framework": {
+            "description": "The framework it was built as",
+            "type": "string"
+          },
+          "message": {
+            "description": "What was said when deploying",
+            "type": "string"
+          },
+          "ref": {
+            "description": "The branch or tag",
+            "type": "string"
+          },
+          "release": {
+            "description": "The release",
+            "type": "string"
+          },
+          "site": {
+            "$ref": "#/components/schemas/WebSiteDir",
+            "description": "The site"
+          },
+          "source": {
+            "description": "Where it came from",
+            "type": "string"
+          }
+        },
+        "required": [
+          "site",
+          "release"
+        ],
+        "type": "object"
+      },
+      "WebImportFilesInput": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "description": "The archive file, or the directory of files when unpacked",
+            "type": "string"
+          },
+          "live": {
+            "description": "Whether they go where a site edited in place keeps its files, rather than the whole site's directory",
+            "type": "boolean"
+          },
+          "site": {
+            "$ref": "#/components/schemas/WebSiteDir",
+            "description": "The site"
+          },
+          "unpacked": {
+            "description": "Whether From is a directory of the files",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "site",
+          "from"
+        ],
+        "type": "object"
+      },
+      "WebIncusAddresses": {
+        "additionalProperties": false,
+        "properties": {
+          "addresses": {
+            "description": "Its addresses, IPv4 first",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "running": {
+            "description": "Whether the instance runs",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "running",
+          "addresses"
+        ],
+        "type": "object"
+      },
+      "WebIncusInput": {
+        "additionalProperties": false,
+        "properties": {
+          "instance": {
+            "description": "The instance",
+            "type": "string"
+          }
+        },
+        "required": [
+          "instance"
+        ],
+        "type": "object"
+      },
+      "WebInspectInput": {
+        "additionalProperties": false,
+        "properties": {
+          "release": {
+            "description": "The release to inspect; the live files when left out",
+            "type": "string"
+          },
+          "site": {
+            "$ref": "#/components/schemas/WebSiteDir",
+            "description": "The site"
+          }
+        },
+        "required": [
+          "site"
+        ],
+        "type": "object"
+      },
+      "WebInspection": {
+        "additionalProperties": false,
+        "properties": {
+          "detection": {
+            "$ref": "#/components/schemas/WebDetection",
+            "description": "The framework and stack the files look like"
+          },
+          "found": {
+            "description": "Whether the site has files yet",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "detection",
+          "found"
+        ],
+        "type": "object"
+      },
+      "WebInstallPythonInput": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "description": "The Python line",
+            "examples": [
+              "3.13"
+            ],
+            "type": "string"
+          },
+          "uv": {
+            "description": "The uv binary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "uv",
+          "line"
+        ],
+        "type": "object"
+      },
+      "WebLinkSharedInput": {
+        "additionalProperties": false,
+        "properties": {
+          "paths": {
+            "description": "The paths kept from one release to the next",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "release": {
+            "description": "The release",
+            "type": "string"
+          },
+          "site": {
+            "$ref": "#/components/schemas/WebSiteDir",
+            "description": "The site"
+          }
+        },
+        "required": [
+          "site",
+          "release",
+          "paths"
+        ],
+        "type": "object"
+      },
+      "WebListReleasesInput": {
+        "additionalProperties": false,
+        "properties": {
+          "site": {
+            "$ref": "#/components/schemas/WebSiteDir",
+            "description": "The site"
+          }
+        },
+        "required": [
+          "site"
+        ],
+        "type": "object"
+      },
+      "WebLogLines": {
+        "additionalProperties": false,
+        "properties": {
+          "lines": {
+            "description": "The lines, oldest first",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "size": {
+            "description": "The log's size, in bytes",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lines",
+          "size"
+        ],
+        "type": "object"
+      },
+      "WebMeasureInput": {
+        "additionalProperties": false,
+        "properties": {
+          "site": {
+            "$ref": "#/components/schemas/WebSiteDir",
+            "description": "The site"
+          }
+        },
+        "required": [
+          "site"
+        ],
+        "type": "object"
+      },
+      "WebMeasurement": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "description": "The space the site's files take, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "files": {
+            "description": "How many files it has",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bytes",
+          "files"
+        ],
+        "type": "object"
+      },
+      "WebNodeRelease": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "description": "When it came out",
+            "examples": [
+              "2026-10-14"
+            ],
+            "type": "string"
+          },
+          "security": {
+            "description": "Whether it fixes security problems",
+            "type": "boolean"
+          },
+          "version": {
+            "description": "The patch release",
+            "examples": [
+              "24.22.1"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "date"
+        ],
+        "type": "object"
+      },
+      "WebNodeReleaseList": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "description": "Why nodejs.org's list couldn't be read",
+            "type": "string"
+          },
+          "releases": {
+            "description": "The line's releases, newest first, ten at most",
+            "items": {
+              "$ref": "#/components/schemas/WebNodeRelease"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "releases"
+        ],
+        "type": "object"
+      },
+      "WebNodeReleasesInput": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "description": "The release line, such as 24",
+            "examples": [
+              "24"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "line"
+        ],
+        "type": "object"
+      },
+      "WebPackSiteInput": {
+        "additionalProperties": false,
+        "properties": {
+          "dest": {
+            "description": "The archive file to write, in an archive's directory",
+            "type": "string"
+          },
+          "exclude": {
+            "description": "What to leave out, as patterns of paths within the site's directory",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "site": {
+            "$ref": "#/components/schemas/WebSiteDir",
+            "description": "The site"
+          }
+        },
+        "required": [
+          "site",
+          "dest"
+        ],
+        "type": "object"
+      },
+      "WebPruneInput": {
+        "additionalProperties": false,
+        "properties": {
+          "keep": {
+            "description": "How many releases to keep",
+            "format": "int64",
+            "type": "integer"
+          },
+          "protect": {
+            "description": "Releases kept whatever their age",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "site": {
+            "$ref": "#/components/schemas/WebSiteDir",
+            "description": "The site"
+          }
+        },
+        "required": [
+          "site",
+          "keep"
+        ],
+        "type": "object"
+      },
+      "WebPythonInstall": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "patch": {
+            "description": "The patch release installed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "changed"
+        ],
+        "type": "object"
+      },
+      "WebQuietUnitsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "units": {
+            "description": "The units",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "units"
+        ],
+        "type": "object"
+      },
+      "WebReadLogInput": {
+        "additionalProperties": false,
+        "properties": {
+          "grep": {
+            "description": "Keep lines that contain this text, ignoring case",
+            "type": "string"
+          },
+          "lines": {
+            "description": "How many lines to return from the end; 200 when left out",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "The log file, in the site's logs directory",
+            "examples": [
+              "php-error.log"
+            ],
+            "type": "string"
+          },
+          "site": {
+            "$ref": "#/components/schemas/WebSiteDir",
+            "description": "The site"
+          }
+        },
+        "required": [
+          "site",
+          "name"
+        ],
+        "type": "object"
+      },
+      "WebRelease": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "description": "Who made the commit",
+            "type": "string"
+          },
+          "commit": {
+            "description": "The commit it was built from",
+            "type": "string"
+          },
+          "createdAt": {
+            "description": "When the release was made",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "description": "The release's ID",
+            "examples": [
+              "r12"
+            ],
+            "type": "string"
+          },
+          "live": {
+            "description": "Whether it is the live release",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "The commit's message, or what was said when deploying",
+            "type": "string"
+          },
+          "ready": {
+            "description": "Whether it was built completely",
+            "type": "boolean"
+          },
+          "ref": {
+            "description": "The branch or tag it was built from",
+            "type": "string"
+          },
+          "source": {
+            "description": "Where it came from: git, upload, site or rebuild",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "WebReleaseList": {
+        "additionalProperties": false,
+        "properties": {
+          "live": {
+            "description": "The live release",
+            "type": "string"
+          },
+          "releases": {
+            "description": "The releases, newest first",
+            "items": {
+              "$ref": "#/components/schemas/WebRelease"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "releases"
+        ],
+        "type": "object"
+      },
+      "WebRestartInput": {
+        "additionalProperties": false,
+        "properties": {
+          "reload": {
+            "description": "Units reloaded rather than restarted",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "units": {
+            "description": "The site's units to restart",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "units"
+        ],
+        "type": "object"
+      },
+      "WebRunResult": {
+        "additionalProperties": false,
+        "properties": {
+          "exitCode": {
+            "description": "How the program exited",
+            "format": "int64",
+            "type": "integer"
+          },
+          "output": {
+            "description": "What it printed, the last 64 KiB at most",
+            "type": "string"
+          }
+        },
+        "required": [
+          "exitCode",
+          "output"
+        ],
+        "type": "object"
+      },
+      "WebSandboxRun": {
+        "additionalProperties": false,
+        "properties": {
+          "argv": {
+            "description": "The program and its arguments",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "cpuPercent": {
+            "description": "The CPU time it may use",
+            "format": "int64",
+            "type": "integer"
+          },
+          "dir": {
+            "description": "Where it runs, relative to the site's directory",
+            "type": "string"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "More environment variables",
+            "type": "object"
+          },
+          "envFile": {
+            "description": "The site's environment file",
+            "type": "string"
+          },
+          "jit": {
+            "description": "Whether it needs writable, executable memory",
+            "type": "boolean"
+          },
+          "legacy": {
+            "description": "Whether it gets the strictest sandbox",
+            "type": "boolean"
+          },
+          "memoryMB": {
+            "description": "The memory it may use, in MiB",
+            "format": "int64",
+            "type": "integer"
+          },
+          "readOnly": {
+            "description": "Runtime directories bound read-only",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "site": {
+            "$ref": "#/components/schemas/WebSiteDir",
+            "description": "The site the program runs for"
+          },
+          "timeout": {
+            "description": "How long it may run",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "site",
+          "argv"
+        ],
+        "type": "object"
+      },
+      "WebSecretFileInput": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "description": "The account that owns a file in a site's directory",
+            "type": "string"
+          },
+          "content": {
+            "contentEncoding": "base64",
+            "description": "The file's contents",
+            "type": "string"
+          },
+          "path": {
+            "description": "The file: a site's environment under Racksail's generated configuration, or a key in a site's .racksail directory",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "WebSiteDir": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "description": "The account the site belongs to, whose user the site runs as",
+            "type": "string"
+          },
+          "name": {
+            "description": "The site's short name",
+            "type": "string"
+          },
+          "sub": {
+            "description": "A directory below the site's, for previews",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "name"
+        ],
+        "type": "object"
+      },
+      "WebSwitchInput": {
+        "additionalProperties": false,
+        "properties": {
+          "ifReady": {
+            "description": "Keep the live release when this one isn't complete yet",
+            "type": "boolean"
+          },
+          "release": {
+            "description": "The release to make live",
+            "type": "string"
+          },
+          "site": {
+            "$ref": "#/components/schemas/WebSiteDir",
+            "description": "The site"
+          }
+        },
+        "required": [
+          "site",
+          "release"
+        ],
+        "type": "object"
+      },
+      "WebSwitchResult": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "description": "Whether anything changed, or in check mode would change",
+            "type": "boolean"
+          },
+          "effects": {
+            "description": "What changed, or would change",
+            "items": {
+              "$ref": "#/components/schemas/Effect"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "live": {
+            "description": "The release that is live",
+            "type": "string"
+          }
+        },
+        "required": [
+          "changed"
         ],
         "type": "object"
       },
@@ -22751,6 +23972,2831 @@
         "summary": "Report where ZFS stands",
         "tags": [
           "core"
+        ]
+      }
+    },
+    "/v1/ops/web.Build": {
+      "post": {
+        "description": "Runs a release's build commands, or its deploy hooks, one after another as the site's account in transient units with the site's sandbox and the build's limits, and keeps what they print in the site's deploy log.",
+        "operationId": "web.Build",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebBuildInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebBuildResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Build a release",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.CheckBundle": {
+      "post": {
+        "description": "Reports whether a runtime the builder made, by its recipe hash, is complete in /opt/racksail/runtimes/builds.",
+        "operationId": "web.CheckBundle",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebBundleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebBundleState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Check a builder bundle",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.Checkout": {
+      "post": {
+        "description": "Fetches the site's repository into its cache, as the site's account in its sandbox, and writes the files of one commit into a new release directory.",
+        "operationId": "web.Checkout",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebCheckoutInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebCommit"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Fetch a commit into a new release",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.CopyTree": {
+      "post": {
+        "description": "Copies a directory within an account's sites, such as a staging site's live release into a new release of production, keeping links as links and the account as the owner.",
+        "operationId": "web.CopyTree",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebCopyTreeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Copy a site's directory",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.EnsureContainerUnit": {
+      "post": {
+        "description": "Renders and installs the service that runs a container site's image with rootless Podman as the site's account, published on a loopback port, without capabilities and with a read-only root.",
+        "operationId": "web.EnsureContainerUnit",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebContainerUnitInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Install a container site's service",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.EnsureEdgeAccess": {
+      "post": {
+        "description": "Gives the edge's user permission to pass through the account's directory and to read the site's directory and what is created in it later, with access control lists.",
+        "operationId": "web.EnsureEdgeAccess",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebEdgeAccessInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Let the edge read a site's files",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.FetchRelease": {
+      "post": {
+        "description": "Downloads an app's release over HTTPS, checks it against the SHA-256 checksum and size the site's settings pin, and unpacks it into a release of the site or its files, as the site's account. A release that doesn't match is refused before anything is unpacked.",
+        "operationId": "web.FetchRelease",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebFetchReleaseInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebFetchedRelease"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Unpack an app's release into a site",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.FinishRelease": {
+      "post": {
+        "description": "Writes what a release is next to its files, which marks it complete and ready to go live.",
+        "operationId": "web.FinishRelease",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebFinishReleaseInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Mark a release complete",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.ImportFiles": {
+      "post": {
+        "description": "Unpacks a site's files from an archive, or copies them from a migration's staging, into the site's directory, owned by its account, never following a link out of either.",
+        "operationId": "web.ImportFiles",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebImportFilesInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Put a site's imported files in place",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.IncusAddress": {
+      "post": {
+        "description": "Asks Incus for the state of a system container or VM and returns the addresses of its network interfaces.",
+        "operationId": "web.IncusAddress",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebIncusInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebIncusAddresses"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Find an Incus instance's addresses",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.Inspect": {
+      "post": {
+        "description": "Looks for the files frameworks are known by in a site's live files or a release, and reads their manifests.",
+        "operationId": "web.Inspect",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebInspectInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebInspection"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Work out what a site's files are",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.InstallPython": {
+      "post": {
+        "description": "Has uv install the newest patch release of a Python line from python-build-standalone, which uv checks against the checksums it ships with, into /opt/racksail/runtimes/python, and points the line's current link at it.",
+        "operationId": "web.InstallPython",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebInstallPythonInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebPythonInstall"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Install a Python line with uv",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.LinkShared": {
+      "post": {
+        "description": "Replaces each shared path of a release, such as uploads, with a link to the site's shared directory, moving what the first release brings there.",
+        "operationId": "web.LinkShared",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebLinkSharedInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Link a release's shared paths",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.ListReleases": {
+      "post": {
+        "description": "Lists the releases kept in the site's directory, newest first, with what each records about itself.",
+        "operationId": "web.ListReleases",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebListReleasesInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebReleaseList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "List a site's releases",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.Measure": {
+      "post": {
+        "description": "Adds up the size of every file in the site's directory, without following links.",
+        "operationId": "web.Measure",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebMeasureInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebMeasurement"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Measure a site's files",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.NodeReleases": {
+      "post": {
+        "description": "Reads the list of releases nodejs.org publishes and returns those of one line, newest first, with when each came out and whether it fixes security problems. It changes nothing; the releases are checked against their signed checksums when installed.",
+        "operationId": "web.NodeReleases",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebNodeReleasesInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebNodeReleaseList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "List a Node.js line's releases",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.PackSite": {
+      "post": {
+        "description": "Packs a site's directory into a tar.gz in an archive's directory, keeping links as links and leaving out what is fetched or built again.",
+        "operationId": "web.PackSite",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebPackSiteInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArchiveResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Pack a site's files",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.PruneEmpty": {
+      "post": {
+        "description": "Removes the directories that hold sites' generated configuration, a runtime's versions or an account's sites, once the last thing in them is gone; a directory that still has something in it stays.",
+        "operationId": "web.PruneEmpty",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebEmptyDirsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Remove the module's empty directories",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.PruneReleases": {
+      "post": {
+        "description": "Removes the releases beyond the newest ones a site keeps, never the live one, and the leftovers of builds that stopped.",
+        "operationId": "web.PruneReleases",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebPruneInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Remove a site's oldest releases",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.QuietUnits": {
+      "post": {
+        "description": "Stops and disables the system-wide PHP-FPM and Apache services their packages start, when they are installed.",
+        "operationId": "web.QuietUnits",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebQuietUnitsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Keep packages' own services stopped",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.ReadLog": {
+      "post": {
+        "description": "Returns the last lines of a log file in the site's logs directory, such as its PHP errors or a deploy's log.",
+        "operationId": "web.ReadLog",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebReadLogInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebLogLines"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Read a site's log file",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.RestartRolling": {
+      "post": {
+        "description": "Restarts or reloads each of a site's running units in turn, waiting for one to be running again before the next, and leaves units that sleep alone; systemd holds their sockets meanwhile, so requests wait rather than fail.",
+        "operationId": "web.RestartRolling",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebRestartInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Restart a site's processes one at a time",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.RunTool": {
+      "post": {
+        "description": "Runs a program as the site's account in a transient unit with the site's sandbox and a build's limits, such as WP-CLI, Composer or npm, and returns its exit status and what it printed.",
+        "operationId": "web.RunTool",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebSandboxRun"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebRunResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Run a tool in a site's sandbox",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.SwitchRelease": {
+      "post": {
+        "description": "Points the site's current link at a complete release, replacing the link in one step so requests see the old release or the new one, never a mix.",
+        "operationId": "web.SwitchRelease",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebSwitchInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebSwitchResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Make a release live",
+        "tags": [
+          "web"
+        ]
+      }
+    },
+    "/v1/ops/web.WriteSecretFile": {
+      "post": {
+        "description": "Writes a site's environment, which holds its encrypted variables and its database's password, for systemd to read as root, or its deploy key, for git to read as the account.",
+        "operationId": "web.WriteSecretFile",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WebSecretFileInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Write a site's secrets",
+        "tags": [
+          "web"
         ]
       }
     },

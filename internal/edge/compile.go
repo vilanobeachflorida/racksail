@@ -195,6 +195,9 @@ func proxyHandler(h Handler, transport obj) json.RawMessage {
 func (e *Edge) compile(r Route, fsName string) (caddyhttp.RouteList, error) {
 	h := r.Handler
 	var handlers []json.RawMessage
+	if pages := errorPagesHandler(r.Rules); pages != nil {
+		handlers = append(handlers, pages)
+	}
 	if len(r.Headers) > 0 {
 		set := http.Header{}
 		for _, hd := range r.Headers {
@@ -266,7 +269,7 @@ func (e *Edge) compile(r Route, fsName string) (caddyhttp.RouteList, error) {
 	default:
 		return nil, errors.New("unknown handler type " + string(h.Type))
 	}
-	return caddyhttp.RouteList{{HandlersRaw: handlers}}, nil
+	return append(e.compileRules(r), caddyhttp.Route{HandlersRaw: handlers}), nil
 }
 
 // fastCGI builds what Caddy's php_fastcgi does: directories redirect to

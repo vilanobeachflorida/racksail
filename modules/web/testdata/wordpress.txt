@@ -1,0 +1,400 @@
+=== file /etc/racksail/generated/web/site_01k70000000000000000000003/env (600, group "")
+# Managed by Racksail. Changes made here are overwritten.
+HOME="/srv/racksail/accounts/acme/sites/blog/.home"
+PATH="/opt/racksail/runtimes/composer/2:/opt/racksail/runtimes/wp-cli/2:/usr/local/bin:/usr/bin:/bin"
+RACKSAIL_ACCOUNT="acme"
+RACKSAIL_SITE="blog"
+STRIPE_KEY="sk_test_123"
+TMPDIR="/srv/racksail/accounts/acme/sites/blog/tmp"
+
+=== file /etc/racksail/generated/web/site_01k70000000000000000000003/php-fpm.conf (640, group "acme")
+; # Managed by Racksail. Changes made here are overwritten.
+[global]
+pid = /run/racksail-sites/acme-blog/php-fpm.pid
+error_log = /proc/self/fd/2
+log_level = notice
+daemonize = no
+
+[acme-blog]
+listen = /run/racksail-sites/acme-blog/php.sock
+listen.mode = 0600
+pm = ondemand
+pm.max_children = 5
+pm.process_idle_timeout = 30s
+pm.max_requests = 1000
+pm.status_listen = /run/racksail-sites/acme-blog/status.sock
+pm.status_path = /fpm-status
+clear_env = no
+catch_workers_output = yes
+decorate_workers_output = no
+request_terminate_timeout = 150s
+security.limit_extensions = .php
+php_admin_value[error_log] = /srv/racksail/accounts/acme/sites/blog/logs/php-error.log
+php_admin_flag[log_errors] = on
+php_admin_value[upload_tmp_dir] = /srv/racksail/accounts/acme/sites/blog/tmp
+php_admin_value[sys_temp_dir] = /srv/racksail/accounts/acme/sites/blog/tmp
+php_admin_value[session.save_path] = /srv/racksail/accounts/acme/sites/blog/tmp
+
+=== file /etc/racksail/generated/web/site_01k70000000000000000000003/php.ini (640, group "acme")
+; # Managed by Racksail. Changes made here are overwritten.
+[PHP]
+engine = On
+short_open_tag = Off
+precision = 14
+output_buffering = 4096
+zlib.output_compression = Off
+implicit_flush = Off
+serialize_precision = -1
+zend.enable_gc = On
+expose_php = Off
+max_execution_time = 120
+max_input_time = 60
+max_input_vars = 5000
+memory_limit = 256M
+error_reporting = E_ALL & ~E_DEPRECATED & ~E_STRICT
+display_errors = Off
+display_startup_errors = Off
+log_errors = On
+ignore_repeated_errors = Off
+html_errors = On
+variables_order = "GPCS"
+request_order = "GP"
+register_argc_argv = Off
+auto_globals_jit = On
+post_max_size = 64M
+default_mimetype = "text/html"
+default_charset = "UTF-8"
+file_uploads = On
+upload_max_filesize = 64M
+max_file_uploads = 20
+allow_url_fopen = On
+allow_url_include = Off
+default_socket_timeout = 60
+cgi.fix_pathinfo = 0
+
+[Date]
+date.timezone = UTC
+
+[Session]
+session.save_handler = files
+session.use_strict_mode = 1
+session.use_cookies = 1
+session.cookie_secure = 1
+session.cookie_httponly = 1
+session.cookie_samesite = Lax
+session.use_only_cookies = 1
+session.gc_probability = 1
+session.gc_divisor = 1000
+session.gc_maxlifetime = 1440
+
+[opcache]
+opcache.enable = 1
+opcache.enable_cli = 0
+opcache.memory_consumption = 128
+opcache.interned_strings_buffer = 16
+opcache.max_accelerated_files = 20000
+opcache.validate_timestamps = 0
+opcache.jit = disable
+
+; The site's own settings.
+[PHP]
+max_input_time = 120
+
+=== unit racksail-site-acme-blog-job-wp-cron.service
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Scheduled job wp-cron of site blog of acme
+
+[Service]
+Type=oneshot
+Slice=racksail-accounts-acme.slice
+ExecStart=/usr/bin/php8.4 /opt/racksail/runtimes/wp-cli/2/wp-cli.phar --path=/srv/racksail/accounts/acme/sites/blog/files cron event run --due-now --quiet
+WorkingDirectory=/srv/racksail/accounts/acme/sites/blog/files
+EnvironmentFile=/etc/racksail/generated/web/site_01k70000000000000000000003/env
+LogNamespace=acme
+SyslogIdentifier=acme-blog-wp-cron
+User=acme
+Group=acme
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/run/racksail
+MemoryDenyWriteExecute=yes
+BindPaths=/srv/racksail/accounts/acme/sites/blog
+SocketBindDeny=any
+TimeoutStartSec=3600s
+
+=== unit racksail-site-acme-blog-job-wp-cron.timer
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Runs wp-cron of site blog
+
+[Timer]
+OnCalendar=*-*-* *:00/5:00
+RandomizedDelaySec=10s
+Persistent=yes
+Unit=racksail-site-acme-blog-job-wp-cron.service
+
+[Install]
+WantedBy=timers.target
+
+=== unit racksail-site-acme-blog-proxy.service
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=PHP for site blog of acme (wake proxy)
+Requires=racksail-site-acme-blog.service racksail-site-acme-blog.socket
+After=racksail-site-acme-blog.service racksail-site-acme-blog.socket
+
+[Service]
+Type=exec
+Slice=racksail-accounts-acme.slice
+ExecStart=/usr/bin/racksail wake-proxy --upstream /run/racksail-sites/acme-blog/php.sock --idle-timeout 900s --start-timeout 90s
+User=acme
+Group=acme
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/run/racksail
+MemoryDenyWriteExecute=yes
+BindPaths=/run/racksail-sites/acme-blog
+SocketBindDeny=any
+
+=== unit racksail-site-acme-blog.service
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=PHP for site blog of acme
+StopWhenUnneeded=yes
+
+[Service]
+Type=notify
+Slice=racksail-accounts-acme.slice
+ExecStart=/usr/sbin/php-fpm8.4 --nodaemonize --fpm-config /etc/racksail/generated/web/site_01k70000000000000000000003/php-fpm.conf --php-ini /etc/racksail/generated/web/site_01k70000000000000000000003/php.ini
+ExecReload=/usr/bin/kill -s USR2 $MAINPID
+RuntimeDirectory=racksail-sites/acme-blog
+RuntimeDirectoryMode=0750
+WorkingDirectory=/srv/racksail/accounts/acme/sites/blog
+EnvironmentFile=/etc/racksail/generated/web/site_01k70000000000000000000003/env
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=30s
+LogNamespace=acme
+SyslogIdentifier=acme-blog
+User=acme
+Group=acme
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/run/racksail
+MemoryDenyWriteExecute=yes
+BindPaths=/srv/racksail/accounts/acme/sites/blog
+SocketBindDeny=any
+
+=== unit racksail-site-acme-blog.socket
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=PHP for site blog of acme (socket)
+
+[Socket]
+ListenStream=/run/racksail/sites/acme-blog.sock
+SocketUser=root
+SocketGroup=racksail-edge
+SocketMode=0660
+Service=racksail-site-acme-blog-proxy.service
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
+
+=== enable racksail-site-acme-blog.socket racksail-site-acme-blog-job-wp-cron.timer
+=== start racksail-site-acme-blog.socket racksail-site-acme-blog-job-wp-cron.timer
+=== routes
+[
+  {
+    "id": "main",
+    "owner": "site_01k70000000000000000000003",
+    "hosts": [
+      "example.org",
+      "www.example.org"
+    ],
+    "handler": {
+      "type": "fastcgi",
+      "root": "/srv/racksail/accounts/acme/sites/blog/files",
+      "upstreams": [
+        {
+          "network": "unix",
+          "address": "/run/racksail/sites/acme-blog.sock"
+        }
+      ],
+      "index": "index.php",
+      "wakeTimeout": 90000000000
+    },
+    "tls": {
+      "mode": "auto"
+    },
+    "headers": [
+      {
+        "name": "X-Content-Type-Options",
+        "value": "nosniff"
+      },
+      {
+        "name": "X-Frame-Options",
+        "value": "SAMEORIGIN"
+      },
+      {
+        "name": "Referrer-Policy",
+        "value": "strict-origin-when-cross-origin"
+      }
+    ],
+    "rules": {
+      "bots": {
+        "ai": "block"
+      },
+      "waf": "block",
+      "answers": [
+        {
+          "path": "/.well-known/racksail-verification/09a4ae11d1f6c8c80734e6e7ecb135c5",
+          "body": "racksail-verification=09a4ae11d1f6c8c80734e6e7ecb135c5"
+        }
+      ],
+      "cache": {
+        "ttl": 600000000000,
+        "bypassCookies": [
+          "wordpress_logged_in_",
+          "wp-postpass_",
+          "comment_author_",
+          "woocommerce_items_in_cart",
+          "woocommerce_cart_hash",
+          "wp_woocommerce_session_"
+        ],
+        "exclude": [
+          "/wp-admin",
+          "/wp-login.php",
+          "/xmlrpc.php",
+          "/wp-json",
+          "/cart",
+          "/checkout",
+          "/my-account"
+        ]
+      }
+    }
+  },
+  {
+    "id": "main-ask",
+    "owner": "site_01k70000000000000000000003",
+    "hosts": [
+      "blog-acme.web1.racksail.com"
+    ],
+    "handler": {
+      "type": "fastcgi",
+      "root": "/srv/racksail/accounts/acme/sites/blog/files",
+      "upstreams": [
+        {
+          "network": "unix",
+          "address": "/run/racksail/sites/acme-blog.sock"
+        }
+      ],
+      "index": "index.php",
+      "wakeTimeout": 90000000000
+    },
+    "tls": {
+      "mode": "on-demand",
+      "ask": true
+    },
+    "headers": [
+      {
+        "name": "X-Content-Type-Options",
+        "value": "nosniff"
+      },
+      {
+        "name": "X-Frame-Options",
+        "value": "SAMEORIGIN"
+      },
+      {
+        "name": "Referrer-Policy",
+        "value": "strict-origin-when-cross-origin"
+      }
+    ],
+    "rules": {
+      "bots": {
+        "ai": "block"
+      },
+      "waf": "block",
+      "answers": [
+        {
+          "path": "/.well-known/racksail-verification/09a4ae11d1f6c8c80734e6e7ecb135c5",
+          "body": "racksail-verification=09a4ae11d1f6c8c80734e6e7ecb135c5"
+        }
+      ],
+      "cache": {
+        "ttl": 600000000000,
+        "bypassCookies": [
+          "wordpress_logged_in_",
+          "wp-postpass_",
+          "comment_author_",
+          "woocommerce_items_in_cart",
+          "woocommerce_cart_hash",
+          "wp_woocommerce_session_"
+        ],
+        "exclude": [
+          "/wp-admin",
+          "/wp-login.php",
+          "/xmlrpc.php",
+          "/wp-json",
+          "/cart",
+          "/checkout",
+          "/my-account"
+        ]
+      }
+    }
+  }
+]

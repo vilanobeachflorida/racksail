@@ -198,11 +198,11 @@ func (m *Manager) Failed() map[string]error {
 	return maps.Clone(m.failed)
 }
 
-// Enqueue asks for a resource to be reconciled again soon, as when a
-// module's action or job changed what the resource's status shows, such as
-// a disk's health read on request.
+// Enqueue asks for a resource to be reconciled again soon, as when
+// something it depends on changed outside its own change set, such as a
+// runtime a site runs on moving to a new patch release.
 func (m *Manager) Enqueue(id store.ID, reason string) {
-	if m.opts.Enqueue != nil {
+	if m != nil && m.opts.Enqueue != nil {
 		m.opts.Enqueue(id, reason)
 	}
 }
