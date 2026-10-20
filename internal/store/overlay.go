@@ -58,6 +58,9 @@ func (o *Overlay) index(r *Resource, add bool) {
 		return m
 	}
 	o.byKind[r.Kind] = set(o.byKind[r.Kind])
+	if o.kinds == nil {
+		return
+	}
 	k, ok := o.kinds.Get(r.Kind)
 	if !ok {
 		return
