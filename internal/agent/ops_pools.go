@@ -442,13 +442,25 @@ func memberOf(ctx context.Context, env *Env, a system.MDArray, dev string) bool 
 	return slices.ContainsFunc(a.Members, func(m system.MDMember) bool { return m.Device == kernel && m.State != "faulty" })
 }
 
+// membersInUse counts the members that hold a place in an array.
+func membersInUse(a system.MDArray) int {
+	n := 0
+	for _, m := range a.Members {
+		if m.Slot >= 0 && m.State != "faulty" && m.State != "spare" {
+			n++
+		}
+	}
+	return n
+}
+
 // ChangeArray adds, removes or replaces a member of a running array, grows
 // it, or checks its redundancy.
 var ChangeArray = Register(Def[ChangeArrayInput, Result]{
 	Name:    "ChangeArray",
 	Summary: "Change a software RAID array",
 	Description: "Adds a disk to a running mdadm array, as a spare or in the place of a missing member, takes a member out, replaces one onto a new disk " +
-		"without losing redundancy, grows the array to more members or another level, or starts or stops a check of its redundancy. " +
+		"without losing redundancy, grows the array to more members or another level, closes the empty place a mirror's member left, " +
+		"or starts or stops a check of its redundancy. " +
 		"Disks that join are destroyed first; a member is only taken out while the array keeps its data without it.",
 	Effects: func(in ChangeArrayInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectStorage, Action: "array-" + in.Action, Target: "/dev/md/" + in.Name, Detail: strings.TrimSpace(in.Device + " " + in.With), Destructive: in.Action == "add" || in.Action == "replace"}}
@@ -503,7 +515,16 @@ var ChangeArray = Register(Def[ChangeArrayInput, Result]{
 				return Unchanged(), nil
 			}
 			if in.Devices < a.RaidDevices {
-				return Result{}, ErrConflict.New("op", "ChangeArray", "reason", "arrays grow; they don't shrink")
+				// A mirror can close the slot a member left; any other
+				// level would have to fit its data onto fewer disks.
+				if a.Level != "raid1" || (in.Level != "" && in.Level != a.Level) {
+					return Result{}, ErrConflict.New("op", "ChangeArray", "reason", "only a mirror gives up members; other arrays only grow")
+				}
+				// A step before this one in the same change may take the
+				// member out, so a preview doesn't count them yet.
+				if n := membersInUse(a); n > in.Devices && !env.Check {
+					return Result{}, ErrConflict.New("op", "ChangeArray", "reason", fmt.Sprintf("the mirror still has %d disks in use; take one out first", n))
+				}
 			}
 			do = func() error { return env.System.RAID.Grow(ctx, in.Name, in.Devices, in.Level) }
 		case "check", "repair":

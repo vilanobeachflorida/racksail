@@ -325,3 +325,38 @@ func TestPoolInboxItemsKeepTheirOwnParams(t *testing.T) {
 		t.Fatalf("inbox params = %v", codes)
 	}
 }
+
+func TestMirrorGivesUpADisk(t *testing.T) {
+	e := newEnv(t, modulestest.Options{Machine: fastMachine()})
+	addDisks(t, e.Machine, hdd("sdc", "M0003", 4))
+	pool := createPool(t, PoolSpec{Name: "mirror", Type: TypeMD, Layout: "raid1", Disks: []PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}, {Serial: "M0003"}}})
+	e.MustApply(t, changeset.Request{Title: "Mirror", Changes: []changeset.Change{pool}})
+	resync(t, e, pool.ID)
+	if p := getPool(t, e, pool.ID); p.Status.Redundancy != 2 || p.Status.Health != HealthHealthy {
+		t.Fatalf("a three-way mirror: %+v", p.Status)
+	}
+	e.MustApply(t, changeset.Request{Title: "Take out M0003", Changes: []changeset.Change{
+		action(pool.ID, Pool.Name(), "remove_disk", RemoveDiskInput{Serial: "M0003", Confirm: "mirror"}),
+	}})
+	// The mirror closes the place the disk left rather than waiting for
+	// another disk to take it.
+	resync(t, e, pool.ID)
+	p := getPool(t, e, pool.ID)
+	if len(p.Spec.Disks) != 2 || p.Status.Health != HealthHealthy || p.Status.Redundancy != 1 || len(p.Status.Problems) != 0 {
+		t.Fatalf("after taking a disk out: %+v %+v", p.Spec.Disks, p.Status)
+	}
+	if len(eventsOf(t, e, EventPoolDegraded)) != 0 {
+		t.Error("taking a disk out of the mirror degraded it")
+	}
+	arrays, err := e.Machine.Backend().RAID.Arrays(context.Background())
+	if err != nil || len(arrays) != 1 || arrays[0].RaidDevices != 2 || arrays[0].Degraded {
+		t.Fatalf("the array: %+v %v", arrays, err)
+	}
+	// Two disks are as few as a mirror has.
+	_, err = e.Submit(t, changeset.Request{Title: "Take out H0002", Changes: []changeset.Change{
+		action(pool.ID, Pool.Name(), "remove_disk", RemoveDiskInput{Serial: "H0002", Confirm: "mirror"}),
+	}})
+	if err == nil || !strings.Contains(err.Error(), "too few disks") {
+		t.Fatalf("taking a two-disk mirror's disk out: %v", err)
+	}
+}

@@ -951,7 +951,11 @@ func (r *poolReconciler) planRemoveDisk(req reconcile.ActionRequest, obj *store.
 		case gone.Role == RoleSpare && gone.Device != "":
 			st = append(st, agent.ChangeArray.Titled("Take the spare "+in.Serial+" out of "+s.Name, agent.ChangeArrayInput{Name: s.Name, Action: "remove", Device: gone.Device}))
 		case gone.Role == RoleData && s.Layout == "raid1" && gone.Device != "":
-			st = append(st, agent.ChangeArray.Titled("Take "+in.Serial+" out of the mirror "+s.Name, agent.ChangeArrayInput{Name: s.Name, Action: "remove", Device: gone.Device}))
+			// Without closing its place, the mirror would wait for a disk
+			// to take it and count itself degraded.
+			st = append(st,
+				agent.ChangeArray.Titled("Take "+in.Serial+" out of the mirror "+s.Name, agent.ChangeArrayInput{Name: s.Name, Action: "remove", Device: gone.Device}),
+				agent.ChangeArray.Titled("Close the place "+in.Serial+" left in "+s.Name, agent.ChangeArrayInput{Name: s.Name, Action: "grow", Devices: left}))
 		default:
 			return reconcile.ActionPlan{}, notFor("an mdadm array only gives up a spare or a disk of a mirror with more than two; replace a member instead")
 		}

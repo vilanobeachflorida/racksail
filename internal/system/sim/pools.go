@@ -650,6 +650,24 @@ func (r simRAID) Grow(ctx context.Context, name string, devices int, level strin
 	if level == "" {
 		level = a.Level
 	}
+	if devices < a.RaidDevices && level == "raid1" && a.Level == "raid1" && devices >= system.MDMinDevices(level) {
+		// Like the kernel, a mirror only gives up places nobody holds, and
+		// moves its members into the places it keeps.
+		var inUse []int
+		for i, mb := range a.Members {
+			if mb.Slot >= 0 && mb.State != "faulty" && mb.State != "spare" {
+				inUse = append(inUse, i)
+			}
+		}
+		if len(inUse) > devices {
+			return invalid("%s still has %d members in use", name, len(inUse))
+		}
+		for slot, i := range inUse {
+			a.Members[i].Slot = slot
+		}
+		a.RaidDevices = devices
+		return nil
+	}
 	if system.MDMinDevices(level) == 0 || devices < system.MDMinDevices(level) || devices < a.RaidDevices {
 		return invalid("%s can't grow to %d %s members", name, devices, level)
 	}
