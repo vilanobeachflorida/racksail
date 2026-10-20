@@ -48,6 +48,9 @@ type AppSpec struct {
 	ContainerLabels map[string]string `json:"containerLabels,omitempty" doc:"Labels on the container, for apps that read them"`
 	Updates         AppUpdates        `json:"updates,omitzero" doc:"How the app is kept up to date"`
 	Registry        *RegistryLogin    `json:"registry,omitempty" doc:"How to sign in to the registry of a private image"`
+	// Database is made on the server's database servers through the
+	// databases module, and the app reaches it through its variables.
+	Database *AppDatabase `json:"database,omitempty" doc:"A database the app gets on the server's database servers, which the Databases module makes, and the variables it reaches it through"`
 	// Stopped is the wanted state; starting and stopping the app set it.
 	Stopped bool `json:"stopped,omitempty" doc:"Whether the app is stopped, as stopping it sets"`
 	// Refresh counts the updates asked for: each one pulls the image again.
@@ -180,6 +183,22 @@ type AppUpdates struct {
 	// KeepImages is how many images from before updates are kept to roll
 	// back to.
 	KeepImages int `json:"keepImages,omitempty" minimum:"0" maximum:"10" doc:"How many earlier images are kept to roll back to; 2 when left out"`
+}
+
+// AppDatabase is a database made for an app.
+type AppDatabase struct {
+	// Name tells the app's databases apart and names the database.
+	Name string `json:"name" minLength:"1" maxLength:"32" pattern:"^[a-z][a-z0-9_]*$" doc:"Names the database, such as nextcloud; the server's name for it starts with its owner's" example:"nextcloud"`
+	// Family alone takes the server's default engine of it; Engine and
+	// Version choose one.
+	Family  string `json:"family,omitempty" enum:"mysql,postgresql,keyvalue" doc:"What the app speaks: mysql for MariaDB and MySQL, postgresql, or keyvalue for Valkey; the engine's when left out"`
+	Engine  string `json:"engine,omitempty" enum:"mariadb,mysql,percona,postgresql,valkey,memcached" doc:"The database engine, when the app needs a particular one"`
+	Version string `json:"version,omitempty" maxLength:"16" doc:"The engine's version, when the app needs a particular one" example:"16"`
+	// Env names the variables the connection goes in, by what they hold;
+	// the usual DB_* variables and DATABASE_URL when it is empty.
+	Env map[string]string `json:"env,omitempty" doc:"The app's variables for the connection, each naming what it holds: host, port, socket, database, username, password or url; DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD and DATABASE_URL when left out" example:"{\"MYSQL_HOST\":\"host\",\"MYSQL_PASSWORD\":\"password\"}"`
+	// ID is the database made for the app, which making the app fills in.
+	ID store.ID `json:"id,omitempty" doc:"The database made for the app, filled in when it is made"`
 }
 
 // RegistryLogin signs in to a private registry.
@@ -455,7 +474,7 @@ var (
 				{Name: "settings", Fields: []string{"ports", "volumes", "env", "secretEnv", "secretEnvNames", "web"}},
 				{Name: "network", Fields: []string{"network"}, Advanced: true},
 				{Name: "limits", Fields: []string{"resources", "restart", "healthCheck", "updates"}, Advanced: true},
-				{Name: "advanced", Fields: []string{"command", "entrypoint", "user", "workingDir", "hostname", "containerLabels", "gpu", "devices", "capAdd", "privileged", "dockerSocket", "acceptRisks", "dataDir", "stopped", "source"}, Advanced: true},
+				{Name: "advanced", Fields: []string{"database", "command", "entrypoint", "user", "workingDir", "hostname", "containerLabels", "gpu", "devices", "capAdd", "privileged", "dockerSocket", "acceptRisks", "dataDir", "stopped", "source"}, Advanced: true},
 			},
 			Fields: map[string]store.FieldHint{
 				"name":              {CreateOnly: true},

@@ -751,6 +751,11 @@ func allowedSource(e system.EngineRef, m system.ContainerMount) error {
 		return nil
 	}
 	p := m.Source
+	if m.ReadOnly && databaseSocket(p) {
+		// Where a database server on the same server listens, which apps
+		// only connect to.
+		return nil
+	}
 	if under(p, system.RunDir) || p == system.RunDir || reservedAgentPath(p) {
 		return fmt.Errorf("%s holds Racksail's own sockets and state", p)
 	}

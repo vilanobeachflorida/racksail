@@ -11,6 +11,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -24,16 +25,36 @@ type fakes struct {
 	storage   *capabilitiestest.Storage
 	edge      *capabilitiestest.Edge
 	snapshots *capabilitiestest.Snapshots
+	databases *capabilitiestest.Databases
+	passwords *keptPasswords
+}
+
+// keptPasswords is the databases fake with the passwords the databases
+// module keeps: a user's is there once its database is asked for.
+type keptPasswords struct {
+	*capabilitiestest.Databases
+	secrets secrets.Store
+}
+
+func (k *keptPasswords) Provision(ctx context.Context, rd store.Reader, req capabilities.DatabaseRequest) (capabilities.DatabasePlan, error) {
+	plan, err := k.Databases.Provision(ctx, rd, req)
+	if err == nil && plan.Connection.Password != "" && k.secrets != nil {
+		err = k.secrets.Put(ctx, plan.Connection.Password, []byte("db-pass"))
+	}
+	return plan, err
 }
 
 func newFakes() *fakes {
-	return &fakes{
+	f := &fakes{
 		firewall: capabilitiestest.NewFirewall(), bridges: capabilitiestest.NewBridges(),
 		addresses: capabilitiestest.NewAddresses(capabilities.NetworkAddress{
 			ID: store.NewID("addr"), IP: netip.MustParseAddr("192.168.1.10"), Prefix: 24, Interface: "enp1s0", Role: capabilities.AddressShared,
 		}),
 		storage: capabilitiestest.NewStorage(), edge: capabilitiestest.NewEdge(), snapshots: capabilitiestest.NewSnapshots(),
+		databases: capabilitiestest.NewDatabases(),
 	}
+	f.passwords = &keptPasswords{Databases: f.databases}
+	return f
 }
 
 // standIns are the modules the containers module requires and uses,
@@ -44,6 +65,7 @@ func (f *fakes) standIns() []modules.Module {
 		modulestest.StandIn("storage", capabilities.Storage.Provide(f.storage)),
 		modulestest.StandIn("web", capabilities.Edge.Provide(f.edge)),
 		modulestest.StandIn("backups", capabilities.Snapshots.Provide(f.snapshots)),
+		modulestest.StandIn("databases", capabilities.Databases.Provide(f.passwords)),
 	}
 }
 
@@ -62,7 +84,8 @@ var docker = system.EngineRef{Runtime: system.RuntimeDocker}
 func newEnv(t *testing.T, f *fakes) *modulestest.Env {
 	t.Helper()
 	e := modulestest.New(t, modulestest.Options{}, append(f.standIns(), New())...)
-	for _, id := range []string{"storage", "web", "backups", "containers"} {
+	f.passwords.secrets = e.Services.Secrets
+	for _, id := range []string{"storage", "web", "backups", "databases", "containers"} {
 		e.TurnOn(t, id)
 	}
 	return e

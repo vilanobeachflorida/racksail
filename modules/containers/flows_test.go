@@ -579,3 +579,66 @@ secrets:
 		t.Error("the secret is in the stack's settings")
 	}
 }
+
+// An app that asks for a database gets one through the databases module,
+// in the same change set, and reaches it through its variables; it gives
+// it back when it goes.
+func TestAppsGetDatabases(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := context.Background()
+	// The database server runs, with its socket's directory.
+	for _, dir := range []string{"/run/racksail", "/run/racksail/postgresql", "/run/racksail/postgresql/17"} {
+		if err := e.Machine.Backend().Files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			t.Fatal(err)
+		}
+	}
+	id := create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{
+		Name: "paperless", Image: "ghcr.io/paperless-ngx/paperless-ngx:2",
+		Env: map[string]string{"PAPERLESS_DBENGINE": "postgresql"},
+		Database: &AppDatabase{Name: "paperless", Family: "postgresql", Env: map[string]string{
+			"PAPERLESS_DBHOST": "host", "PAPERLESS_DBNAME": "database", "PAPERLESS_DBUSER": "username", "PAPERLESS_DBPASS": "password",
+		}},
+	}, nil)
+	app, err := AppKind.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if app.Spec.Database == nil || app.Spec.Database.ID == "" {
+		t.Fatalf("no database was named in the app's settings: %+v", app.Spec.Database)
+	}
+	reqs := f.databases.Requests()
+	if len(reqs) == 0 || reqs[0].Owner.ID != id || reqs[0].Family != capabilities.DatabasePostgreSQL || reqs[0].Name != "paperless" {
+		t.Fatalf("the databases module was asked %+v", reqs)
+	}
+	conn, err := f.databases.Connection(ctx, e.Store, app.Spec.Database.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, ok := e.Machine.ContainerSpecOf(docker, "paperless")
+	if !ok {
+		t.Fatal("the app has no container")
+	}
+	for _, kv := range []string{"PAPERLESS_DBHOST=" + conn.Host, "PAPERLESS_DBNAME=" + conn.Database, "PAPERLESS_DBUSER=" + conn.Username, "PAPERLESS_DBPASS=db-pass", "PAPERLESS_DBENGINE=postgresql"} {
+		if !slices.Contains(c.Env, kv) {
+			t.Errorf("the app's environment %v has no %s", c.Env, kv)
+		}
+	}
+	if !slices.ContainsFunc(c.Mounts, func(m system.ContainerMount) bool { return m.Source == conn.Socket && m.ReadOnly }) {
+		t.Errorf("the database's socket isn't mounted: %+v", c.Mounts)
+	}
+	// Without the databases module, an app can't ask for one.
+	e.TurnOff(t, "databases")
+	err = refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: store.ServerScope(), Spec: spec(t, AppSpec{
+		Name: "wiki", Image: "requarks/wiki:2", Database: &AppDatabase{Name: "wiki", Family: "postgresql"},
+	})})
+	if !has(err, ErrDatabasesOff) {
+		t.Errorf("an app asked for a database without the module: %v", err)
+	}
+	e.TurnOn(t, "databases")
+	// Removing the app gives its database back.
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: AppKind.Name(), ID: id}}})
+	if _, err := f.databases.Connection(ctx, e.Store, app.Spec.Database.ID); err == nil {
+		t.Error("the app's database outlived it")
+	}
+}

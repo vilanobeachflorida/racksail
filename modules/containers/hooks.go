@@ -265,6 +265,9 @@ func (m *Module) publishApps(ctx context.Context, c *hooks.Context) error {
 		if err := m.publishOwner(ctx, c, ch, appPublications(spec), appOpenings(spec)); err != nil {
 			return err
 		}
+		if err := m.provisionDatabases(ctx, c, i); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -308,6 +311,11 @@ func (m *Module) releaseOwners(ctx context.Context, c *hooks.Context) error {
 				return err
 			}
 			if err := capabilities.Contribute(c.ChangeSet, changes); err != nil {
+				return err
+			}
+		}
+		if c.ChangeSet.Changes[i].Kind == AppKind.Name() {
+			if err := m.releaseDatabases(ctx, c, id); err != nil {
 				return err
 			}
 		}

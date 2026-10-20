@@ -456,6 +456,16 @@ func validateApp(ctx context.Context, obj, old *store.Object[AppSpec, AppStatus]
 		fields = append(fields, badValue("spec.workingDir", "use an absolute path"))
 	}
 	fields = append(fields, checkRegistry(s.Registry)...)
+	if db := s.Database; db != nil {
+		for _, name := range sortedNames(db.Env) {
+			if !envNamePattern.MatchString(name) {
+				fields = append(fields, badValue("spec.database.env", "%q isn't a variable's name", name))
+			}
+			if !slices.Contains(databaseFields, db.Env[name]) {
+				fields = append(fields, badValue("spec.database.env."+name, "use host, port, socket, database, username, password or url"))
+			}
+		}
+	}
 	if len(fields) > 0 {
 		return i18n.Invalid(fields...)
 	}

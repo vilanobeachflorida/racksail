@@ -7,10 +7,11 @@ license: AGPL-3.0-or-later
 category: apps
 dependencies:
   requires: [network]
-  uses: [storage, web, backups]
+  uses: [storage, web, backups, databases]
   note: >-
     Without Storage, apps keep their data on the system disk; without Web hosting, web interfaces
-    aren't published through the edge; without Backups, updates take no snapshot first.
+    aren't published through the edge; without Backups, updates take no snapshot first; without
+    Databases, apps can't ask for a database on the server's database servers.
 profiles: [all-in-one, home-server, virtualization-host]
 hardware:
   arch: [amd64, arm64]
