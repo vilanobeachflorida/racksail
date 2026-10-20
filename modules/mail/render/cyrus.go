@@ -18,6 +18,13 @@ import (
 // JMAPListen is where Cyrus serves JMAP, which the edge publishes.
 const JMAPListen = "127.0.0.1:8008"
 
+// CyrusUser is the user Cyrus runs as, and sends mail as.
+const CyrusUser = "cyrus"
+
+// Sendmail is the local mail command Cyrus sends filters' and
+// autoresponders' mail with, which Rspamd knows by Cyrus's user.
+const Sendmail = "/usr/sbin/sendmail"
+
 // IMAPDDoc is imapd.conf as a document.
 func IMAPDDoc(s Server) Patched {
 	doc := Patched{
@@ -69,6 +76,7 @@ func IMAPDDoc(s Server) Patched {
 		"sieve_extensions": "fileinto reject vacation vacation-seconds imap4flags notify envelope relational " +
 			"regex subaddress copy date index variables body include mailbox",
 		"sievenotifier": "mailto",
+		"sendmail":      Sendmail,
 
 		"conversations":    true,
 		"conversations_db": "twoskip",

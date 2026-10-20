@@ -201,6 +201,32 @@ func (m *Module) mailAddresses(ctx context.Context, rd store.Reader) []capabilit
 	return list
 }
 
+// ownAddresses are the server's addresses as the network module keeps
+// them, with the public ones NAT maps them to, which port 25 refuses.
+func (m *Module) ownAddresses(ctx context.Context, rd store.Reader) []string {
+	svc := m.services()
+	if svc == nil {
+		return nil
+	}
+	addrs, err := capabilities.Addresses.Get(svc.Capabilities)
+	if err != nil {
+		return nil
+	}
+	list, err := addrs.Addresses(ctx, rd, capabilities.AddressFilter{})
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, a := range list {
+		for _, ip := range []netip.Addr{a.IP, a.Public} {
+			if ip.IsValid() {
+				out = append(out, ip.String())
+			}
+		}
+	}
+	return out
+}
+
 // ownOutbound is the address a domain's mail leaves from when it has one
 // of its own: the address its settings name, or else its account's own
 // address for outgoing mail. named says the settings name an address,
@@ -276,7 +302,7 @@ func (p *planEnv) renderServer() render.Server {
 			Greylisting: p.spec.Spam.Greylisting, AllowList: p.spec.Spam.AllowList, BlockList: p.spec.Spam.BlockList,
 		},
 		LocalPerHour: p.spec.Limits.LocalPerHour, RecipientsPerMessage: p.spec.Limits.RecipientsPerMessage,
-		Valkey: render.ValkeySocket,
+		Valkey: render.ValkeySocket, OwnAddresses: p.m.ownAddresses(p.ctx, p.rd),
 	}
 	if r := p.spec.Relay; r.Host != "" {
 		port := r.Port
@@ -482,6 +508,7 @@ func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
 			writeConfig("Configure Postfix", []ConfigFile{
 				file(render.PostfixDir+"/main.cf", render.WriteMain(mainDoc), 0o644, system.Owner{}),
 				file(render.PostfixDir+"/master.cf", render.WriteMaster(masterDoc), 0o644, system.Owner{}),
+				file(render.OwnAddressesTable, render.OwnAddressesRefused(in.OwnAddresses), 0o644, system.Owner{}),
 				file(render.SASLDir+"/smtpd.conf", render.SASLConfig(), 0o644, system.Owner{}),
 				file(render.SASLDir+"/"+render.LocalSASLName+".conf", render.LocalSASLConfig(), 0o644, system.Owner{}),
 			}, []string{"postfix.service"}, nil))
@@ -504,7 +531,7 @@ func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
 			}
 			files = append(files, file(render.RspamdLocal+"/"+name, written[name], 0o644, system.Owner{}))
 		}
-		files = append(files, file(render.RspamdLocalLua, render.RspamdLua(), 0o644, system.Owner{}))
+		files = append(files, file(render.RspamdLocalLua, render.RspamdLua(p.hostname, platformUser), 0o644, system.Owner{}))
 		uids, err := p.accountUIDs()
 		if err != nil {
 			return nil, err

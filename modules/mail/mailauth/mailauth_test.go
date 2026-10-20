@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -333,6 +334,36 @@ func TestPolicyRates(t *testing.T) {
 	}
 	if snap := p.Rates.Snapshot(now); snap["mailbox:jo@example.com"] != 1 || snap["account:acct_01jaaaaaaaaaaaaaaaaaaaaaaa"] != 1 {
 		t.Errorf("snapshot %v", snap)
+	}
+}
+
+func TestPolicyRefusesTheServerOnPort25(t *testing.T) {
+	_, st := fixture(t)
+	own := netip.MustParseAddr("203.0.113.10")
+	p := &Policy{Store: st, Rates: NewRates(), Log: quiet, Own: func(ip netip.Addr) bool { return ip == own }}
+	now := time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
+	for addr, want := range map[string]string{
+		// A site that connects to the server's public or LAN address comes
+		// from that address, and loopback is the server's too.
+		"203.0.113.10":        OwnRefused,
+		"::ffff:203.0.113.10": OwnRefused,
+		"127.0.0.2":           OwnRefused,
+		"::1":                 OwnRefused,
+		"198.51.100.7":        "DUNNO",
+		"":                    "DUNNO",
+	} {
+		if got := p.Decide(map[string]string{"client_address": addr, "recipient_count": "1"}, now); got != want {
+			t.Errorf("mail from %q got %q, want %q", addr, got, want)
+		}
+	}
+	// Signing in is how what runs on the server sends.
+	signed := map[string]string{"client_address": "203.0.113.10", "sasl_username": "jo@example.com", "recipient_count": "1"}
+	if got := p.Decide(signed, now); got != "DUNNO" {
+		t.Errorf("a signed-in mailbox on the server's address got %q", got)
+	}
+	// Without a list, the server's interfaces decide: loopback is always one.
+	if !(&Policy{}).own("127.0.0.1") || (&Policy{}).own("192.0.2.200") {
+		t.Error("the interfaces' addresses aren't looked at")
 	}
 }
 

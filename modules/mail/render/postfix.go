@@ -3,6 +3,7 @@ package render
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strings"
@@ -19,11 +20,36 @@ import (
 // signed in, without TLS since it never leaves the server.
 const LocalSubmission = "127.0.0.1:10587"
 
-// LoopbackRefused is the table port 25 refuses the server's own addresses
-// with. Postfix looks clients up by address and by its leading octets, so
-// 127 covers all of 127.0.0.0/8.
-const LoopbackRefused = "inline:{ { 127 = REJECT Send with the sendmail command or a submission port }, " +
-	"{ ::1 = REJECT Send with the sendmail command or a submission port } }"
+// OwnAddressesTable is the table port 25 refuses the server's own
+// addresses with: a site that connects to one of the server's addresses
+// comes from that address.
+const OwnAddressesTable = PostfixDir + "/racksail-own.cidr"
+
+// OwnAddressesRefused writes OwnAddressesTable: loopback and the addresses
+// given, each refused with what to send with instead.
+func OwnAddressesRefused(addrs []string) []byte {
+	var ips []netip.Addr
+	for _, a := range addrs {
+		ip, err := netip.ParseAddr(a)
+		if err != nil || ip.Zone() != "" {
+			continue
+		}
+		if ip = ip.Unmap(); !ip.IsLoopback() {
+			ips = append(ips, ip)
+		}
+	}
+	slices.SortFunc(ips, netip.Addr.Compare)
+	nets := []string{"127.0.0.0/8", "::1/128"}
+	for _, ip := range slices.Compact(ips) {
+		nets = append(nets, netip.PrefixFrom(ip, ip.BitLen()).String())
+	}
+	var b strings.Builder
+	b.WriteString(header("#"))
+	for _, n := range nets {
+		b.WriteString(n + " REJECT Send with the sendmail command or a submission port\n")
+	}
+	return []byte(b.String())
+}
 
 func socketmap(name string) string {
 	return "socketmap:unix:" + mailauth.SocketPath(mailauth.SocketMaps) + ":" + name
@@ -91,10 +117,12 @@ func MainDoc(s Server) Patched {
 		"broken_sasl_auth_clients": false,
 
 		// Port 25 takes mail for the server's domains alone, from anyone
-		// but the server itself: sites reach loopback, so what runs here
-		// sends through the sendmail command or signs in on a submission
-		// port, where its account is known and held to its limits.
-		"smtpd_client_restrictions":      "check_client_access " + LoopbackRefused,
+		// but the server itself: sites reach its addresses, so what runs
+		// here sends through the sendmail command or signs in on a
+		// submission port, where its account is known and held to its
+		// limits. The policy service refuses interface addresses this
+		// list doesn't have yet.
+		"smtpd_client_restrictions":      "check_client_access cidr:" + OwnAddressesTable,
 		"smtpd_helo_required":            true,
 		"smtpd_helo_restrictions":        "reject_invalid_helo_hostname",
 		"smtpd_sender_restrictions":      "reject_non_fqdn_sender, reject_unknown_sender_domain",
@@ -104,9 +132,11 @@ func MainDoc(s Server) Patched {
 		"smtpd_end_of_data_restrictions": "check_policy_service unix:" + mailauth.SocketPath(mailauth.SocketPolicy),
 
 		// Rspamd checks every message, those sites send with the local mail
-		// command too, and signs what leaves.
+		// command too, and signs what leaves. What the local mail command
+		// sends waits while Rspamd is away, since Rspamd tags it with its
+		// account and holds the account to its limits.
 		"smtpd_milters":         RspamdMilter,
-		"non_smtpd_milters":     RspamdMilter,
+		"non_smtpd_milters":     "{ " + RspamdMilter + ", default_action=tempfail }",
 		"milter_default_action": "accept",
 		"milter_protocol":       6,
 		"milter_mail_macros":    "i {mail_addr} {client_addr} {client_name} {auth_authen}",

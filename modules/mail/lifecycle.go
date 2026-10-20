@@ -55,7 +55,7 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 		}
 		// Purging the packages removes the files they ship, which these
 		// aren't.
-		for _, f := range []string{render.RspamdLocalLua, path.Dir(render.RoundcubePlugin), render.SASLDir} {
+		for _, f := range []string{render.RspamdLocalLua, path.Dir(render.RoundcubePlugin), render.SASLDir, render.OwnAddressesTable} {
 			plan.Steps = append(plan.Steps, agent.RemovePath.Titled("Remove "+f, agent.RemovePathInput{Path: f, Recursive: true}))
 		}
 		for _, name := range render.RspamdFiles() {

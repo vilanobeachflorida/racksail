@@ -45,6 +45,7 @@ func server() Server {
 		POP3:       true, JMAP: true,
 		Spam:         Spam{JunkScore: 6, QuarantineScore: 15, RejectScore: 30, Greylisting: true, AllowList: []string{"boss@partner.example", "@trusted.example"}, BlockList: []string{"@spammy.example"}},
 		LocalPerHour: 200, RecipientsPerMessage: 100, Valkey: ValkeySocket,
+		OwnAddresses: []string{"203.0.113.25", "2001:db8::25", "10.0.0.5", "198.51.100.40", "203.0.113.25", "fe80::1%eth0"},
 	}
 }
 
@@ -71,8 +72,25 @@ func TestPostfixGolden(t *testing.T) {
 		}
 	}
 	if !strings.HasSuffix(scalar(main["smtpd_relay_restrictions"]), "reject_unauth_destination") ||
-		!strings.Contains(scalar(main["smtpd_client_restrictions"]), "127 = REJECT") {
+		scalar(main["smtpd_client_restrictions"]) != "check_client_access cidr:"+OwnAddressesTable {
 		t.Errorf("port 25: relay %q, clients %q", main["smtpd_relay_restrictions"], main["smtpd_client_restrictions"])
+	}
+	// A site that connects to the server's public or LAN address comes
+	// from it, so port 25 refuses those too, each once and without a zone.
+	own := OwnAddressesRefused(server().OwnAddresses)
+	golden(t, "postfix/racksail-own.cidr", own)
+	for _, n := range []string{"127.0.0.0/8", "::1/128", "10.0.0.5/32", "198.51.100.40/32", "203.0.113.25/32", "2001:db8::25/128"} {
+		if strings.Count(string(own), "\n"+n+" REJECT ") != 1 {
+			t.Errorf("port 25 doesn't refuse %s once:\n%s", n, own)
+		}
+	}
+	if strings.Contains(string(own), "fe80") {
+		t.Errorf("an address with a zone got in:\n%s", own)
+	}
+	// What the local mail command sends waits for Rspamd, which tags it
+	// with its account, rather than leaving untagged.
+	if scalar(main["non_smtpd_milters"]) != "{ "+RspamdMilter+", default_action=tempfail }" {
+		t.Errorf("non_smtpd_milters = %s", main["non_smtpd_milters"])
 	}
 	for name, svc := range master["services"].(Patched) {
 		opts, _ := svc.(Patched)["options"].(map[string]any)
@@ -121,7 +139,7 @@ func TestRspamdGolden(t *testing.T) {
 	for path, data := range SenderMaps(server().Spam.AllowList, server().Spam.BlockList) {
 		golden(t, "rspamd/"+filepath.Base(path), data)
 	}
-	golden(t, "rspamd/rspamd.local.lua", RspamdLua())
+	golden(t, "rspamd/rspamd.local.lua", RspamdLua("Mail.example.net", "racksail-platform"))
 	signed := WriteRspamd(WithValkeyPassword(doc, "s3cret"))[RspamdSecretFile]
 	if !strings.Contains(string(signed), `password = "s3cret";`) || strings.Contains(string(WriteRspamd(doc)[RspamdSecretFile]), "s3cret") {
 		t.Errorf("the password isn't where Rspamd reads it, or got into the patched settings:\n%s", signed)
@@ -134,6 +152,45 @@ func TestRspamdGolden(t *testing.T) {
 	doc["worker-proxy.inc"] = Patched{"bind_socket": "0.0.0.0:11332"}
 	if CheckRspamd(doc) == nil {
 		t.Error("moving the milter passed")
+	}
+}
+
+// Cyrus's lmtpd sends autoresponders' replies, from the mailbox's own
+// address to the null sender, and filters' redirects with the local mail
+// command as its own user. Rspamd knows that user, so the reply passes
+// whichever account the mailbox's domain belongs to.
+func TestMailStoreSendsForItsMailboxes(t *testing.T) {
+	if got := scalar(IMAPDDoc(server())["sendmail"]); got != Sendmail {
+		t.Fatalf("Cyrus sends with %q", got)
+	}
+	script := SieveScript(SieveInput{Address: "jo@example.com", Vacation: &Vacation{Days: 3, Subject: "Away", Body: "Back Monday", Addresses: []string{"jo@example.com"}}})
+	if !strings.Contains(script, "vacation :days 3") || strings.Contains(script, ":from") {
+		t.Fatalf("the autoresponder doesn't reply from the mailbox's own address:\n%s", script)
+	}
+	lua := string(RspamdLua("mail.example.net", "racksail-platform"))
+	steps := []string{
+		`local MAILSTORE_USER = "` + CyrusUser + `"`,
+		// Accounts' users first, then Cyrus's, then the server's own.
+		"if account then\n    return account, uid",
+		"if is_mailstore(uid) then\n    return MAILSTORE, uid\n  end\n  return SERVER, uid",
+		// Neither Cyrus's mail nor the server's carries an account or is
+		// held to one's domains; a site's is.
+		"if not account or account == SERVER or account == MAILSTORE then\n      task:set_milter_reply(reply)\n      return\n    end",
+		"if claimed_by_site(task, account, uid) then",
+	}
+	at := 0
+	for _, s := range steps {
+		i := strings.Index(lua[at:], s)
+		if i < 0 {
+			t.Fatalf("rspamd.local.lua lacks, or has out of order:\n%s", s)
+		}
+		at += i + len(s)
+	}
+	// The hostname a site's default sender is at, and the panel's sign-in.
+	for _, s := range []string{`local HOSTNAME = "mail.example.net"`, `local PLATFORM = "racksail-platform"`, `if user == PLATFORM then`} {
+		if !strings.Contains(lua, s) {
+			t.Errorf("rspamd.local.lua lacks %s", s)
+		}
 	}
 }
 

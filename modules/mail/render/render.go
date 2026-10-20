@@ -103,6 +103,9 @@ type Server struct {
 	RecipientsPerMessage int
 	// Valkey is the socket of the Valkey Rspamd keeps its statistics in.
 	Valkey string
+	// OwnAddresses are the server's addresses, and the public ones NAT
+	// maps them to, which port 25 refuses besides loopback.
+	OwnAddresses []string
 }
 
 // Patched is configuration as a structured document: what system hooks

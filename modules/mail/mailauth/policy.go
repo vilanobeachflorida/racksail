@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,14 +18,24 @@ import (
 // ended by an empty line, and the server answers with action=... and an
 // empty line. Postfix asks at the end of each message signed-in senders
 // submit, so the service holds mailboxes and accounts to their sending
-// rates there, counting each recipient as one message.
+// rates there, counting each recipient as one message. It asks about the
+// mail port 25 takes too, which the service refuses when it comes from one
+// of the server's own addresses.
 
 // Policy decides whether a submitted message may go out.
 type Policy struct {
 	Store *Store
 	Rates *Rates
 	Log   *slog.Logger
+	// Own says whether an address is one of the server's own; nil looks
+	// at the server's interfaces.
+	Own func(netip.Addr) bool
 }
+
+// OwnRefused is the answer to mail from the server's own addresses that
+// no one signed in to send: what runs on the server sends with the
+// sendmail command or a submission port, where its account is known.
+const OwnRefused = "REJECT 5.7.1 Send with the sendmail command or a submission port"
 
 // ParsePolicyRequest reads one request, nil at the end of the stream.
 func ParsePolicyRequest(r *bufio.Reader) (map[string]string, error) {
@@ -53,6 +64,9 @@ func ParsePolicyRequest(r *bufio.Reader) (map[string]string, error) {
 func (p *Policy) Decide(attrs map[string]string, now time.Time) string {
 	user := strings.ToLower(attrs["sasl_username"])
 	if user == "" {
+		if p.own(attrs["client_address"]) {
+			return OwnRefused
+		}
 		return "DUNNO"
 	}
 	srv, err := p.Store.Server()
@@ -96,6 +110,49 @@ func (p *Policy) Decide(attrs map[string]string, now time.Time) string {
 		return "DEFER_IF_PERMIT 4.7.1 The sending rate for this mailbox or account is used up for now; try again later"
 	}
 	return "DUNNO"
+}
+
+// own says whether a client's address is one of the server's own.
+func (p *Policy) own(addr string) bool {
+	ip, err := netip.ParseAddr(addr)
+	if err != nil {
+		return false
+	}
+	ip = ip.Unmap().WithZone("")
+	if ip.IsLoopback() {
+		return true
+	}
+	if p.Own != nil {
+		return p.Own(ip)
+	}
+	return interfaces.has(ip)
+}
+
+// interfaces are the addresses on the server's interfaces, looked at
+// again after a minute, since addresses come and go.
+var interfaces ownAddrs
+
+type ownAddrs struct {
+	mu    sync.Mutex
+	at    time.Time
+	addrs map[netip.Addr]bool
+}
+
+func (o *ownAddrs) has(ip netip.Addr) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.addrs == nil || time.Since(o.at) > time.Minute {
+		if list, err := net.InterfaceAddrs(); err == nil {
+			found := map[netip.Addr]bool{}
+			for _, a := range list {
+				if p, err := netip.ParsePrefix(a.String()); err == nil {
+					found[p.Addr().Unmap().WithZone("")] = true
+				}
+			}
+			o.addrs, o.at = found, time.Now()
+		}
+	}
+	return o.addrs[ip]
 }
 
 func (p *Policy) log() *slog.Logger {
