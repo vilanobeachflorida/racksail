@@ -49,7 +49,7 @@ FOSSBilling keeps a server's extra settings in its `config`:
 
 ## Test it
 
-`php tests/run.php` runs the server manager against a fake panel, with stand-ins for the FOSSBilling classes it uses, on PHP 8.1 or later with nothing else installed. `go test ./modules/hosting/` in the repository checks that every request it sends is one the panel serves.
+`php tests/run.php` runs the server manager against a fake panel, with stand-ins for the FOSSBilling classes it uses, on PHP 8.1 or later with nothing else installed. `go test ./modules/hosting/` in the repository checks that every request it sends is one the panel serves. `make check` in the repository runs both, so CI does too.
 
 ## License
 
