@@ -292,10 +292,12 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"setNotificationPreferences": {open: true, body: map[string]any{"email": false}},
 		"sendTestNotification":       {open: true},
 
-		// The databases module: the engines are for who may see servers;
+		// The databases module: the engines are for who may see servers,
+		// and the servers new databases can go on for who may make them;
 		// the rest act on a server, database or user, whose own
 		// permissions decide.
-		"getDatabasesEngines": {},
+		"getDatabasesEngines":     {},
+		"listDatabasesPlacements": {},
 		"checkDatabasesServerCompatibility": {path: map[string]string{"id": string(store.NewID("dbserver"))},
 			query: url.Values{"engine": {"mysql"}, "version": {"8.4"}}},
 		"rotateDatabasesUserPassword":    {path: map[string]string{"id": string(store.NewID("dbuser"))}, body: map[string]any{}},
