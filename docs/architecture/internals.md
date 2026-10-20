@@ -571,6 +571,7 @@ Each fake keeps in memory what its provider would, as if the plans it answered w
 | `core.data` | `DataContributions` | the panel, from every `BackupProvider` | backups, snapshots, the account archive, migration, the recipe engine |
 | `monitoring.targets` | `MonitoringTargets` | every module that runs something: web, databases, dns, mail, containers, vms, shares, home, storage, backups, ai, cluster, security; and hosting, for its customers' accounts | monitoring |
 | `hosting.usage` | `UsageReporter` | every module whose resources plans limit: web, databases, mail, ai | hosting |
+| `hosting.suspensions` | `AccountSuspensions` | hosting | files, mail, databases: whatever lets an account's people in other than through the edge |
 | `backups.snapshots` | `SnapshotRequests` | backups | containers, web, databases, performance |
 | `files.access` | `AccountFiles` | files | files, security, migration |
 | `accounts.archive` | `AccountArchive` | every module that keeps an account's things: hosting, dns, web, databases, mail, files, shares, containers, vms | backups, migration |
@@ -592,6 +593,10 @@ Each fake keeps in memory what its provider would, as if the plans it answered w
 ### IP addresses, bridges and firewall openings
 
 The network module, always on, provides three. `capabilities.Addresses` (`network.addresses`): `For` returns where an owner is reached, its own dedicated addresses, its account's or reseller's, or the shared ones, IPv4 first, and `NetworkAddress.Reached` is the public address NAT maps a private one to, which DNS records name; `Assign` dedicates a free address to an account, a reseller or a site, or an account's own outgoing mail address, and the records that name it follow. `capabilities.Bridges` (`network.bridges`): `Ensure` returns the bridge of a mode an owner attaches to, on the local network, behind NAT or isolated, which owners share and which stays while anything uses it. `capabilities.Firewall` (`network.firewall`): `Open` makes an owner's openings the ones asked for, ports from everyone or some networks, to some of the server's addresses, or forwarded to an address behind the server, and `Close` closes them. The ports a manifest lists are opened while its module is active without asking; an opening that belongs to a module rather than one of its resources has the module's `core.module` resource as its owner (`svc.Modules.Resource(id)`).
+
+### Suspended accounts
+
+`capabilities.Suspensions`, `hosting.suspensions`. The hosting module suspends an account by freezing its slice and putting the suspension page in front of its sites at the edge; what reaches the account some other way is the business of the module that offers it. `Suspension` says whether an account is held back, `suspended` or `terminated`, why and since when, going by what was decided, so a sign-in is turned away as soon as a suspension is asked for. Those modules ask it where they let someone in: the files module's SSH and SFTP sign-ins, which run in logind's user slices rather than the account's, the mail module's IMAP, POP3 and submission sign-ins and its delivery to the account's mailboxes, and the databases module's sign-ins from other hosts. To end what is already open, they observe the module's events, `hosting.customer.suspended` and `.terminated`, and let the account back on `.unsuspended` and `.reinstated`. Without the hosting module no account is suspended, so a consumer whose `Get` fails lets everyone in.
 
 ### Publishing through the edge
 

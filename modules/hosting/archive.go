@@ -16,13 +16,14 @@ import (
 )
 
 // Capabilities implements modules.CapabilityProvider: the module's part of
-// the portable account archive, and the accounts monitoring watches with
-// the module's own metrics.
+// the portable account archive, the accounts monitoring watches with the
+// module's own metrics, and which accounts are suspended.
 func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 	m.use(svc)
 	return []capabilities.Provision{
 		capabilities.Archive.Provide(archive{m: m}),
 		capabilities.Monitoring.Provide(monitor{m: m}),
+		capabilities.Suspensions.Provide(suspensions{m: m}),
 	}
 }
 
@@ -253,4 +254,32 @@ func (a archive) importCustomer(ctx context.Context, rd store.Reader, req capabi
 	})
 	out.IDs["customer:"+string(req.Scope.ID)] = id
 	return out, nil
+}
+
+// suspensions says which accounts the module holds back, for the modules
+// that let an account's people in other than through the edge.
+type suspensions struct{ m *Module }
+
+var _ capabilities.AccountSuspensions = suspensions{}
+
+// Suspension implements capabilities.AccountSuspensions. It goes by what
+// was decided, so a sign-in is turned away as soon as the suspension is
+// asked for, before its steps have run.
+func (suspensions) Suspension(ctx context.Context, rd store.Reader, acct store.ID) (capabilities.AccountSuspension, bool, error) {
+	sub, err := customerOf(ctx, rd, acct)
+	if err != nil || sub == nil || sub.Deleted() {
+		return capabilities.AccountSuspension{}, false, err
+	}
+	state := sub.Spec.effectiveState()
+	if state == StateActive {
+		return capabilities.AccountSuspension{}, false, nil
+	}
+	out := capabilities.AccountSuspension{State: string(state), RemoveAt: sub.Status.RemoveAt}
+	if sus := sub.Spec.Suspension; sus != nil {
+		out.Reason = string(sus.Reason)
+	}
+	if at := sub.Status.SuspendedAt; at != nil {
+		out.Since = *at
+	}
+	return out, true, nil
 }

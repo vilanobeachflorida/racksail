@@ -6,6 +6,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
@@ -142,5 +143,30 @@ func TestAccountLimitsFollowThePlan(t *testing.T) {
 	// The server's admins decide for themselves.
 	if err := limits(nil, huge); err != nil {
 		t.Errorf("an admin changing the limits: %v", err)
+	}
+}
+
+// Other modules learn whether an account is suspended, and why, through
+// hosting.suspensions.
+func TestSuspensionsCapability(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	plan := e.plan(t, store.ServerScope(), starter)
+	acct := e.account(t, "acme", "")
+	cust := e.customer(t, acct, plan, "jo@example.com")
+	held, err := capabilities.Suspensions.Get(e.Services.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := held.Suspension(ctx, e.Store, acct); ok || err != nil {
+		t.Errorf("an active account is held: %v", err)
+	}
+	e.action(t, cust, ActionSuspendAccount, SuspendInput{Reason: ReasonAbuse})
+	s, ok, err := held.Suspension(ctx, e.Store, acct)
+	if !ok || err != nil || s.State != string(StateSuspended) || s.Reason != string(ReasonAbuse) || s.Since.IsZero() {
+		t.Errorf("suspension = %+v, %v, %v", s, ok, err)
+	}
+	if _, ok, err := held.Suspension(ctx, e.Store, e.account(t, "other", "")); ok || err != nil {
+		t.Errorf("an account without hosting is held: %v", err)
 	}
 }
