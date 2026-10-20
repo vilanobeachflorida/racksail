@@ -42,7 +42,7 @@ The stack's data directory is the compose file's directory, so what a file keeps
 
 - `env_file:` reads files of variables from the data directory, in order, below the service's own `environment`. `.env` stands for the stack's variables, as a `.env` file next to a compose file holds them, secret ones included. A file marked `required: false` may be missing. A change to an env file applies the next time the stack is applied, such as when you save it.
 - `secrets:` and `configs:` kept in files, such as `db_password: {file: ./secrets/db.txt}`, are mounted read-only into the services that name them, secrets in `/run/secrets`. Put the files in the data directory before the stack starts. Secrets and configs that come from variables or from a swarm aren't read; put such values in the stack's secret variables.
-- `extends:` takes the settings of another service of the same file, with the service's own on top. A service of another file has to be written into this one.
+- `extends:` takes the settings of another service of the same file, with the service's own on top. To extend a service of another file, copy that service into this one first.
 - `network_mode: service:vpn` runs a service on the network of another of the stack's services, as a VPN container's clients do. That service publishes the ports and the web interfaces of both.
 
 A stack's **Compose file** tab edits the file later: change it, check it and review what the change does to the running services.

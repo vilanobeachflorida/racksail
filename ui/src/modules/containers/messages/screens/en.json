@@ -326,6 +326,5 @@
   "containers.kinds.stack.actions.restart.title": "Restart",
   "containers.kinds.stack.actions.apply_update.title": "Update",
   "containers.kinds.stack.actions.roll_back.title": "Roll back",
-  "containers.kinds.engine.actions.prune.title": "Remove unused images",
-  "error.containers.databases_off": "{name} asks for a database, which the Databases module makes. Turn it on first."
+  "containers.kinds.engine.actions.prune.title": "Remove unused images"
 }

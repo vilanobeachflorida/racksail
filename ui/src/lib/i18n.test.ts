@@ -90,6 +90,15 @@ describe("messages", () => {
     );
   });
 
+  it("load a module's errors kept apart with every language but English", async () => {
+    const english = await loadMessages("en", ["containers"]);
+    expect(english["error.containers.not_running"]).toBeUndefined();
+    const pseudo = await loadMessages("en-XA", ["containers"]);
+    expect(pseudo["error.containers.not_running"]).toBe(
+      pseudoMessage("{name} isn't running. Start it first.", "en-XA"),
+    );
+  });
+
   it("load the screens' own catalogs apart from the shell's, sharing no ids", async () => {
     const screens = await loadScreenMessages("en");
     const inbox = await loadScreenMessages("en", "inbox");
