@@ -157,6 +157,14 @@ type OwnershipProvider interface {
 	Ownership(svc *Services) auth.Ownership
 }
 
+// PanelHostProvider says which host names serve the panel for someone
+// other than the server, such as resellers' own names for it, so the
+// panel wears their theme and makes passkeys for them there. The module
+// that keeps resellers implements it, and no other module may.
+type PanelHostProvider interface {
+	PanelHosts(svc *Services) auth.PanelHosts
+}
+
 // AccountProvider says where each account's add-ons run: in the account's
 // slice, within what its plan allows. The module that keeps accounts
 // implements it, and no other module may; until one does, accounts'

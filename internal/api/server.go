@@ -98,6 +98,9 @@ type Options struct {
 	// Accounts says which reseller each account belongs to, and learns
 	// which accounts are being opened for whom.
 	Accounts *account.Ownership
+	// PanelHosts are the other names the panel is served under, such as
+	// resellers' own, where it wears their theme before anyone signs in.
+	PanelHosts auth.PanelHosts
 	Modules  *modules.Registry
 	// Services are what operations work with, and what modules that add
 	// operations are given. Services.Kinds, when nil, is the process-wide

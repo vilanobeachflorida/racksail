@@ -63,6 +63,9 @@ type core struct {
 	// identity signs people in; owners says whose each account is.
 	identity *identity.Service
 	owners   *account.Ownership
+	// hosts are the other names the panel is served under, such as
+	// resellers' own.
+	hosts auth.PanelHosts
 	// cancel ends the background work, which work counts, so stop can wait
 	// for it before closing the database.
 	cancel context.CancelFunc
@@ -319,9 +322,14 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	ownership := account.NewOwnership(st, resellers)
 	owners = ownership
 	authorizer.SetOwnership(ownership)
+	// The module that keeps resellers knows their own names for the panel.
+	hosts, err := reg.PanelHosts(svc)
+	if err != nil {
+		return nil, err
+	}
 	ids := identity.New(identity.Options{
 		Store: people, Resources: st, Pipeline: pipeline, Refresh: runner.Enqueue, Secrets: vault, Channels: notifier.Env,
-		Events: timeline, Audit: timeline, Hooks: hookRunner, Authorizer: authorizer, Hostname: cfg.Panel.Hostname,
+		Events: timeline, Audit: timeline, Hooks: hookRunner, Authorizer: authorizer, Hostname: cfg.Panel.Hostname, PanelHosts: hosts,
 		SetupFile: filepath.Join(cfg.Paths.State, setupCodeFile), Log: log,
 	})
 	// Users and sign-in providers are reconciled by the service that signs
@@ -353,7 +361,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	}
 	c = &core{
 		log: log, agent: agentClient, modules: reg, manager: manager, services: svc, db: db, timeline: timeline, webhooks: dispatcher,
-		queue: queue, runner: runner, inbox: attention, answers: answers, themes: looks, identity: ids, owners: ownership, cancel: cancel,
+		queue: queue, runner: runner, inbox: attention, answers: answers, themes: looks, identity: ids, owners: ownership, hosts: hosts, cancel: cancel,
 	}
 	// These are what a new release must have working to confirm itself.
 	coreHealth = []api.HealthCheck{
@@ -557,7 +565,7 @@ func (c *core) apiServer(authn auth.Authenticator, dev bool) (*api.Server, error
 	states := func() map[string]modules.State { return c.manager.States() }
 	return api.New(api.Options{
 		Auth: authn, Dev: dev, Modules: c.modules, Services: c.services, Timeline: c.timeline, Webhooks: c.webhooks,
-		Identity: c.identity, Accounts: c.owners, ModuleStates: states,
+		Identity: c.identity, Accounts: c.owners, PanelHosts: c.hosts, ModuleStates: states,
 		Inbox: c.inbox, Health: c.health, AllowFrom: allow, RateLimit: api.RateLimit{PerActor: cfg.API.RateLimit, PerAddress: cfg.API.AnonymousRateLimit},
 		Metrics: c.metrics, Answers: c.answers, Themes: c.themes, UI: webui.Handler(assets), Log: c.log,
 	}), nil
