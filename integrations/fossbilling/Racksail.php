@@ -211,8 +211,12 @@ class Server_Manager_Racksail extends Server_Manager
         }
         $password = (string) $account->getPassword();
         $opened = $this->call('POST', self::PATH_PROVISION, $input, [
-            // A retry of the same order finds the account it opened.
-            'Idempotency-Key' => 'fossbilling-' . substr(hash('sha256', $slug . "\0" . $password), 0, 40),
+            // A retry of the same order finds the account it opened. The
+            // key names the order by who placed it, its user name and its
+            // plan, and nothing secret, since the panel keeps it.
+            'Idempotency-Key' => 'fossbilling-' . substr(hash('sha256', implode("\0", [
+                self::SYSTEM, $input['billing']['customer'] ?? '', $slug, $input['plan'],
+            ])), 0, 40),
         ]);
         $owner = (string) ($opened['owner'] ?? '');
         if ($owner !== '' && $password !== '') {

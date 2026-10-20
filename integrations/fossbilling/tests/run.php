@@ -122,11 +122,17 @@ test('opens the same account again when an order is retried', function () use ($
         'PUT /api/v1/core/users/user_1/password' => static fn () => new Test_Response(204, ''),
     ]);
     $m->createAccount(account());
-    $m->createAccount(account());
+    $m->createAccount(account()->setPassword('another password altogether'));
+    $key = $m->http->requests[0]['options']['headers']['Idempotency-Key'];
+    same($key, $m->http->requests[2]['options']['headers']['Idempotency-Key'], 'the same key');
     same(
-        $m->http->requests[0]['options']['headers']['Idempotency-Key'],
-        $m->http->requests[2]['options']['headers']['Idempotency-Key'],
-        'the same key',
+        'fossbilling-' . substr(hash('sha256', "fossbilling\0" . "42\0acme1\0business-pro"), 0, 40),
+        $key,
+        'a key made of the order alone',
+    );
+    check(
+        !str_contains($key, substr(hash('sha256', "acme1\0a long enough password"), 0, 40)),
+        'no trace of the password',
     );
 });
 
