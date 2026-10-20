@@ -344,7 +344,7 @@ func (m *Module) openAdminer(ctx context.Context, svc *modules.Services, id, use
 	if err != nil {
 		return AdminerLink{}, err
 	}
-	user, password, err := adminerUser(ctx, svc, db, userID)
+	user, password, err := adminerUser(ctx, svc, actor, db, userID)
 	if err != nil {
 		return AdminerLink{}, err
 	}
@@ -376,13 +376,22 @@ func (m *Module) openAdminer(ctx context.Context, svc *modules.Services, id, use
 
 // adminerUser picks the user Adminer signs in as: the one asked for, or
 // one with all access to the database, whose password the panel keeps.
-func adminerUser(ctx context.Context, svc *modules.Services, db *store.Object[DatabaseSpec, DatabaseStatus], want store.ID) (*store.Object[UserSpec, UserStatus], string, error) {
+// Only users the person may read are taken, those of the database's own
+// scope first: Adminer reaches every database its user does, and a user of
+// the server's own may reach other accounts' databases.
+func adminerUser(ctx context.Context, svc *modules.Services, actor *auth.Actor, db *store.Object[DatabaseSpec, DatabaseStatus], want store.ID) (*store.Object[UserSpec, UserStatus], string, error) {
 	users, err := usersOf(ctx, svc.Store, db.ID)
 	if err != nil {
 		return nil, "", err
 	}
+	slices.SortStableFunc(users, func(a, b *store.Object[UserSpec, UserStatus]) int {
+		return cmpBool(a.Scope != db.Scope, b.Scope != db.Scope)
+	})
 	for _, u := range users {
 		if u.Spec.Password == "" || (want != "" && u.ID != want) {
+			continue
+		}
+		if svc.Authorizer == nil || svc.Authorizer.Authorize(ctx, actor, auth.KindPermission(User.Name(), "read"), auth.Target{Scope: u.Scope, Object: u.ID}) != nil {
 			continue
 		}
 		if want == "" && !slices.ContainsFunc(u.Spec.Grants, func(g Grant) bool { return g.Database == db.ID && g.Access == accessAll }) {
@@ -395,4 +404,15 @@ func adminerUser(ctx context.Context, svc *modules.Services, db *store.Object[Da
 		return u, string(pw), nil
 	}
 	return nil, "", ErrNoUserForAdminer.New("database", db.Spec.Name)
+}
+
+// cmpBool orders false before true.
+func cmpBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	}
+	return -1
 }
