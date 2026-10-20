@@ -56,11 +56,16 @@ func (m *Module) setUpFirewall(ctx context.Context, svc *modules.Services) error
 	if err != nil {
 		return err
 	}
-	port := defaultSSHPort
+	access := SSHAccess{Port: defaultSSHPort}
 	if len(ssh.Ports) > 0 {
-		port = ssh.Ports[0]
+		access.Port = ssh.Ports[0]
+		for _, p := range ssh.Ports[1:] {
+			if p != access.Port && !slices.Contains(access.Ports, p) {
+				access.Ports = append(access.Ports, p)
+			}
+		}
 	}
-	spec, err := json.Marshal(FirewallSpec{SSH: SSHAccess{Port: port}})
+	spec, err := json.Marshal(FirewallSpec{SSH: access})
 	if err != nil {
 		return err
 	}

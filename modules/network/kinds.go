@@ -234,6 +234,9 @@ type FirewallSpec struct {
 // SSHAccess is how SSH is reached.
 type SSHAccess struct {
 	Port int `json:"port,omitempty" minimum:"0" maximum:"65535" doc:"The port SSH listens on; 22 when left out"`
+	// Ports are the others sshd listens on, as Port and ListenAddress
+	// lines can name several.
+	Ports []int `json:"ports,omitempty" maxItems:"16" doc:"Other ports SSH listens on, which stay open the same way"`
 	// From limits SSH to some networks; everyone when empty.
 	From []string `json:"from,omitempty" doc:"Networks SSH is open to; everyone when left out"`
 }

@@ -67,7 +67,7 @@ func TestFirstStartWhateverTheHostnameIs(t *testing.T) {
 	}
 }
 
-// The firewall set up on the first start keeps SSH open on the port sshd
+// The firewall set up on the first start keeps SSH open on every port sshd
 // listens on.
 func TestFirstStartOpensSSHWhereItListens(t *testing.T) {
 	machine := sim.New(sim.Options{})
@@ -82,16 +82,20 @@ func TestFirstStartOpensSSHWhereItListens(t *testing.T) {
 	if err := files.WriteFile(ctx, sshdConfig, []byte("Include /etc/ssh/sshd_config.d/*.conf\n#Port 22\nPasswordAuthentication no\n"), 0o644, system.Owner{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := files.WriteFile(ctx, "/etc/ssh/sshd_config.d/50-port.conf", []byte("Port 2222\n"), 0o644, system.Owner{}); err != nil {
+	if err := files.WriteFile(ctx, "/etc/ssh/sshd_config.d/50-port.conf", []byte("Port 2222\nListenAddress [::]:2223\n"), 0o644, system.Owner{}); err != nil {
 		t.Fatal(err)
 	}
 	e, _ := started(t, modulestest.Options{Machine: machine})
 	fw := firewallOf(t, e)
-	if fw.Spec.SSH.Port != 2222 {
-		t.Errorf("the firewall's SSH port = %d", fw.Spec.SSH.Port)
+	if fw.Spec.SSH.Port != 2222 || !slices.Equal(fw.Spec.SSH.Ports, []int{2223}) {
+		t.Errorf("the firewall's SSH ports = %d, %v", fw.Spec.SSH.Port, fw.Spec.SSH.Ports)
 	}
-	if !slices.ContainsFunc(fw.Status.Open, func(o OpenPort) bool { return o.Description == "SSH" && o.Ports == "2222" }) {
-		t.Errorf("open = %+v", fw.Status.Open)
+	waitFor(t, "SSH to be open on both ports", func() bool {
+		return slices.ContainsFunc(firewallOf(t, e).Status.Open, func(o OpenPort) bool { return o.Description == "SSH" && o.Ports == "2222, 2223" })
+	})
+	ruleset, err := machine.Backend().Firewall.Ruleset(ctx)
+	if err != nil || !strings.Contains(string(ruleset), "2223") {
+		t.Errorf("ruleset = %s, %v", ruleset, err)
 	}
 }
 

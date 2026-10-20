@@ -339,18 +339,19 @@ func (m *Module) checkForwards(ctx context.Context, change *changeset.ResourceCh
 			add(op.Name, op.Protocol, portSpec(op.Port, op.ToPort), to)
 		}
 	}
-	reserved := []struct {
+	type reservedPort struct {
 		port int
 		what string
-	}{{defaultSSHPort, "SSH"}}
+	}
+	reserved := []reservedPort{{defaultSSHPort, "SSH"}}
 	if cfg.firewall != nil {
-		reserved[0].port = cfg.firewall.Spec.sshPort()
+		reserved = reserved[:0]
+		for _, port := range cfg.firewall.Spec.sshPorts() {
+			reserved = append(reserved, reservedPort{port, "SSH"})
+		}
 	}
 	if svc := m.services(); svc != nil {
-		reserved = append(reserved, struct {
-			port int
-			what string
-		}{panelPort(svc.Config.Panel.Listen), "the panel"})
+		reserved = append(reserved, reservedPort{panelPort(svc.Config.Panel.Listen), "the panel"})
 	}
 	for i, f := range forwards {
 		for _, r := range reserved {

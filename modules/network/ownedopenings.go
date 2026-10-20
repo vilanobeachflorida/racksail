@@ -118,13 +118,13 @@ func (t takenPort) overlapsAddresses(to []netip.Addr) bool {
 // takenPorts lists the ports on the server's addresses that SSH, the
 // panel, active modules and other owners' openings use.
 func (m *Module) takenPorts(cfg *netConfig, in firewallInputs, owner store.ID) []takenPort {
-	ssh := defaultSSHPort
+	ssh := []int{defaultSSHPort}
 	if cfg.firewall != nil {
-		ssh = cfg.firewall.Spec.sshPort()
+		ssh = cfg.firewall.Spec.sshPorts()
 	}
-	out := []takenPort{
-		{protocol: "tcp", lo: ssh, hi: ssh, by: "SSH"},
-		{protocol: "tcp", lo: in.PanelPort, hi: in.PanelPort, by: "the panel"},
+	out := []takenPort{{protocol: "tcp", lo: in.PanelPort, hi: in.PanelPort, by: "the panel"}}
+	for _, port := range ssh {
+		out = append(out, takenPort{protocol: "tcp", lo: port, hi: port, by: "SSH"})
 	}
 	for _, mod := range in.Modules {
 		if !mod.Active {

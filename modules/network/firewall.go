@@ -91,6 +91,17 @@ func (s FirewallSpec) sshPort() int {
 	return defaultSSHPort
 }
 
+// sshPorts are all the ports SSH is reached on, the main one first.
+func (s FirewallSpec) sshPorts() []int {
+	out := []int{s.sshPort()}
+	for _, p := range s.SSH.Ports {
+		if p > 0 && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // moduleState is what the firewall needs to know of a module.
 type moduleState struct {
 	ID     string
@@ -154,7 +165,11 @@ func (c *netConfig) firewallPolicy(in firewallInputs) (system.FirewallPolicy, []
 		open = append(open, op)
 	}
 
-	add(system.PortRule{Protocol: "tcp", Ports: []string{strconv.Itoa(spec.sshPort())}, From: networks(spec.SSH.From), Comment: "SSH"},
+	var ssh []string
+	for _, port := range spec.sshPorts() {
+		ssh = append(ssh, strconv.Itoa(port))
+	}
+	add(system.PortRule{Protocol: "tcp", Ports: ssh, From: networks(spec.SSH.From), Comment: "SSH"},
 		OpenPort{Source: "core", Description: "SSH"})
 	if in.PanelPort > 0 {
 		add(system.PortRule{Protocol: "tcp", Ports: []string{strconv.Itoa(in.PanelPort)}, From: networks(in.PanelFrom), Comment: "Panel"},

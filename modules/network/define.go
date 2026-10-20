@@ -692,6 +692,11 @@ func validateFirewall(ctx context.Context, obj, old *store.Object[FirewallSpec, 
 	if s.SSH.Port < 0 || s.SSH.Port > 65535 {
 		fields = append(fields, i18n.Field("spec.ssh.port", i18n.ErrBadValue, "reason", "use a port from 1 to 65535"))
 	}
+	for i, p := range s.SSH.Ports {
+		if p < 1 || p > 65535 {
+			fields = append(fields, i18n.Field(fmt.Sprintf("spec.ssh.ports[%d]", i), i18n.ErrBadValue, "reason", "use a port from 1 to 65535"))
+		}
+	}
 	fields = checkNetworks(fields, "spec.ssh.from", s.SSH.From)
 	fields = checkNetworks(fields, "spec.allow", s.Allow)
 	fields = checkNetworks(fields, "spec.deny", s.Deny)
