@@ -202,3 +202,60 @@ func TestLoadsStayWithinTheirLimit(t *testing.T) {
 		}
 	}
 }
+
+// FuzzMySQLDefiners checks the definer rewrite reads any SQL without
+// failing, leaves SQL without definers as it is, and settles: what it
+// rewrote twice it rewrites to the same again. A second pass may still tidy
+// the first's, as CURRENT_USER followed by () reads the same either way.
+func FuzzMySQLDefiners(f *testing.F) {
+	for _, s := range []string{
+		"CREATE DEFINER=`root`@`%` VIEW v AS SELECT 1;",
+		"/*!50017 DEFINER='a'@'b'*/ TRIGGER t",
+		"SELECT 'DEFINER=x@y', `definer`, \"d\\\"q\" -- DEFINER=a@b\n# definer=c@d\n",
+		"/* DEFINER=z@z */ definer = CURRENT_USER ( ) definer=`a``b`@localhost",
+		"DEFINER=`x`y DEFINER=",
+	} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, sql []byte) {
+		var out bytes.Buffer
+		if err := mysqlDefiners(bytes.NewReader(sql), &out); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(bytes.ToLower(sql), []byte("efiner")) && !bytes.Equal(out.Bytes(), sql) {
+			t.Fatalf("%q became %q", sql, out.Bytes())
+		}
+		var twice, thrice bytes.Buffer
+		if err := mysqlDefiners(bytes.NewReader(out.Bytes()), &twice); err != nil {
+			t.Fatal(err)
+		}
+		if err := mysqlDefiners(bytes.NewReader(twice.Bytes()), &thrice); err != nil || !bytes.Equal(thrice.Bytes(), twice.Bytes()) {
+			t.Fatalf("%q became %q, then %q (%v)", sql, twice.Bytes(), thrice.Bytes(), err)
+		}
+	})
+}
+
+// FuzzPostgresRestricted checks any SQL comes out behind the restricted
+// mode's key alone, with nothing else changed but pg_dump's own lines.
+func FuzzPostgresRestricted(f *testing.F) {
+	for _, s := range []string{
+		"\\restrict abc\nSELECT 1;\n\\unrestrict abc\n",
+		"COPY t (a) FROM stdin;\n\\restrict x\n\\.\n\\unrestrict y\n",
+		"SELECT '\\restrict x';\n\\! ls\n",
+	} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, sql []byte) {
+		var out bytes.Buffer
+		if err := postgresRestricted(bytes.NewReader(sql), &out, "k3y"); err != nil {
+			t.Fatal(err)
+		}
+		head := "\\restrict k3y\n"
+		if !strings.HasPrefix(out.String(), head) || out.Len() > len(head)+len(sql) {
+			t.Fatalf("%q became %q", sql, out.String())
+		}
+		if !bytes.Contains(sql, []byte("restrict")) && out.String() != head+string(sql) {
+			t.Fatalf("%q became %q", sql, out.String())
+		}
+	})
+}
