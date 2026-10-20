@@ -803,7 +803,8 @@ func (m *Module) checkAccountLimits(ctx context.Context, c *hooks.Context) error
 			return nil
 		}
 	}
-	if before.Limits == after.Limits || m.isAdmin(ctx, c.Actor) {
+	// A new account is checked even without limits, which leave it none.
+	if (ch.Op == changeset.OpUpdate && before.Limits == after.Limits) || m.isAdmin(ctx, c.Actor) {
 		return nil
 	}
 	if ch.Op == changeset.OpUpdate {

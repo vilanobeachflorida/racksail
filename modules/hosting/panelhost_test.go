@@ -143,6 +143,18 @@ func TestAccountLimitsFollowThePlan(t *testing.T) {
 		t.Errorf("limits over the allocation: %v", err)
 	}
 
+	// Nor can they open an account without limits, which would have none,
+	// even where the panel lets them open it, as it does on a plan.
+	id := store.NewID(account.Kind.Info().Prefix)
+	e.m.ownership.expect(id, reseller, expectedFor)
+	_, err = e.Submit(t, changeset.Request{Actor: them, Title: "Open an account", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: account.Kind.Name(), ID: id, Scope: store.AccountScope(id),
+		Spec: modulestest.JSON(t, account.AccountSpec{Slug: "bare", Name: "Bare", Reseller: reseller}),
+	}}})
+	if !ErrOutsideAllocation.Is(err) {
+		t.Errorf("an account without limits: %v", err)
+	}
+
 	// The server's admins decide for themselves.
 	if err := limits(nil, huge); err != nil {
 		t.Errorf("an admin changing the limits: %v", err)
