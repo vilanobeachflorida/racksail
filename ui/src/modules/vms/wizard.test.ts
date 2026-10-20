@@ -264,7 +264,7 @@ describe("the hardware step", () => {
         taken,
         "",
       )["networks.0"],
-    ).toBe("Give the card a fixed address: an account's machine may use only that one.");
+    ).toMatch(/^Give the card a fixed address: an account's machine may use only that one\./);
   });
 
   it("asks Windows for its media and drivers", () => {

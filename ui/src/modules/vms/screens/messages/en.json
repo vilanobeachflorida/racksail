@@ -335,7 +335,7 @@
   "vms.wizard.address": "Fixed address",
   "vms.wizard.addressExample": "10.64.0.20/24",
   "vms.wizard.addressBad": "Give an IPv4 address with its prefix, such as 10.64.0.20/24.",
-  "vms.wizard.addressNeeded": "Give the card a fixed address: an account's machine may use only that one.",
+  "vms.wizard.addressNeeded": "Give the card a fixed address: an account's machine may use only that one. A machine installed from an ISO needs it set inside the guest too, with the network's first address as gateway and DNS server.",
   "vms.wizard.addNic": "Add a network card",
   "vms.wizard.removeNic": "Remove the network card {name}",
   "vms.wizard.running": "Running",
