@@ -61,11 +61,13 @@ A server listens on this machine alone until **Take clients from other machines*
 
 A database lives on one server. Its settings are its name, its quota, and for MySQL-family servers its character set and collation, `utf8mb4` unless chosen.
 
+**New database** on the overview, or in the command bar, asks for the account the database is for, the server, and its name. It offers the servers the account may use, the shared ones and the account's own, even to the account's people, who don't see the shared servers themselves; the default server comes first. A database that names no server, as one made through the API or by the assistant may, goes on the default MySQL-family server, or else on the default PostgreSQL server. **All settings** opens the full form, with the quota, character set and the database to copy.
+
 A database is measured every few minutes. Close to its quota, at 80% unless the module's settings say otherwise, it shows up in the inbox; past its quota, writes to it are locked: its users can still read it and delete what it doesn't need, and writes come back on their own once it's under its quota again. **Keep taking writes past the quota** warns instead of locking.
 
 What a database can do from its **Actions**:
 
-- **Import SQL** loads an SQL file from the account's directory, plain or gzip-compressed, emptying the database first when asked.
+- **Import SQL** loads an SQL file from the account's directory, plain or gzip-compressed, emptying the database first when asked. The file only reaches its database: it loads as a user of that database alone, never as the server's administrator, and the engine's client runs as a user without privileges on this machine with its own commands off, so a file can't run programs, read files or give anyone access to other databases. Views, triggers and routines in it run as that database's own loader, whoever the file names as their definer.
 - **Export SQL** writes the database as a gzip-compressed SQL file into the account's directory.
 - **Dump** keeps a dump on the server as a restore point, with a label saying why; the newest ten are kept.
 - **Restore** puts the database back as one of its dumps has it, after keeping a dump of how it is now.
@@ -76,7 +78,7 @@ The **Connect** tab says where clients connect, lists the users who may use the 
 
 ## Users
 
-A user signs in to one server and gets access to the databases its grants name:
+A user signs in to one server and gets access to the databases its grants name. A new user that names no server goes on the server of the first database it may use. An account's user can only be given databases the person giving them may see, so an account's people can't give their users the server's own databases; a grant the server's admin gave stays when the account's people change the user.
 
 | Access | What the user may do |
 |---|---|
@@ -105,7 +107,7 @@ The switch then dumps every database, keeps the old data aside, starts the new e
 
 ## Adminer
 
-Adminer is a web interface to the databases. **Set up Adminer** on the overview installs it and publishes it through the edge, which needs Web hosting. It takes no passwords of its own: **Open in Adminer** on a database, or the command bar, opens it in a new tab with a one-time link that signs you in as one of the database's users with all access to it. A link works once, within two minutes, and every opening is recorded in the audit log.
+Adminer is a web interface to the databases. **Set up Adminer** on the overview installs it and publishes it through the edge, which needs Web hosting. It takes no passwords of its own: **Open in Adminer** on a database, or the command bar, opens it in a new tab with a one-time link that signs you in as one of the database's users with all access to it, one you may see yourself, the database's own account's users first. An account's people are never signed in as a user of the server's own, which could reach other accounts' databases. A link works once, within two minutes, and every opening is recorded in the audit log.
 
 ## Sites and apps
 
