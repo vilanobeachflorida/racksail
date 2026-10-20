@@ -101,7 +101,7 @@ type Options struct {
 	// PanelHosts are the other names the panel is served under, such as
 	// resellers' own, where it wears their theme before anyone signs in.
 	PanelHosts auth.PanelHosts
-	Modules  *modules.Registry
+	Modules    *modules.Registry
 	// Services are what operations work with, and what modules that add
 	// operations are given. Services.Kinds, when nil, is the process-wide
 	// kind registry, so the document lists every kind.
