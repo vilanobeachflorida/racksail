@@ -2,11 +2,11 @@ package mail
 
 import (
 	"context"
-	"slices"
 	"encoding/json"
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
