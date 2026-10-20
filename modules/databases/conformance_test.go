@@ -204,8 +204,15 @@ var suites = []suite{
 		f.apply(t, "Take remote clients", changeset.Change{Op: changeset.OpUpdate, Kind: Server.Name(), ID: f.srv, Spec: modulestest.JSON(t, sspec)})
 		f.apply(t, "Let the user in", changeset.Change{Op: changeset.OpUpdate, Kind: User.Name(), ID: f.user, Spec: modulestest.JSON(t, spec)})
 		if mysqlLike(f.engine) {
-			if _, ok := f.state(t, f.name).Users[f.userName()+"@198.51.100.7"]; !ok {
-				t.Error("the user can't connect from its remote host")
+			users := f.state(t, f.name).Users
+			if u, ok := users[f.userName()+"@198.51.100.7"]; !ok || !u.SSL {
+				t.Errorf("from its remote host the user connects as %+v", u)
+			}
+			if users[f.userName()+"@localhost"].SSL {
+				t.Error("the user needs TLS on this machine")
+			}
+			if conf := f.readFile(t, "/etc/racksail/databases/"+f.name+"/my.cnf"); !strings.Contains(conf, "ssl_cert = ") || !f.exists("/etc/racksail/databases/"+f.name+"/tls.key") {
+				t.Errorf("my.cnf offers remote clients no certificate:\n%s", conf)
 			}
 		} else if hba := f.readFile(t, "/etc/racksail/databases/"+f.name+"/pg_hba.conf"); !strings.Contains(hba, "198.51.100.7/32") {
 			t.Errorf("pg_hba.conf:\n%s", hba)

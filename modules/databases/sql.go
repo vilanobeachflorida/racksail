@@ -246,6 +246,23 @@ type mysqlCurrentUser struct {
 type mysqlLimits struct {
 	MaxConnections      int
 	MaxStatementSeconds int
+	// SSL says the host signs in over TLS alone.
+	SSL bool
+}
+
+// mysqlRemoteHost reports whether a host is another machine's, whose
+// clients sign in over TLS alone so their traffic never crosses the
+// network as it is.
+func mysqlRemoteHost(host string) bool {
+	return host != "localhost" && host != "127.0.0.1" && host != "::1"
+}
+
+// mysqlRequire is how a host's clients must connect.
+func mysqlRequire(host string) string {
+	if mysqlRemoteHost(host) {
+		return " REQUIRE SSL"
+	}
+	return " REQUIRE NONE"
 }
 
 // mysqlIdentified writes how a user signs in, for CREATE USER and ALTER
@@ -301,11 +318,12 @@ func mysqlUserScript(engineID string, want mysqlUserSpec, have mysqlCurrentUser)
 			if identified == "" {
 				return "", false, fmt.Errorf("user %s needs its password to be created for %s", want.Name, host)
 			}
-			b.WriteString("CREATE USER " + account(host) + " " + identified + mysqlLimitClause(engineID, want) + ";\n")
+			b.WriteString("CREATE USER " + account(host) + " " + identified + mysqlRequire(host) + mysqlLimitClause(engineID, want) + ";\n")
 		case want.SetPassword && identified != "":
-			b.WriteString("ALTER USER " + account(host) + " " + identified + mysqlLimitClause(engineID, want) + ";\n")
-		case limits.MaxConnections != want.MaxConnections || (engineID == engineMariaDB && limits.MaxStatementSeconds != want.MaxStatementSeconds):
-			b.WriteString("ALTER USER " + account(host) + mysqlLimitClause(engineID, want) + ";\n")
+			b.WriteString("ALTER USER " + account(host) + " " + identified + mysqlRequire(host) + mysqlLimitClause(engineID, want) + ";\n")
+		case limits.MaxConnections != want.MaxConnections || (engineID == engineMariaDB && limits.MaxStatementSeconds != want.MaxStatementSeconds) ||
+			limits.SSL != mysqlRemoteHost(host):
+			b.WriteString("ALTER USER " + account(host) + mysqlRequire(host) + mysqlLimitClause(engineID, want) + ";\n")
 		}
 		current := have.Privileges[host]
 		var databases []string
@@ -354,7 +372,7 @@ func mysqlUserQuery(engineID, name string) string {
 		cols = append(cols, p.Column)
 	}
 	return mysqlScriptHeader +
-		"SELECT 'user', Host, max_user_connections, " + statement + " FROM mysql.user WHERE User = " + mustString(name) + ";\n" +
+		"SELECT 'user', Host, max_user_connections, " + statement + ", ssl_type FROM mysql.user WHERE User = " + mustString(name) + ";\n" +
 		"SELECT 'db', Host, Db, " + strings.Join(cols, ", ") + " FROM mysql.db WHERE User = " + mustString(name) + ";\n"
 }
 
@@ -367,13 +385,13 @@ func parseMySQLUser(out string) (mysqlCurrentUser, error) {
 		}
 		f := strings.Split(line, "\t")
 		switch {
-		case f[0] == "user" && len(f) == 4:
+		case f[0] == "user" && len(f) == 5:
 			conns, err1 := strconv.Atoi(f[2])
 			secs, err2 := strconv.ParseFloat(f[3], 64)
 			if err1 != nil || err2 != nil {
 				return have, fmt.Errorf("the engine described a user as %q", line)
 			}
-			have.Hosts[f[1]] = mysqlLimits{MaxConnections: conns, MaxStatementSeconds: int(secs)}
+			have.Hosts[f[1]] = mysqlLimits{MaxConnections: conns, MaxStatementSeconds: int(secs), SSL: f[4] != ""}
 		case f[0] == "db" && len(f) == 3+len(mysqlPrivileges):
 			db := strings.NewReplacer(`\_`, "_", `\%`, "%").Replace(f[2])
 			var privs []string

@@ -334,6 +334,10 @@ func renderMyCnf(c ServerConfig) []byte {
 	if c.Remote {
 		settings["bind_address"] = "*"
 	}
+	if c.remoteTLS() {
+		settings["ssl_cert"] = s.TLSCert()
+		settings["ssl_key"] = s.TLSKey()
+	}
 	if c.SlowQueryMS > 0 {
 		settings["slow_query_log"] = "ON"
 		settings["long_query_time"] = strconv.FormatFloat(float64(c.SlowQueryMS)/1000, 'f', -1, 64)

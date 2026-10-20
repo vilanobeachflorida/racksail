@@ -57,7 +57,7 @@ Caches don't take clients from other machines; only SQL servers do, for the netw
 
 A server listens on this machine alone until **Take clients from other machines** is on. Even then, the firewall only lets in the networks the server's users may connect from: giving a user remote hosts, such as `203.0.113.7` or `10.0.0.0/8`, opens the server's port to them, and taking them away closes it again. MySQL-family servers take IPv6 addresses one at a time, not whole networks.
 
-A PostgreSQL server taking clients from other machines accepts them over TLS alone, so what they send never crosses the network in the clear. Racksail makes the server a certificate of its own, named for this machine and kept in `/etc/racksail/databases/<server>/tls.crt`; clients that check certificates, with `sslmode=verify-full`, need that file as their root certificate.
+A server taking clients from other machines accepts them over TLS alone, so what they send never crosses the network in the clear: PostgreSQL's rules for them ask for it, and on MySQL-family servers each user's remote hosts require it, while clients on this machine connect as before. Racksail makes the server a certificate of its own, named for this machine and kept in `/etc/racksail/databases/<server>/tls.crt`; clients that check certificates, with PostgreSQL's `sslmode=verify-full` or MySQL's `--ssl-mode=VERIFY_IDENTITY`, need that file as their root certificate.
 
 ## Databases
 

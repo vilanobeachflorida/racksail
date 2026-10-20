@@ -131,6 +131,7 @@ type simUser struct {
 	Password       string `json:"password"`
 	MaxConnections int    `json:"maxConnections"`
 	MaxStatement   int    `json:"maxStatement"`
+	SSL            bool   `json:"ssl,omitempty"`
 	Timeout        string `json:"timeout,omitempty"`
 }
 
@@ -483,7 +484,11 @@ func (s *simSession) mysql(stmt string) error {
 		for _, key := range sortedKeys(st.Users) {
 			u, host, _ := strings.Cut(key, "@")
 			if u == user {
-				s.row("user", host, st.Users[key].MaxConnections, st.Users[key].MaxStatement)
+				ssl := ""
+				if st.Users[key].SSL {
+					ssl = "ANY"
+				}
+				s.row("user", host, st.Users[key].MaxConnections, st.Users[key].MaxStatement, ssl)
 			}
 		}
 	case strings.HasPrefix(stmt, "SELECT 'db', Host, Db"):
@@ -514,6 +519,12 @@ func (s *simSession) mysql(stmt string) error {
 		if strings.Contains(stmt, " IDENTIFIED ") {
 			all := reQuoted.FindAllStringSubmatch(stmt, -1)
 			u.Password = unquote(all[2][1])
+		}
+		switch {
+		case strings.Contains(stmt, " REQUIRE SSL"):
+			u.SSL = true
+		case strings.Contains(stmt, " REQUIRE NONE"):
+			u.SSL = false
 		}
 		if lim := reLimits.FindStringSubmatch(stmt); lim != nil {
 			u.MaxConnections, _ = strconv.Atoi(lim[1])

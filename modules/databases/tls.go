@@ -16,17 +16,18 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
-// TLSCert and TLSKey are the certificate and key a PostgreSQL server that
-// takes remote clients offers them. MySQL-family servers make their own.
+// TLSCert and TLSKey are the certificate and key an SQL server that takes
+// remote clients offers them.
 func (s ServerRef) TLSCert() string { return s.ConfigDir() + "/tls.crt" }
 func (s ServerRef) TLSKey() string  { return s.ConfigDir() + "/tls.key" }
 
 // remoteTLS reports whether a server takes remote clients over TLS alone,
-// with a certificate of the agent's making: PostgreSQL servers listening
-// on every address do, as their clients' traffic would otherwise cross
-// the network as it is.
+// with a certificate of the agent's making: SQL servers listening on every
+// address do, as their clients' traffic would otherwise cross the network
+// as it is. PostgreSQL's rules ask for it, and MySQL-family servers ask it
+// of their users' remote hosts.
 func (c ServerConfig) remoteTLS() bool {
-	return c.Server.Engine == enginePostgreSQL && c.Remote && c.Server.Port > 0
+	return c.Server.engine().sql() && c.Remote && c.Server.Port > 0
 }
 
 // tlsValidity is how long a server's certificate lasts; clients that check
