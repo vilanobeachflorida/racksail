@@ -330,7 +330,7 @@
   "storage.pool.rebuildingHelp": "{percent} done. The pool stays usable meanwhile.",
   "storage.pool.redundancy": "{count, plural, =0 {No redundancy: losing a disk loses data} one {Keeps its data if a disk fails} other {Keeps its data if # disks fail}}",
   "storage.pool.remove": "Take out",
-  "storage.pool.removeHelp": "The pool moves its data off the disk first, where its type can, and only takes it out while it keeps its data without it.",
+  "storage.pool.removeHelp": "{how, select, btrfs {Btrfs moves the disk's data onto the pool's other disks first, so they need room for it, and takes the disk out once nothing is left on it.} spare {The spare stops standing by for a disk that fails. The array's data doesn't change.} mirror {The mirror keeps its data on its other disks, with one copy fewer.} parity {The pool keeps all its files, but its highest parity level goes, so it survives one disk failure fewer. The disk keeps its old parity file until you wipe it.} other {The pool keeps its data without the disk.}}",
   "storage.pool.removeTitle": "Take {serial} out of {pool}",
   "storage.pool.replace": "Replace",
   "storage.pool.replaceErasesHelp": "The new disk is formatted before the pool rebuilds onto it. Type its serial number in the preview to go ahead.",

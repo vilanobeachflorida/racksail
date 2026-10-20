@@ -42,7 +42,7 @@ From a pool's page:
 
 - **Add a disk** formats a free disk and adds it: to a Btrfs pool, as a member or spare of an array, or as a data or parity disk of a parity pool. An array reshapes onto a new member in the background, which takes hours, and its filesystem grows into the space once it has.
 - **Change layout** converts a Btrfs pool, such as from single to RAID 1 once it has a second disk, while it stays in use.
-- **Take out** moves the data off a disk and removes it, where the pool keeps its data without it.
+- **Take out** removes a disk where the pool keeps all its data without it. A Btrfs pool first moves the disk's data onto its other disks, which need room for it. An mdadm array gives up a spare, or one disk of a mirror. A parity pool gives up its highest parity level and survives one disk failure fewer. A parity pool's data disks hold files nowhere else, and a ZFS pool keeps its disks, so those are only ever replaced.
 - **Replace** puts a new disk in the place of one that fails or is gone, and rebuilds what it held. A job follows the rebuild and tells you when the pool is healthy again.
 - **Delete the pool** unmounts it and stops using its disks. What is on them stays until they are wiped or join another pool.
 
@@ -54,7 +54,7 @@ Parity covers files as they were at the last sync: a file written since then is 
 
 ### Cache
 
-**Storage → Cache** puts a fast pool, usually SSDs, in front of a parity pool. New files land on the cache while it has more free than you ask for, and the mover moves them onto the pool's disks every night at 03:40, or on the schedule you set. Writes are fast and the disks can sleep meanwhile. Until the mover runs, those files are only as safe as the cache pool, so give it redundancy, such as two SSDs in RAID 1. If the mover fails, such as when the pool's disks are full, the pool needs attention until it runs again. Before you remove a cache, run the mover so nothing is left on it.
+**Storage → Cache** puts a fast pool, usually SSDs, in front of a parity pool. New files land on the cache while it has more free than you ask for, and the mover moves them onto the pool's disks every night at 03:40, or on the schedule you set. Writes are fast and the disks can sleep meanwhile. Until the mover runs, those files are only as safe as the cache pool, so give it redundancy, such as two SSDs in RAID 1. The free space you set applies to the cache alone; the pool's disks keep their own small reserve. The mover waits while a parity sync or scrub runs, so parity is never computed from files on the move. If the mover fails, such as when the pool's disks are full, the pool needs attention until it runs again. Before you remove a cache, run the mover so nothing is left on it.
 
 ## ZFS
 
@@ -73,7 +73,7 @@ A volume is a place on a pool for one share, app, VM or backup: a Btrfs subvolum
 
 ## Taking in existing disks
 
-**Storage → Pools → Take in disks** finds data on disks nothing uses yet: mdadm arrays, ZFS pools, Btrfs filesystems, and disks with filesystems of their own, such as the data disks of an Unraid array. Choose what to take in and it becomes a pool, mounted read-only, so nothing on the disks changes while you check that everything is there. **Make writable** on the pool's page then makes it a pool of this server's. For a parity pool, this formats the parity disks and builds parity anew from the data disks, which takes hours; the data disks keep their files. Encrypted disks can't be taken in yet: decrypt them on the old server first. The [Unraid migration](../../migration/unraid/) takes an Unraid server's array in the same way.
+**Storage → Pools → Take in disks** finds data on disks nothing uses yet: mdadm arrays, ZFS pools, Btrfs filesystems, and disks with filesystems of their own, such as the data disks of an Unraid array. Choose what to take in and it becomes a pool, mounted read-only, so nothing on the disks changes while you check that everything is there. **Make writable** on the pool's page then makes it a pool of this server's. For a parity pool, this formats the parity disks and builds parity anew from the data disks, which takes hours; the data disks keep their files. Encrypted disks aren't taken in, since Racksail takes in only disks it can read as they are: decrypt them on the old server first. Nor are array disks formatted with ZFS on their own, which Unraid allows: move their files onto a disk with XFS, Btrfs or ext4 first. A ZFS pool taken in read-only is mounted at its place under /mnt/racksail with its datasets below it, as they sat below the pool's own mount point. The [Unraid migration](../../migration/unraid/) takes an Unraid server's array in the same way.
 
 ## Settings
 

@@ -443,10 +443,26 @@ function PoolDetail() {
         />
       ),
     });
-  const removeDisk = (serial: string) =>
+  // Which disks can leave, and what that does, depends on the pool, as the
+  // server plans it: a parity pool's data disks and a ZFS pool's disks are
+  // only replaced, and a parity pool only gives up its highest parity level.
+  const lastParity = (spec.disks ?? []).filter((d) => d.role === "parity").at(-1)?.serial;
+  const takeOut = (d: PoolDevice): string | undefined => {
+    switch (spec.type) {
+      case "btrfs":
+        return "btrfs";
+      case "mdadm":
+        return d.role === "spare" ? "spare" : spec.layout === "raid1" ? "mirror" : undefined;
+      case "parity":
+        return d.role === "parity" && d.serial === lastParity ? "parity" : undefined;
+      default:
+        return undefined;
+    }
+  };
+  const removeDisk = (serial: string, how: string) =>
     change.launch({
       title: intl.formatMessage(m("storage.pool.removeTitle"), { serial, pool: name }),
-      description: intl.formatMessage(m("storage.pool.removeHelp")),
+      description: intl.formatMessage(m("storage.pool.removeHelp"), { how }),
       send: act("remove_disk", { serial, confirm: name }),
       confirmText: name,
     });
@@ -745,9 +761,15 @@ function PoolDetail() {
                           <ArrowLeftRight aria-hidden="true" />
                           {intl.formatMessage(m("storage.pool.replace"))}
                         </Button>
-                        <Button size="sm" variant="ghost" onClick={() => removeDisk(d.serial)}>
-                          {intl.formatMessage(m("storage.pool.remove"))}
-                        </Button>
+                        {takeOut(d) ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => removeDisk(d.serial, takeOut(d) ?? "")}
+                          >
+                            {intl.formatMessage(m("storage.pool.remove"))}
+                          </Button>
+                        ) : null}
                       </span>
                     ) : null}
                   </TableCell>
