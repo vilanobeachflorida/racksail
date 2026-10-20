@@ -1020,7 +1020,7 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 				effects = append(effects, system.Effect{Type: system.EffectDownload, Action: "pull", Target: spec.Image, Source: registryOf(spec.Image), DownloadBytes: img.SizeBytes})
 			}
 		} else if missing || in.Pull {
-			pulled, err := c.PullImage(ctx, e, spec.Image, in.Auth)
+			pulled, err := c.PullImage(ctx, e, spec.Image, authFor(spec.Image, in.Auth))
 			if err != nil {
 				return ContainerResult{}, engineErr(e, err)
 			}
@@ -1788,7 +1788,7 @@ var ImageDigests = agent.Register(agent.Def[DigestsInput, DigestsOutput]{
 		for _, image := range in.Images {
 			r, _ := system.ParseImageRef(image)
 			d := ImageDigest{Image: image}
-			latest, err := c.RegistryDigest(ctx, e, image, in.Auth)
+			latest, err := c.RegistryDigest(ctx, e, image, authFor(image, in.Auth))
 			if err != nil {
 				d.Error = err.Error()
 			}
@@ -1801,6 +1801,29 @@ var ImageDigests = agent.Register(agent.Def[DigestsInput, DigestsOutput]{
 		return out, nil
 	},
 })
+
+// authFor is the login an image's registry gets: only the registry the
+// login is for ever sees it.
+func authFor(image string, auth *system.RegistryAuth) *system.RegistryAuth {
+	if auth == nil {
+		return nil
+	}
+	r, err := system.ParseImageRef(image)
+	if err != nil || registryHost(r.Domain) != registryHost(auth.Server) {
+		return nil
+	}
+	return auth
+}
+
+// registryHost is a registry's host, Docker Hub's under one name.
+func registryHost(host string) string {
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(host, "https://"), "http://"), "/"))
+	switch host {
+	case "docker.io", "index.docker.io", "registry-1.docker.io", "registry.hub.docker.com":
+		return "docker.io"
+	}
+	return host
+}
 
 // ImagesOutput lists an engine's images.
 type ImagesOutput struct {

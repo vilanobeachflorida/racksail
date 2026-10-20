@@ -276,6 +276,9 @@ type StackSpec struct {
 	Stopped bool              `json:"stopped,omitempty" doc:"Whether the stack is stopped, as stopping it sets"`
 	Refresh int               `json:"refresh,omitempty" minimum:"0" doc:"How many updates were asked for; updating the stack raises it, which pulls its images again"`
 	Source  string            `json:"source,omitempty" maxLength:"200" doc:"Where the stack's compose file came from"`
+	// Registry signs in to the registry of the stack's private images;
+	// images of other registries are pulled without it.
+	Registry *RegistryLogin `json:"registry,omitempty" doc:"How to sign in to the registry of the stack's private images; images of other registries are pulled without it"`
 }
 
 // StackWeb is the web interface of one of a stack's services.
@@ -491,14 +494,15 @@ var (
 			Groups: []store.FieldGroup{
 				{Name: "compose", Fields: []string{"name", "description", "compose", "env", "secretEnv", "secretEnvNames"}},
 				{Name: "publishing", Fields: []string{"web", "openings"}},
-				{Name: "advanced", Fields: []string{"updates", "acceptRisks", "digests", "dataDir", "stopped", "source"}, Advanced: true},
+				{Name: "advanced", Fields: []string{"updates", "registry", "acceptRisks", "digests", "dataDir", "stopped", "source"}, Advanced: true},
 			},
 			Fields: map[string]store.FieldHint{
-				"name":        {CreateOnly: true},
-				"compose":     {Widget: "code"},
-				"dataDir":     {CreateOnly: true, Advanced: true},
-				"secretEnv":   {Sensitive: true},
-				"description": {Widget: "textarea"},
+				"name":              {CreateOnly: true},
+				"compose":           {Widget: "code"},
+				"dataDir":           {CreateOnly: true, Advanced: true},
+				"secretEnv":         {Sensitive: true},
+				"registry.password": {Sensitive: true},
+				"description":       {Widget: "textarea"},
 			},
 		},
 	})

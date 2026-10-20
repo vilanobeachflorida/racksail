@@ -786,10 +786,14 @@ func (r *stackReconciler) Plan(ctx context.Context, obj *store.Object[StackSpec,
 	}
 	slices.Sort(dirs)
 	plan.Steps = append(plan.Steps, dataDirSteps(eng, obj.Spec.DataDir, dirs)...)
+	auth, err := registryAuth(ctx, req, obj.Spec.Registry)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
 	wanted := map[string]bool{}
 	for _, c := range containers {
 		in := EnsureContainerInput{
-			Engine: eng, Name: c.Name, Spec: c, Running: !obj.Spec.Stopped, Pull: obj.Spec.Refresh != obj.Status.Refresh, WaitSeconds: 60,
+			Auth: authFor(c.Image, auth), Engine: eng, Name: c.Name, Spec: c, Running: !obj.Spec.Stopped, Pull: obj.Spec.Refresh != obj.Status.Refresh, WaitSeconds: 60,
 		}
 		if f := envFiles[c.Name]; len(f) > 0 {
 			in.EnvFiles, in.EnvRoot = f, obj.Spec.DataDir

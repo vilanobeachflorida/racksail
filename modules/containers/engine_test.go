@@ -256,3 +256,26 @@ func TestMovingDataFollowsNoLinks(t *testing.T) {
 		t.Errorf("the moved data: %q %v", raw, err)
 	}
 }
+
+// A registry login goes only to the registry it is for, so a stack that
+// mixes private and public images never hands it to another registry.
+func TestRegistryLoginStaysWithItsRegistry(t *testing.T) {
+	ghcr := &system.RegistryAuth{Server: "ghcr.io", Username: "me", Password: "token"}
+	hub := &system.RegistryAuth{Server: "index.docker.io", Username: "me", Password: "token"}
+	for _, c := range []struct {
+		image string
+		auth  *system.RegistryAuth
+		gets  bool
+	}{
+		{"ghcr.io/me/private:1", ghcr, true},
+		{"nginx:1.27", ghcr, false},
+		{"registry.example.com/ghcr.io:1", ghcr, false},
+		{"nginx:1.27", hub, true},
+		{"docker.io/library/redis:7", hub, true},
+		{"ghcr.io/me/private:1", nil, false},
+	} {
+		if got := authFor(c.image, c.auth); (got != nil) != c.gets {
+			t.Errorf("%s with a login for %v: %v", c.image, c.auth, got)
+		}
+	}
+}

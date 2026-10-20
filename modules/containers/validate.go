@@ -455,14 +455,7 @@ func validateApp(ctx context.Context, obj, old *store.Object[AppSpec, AppStatus]
 	if s.WorkingDir != "" && !path.IsAbs(s.WorkingDir) {
 		fields = append(fields, badValue("spec.workingDir", "use an absolute path"))
 	}
-	if r := s.Registry; r != nil {
-		if r.Server == "" || strings.ContainsAny(r.Server, "/ ") {
-			fields = append(fields, badValue("spec.registry.server", "use the registry's host, such as ghcr.io"))
-		}
-		if r.Username == "" {
-			fields = append(fields, i18n.Field("spec.registry.username", i18n.ErrRequired))
-		}
-	}
+	fields = append(fields, checkRegistry(s.Registry)...)
 	if len(fields) > 0 {
 		return i18n.Invalid(fields...)
 	}
@@ -839,6 +832,21 @@ func defaultStack(ctx context.Context, obj *store.Object[StackSpec, StackStatus]
 // stackVars are the variables a stack's compose file is read with, its
 // secret ones as names with placeholders, for validation, which never sees
 // secret values.
+// checkRegistry checks the login of a private registry.
+func checkRegistry(r *RegistryLogin) []i18n.FieldError {
+	if r == nil {
+		return nil
+	}
+	var fields []i18n.FieldError
+	if r.Server == "" || strings.ContainsAny(r.Server, "/ ") {
+		fields = append(fields, badValue("spec.registry.server", "use the registry's host, such as ghcr.io"))
+	}
+	if r.Username == "" {
+		fields = append(fields, i18n.Field("spec.registry.username", i18n.ErrRequired))
+	}
+	return fields
+}
+
 func stackVars(s StackSpec) map[string]string {
 	vars := make(map[string]string, len(s.Env)+len(s.SecretEnvNames))
 	for _, n := range s.SecretEnvNames {
@@ -862,6 +870,7 @@ func validateStack(ctx context.Context, obj, old *store.Object[StackSpec, StackS
 		fields = append(fields, badValue("spec.dataDir", "where a stack keeps its data can't change"))
 	}
 	fields = append(fields, checkEnv("spec.env", s.Env, s.SecretEnvNames)...)
+	fields = append(fields, checkRegistry(s.Registry)...)
 	if s.DataDir == "" {
 		fields = append(fields, i18n.Field("spec.dataDir", i18n.ErrRequired))
 	} else if rd != nil {

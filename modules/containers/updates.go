@@ -204,15 +204,9 @@ func (m *Module) checkApp(ctx context.Context, svc serviceSet, app *store.Object
 	}
 	in := DigestsInput{Engine: eng, Images: []string{r.Tagged()}}
 	if reg := app.Spec.Registry; reg != nil {
-		auth := &system.RegistryAuth{Server: reg.Server, Username: reg.Username}
-		if reg.Password != "" && svc.secrets != nil {
-			value, err := svc.secrets.Get(ctx, secrets.Ref(reg.Password))
-			if err != nil {
-				return UpdateCheck{}, err
-			}
-			auth.Password = string(value)
+		if in.Auth, err = loginOf(ctx, svc, reg); err != nil {
+			return UpdateCheck{}, err
 		}
-		in.Auth = auth
 	}
 	out, err := ImageDigests.Call(ctx, svc.agent, in, agent.CallOptions{Owner: app.ID})
 	if err != nil {
@@ -235,6 +229,19 @@ func (m *Module) checkApp(ctx context.Context, svc serviceSet, app *store.Object
 		}, UpdateNotice{Image: check.Image, Current: check.Current, Latest: check.Latest})
 	}
 	return check, nil
+}
+
+// loginOf is how the background work signs in to a private registry.
+func loginOf(ctx context.Context, svc serviceSet, reg *RegistryLogin) (*system.RegistryAuth, error) {
+	auth := &system.RegistryAuth{Server: reg.Server, Username: reg.Username}
+	if reg.Password != "" && svc.secrets != nil {
+		value, err := svc.secrets.Get(ctx, secrets.Ref(reg.Password))
+		if err != nil {
+			return nil, err
+		}
+		auth.Password = string(value)
+	}
+	return auth, nil
 }
 
 // checkStack asks the registries of a stack's images for their newest
@@ -260,7 +267,13 @@ func (m *Module) checkStack(ctx context.Context, svc serviceSet, st *store.Objec
 	if len(images) == 0 {
 		return nil, nil
 	}
-	out, err := ImageDigests.Call(ctx, svc.agent, DigestsInput{Engine: eng, Images: images}, agent.CallOptions{Owner: st.ID})
+	in := DigestsInput{Engine: eng, Images: images}
+	if reg := st.Spec.Registry; reg != nil {
+		if in.Auth, err = loginOf(ctx, svc, reg); err != nil {
+			return nil, err
+		}
+	}
+	out, err := ImageDigests.Call(ctx, svc.agent, in, agent.CallOptions{Owner: st.ID})
 	if err != nil {
 		return nil, err
 	}
