@@ -35,6 +35,11 @@ var outsidePipeline = map[string]string{
 	"restoreInboxItem":     "shows a dismissed item in the signed-in person's own inbox again; nothing Racksail manages changes",
 	"uploadThemePackage":   "keeps the files of a theme's package; the theme changes when its core.theme resource does, through the pipeline",
 
+	// The web module: a site's files arrive before the deploy that uses
+	// them, and a Git host's push asks for changes the webhook submits.
+	"uploadWebSiteArchive":  "keeps an archive of a site's files; the site changes when its deploy action does, through the pipeline",
+	"receiveWebSiteWebhook": "submits the deploy or the preview a push asks for through the change pipeline, whose changes reach their hook points",
+
 	// How people sign in is kept apart from their users, in the identity
 	// service's own tables, and never goes through change sets; the audit
 	// log records every change of it.
