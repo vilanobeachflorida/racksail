@@ -89,6 +89,7 @@ type PanelStatus struct {
 var (
 	ErrAdminOnly        = i18n.Define("hosting.admin_only", http.StatusForbidden, "Only the server's admins change resellers, their allocations and their addresses.")
 	ErrResellerHasUsers = i18n.Define("hosting.reseller_has_customers", http.StatusConflict, "{reseller} still has {count, plural, one {# account} other {# accounts}}. Move or remove them first.")
+	ErrResellerNotEmpty = i18n.Define("hosting.reseller_not_empty", http.StatusConflict, "{reseller} still has {what}. Delete them first, or remove the reseller with everything it has.")
 )
 
 // Reseller is hosting.reseller, the kind of the owners of resellers'

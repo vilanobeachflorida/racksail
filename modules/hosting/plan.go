@@ -138,7 +138,8 @@ func (p OverLimitPolicy) actionFor(meter string) OverLimitAction {
 	return p.Action
 }
 
-// throttle is how far a throttled account is slowed down.
+// throttle is how far a throttled account is slowed down, as the policy
+// sets it.
 func (p OverLimitPolicy) throttle() ThrottleSettings {
 	t := p.Throttle
 	if t.CPU <= 0 {
@@ -146,6 +147,20 @@ func (p OverLimitPolicy) throttle() ThrottleSettings {
 	}
 	if t.DiskSpeed <= 0 {
 		t.DiskSpeed = defaultThrottleIO
+	}
+	return t
+}
+
+// slowedDown is what an account on the plan gets while it is throttled:
+// the plan's throttle, but never more than the plan gives it anyway, since
+// the throttle's drop-in takes the place of the slice's own limits.
+func (p PlanSpec) slowedDown() ThrottleSettings {
+	t := p.OverLimit.throttle()
+	if r := p.Resources.CPU; r > 0 && r < t.CPU {
+		t.CPU = r
+	}
+	if r := p.Resources.DiskSpeed; r > 0 && r < t.DiskSpeed {
+		t.DiskSpeed = r
 	}
 	return t
 }
@@ -193,7 +208,13 @@ var Plan = store.Define[PlanSpec, PlanStatus](store.KindInfo{
 			"shell": {Widget: "toggle"}, "dedicatedIp": {Widget: "toggle"},
 		},
 	},
-}).WithValidator(validatePlan)
+})
+
+func init() {
+	// The validator reads the plans' customers, so it is set once the kind
+	// exists.
+	Plan.WithValidator(validatePlan)
+}
 
 var (
 	meterNamePattern = regexp.MustCompile(`^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$`)
@@ -257,6 +278,13 @@ func planFields(spec PlanSpec, prefix string) []i18n.FieldError {
 			bad("overLimit.meters."+meter, "use notify, throttle or suspend")
 		}
 	}
+	// Slowing an account down never gives it more than the plan does.
+	if t := o.Throttle.CPU; t > 0 && r.CPU > 0 && t > r.CPU {
+		bad("overLimit.throttle.cpu", fmt.Sprintf("a slowed-down account can't get more CPU time than the plan gives it, %d%% of a CPU; use at most %d", r.CPU, r.CPU))
+	}
+	if t := o.Throttle.DiskSpeed; t > 0 && r.DiskSpeed > 0 && t > r.DiskSpeed {
+		bad("overLimit.throttle.diskSpeed", fmt.Sprintf("a slowed-down account can't get a bigger disk share than the plan gives it, %d; use at most %d", r.DiskSpeed, r.DiskSpeed))
+	}
 	return fields
 }
 
@@ -265,10 +293,19 @@ func validatePlan(ctx context.Context, obj, old *store.Object[PlanSpec, PlanStat
 	if len(fields) > 0 {
 		return i18n.Invalid(fields...)
 	}
-	if obj.Scope.Level == store.ScopeReseller {
-		if rd, ok := store.ReaderFrom(ctx); ok {
-			return checkPlanAllocation(ctx, rd, obj.Scope.ID, obj.Spec)
-		}
+	if obj.Scope.Level != store.ScopeReseller {
+		return nil
+	}
+	rd, ok := store.ReaderFrom(ctx)
+	if !ok {
+		return nil
+	}
+	if err := checkPlanAllocation(ctx, rd, obj.Scope.ID, obj.Spec); err != nil {
+		return err
+	}
+	// A plan accounts are on already changes what they add up to.
+	if old != nil {
+		return checkPlanTotals(ctx, rd, obj.Scope.ID, obj.ID, obj.Spec)
 	}
 	return nil
 }
@@ -286,30 +323,81 @@ func checkPlanAllocation(ctx context.Context, rd store.Reader, reseller store.ID
 	}
 	a := r.Spec.Allocation
 	var fields []i18n.FieldError
-	over := func(path, what string, limit, asked int64) {
+	over := func(path, what, limit, asked string) {
 		fields = append(fields, i18n.Field(path, ErrOutsideAllocation, "reseller", r.Spec.Name, "what", what, "limit", limit, "asked", asked))
 	}
 	res := spec.Resources
+	cpu := func(v int) string { return fmt.Sprintf("%d%% of a CPU", v) }
 	if max := a.Resources; max.CPU > 0 && (res.CPU == 0 || res.CPU > max.CPU) {
-		over("spec.resources.cpu", "CPU", int64(max.CPU), int64(res.CPU))
+		over("spec.resources.cpu", "CPU time", cpu(max.CPU), orUnlimited(res.CPU > 0, cpu(res.CPU)))
 	}
 	if max := a.Resources; max.Memory > 0 && (res.Memory == 0 || res.Memory > max.Memory) {
-		over("spec.resources.memory", "memory", max.Memory, res.Memory)
+		over("spec.resources.memory", "memory", formatBytes(max.Memory), orUnlimited(res.Memory > 0, formatBytes(res.Memory)))
 	}
 	if max := a.Resources; max.Processes > 0 && (res.Processes == 0 || res.Processes > max.Processes) {
-		over("spec.resources.processes", "processes", int64(max.Processes), int64(res.Processes))
+		over("spec.resources.processes", "processes", fmt.Sprint(max.Processes), orUnlimited(res.Processes > 0, fmt.Sprint(res.Processes)))
 	}
-	meters := slices.Sorted(maps.Keys(a.Limits))
-	for _, meter := range meters {
+	for _, meter := range slices.Sorted(maps.Keys(a.Limits)) {
 		limit, ok := spec.Limits[meter]
 		if !ok || limit > a.Limits[meter] {
-			over("spec.limits."+meter, meter, a.Limits[meter], limit)
+			over("spec.limits."+meter, meterText(meter), amountText(meter, a.Limits[meter]), orUnlimited(ok, amountText(meter, limit)))
 		}
 	}
 	if len(fields) > 0 {
 		return i18n.Invalid(fields...)
 	}
 	return nil
+}
+
+// checkPlanTotals keeps what a reseller's customers' limits add up to
+// within the reseller's allocation when one of its plans changes, unless
+// the reseller may oversell.
+func checkPlanTotals(ctx context.Context, rd store.Reader, reseller, plan store.ID, spec PlanSpec) error {
+	r, err := Reseller.Get(ctx, rd, reseller)
+	if err != nil {
+		if store.ErrNotFound.Is(err) {
+			return nil
+		}
+		return err
+	}
+	a := r.Spec.Allocation
+	if a.Oversell || len(a.Limits) == 0 {
+		return nil
+	}
+	_, totals, err := allocationTotals(ctx, rd, r, allocationChange{plan: plan, planSpec: &spec})
+	if err != nil {
+		return err
+	}
+	var fields []i18n.FieldError
+	for _, meter := range slices.Sorted(maps.Keys(a.Limits)) {
+		if totals[meter] > a.Limits[meter] {
+			fields = append(fields, i18n.Field("spec.limits."+meter, ErrAllocation, "reseller", r.Spec.Name, "what", meterText(meter),
+				"limit", amountText(meter, a.Limits[meter]), "total", amountText(meter, totals[meter])))
+		}
+	}
+	if len(fields) > 0 {
+		return i18n.Invalid(fields...)
+	}
+	return nil
+}
+
+// orUnlimited is an amount a plan asks for, or what asking for none means.
+func orUnlimited(limited bool, amount string) string {
+	if !limited {
+		return "no limit"
+	}
+	return amount
+}
+
+// meterText names a meter as English messages say it.
+func meterText(meter string) string {
+	return meterWords(meter, newMeterSet().title(meter))(string(i18n.English))
+}
+
+// amountText writes an amount of a meter as English messages say it, in
+// the meter's unit when the panel knows it.
+func amountText(meter string, v int64) string {
+	return formatAmount(v, newMeterSet().unit(meter), string(i18n.English))
 }
 
 // sortedLimits returns a plan's limits in a stable order, for messages and

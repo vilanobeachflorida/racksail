@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -171,6 +173,9 @@ func (m *Module) Round(ctx context.Context, now time.Time) error {
 	if err := m.totalResellers(ctx, latest, meters, now); err != nil {
 		errs = append(errs, err)
 	}
+	if err := m.retryBilling(ctx, now); err != nil {
+		errs = append(errs, fmt.Errorf("telling billing systems again: %w", err))
+	}
 	if err := m.usageStore().Prune(ctx, now.Add(-keepUsage)); err != nil {
 		errs = append(errs, err)
 	}
@@ -266,10 +271,33 @@ func levelOf(value, limit int64, warnPercent int) (Level, int) {
 	return LevelOK, percent
 }
 
+// standing is where an account stands against one of its limits in a
+// round: its state, whether that is kept, and what the plan does once it
+// stayed over long enough, when it has.
+type standing struct {
+	meter string
+	st    meterState
+	keep  bool
+	due   OverLimitAction
+}
+
+// holder finds another meter still over its limit that a slowdown or
+// suspension holds the account for: one it was taken or kept for, or one
+// whose plan takes it this round.
+func holder(round []*standing, meter string, action OverLimitAction) string {
+	for _, s := range round {
+		if s.meter != meter && s.st.Level == LevelOver && (s.st.Acted == action || (s.st.Acted == "" && s.due == action)) {
+			return s.meter
+		}
+	}
+	return ""
+}
+
 // evaluate compares an account's usage with its limits: it publishes and
 // tells the customer when a limit comes near or goes over, takes the
 // plan's action once the account stays over for the grace period, and
-// lifts what it took once the account is back under.
+// lifts what it took once the account is back under. Actions see the
+// customer as the ones before them in the round left it.
 func (m *Module) evaluate(ctx context.Context, sub *store.Object[CustomerSpec, CustomerStatus], values map[string]int64, meters meterSet, now time.Time) error {
 	svc := m.services()
 	plan, err := Plan.Get(ctx, svc.Store, sub.Spec.Plan)
@@ -288,6 +316,7 @@ func (m *Module) evaluate(ctx context.Context, sub *store.Object[CustomerSpec, C
 	limits := sub.Spec.Limits(plan.Spec)
 	policy := plan.Spec.OverLimit
 	var errs []error
+	var round []*standing
 	for _, meter := range slices.Sorted(maps.Keys(limits)) {
 		value, measured := values[meter]
 		if !measured {
@@ -313,11 +342,6 @@ func (m *Module) evaluate(ctx context.Context, sub *store.Object[CustomerSpec, C
 				errs = append(errs, m.publishUsage(ctx, sub, EventUsageWarning, ev))
 			case level == LevelOK || prev == LevelOver:
 				errs = append(errs, m.publishUsage(ctx, sub, EventUsageRecovered, ev))
-				if lifted, err := m.lift(ctx, sub, meter); err != nil {
-					errs = append(errs, err)
-				} else if lifted {
-					st.Acted = ""
-				}
 			}
 			// The customer hears of a limit getting nearer, not of every
 			// step back.
@@ -332,32 +356,58 @@ func (m *Module) evaluate(ctx context.Context, sub *store.Object[CustomerSpec, C
 				st.Notified = level
 			}
 		}
-		if level == LevelOver && st.Acted == "" && now.Sub(st.Since) >= time.Duration(policy.GraceHours)*time.Hour {
-			acted, err := m.act(ctx, sub, meter, policy.actionFor(meter))
-			if err != nil {
-				errs = append(errs, err)
-			} else {
-				st.Acted = acted
-			}
+		s := &standing{meter: meter, st: st, keep: level != LevelOK || known}
+		if level == LevelOver && now.Sub(st.Since) >= time.Duration(policy.GraceHours)*time.Hour {
+			s.due = policy.actionFor(meter)
 		}
-		if level == LevelOK && !known {
+		round = append(round, s)
+	}
+	// Meters the plan no longer limits have nothing to stand against, so
+	// what Racksail did about them is lifted and their states go.
+	var gone []*standing
+	for _, meter := range slices.Sorted(maps.Keys(states)) {
+		if _, limited := limits[meter]; !limited {
+			gone = append(gone, &standing{meter: meter, st: states[meter]})
+		}
+	}
+	release := func(s *standing) {
+		if err := m.lift(ctx, sub, s.meter, s.st.Acted, holder(round, s.meter, s.st.Acted)); err != nil {
+			errs = append(errs, err)
+			return
+		}
+		s.st.Acted = ""
+	}
+	for _, s := range round {
+		if s.st.Acted != "" && s.st.Level != LevelOver {
+			release(s)
+		}
+	}
+	for _, s := range gone {
+		if s.st.Acted != "" {
+			release(s)
+		}
+	}
+	for _, s := range round {
+		if s.due == "" || s.st.Acted != "" {
 			continue
 		}
-		if err := usage.SetState(ctx, sub.Scope.ID, meter, st); err != nil {
+		acted, err := m.act(ctx, sub, s.meter, s.due)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		s.st.Acted = acted
+	}
+	for _, s := range round {
+		if !s.keep {
+			continue
+		}
+		if err := usage.SetState(ctx, sub.Scope.ID, s.meter, s.st); err != nil {
 			errs = append(errs, err)
 		}
 	}
-	// Meters the plan no longer limits have nothing to stand against.
-	for meter, st := range states {
-		if _, limited := limits[meter]; limited {
-			continue
-		}
-		if st.Acted != "" {
-			if _, err := m.lift(ctx, sub, meter); err != nil {
-				errs = append(errs, err)
-			}
-		}
-		if err := usage.DeleteState(ctx, sub.Scope.ID, meter); err != nil {
+	for _, s := range gone {
+		if err := usage.DeleteState(ctx, sub.Scope.ID, s.meter); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -447,8 +497,10 @@ func (m *Module) publishUsage(ctx context.Context, sub *store.Object[CustomerSpe
 	case EventUsageExceeded:
 		severity, message = events.SeverityWarning, fmt.Sprintf("%s went over its %s limit.", ev.Slug, ev.Meter)
 	}
+	// The event's ID is the notice's, so billing systems that follow both
+	// can match them.
 	e := events.Event{
-		Type: typ, Severity: severity, Subject: sub.ID, Kind: Customer.Name(), Scope: sub.Scope,
+		ID: store.NewID(events.EventPrefix), Type: typ, Severity: severity, Subject: sub.ID, Kind: Customer.Name(), Scope: sub.Scope,
 		Actor: auth.System("hosting"), Message: message, Data: data,
 	}
 	if svc.Events != nil {
@@ -456,11 +508,10 @@ func (m *Module) publishUsage(ctx context.Context, sub *store.Object[CustomerSpe
 			return err
 		}
 	}
-	m.tellBilling(ctx, sub, hooks.BillingNotice{
+	return m.tellBilling(ctx, sub, hooks.BillingNotice{
 		ID: string(e.ID), Event: typ, Time: time.Now().UTC(), Reason: string(ev.Action),
 		Usage: []hooks.BillingUsage{{Meter: ev.Meter, Unit: ev.Unit, Value: ev.Value, Limit: ev.Limit}},
 	})
-	return nil
 }
 
 // tellCustomer emails the customer that a limit is near or reached.
@@ -483,23 +534,32 @@ func (m *Module) tellCustomer(ctx context.Context, sub *store.Object[CustomerSpe
 	return err
 }
 
-// act takes the plan's action on an account that stayed over a limit: it
-// slows the account down or suspends it, as Racksail, so it lifts the same
-// once the account is back under. Telling the customer is all notify does,
-// and that happened already.
+// act takes the plan's action on an account that stayed over a meter's
+// limit, as Racksail, so it lifts the same once the account is back under.
+// It answers with what is done about the meter now: the action, when
+// Racksail took it or took it already for another of the account's limits,
+// or nothing, when telling the customer is all the plan does, which
+// happened already, or when someone slowed down or suspended the account
+// by hand, which Racksail leaves to them.
 func (m *Module) act(ctx context.Context, sub *store.Object[CustomerSpec, CustomerStatus], meter string, action OverLimitAction) (OverLimitAction, error) {
 	var change changeset.Change
 	var title string
 	switch action {
 	case ActionThrottle:
-		if sub.Spec.Throttle != nil {
+		if t := sub.Spec.Throttle; t != nil {
+			if t.Automatic {
+				return ActionThrottle, nil
+			}
 			return "", nil
 		}
-		input, _ := json.Marshal(ThrottleInput{Meter: meter, Reason: "over the " + meter + " limit"})
+		input, _ := json.Marshal(ThrottleInput{Meter: meter})
 		change = changeset.Change{Op: changeset.OpAction, Kind: Customer.Name(), ID: sub.ID, Action: ActionThrottleAccount, Input: input}
 		title = "Slow down an account over its " + meter + " limit"
 	case ActionSuspend:
 		if sub.Spec.effectiveState() != StateActive {
+			if s := sub.Spec.Suspension; s != nil && s.Automatic && sub.Spec.effectiveState() == StateSuspended {
+				return ActionSuspend, nil
+			}
 			return "", nil
 		}
 		input, _ := json.Marshal(SuspendInput{Reason: ReasonOverLimit, Meter: meter})
@@ -508,34 +568,74 @@ func (m *Module) act(ctx context.Context, sub *store.Object[CustomerSpec, Custom
 	default:
 		return "", nil
 	}
-	if _, err := m.services().Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("hosting"), Title: title, Changes: []changeset.Change{change}}); err != nil {
+	if err := m.submitFor(ctx, sub, title, change); err != nil {
 		return "", err
 	}
 	return action, nil
 }
 
 // lift takes back what Racksail did on its own about a meter once the
-// account is back under its limit. It reports whether it did anything.
-func (m *Module) lift(ctx context.Context, sub *store.Object[CustomerSpec, CustomerStatus], meter string) (bool, error) {
-	var changes []changeset.Change
-	if t := sub.Spec.Throttle; t != nil && t.Automatic && t.Meter == meter {
-		changes = append(changes, changeset.Change{Op: changeset.OpAction, Kind: Customer.Name(), ID: sub.ID, Action: ActionUnthrottle})
-	}
-	if s := sub.Spec.Suspension; s != nil && s.Automatic && s.Meter == meter && sub.Spec.effectiveState() == StateSuspended {
-		changes = append(changes, changeset.Change{Op: changeset.OpAction, Kind: Customer.Name(), ID: sub.ID, Action: ActionUnsuspendAccount})
-	}
-	if len(changes) == 0 {
-		return false, nil
-	}
-	// One action at a time: each plans against the settings the one before
-	// left.
-	for _, c := range changes {
-		req := changeset.Request{Actor: auth.System("hosting"), Title: "Let an account back within its " + meter + " limit go", Changes: []changeset.Change{c}}
-		if _, err := m.services().Pipeline.Submit(ctx, req); err != nil {
-			return false, err
+// account is back under its limit, or the plan no longer limits it. When
+// next, another of the account's limits, is still over and the same
+// slowdown or suspension holds for it, it is handed over to that one
+// instead, so the account isn't let go and caught again.
+func (m *Module) lift(ctx context.Context, sub *store.Object[CustomerSpec, CustomerStatus], meter string, acted OverLimitAction, next string) error {
+	title := "Let an account back within its " + meter + " limit go"
+	switch acted {
+	case ActionThrottle:
+		t := sub.Spec.Throttle
+		if t == nil || !t.Automatic || t.Meter != meter {
+			return nil
 		}
+		if next != "" {
+			spec := sub.Spec
+			throttle := *t
+			throttle.Meter, throttle.Reason = next, ""
+			spec.Throttle = &throttle
+			return m.handOver(ctx, sub, spec, "Keep an account slowed down for its "+next+" limit")
+		}
+		return m.submitFor(ctx, sub, title, changeset.Change{Op: changeset.OpAction, Kind: Customer.Name(), ID: sub.ID, Action: ActionUnthrottle})
+	case ActionSuspend:
+		s := sub.Spec.Suspension
+		if s == nil || !s.Automatic || s.Meter != meter || sub.Spec.effectiveState() != StateSuspended {
+			return nil
+		}
+		if next != "" {
+			spec := sub.Spec
+			suspension := *s
+			suspension.Meter = next
+			spec.Suspension = &suspension
+			return m.handOver(ctx, sub, spec, "Keep an account suspended for its "+next+" limit")
+		}
+		return m.submitFor(ctx, sub, title, changeset.Change{Op: changeset.OpAction, Kind: Customer.Name(), ID: sub.ID, Action: ActionUnsuspendAccount})
 	}
-	return true, nil
+	return nil
+}
+
+// handOver changes which meter a slowdown or suspension Racksail took is
+// for, which tells nobody, since the account stays as it is.
+func (m *Module) handOver(ctx context.Context, sub *store.Object[CustomerSpec, CustomerStatus], spec CustomerSpec, title string) error {
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		return err
+	}
+	return m.submitFor(ctx, sub, title, changeset.Change{Op: changeset.OpUpdate, Kind: Customer.Name(), ID: sub.ID, Spec: raw})
+}
+
+// submitFor submits a change of a customer as Racksail, and reads the
+// customer again, so what the round does next starts from what this one
+// left: the change set's settings are written once it is submitted.
+func (m *Module) submitFor(ctx context.Context, sub *store.Object[CustomerSpec, CustomerStatus], title string, change changeset.Change) error {
+	svc := m.services()
+	if _, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: auth.System("hosting"), Title: title, Changes: []changeset.Change{change}}); err != nil {
+		return err
+	}
+	fresh, err := Customer.Get(ctx, svc.Store, sub.ID)
+	if err != nil {
+		return err
+	}
+	*sub = *fresh
+	return nil
 }
 
 // removeIfDue removes a terminated account whose data retention ended: the
@@ -565,7 +665,7 @@ func (m *Module) removeIfDue(ctx context.Context, sub *store.Object[CustomerSpec
 	if acct != nil && svc.Events != nil {
 		data, _ := json.Marshal(AccountRemoved{Account: acct.ID, Slug: acct.Spec.Slug, Billing: sub.Spec.Billing})
 		e := events.Event{
-			Type: EventAccountRemoved, Severity: events.SeverityNotice, Subject: acct.ID, Kind: account.Kind.Name(), Scope: acct.Scope,
+			ID: store.NewID(events.EventPrefix), Type: EventAccountRemoved, Severity: events.SeverityNotice, Subject: acct.ID, Kind: account.Kind.Name(), Scope: acct.Scope,
 			Actor: auth.System("hosting"), ChangeSet: cs.ID, Message: fmt.Sprintf("%s's data retention ended, and it is being removed.", acct.Spec.Slug), Data: data,
 		}
 		if err := svc.Events.Publish(ctx, e); err != nil {
@@ -573,7 +673,7 @@ func (m *Module) removeIfDue(ctx context.Context, sub *store.Object[CustomerSpec
 		}
 		// The account is on its way out, so its billing systems hear of it
 		// as it was read.
-		m.tellBillingOf(ctx, acct, sub, hooks.BillingNotice{ID: string(e.ID), Event: EventAccountRemoved, Time: now})
+		return m.tellBillingOf(ctx, acct, sub, hooks.BillingNotice{ID: string(e.ID), Event: EventAccountRemoved, Time: now})
 	}
 	return nil
 }
@@ -642,7 +742,7 @@ func (m *Module) reportMonth(ctx context.Context, sub *store.Object[CustomerSpec
 		return err
 	}
 	e := events.Event{
-		Type: EventUsageMonthly, Severity: events.SeverityInfo, Subject: sub.ID, Kind: Customer.Name(), Scope: sub.Scope,
+		ID: store.NewID(events.EventPrefix), Type: EventUsageMonthly, Severity: events.SeverityInfo, Subject: sub.ID, Kind: Customer.Name(), Scope: sub.Scope,
 		Actor: auth.System("hosting"), Message: fmt.Sprintf("%s's usage of %s.", acct.Spec.Slug, period), Data: data,
 	}
 	if svc.Events != nil {
@@ -655,10 +755,15 @@ func (m *Module) reportMonth(ctx context.Context, sub *store.Object[CustomerSpec
 	for _, meter := range slices.Sorted(maps.Keys(peaks)) {
 		lines = append(lines, hooks.BillingUsage{Meter: meter, Unit: string(meters.unit(meter)), Value: peaks[meter], Limit: limits[meter]})
 	}
-	m.tellBilling(ctx, sub, hooks.BillingNotice{
-		ID: string(e.ID), Event: EventUsageMonthly, Time: now, Plan: report.Plan, Usage: lines,
+	// The report of a month is one notice however often it is sent, and a
+	// billing system that can't take it now is sent it again, so the month
+	// counts as reported once every connection took it or holds it.
+	if err := m.tellBilling(ctx, sub, hooks.BillingNotice{
+		ID: string(EventUsageMonthly) + "/" + string(sub.Scope.ID) + "/" + period, Event: EventUsageMonthly, Time: now, Plan: report.Plan, Usage: lines,
 		Period: &hooks.BillingPeriod{Start: start, End: end},
-	})
+	}); err != nil {
+		return err
+	}
 	return usage.MarkReported(ctx, sub.Scope.ID, period, now)
 }
 
@@ -724,26 +829,27 @@ func (m *Module) totalResellers(ctx context.Context, latest map[store.ID]map[str
 }
 
 // tellBilling tells the billing systems connected for an account what
-// happened to it. Failures are recorded on the connection, never stopping
-// what happened.
-func (m *Module) tellBilling(ctx context.Context, sub *store.Object[CustomerSpec, CustomerStatus], n hooks.BillingNotice) {
+// happened to it. A billing system that can't be told now is told again
+// later, and what happened never waits for it; the error is about keeping
+// a notice to send again.
+func (m *Module) tellBilling(ctx context.Context, sub *store.Object[CustomerSpec, CustomerStatus], n hooks.BillingNotice) error {
 	svc := m.services()
 	if svc == nil {
-		return
+		return nil
 	}
 	acct, err := account.Kind.Get(ctx, svc.Store, sub.Scope.ID)
 	if err != nil {
-		return
+		return nil
 	}
-	m.tellBillingOf(ctx, acct, sub, n)
+	return m.tellBillingOf(ctx, acct, sub, n)
 }
 
 // tellBillingOf tells an account's billing systems what happened to it,
 // with the account as it was read, which may be on its way out.
-func (m *Module) tellBillingOf(ctx context.Context, acct *store.Object[account.AccountSpec, account.AccountStatus], sub *store.Object[CustomerSpec, CustomerStatus], n hooks.BillingNotice) {
+func (m *Module) tellBillingOf(ctx context.Context, acct *store.Object[account.AccountSpec, account.AccountStatus], sub *store.Object[CustomerSpec, CustomerStatus], n hooks.BillingNotice) error {
 	svc := m.services()
 	if svc == nil || svc.Hooks == nil || svc.Hooks.Registry == nil {
-		return
+		return nil
 	}
 	scopes := []store.Scope{store.ServerScope()}
 	if acct.Spec.Reseller != "" {
@@ -751,7 +857,7 @@ func (m *Module) tellBillingOf(ctx context.Context, acct *store.Object[account.A
 	}
 	conns, _, err := Billing.List(ctx, svc.Store, store.Query{Scopes: scopes, Limit: store.MaxLimit})
 	if err != nil {
-		return
+		return err
 	}
 	n.Account = hooks.BillingAccount{ID: acct.ID, Slug: acct.Spec.Slug, Customer: sub.Spec.Billing.Customer, Service: sub.Spec.Billing.Service}
 	if n.Plan == "" {
@@ -762,59 +868,191 @@ func (m *Module) tellBillingOf(ctx context.Context, acct *store.Object[account.A
 	if n.Time.IsZero() {
 		n.Time = time.Now().UTC()
 	}
+	var errs []error
 	for _, conn := range conns {
 		if conn.Deleted() || !conn.Spec.wants(n.Event) || (n.Event == EventUsageMonthly && !conn.Spec.UsageReports) {
 			continue
 		}
-		var sendErr error
-		p, err := openBilling(ctx, svc.Hooks.Registry, svc.Secrets, conn)
-		if err == nil {
-			sendErr = p.Notify(ctx, n)
-		} else {
-			sendErr = err
-		}
 		now := time.Now().UTC()
-		if err := updateStatusOf(ctx, svc.Store, conn.ID, func(st *BillingStatus) {
-			if sendErr != nil {
-				st.Failed++
-				st.LastError = sendErr.Error()
-				return
-			}
-			st.Sent++
-			st.LastSent, st.LastError = &now, ""
-		}); err != nil {
-			m.log().Warn("recording a billing notice", "billing", conn.ID, "error", err)
-		}
+		sendErr := m.notify(ctx, conn, n)
+		var holdErr error
 		if sendErr != nil {
 			m.log().Warn("telling a billing system", "billing", conn.ID, "event", n.Event, "error", sendErr)
+			holdErr = m.usageStore().Hold(ctx, heldNotice{
+				Connection: conn.ID, Account: acct.ID, Notice: n, Attempts: 1, First: now, Next: now.Add(billingBackoff(1)), Error: sendErr.Error(),
+			})
+			errs = append(errs, holdErr)
 		}
+		m.recordBilling(ctx, conn.ID, sendErr, false, now)
+	}
+	return errors.Join(errs...)
+}
+
+// How notices a billing system couldn't be told are sent again: after a
+// pause that doubles each time up to its longest, for a week, after which
+// they are given up.
+const (
+	billingRetryFirst   = 15 * time.Minute
+	billingRetryLongest = 6 * time.Hour
+	billingGiveUp       = 7 * 24 * time.Hour
+	billingRetryBatch   = 500
+)
+
+// billingBackoff is the pause before a notice is sent again after it was
+// sent attempts times.
+func billingBackoff(attempts int) time.Duration {
+	d := billingRetryFirst
+	for i := 1; i < attempts && d < billingRetryLongest; i++ {
+		d *= 2
+	}
+	return min(d, billingRetryLongest)
+}
+
+// notify sends a notice through a billing connection's provider.
+func (m *Module) notify(ctx context.Context, conn *store.Object[BillingSpec, BillingStatus], n hooks.BillingNotice) error {
+	svc := m.services()
+	p, err := openBilling(ctx, svc.Hooks.Registry, svc.Secrets, conn)
+	if err != nil {
+		return err
+	}
+	return p.Notify(ctx, n)
+}
+
+// recordBilling keeps how telling a billing connection went in its status:
+// a notice sent, one that failed, or, with gaveUp, one given up for good.
+func (m *Module) recordBilling(ctx context.Context, conn store.ID, sendErr error, gaveUp bool, now time.Time) {
+	held, err := m.usageStore().Held(ctx, conn)
+	if err != nil {
+		m.log().Warn("counting held billing notices", "billing", conn, "error", err)
+	}
+	err = updateStatusOf(ctx, m.services().Store, conn, func(st *BillingStatus) {
+		st.Pending = int64(held)
+		switch {
+		case gaveUp:
+			st.Failed++
+		case sendErr != nil:
+			st.LastError = sendErr.Error()
+		default:
+			st.Sent++
+			st.LastSent, st.LastError = &now, ""
+		}
+	})
+	if err != nil && !store.ErrNotFound.Is(err) {
+		m.log().Warn("recording a billing notice", "billing", conn, "error", err)
 	}
 }
 
-// formatAmount writes a usage value as people read it in its unit.
+// retryBilling sends again the notices billing systems couldn't be told,
+// whose time came, and gives up those held for a week. A connection that
+// is gone takes its notices with it, and one that is disabled keeps them
+// until it is enabled again or they are given up.
+func (m *Module) retryBilling(ctx context.Context, now time.Time) error {
+	svc := m.services()
+	if svc == nil || svc.Hooks == nil || svc.Hooks.Registry == nil {
+		return nil
+	}
+	usage := m.usageStore()
+	due, err := usage.Due(ctx, now, billingRetryBatch)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, h := range due {
+		conn, err := Billing.Get(ctx, svc.Store, h.Connection)
+		switch {
+		case store.ErrNotFound.Is(err) || (err == nil && conn.Deleted()):
+			errs = append(errs, usage.Release(ctx, h.Connection, h.Notice.ID))
+			continue
+		case err != nil:
+			errs = append(errs, err)
+			continue
+		}
+		if now.Sub(h.First) >= billingGiveUp {
+			m.log().Warn("giving up telling a billing system", "billing", conn.ID, "event", h.Notice.Event, "notice", h.Notice.ID, "error", h.Error)
+			if err := usage.Release(ctx, h.Connection, h.Notice.ID); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			m.recordBilling(ctx, conn.ID, nil, true, now)
+			continue
+		}
+		if conn.Spec.Disabled {
+			continue
+		}
+		sendErr := m.notify(ctx, conn, h.Notice)
+		if sendErr == nil {
+			if err := usage.Release(ctx, h.Connection, h.Notice.ID); err != nil {
+				errs = append(errs, err)
+			}
+		} else {
+			h.Attempts++
+			h.Next, h.Error = now.Add(billingBackoff(h.Attempts)), sendErr.Error()
+			errs = append(errs, usage.Hold(ctx, h))
+		}
+		m.recordBilling(ctx, conn.ID, sendErr, false, now)
+	}
+	return errors.Join(errs...)
+}
+
+// formatAmount writes a usage value as people read it in its unit, with
+// its numbers written as the language the customer's emails are in writes
+// them.
 func formatAmount(v int64, unit capabilities.UsageUnit, locale string) string {
+	return formatAmountIn(v, unit, textLocale(locale))
+}
+
+// formatAmountIn writes a usage value in its unit, with its numbers
+// written as a language writes them.
+func formatAmountIn(v int64, unit capabilities.UsageUnit, l i18n.Locale) string {
 	switch unit {
 	case capabilities.UsageBytes, capabilities.UsageBytesPerMonth:
-		return formatBytes(v)
+		return formatBytesIn(v, l)
 	case capabilities.UsagePerHour:
-		return fmt.Sprintf("%d/h", v)
+		return amountWords(l, "hosting.amount.per_hour", map[string]any{"count": v})
 	}
-	return fmt.Sprint(v)
+	return amountWords(l, "hosting.amount.count", map[string]any{"count": v})
 }
 
-// formatBytes writes a size with binary units, as the panel shows sizes.
-func formatBytes(v int64) string {
+// formatBytes writes a size with binary units, as the panel shows sizes,
+// in English.
+func formatBytes(v int64) string { return formatBytesIn(v, i18n.English) }
+
+// formatBytesIn writes a size with binary units, to a tenth, with its
+// numbers written as a language writes them.
+func formatBytesIn(v int64, l i18n.Locale) string {
 	const unit = 1024
 	if v < unit {
-		return fmt.Sprintf("%d B", v)
+		return amountWords(l, "hosting.amount.bytes", map[string]any{"count": v, "unit": "B"})
 	}
 	div, exp := int64(unit), 0
 	for n := v / unit; n >= unit && exp < 5; n /= unit {
 		div *= unit
 		exp++
 	}
-	value := float64(v) / float64(div)
-	text := fmt.Sprintf("%.1f", value)
-	text = strings.TrimSuffix(text, ".0")
-	return text + " " + string("KMGTPE"[exp]) + "iB"
+	value := math.Round(float64(v)/float64(div)*10) / 10
+	return amountWords(l, "hosting.amount.bytes", map[string]any{"count": value, "unit": string("KMGTPE"[exp]) + "iB"})
+}
+
+// amountWords writes an amount's message with a language's numbers, even
+// where the catalog has the message in English alone.
+func amountWords(l i18n.Locale, key string, params map[string]any) string {
+	return i18n.FormatIn(l, rawWords(string(l), key), params)
+}
+
+// textLocale is the language a customer's emails are written in: theirs,
+// or its base language, when the catalog has it, and English otherwise,
+// whose numbers they then take too.
+func textLocale(locale string) i18n.Locale {
+	c, err := Messages()
+	l := i18n.Locale(locale)
+	if err != nil || c == nil || l == "" {
+		return i18n.English
+	}
+	have := c.Locales()
+	for _, try := range []i18n.Locale{l, l.Base()} {
+		if slices.Contains(have, try) {
+			return try
+		}
+	}
+	return i18n.English
 }

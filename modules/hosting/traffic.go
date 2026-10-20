@@ -98,7 +98,7 @@ func trafficSince(ctx context.Context, marks map[store.ID]trafficMark, t edge.Tr
 			delta = o.Bytes - prev.Bytes
 		}
 		acct := prev.Account
-		if acct == "" {
+		if acct == "" || suspensionOwner(o.Owner) {
 			var err error
 			if acct, err = owners.account(ctx, o.Owner); err != nil {
 				return nil, nil, err
@@ -120,13 +120,16 @@ type ownerAccounts struct {
 }
 
 // account is the account an owner belongs to, or empty for an owner that
-// is no account's, such as the panel, or that is gone.
+// is no account's, such as the panel, or that is gone. The suspension
+// pages of the module's own customers are the hosting business's rather
+// than the account's: what they serve isn't the account's bandwidth, and
+// the names they cover are its sites' already.
 func (o *ownerAccounts) account(ctx context.Context, owner store.ID) (store.ID, error) {
 	if acct, ok := o.seen[owner]; ok {
 		return acct, nil
 	}
 	var acct store.ID
-	if owner.Valid() {
+	if owner.Valid() && !suspensionOwner(owner) {
 		r, err := o.rd.Get(ctx, owner)
 		switch {
 		case store.ErrNotFound.Is(err):
@@ -140,13 +143,18 @@ func (o *ownerAccounts) account(ctx context.Context, owner store.ID) (store.ID, 
 	return acct, nil
 }
 
+// suspensionOwner reports whether routes of an owner are the suspension
+// pages of one of the module's customers.
+func suspensionOwner(owner store.ID) bool {
+	return owner.Prefix() == Customer.Info().Prefix
+}
+
 // accountDomains finds the registered domains every account's routes
-// answer on. The suspension pages of the module's own customers cover
-// names their sites have already, so they don't count.
+// answer on.
 func accountDomains(ctx context.Context, routes []edge.Route, owners *ownerAccounts, server string) (map[store.ID][]string, error) {
 	hosts := map[store.ID][]string{}
 	for _, r := range routes {
-		if r.Owner == edge.PanelOwner || r.Owner.Prefix() == Customer.Info().Prefix {
+		if r.Owner == edge.PanelOwner {
 			continue
 		}
 		acct, err := owners.account(ctx, r.Owner)

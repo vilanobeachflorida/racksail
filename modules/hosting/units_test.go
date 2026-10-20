@@ -52,14 +52,29 @@ func golden(t *testing.T, name string, got []byte) {
 // and the defaults when it sets none, and passes the agent's check of
 // drop-ins.
 func TestThrottleGolden(t *testing.T) {
-	content := renderThrottle(OverLimitPolicy{}.throttle())
+	content := renderThrottle(PlanSpec{}.slowedDown())
 	golden(t, "throttle.conf", content)
 	if err := system.CheckDropIn(system.AccountSlice("acme"), content, system.UnitRules{}); err != nil {
 		t.Errorf("the throttle drop-in doesn't pass the agent's check: %v", err)
 	}
-	custom := renderThrottle(OverLimitPolicy{Throttle: ThrottleSettings{CPU: 50, DiskSpeed: 20}}.throttle())
+	custom := renderThrottle(PlanSpec{OverLimit: OverLimitPolicy{Throttle: ThrottleSettings{CPU: 50, DiskSpeed: 20}}}.slowedDown())
 	if !bytes.Contains(custom, []byte("CPUQuota=50%\nIOWeight=20\n")) {
 		t.Errorf("throttle = %s", custom)
+	}
+	// Slowing down never gives an account more than its plan does: the
+	// drop-in takes the place of the slice's own limits.
+	for _, c := range []struct {
+		resources PlanResources
+		cpu, disk int
+	}{
+		{PlanResources{CPU: 10, DiskSpeed: 5}, 10, 5},
+		{PlanResources{CPU: 400, DiskSpeed: 500}, defaultThrottleCPU, defaultThrottleIO},
+		{PlanResources{}, defaultThrottleCPU, defaultThrottleIO},
+	} {
+		got := PlanSpec{Resources: c.resources}.slowedDown()
+		if got.CPU != c.cpu || got.DiskSpeed != c.disk {
+			t.Errorf("slowed down on %+v = %+v, want CPU %d and disk share %d", c.resources, got, c.cpu, c.disk)
+		}
 	}
 }
 
@@ -73,27 +88,35 @@ func TestSuspensionGolden(t *testing.T) {
 	}
 	c := &addressee{sub: sub, seller: store.ServerScope(), brand: "Example Hosting", support: "help@example.com"}
 	pkg := New().sellerTheme(ctx, st, c.seller)
-	page, err := suspensionPage(pkg, c, StateSuspended)
+	page, err := suspensionPage(pkg, c, StateSuspended, "www.acme.example")
 	if err != nil {
 		t.Fatal(err)
 	}
 	golden(t, "suspended.html", []byte(page))
-	if !strings.Contains(page, "Your invoice is overdue.") || !strings.Contains(page, "help@example.com") || len(page) > 64<<10 {
+	if !strings.Contains(page, "Your invoice is overdue.") || !strings.Contains(page, "help@example.com") ||
+		!strings.Contains(page, "www.acme.example · Example Hosting") || len(page) > 64<<10 {
 		t.Errorf("page = %s", page)
 	}
-	terminated, err := suspensionPage(pkg, c, StateTerminated)
+	terminated, err := suspensionPage(pkg, c, StateTerminated, "acme.example")
 	if err != nil || !strings.Contains(terminated, "no longer available") {
 		t.Errorf("terminated = %s, %v", terminated, err)
 	}
 
+	// Each name shows the page that names it, with its own certificate.
 	hosts := map[string]edge.TLS{
 		"acme.example": {Mode: edge.TLSAuto}, "www.acme.example": {Mode: edge.TLSAuto},
 		"shop.acme.example": {Mode: edge.TLSCertificate, Certificate: "shop"},
 	}
-	routes := suspensionRoutes(sub.ID, hosts, "page")
+	routes, err := suspensionRoutes(sub.ID, hosts, func(host string) (string, error) { return "page of " + host, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, r := range routes {
 		if err := r.Validate(); err != nil {
 			t.Error(err)
+		}
+		if len(r.Hosts) != 1 || r.Handler.Body != "page of "+r.Hosts[0] || r.TLS != hosts[r.Hosts[0]] {
+			t.Errorf("route %s = %+v", r.ID, r)
 		}
 	}
 	raw, err := json.MarshalIndent(routes, "", "  ")
@@ -128,6 +151,12 @@ func TestPlanFields(t *testing.T) {
 		"backups":         {func(p *PlanSpec) { p.Backups.Frequency = "hourly" }, "spec.backups.frequency"},
 		"action":          {func(p *PlanSpec) { p.OverLimit.Action = "delete" }, "spec.overLimit.action"},
 		"action of meter": {func(p *PlanSpec) { p.OverLimit.Meters = map[string]OverLimitAction{MeterDisk: "warn"} }, "spec.overLimit.meters.hosting.disk"},
+		"throttle cpu": {func(p *PlanSpec) {
+			p.Resources.CPU, p.OverLimit.Throttle.CPU = 10, 25
+		}, "spec.overLimit.throttle.cpu"},
+		"throttle disk": {func(p *PlanSpec) {
+			p.Resources.DiskSpeed, p.OverLimit.Throttle.DiskSpeed = 5, 10
+		}, "spec.overLimit.throttle.diskSpeed"},
 	} {
 		p := good
 		p.Resources, p.Limits, p.OverLimit = good.Resources, map[string]int64{}, good.OverLimit
@@ -251,13 +280,34 @@ func TestMeterSet(t *testing.T) {
 }
 
 func TestFormatting(t *testing.T) {
-	for v, want := range map[int64]string{0: "0 B", 1023: "1023 B", 1024: "1 KiB", 1536: "1.5 KiB", 5 * gib: "5 GiB"} {
+	for v, want := range map[int64]string{0: "0 B", 1023: "1,023 B", 1024: "1 KiB", 1536: "1.5 KiB", 5 * gib: "5 GiB", 5*gib + gib/4: "5.3 GiB"} {
 		if got := formatBytes(v); got != want {
 			t.Errorf("formatBytes(%d) = %q, want %q", v, got, want)
 		}
 	}
-	if got := formatAmount(12, capabilities.UsagePerHour, "en"); got != "12/h" {
-		t.Errorf("per hour = %q", got)
+	// Amounts are written as the language of the email around them writes
+	// numbers.
+	for _, c := range []struct {
+		v    int64
+		unit capabilities.UsageUnit
+		in   i18n.Locale
+		want string
+	}{
+		{12, capabilities.UsagePerHour, i18n.English, "12/h"},
+		{1536, capabilities.UsageBytes, "de", "1,5 KiB"},
+		{12345, capabilities.UsageCount, "de", "12.345"},
+		{12345, capabilities.UsageCount, i18n.English, "12,345"},
+		{3 * gib / 2, capabilities.UsageBytesPerMonth, "fr", "1,5 GiB"},
+		{2500, capabilities.UsagePerHour, "fr", "2\u202f500/h"},
+	} {
+		if got := formatAmountIn(c.v, c.unit, c.in); got != c.want {
+			t.Errorf("formatAmountIn(%d, %s, %s) = %q, want %q", c.v, c.unit, c.in, got, c.want)
+		}
+	}
+	// A language whose emails are in English, as no translation has them,
+	// gets English numbers with the English words.
+	if got := formatAmount(1536, capabilities.UsageBytes, "de"); got != "1.5 KiB" {
+		t.Errorf("an amount in an English email to a German customer = %q", got)
 	}
 }
 

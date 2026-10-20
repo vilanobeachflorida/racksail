@@ -320,6 +320,7 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"getHostingProvisionedAccount":    {path: map[string]string{"ref": "acme"}},
 		"changeHostingProvisionedAccount": {path: map[string]string{"ref": "acme"}, body: map[string]any{"action": "suspend"}},
 		"previewHostingEmail":             {body: map[string]any{"template": "welcome"}},
+		"removeHostingReseller":           {path: map[string]string{"id": string(store.NewID("rsl"))}},
 	}
 
 	do := func(who, method, path string, body any) *http.Response {

@@ -25,9 +25,6 @@ import (
 // suspensionPriority puts the page's routes before any site's.
 const suspensionPriority = 1_000_000
 
-// maxRouteHosts is how many names one route of the page holds.
-const maxRouteHosts = 100
-
 // rtlLanguages are written right to left.
 var rtlLanguages = []string{"ar", "fa", "he", "ur"}
 
@@ -71,8 +68,9 @@ func (m *Module) sellerTheme(ctx context.Context, rd store.Reader, seller store.
 }
 
 // suspensionPage renders the page visitors of a suspended or terminated
-// account's sites see, in its seller's theme and its customer's words.
-func suspensionPage(pkg *theme.Package, c *addressee, state State) (string, error) {
+// account's sites see at one of their names, site, in its seller's theme
+// and its customer's words.
+func suspensionPage(pkg *theme.Package, c *addressee, state State, site string) (string, error) {
 	title, message := "hosting.page.suspended.title", "hosting.page.suspended.message"
 	if state == StateTerminated {
 		title, message = "hosting.page.terminated.title", "hosting.page.terminated.message"
@@ -90,7 +88,7 @@ func suspensionPage(pkg *theme.Package, c *addressee, state State) (string, erro
 		locale = string(i18n.English)
 	}
 	return pkg.Render(theme.TemplateSuspended, map[string]string{
-		"lang": locale, "dir": textDirection(locale), "brandName": c.brand,
+		"lang": locale, "dir": textDirection(locale), "brandName": c.brand, "siteName": site,
 		"title": words(c.locale, title, nil), "message": msg, "contact": contact,
 	})
 }
@@ -139,43 +137,32 @@ func accountHosts(ctx context.Context, router edge.Router, rd store.Reader, acct
 	return hosts, nil
 }
 
-// suspensionRoutes are the routes that show page for hosts, grouped by how
-// each name gets its certificate.
-func suspensionRoutes(owner store.ID, hosts map[string]edge.TLS, page string) []edge.Route {
-	groups := map[edge.TLS][]string{}
-	for h, tls := range hosts {
-		groups[tls] = append(groups[tls], h)
+// suspensionRoutes are the routes that show the suspension page at hosts,
+// one for each name, since the page names the site it stands in for, with
+// the certificate each name has.
+func suspensionRoutes(owner store.ID, hosts map[string]edge.TLS, page func(host string) (string, error)) ([]edge.Route, error) {
+	names := make([]string, 0, len(hosts))
+	for h := range hosts {
+		names = append(names, h)
 	}
-	keys := make([]edge.TLS, 0, len(groups))
-	for k := range groups {
-		keys = append(keys, k)
-	}
-	sort.Slice(keys, func(i, j int) bool {
-		a, b := keys[i], keys[j]
-		return fmt.Sprint(a.Mode, a.Certificate, a.Ask) < fmt.Sprint(b.Mode, b.Certificate, b.Ask)
-	})
-	var out []edge.Route
-	for _, tls := range keys {
-		names := groups[tls]
-		sort.Strings(names)
-		for start := 0; start < len(names); start += maxRouteHosts {
-			end := min(start+maxRouteHosts, len(names))
-			id := "suspended"
-			if len(out) > 0 {
-				id = fmt.Sprintf("suspended-%d", len(out)+1)
-			}
-			out = append(out, edge.Route{
-				ID: id, Owner: owner, Hosts: names[start:end], Priority: suspensionPriority, TLS: tls,
-				Handler: edge.Handler{Type: edge.HandleRespond, Code: 503, Body: page},
-				Headers: []edge.Header{
-					{Name: "Content-Type", Value: "text/html; charset=utf-8"},
-					{Name: "Cache-Control", Value: "no-store"},
-					{Name: "X-Robots-Tag", Value: "noindex"},
-				},
-			})
+	sort.Strings(names)
+	out := make([]edge.Route, 0, len(names))
+	for i, h := range names {
+		body, err := page(h)
+		if err != nil {
+			return nil, err
 		}
+		out = append(out, edge.Route{
+			ID: fmt.Sprintf("suspended-%d", i+1), Owner: owner, Hosts: []string{h}, Priority: suspensionPriority, TLS: hosts[h],
+			Handler: edge.Handler{Type: edge.HandleRespond, Code: 503, Body: body},
+			Headers: []edge.Header{
+				{Name: "Content-Type", Value: "text/html; charset=utf-8"},
+				{Name: "Cache-Control", Value: "no-store"},
+				{Name: "X-Robots-Tag", Value: "noindex"},
+			},
+		})
 	}
-	return out
+	return out, nil
 }
 
 // panelRoute serves the panel under a reseller's host name, the way the

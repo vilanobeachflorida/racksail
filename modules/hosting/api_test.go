@@ -15,8 +15,10 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
 
 // The summary and description of an operation document the API, label the
@@ -36,7 +38,7 @@ func TestOperationsAreDescribed(t *testing.T) {
 			}
 		}
 	}
-	if count != 7 {
+	if count != 8 {
 		t.Errorf("%d operations", count)
 	}
 }
@@ -282,5 +284,96 @@ func TestEmailPreview(t *testing.T) {
 	}
 	if r := e.api.Post("/api/v1/hosting/emails/preview", map[string]any{"template": "welcome", "customer": string(cust)}); r.Code != http.StatusNotFound {
 		t.Errorf("another account's customer: %d", r.Code)
+	}
+}
+
+// A reseller that still has anything can't be deleted; removing it with
+// everything it has deletes all of it in one change set.
+func TestResellerRemoval(t *testing.T) {
+	ctx := context.Background()
+	e := newAPIEnv(t)
+	reseller := store.NewID(Reseller.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "Add a reseller", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Reseller.Name(), ID: reseller, Scope: store.ResellerScope(reseller),
+		Spec: json.RawMessage(`{"name":"Brightweb"}`),
+	}}})
+	plan := e.plan(t, store.ResellerScope(reseller), starter)
+	e.theme(t, store.ResellerScope(reseller), theme.Default(), "Brightweb Hosting", nil)
+	_, err := e.Submit(t, changeset.Request{Title: "Delete the reseller", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Reseller.Name(), ID: reseller}}})
+	if !ErrResellerNotEmpty.Is(err) || !strings.Contains(i18n.From(err).Message, "1 plan") {
+		t.Errorf("deleting a reseller that has a plan and a theme: %v", err)
+	}
+	// Not while it has accounts.
+	acct := e.account(t, "acme", reseller)
+	if r := e.api.Post("/api/v1/hosting/resellers/"+string(reseller)+"/removal", map[string]any{}); r.Code == http.StatusAccepted || !strings.Contains(r.Body.String(), "still has 1 account") {
+		t.Errorf("removing a reseller with an account = %d %s", r.Code, r.Body)
+	}
+	e.MustApply(t, changeset.Request{Title: "Close acme", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: account.Kind.Name(), ID: acct}}})
+	preview := e.api.Post("/api/v1/hosting/resellers/"+string(reseller)+"/removal?dryRun=true", map[string]any{})
+	if preview.Code != http.StatusOK {
+		t.Fatalf("preview = %d %s", preview.Code, preview.Body)
+	}
+	if cs := decode[changeset.ChangeSet](t, preview.Body.Bytes()); len(cs.Changes) != 3 || cs.Changes[2].Kind != Reseller.Name() {
+		t.Errorf("the removal's preview = %+v", cs.Changes)
+	}
+	// Only the server's admins remove resellers.
+	e.actor = person("bright", auth.RoleReseller, store.ResellerScope(reseller))
+	if r := e.api.Post("/api/v1/hosting/resellers/"+string(reseller)+"/removal", map[string]any{}); r.Code != http.StatusForbidden {
+		t.Errorf("a reseller removing itself = %d %s", r.Code, r.Body)
+	}
+	e.actor = e.Admin
+	resp := e.api.Post("/api/v1/hosting/resellers/"+string(reseller)+"/removal", map[string]any{})
+	if resp.Code != http.StatusAccepted {
+		t.Fatalf("removal = %d %s", resp.Code, resp.Body)
+	}
+	if _, err := e.Queue.Wait(ctx, decode[changeset.ChangeSet](t, resp.Body.Bytes()).Job); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	for _, id := range []store.ID{reseller, plan} {
+		if r, err := e.Store.Get(ctx, id); err == nil && r.DeletedAt == nil {
+			t.Errorf("%s is still there", id)
+		}
+	}
+	scope := store.ResellerScope(reseller)
+	if left, _ := listAll(ctx, e.Store, store.Query{Kind: "core.theme", Scope: &scope}); len(left) != 0 {
+		t.Errorf("the reseller's theme is still there: %+v", left)
+	}
+}
+
+// Two billing systems that number services alike: a service reference
+// that several accounts have finds none of them unless the billing system
+// is named.
+func TestServiceAmbiguous(t *testing.T) {
+	ctx := context.Background()
+	e := newAPIEnv(t)
+	e.plan(t, store.ServerScope(), starter)
+	for _, open := range []struct{ slug, system string }{{"acme", "fossbilling"}, {"bolt", "ledger"}} {
+		resp := e.api.Post("/api/v1/hosting/provisioning/accounts", map[string]any{
+			"slug": open.slug, "name": open.slug, "plan": "starter",
+			"billing": map[string]any{"system": open.system, "customer": "17", "service": "7781"},
+		})
+		if resp.Code != http.StatusAccepted {
+			t.Fatalf("open %s = %d %s", open.slug, resp.Code, resp.Body)
+		}
+		if _, err := e.Queue.Wait(ctx, decode[Provisioned](t, resp.Body.Bytes()).ChangeSet.Job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.Settle(t)
+	if r := e.api.Get("/api/v1/hosting/provisioning/accounts/service:7781"); r.Code != http.StatusConflict || !strings.Contains(r.Body.String(), "hosting.service_ambiguous") {
+		t.Errorf("an ambiguous service = %d %s", r.Code, r.Body)
+	}
+	if r := e.api.Post("/api/v1/hosting/provisioning/accounts/service:7781", map[string]any{"action": "suspend"}); r.Code != http.StatusConflict {
+		t.Errorf("suspending an ambiguous service = %d %s", r.Code, r.Body)
+	}
+	for system, slug := range map[string]string{"fossbilling": "acme", "LEDGER": "bolt"} {
+		r := e.api.Get("/api/v1/hosting/provisioning/accounts/service:7781?system=" + system)
+		if r.Code != http.StatusOK || decode[ProvisionedAccount](t, r.Body.Bytes()).Slug != slug {
+			t.Errorf("the service of %s = %d %s", system, r.Code, r.Body)
+		}
+	}
+	if r := e.api.Get("/api/v1/hosting/provisioning/accounts/service:7781?system=whmcs"); r.Code != http.StatusNotFound {
+		t.Errorf("the service of a billing system that has none = %d", r.Code)
 	}
 }

@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
@@ -166,7 +168,11 @@ func (m *Module) checkPlanUnused(ctx context.Context, c *hooks.Context) error {
 }
 
 // checkResellerRemovable lets only the server's admins remove a reseller,
-// and only once it has no accounts.
+// and only once it has no accounts and nothing else belongs to it, as an
+// account can't go while it holds resources: what is left would belong to
+// nobody. Resources deleted earlier in the same change set don't count, so
+// removing a reseller with everything it has, which deletes them first,
+// may delete it.
 func (m *Module) checkResellerRemovable(ctx context.Context, c *hooks.Context) error {
 	if !m.isAdmin(ctx, c.Actor) {
 		return ErrAdminOnly.New()
@@ -176,15 +182,97 @@ func (m *Module) checkResellerRemovable(ctx context.Context, c *hooks.Context) e
 		return nil
 	}
 	id := c.Change.ID
-	accounts, err := listAll(ctx, rd, store.Query{Kind: account.Kind.Name(), Index: map[string]string{"reseller": string(id)}})
-	if err != nil || len(accounts) == 0 {
-		return err
-	}
 	name := string(id)
 	if r, err := Reseller.Get(ctx, rd, id); err == nil {
 		name = r.Spec.Name
 	}
-	return ErrResellerHasUsers.New("reseller", name, "count", len(accounts))
+	accounts, err := listAll(ctx, rd, store.Query{Kind: account.Kind.Name(), Index: map[string]string{"reseller": string(id)}})
+	if err != nil {
+		return err
+	}
+	if len(accounts) > 0 {
+		return ErrResellerHasUsers.New("reseller", name, "count", len(accounts))
+	}
+	svc := m.services()
+	if svc == nil || svc.Kinds == nil {
+		return nil
+	}
+	left, err := resellerHoldings(ctx, rd, svc.Kinds, id)
+	if err != nil || len(left) == 0 {
+		return err
+	}
+	return ErrResellerNotEmpty.New("reseller", name, "what", holdingsText(svc.Kinds, left))
+}
+
+// resellerHoldings lists what belongs to a reseller besides itself and its
+// customers' accounts, by kind in the order a removal deletes them: the
+// resources of every kind kept for resellers, its people last, newest
+// first within a kind.
+func resellerHoldings(ctx context.Context, rd store.Reader, kinds *store.KindRegistry, reseller store.ID) ([]*store.Resource, error) {
+	scope := store.ResellerScope(reseller)
+	var out, people []*store.Resource
+	for _, k := range kinds.All() {
+		info := k.Info()
+		if info.Name == Reseller.Name() || !info.OwnedAt(store.ScopeReseller) {
+			continue
+		}
+		list, err := listAll(ctx, rd, store.Query{Kind: info.Name, Scope: &scope})
+		if err != nil {
+			return nil, err
+		}
+		slices.Reverse(list)
+		if info.Name == identity.KindUser {
+			people = append(people, list...)
+			continue
+		}
+		out = append(out, list...)
+	}
+	return append(out, people...), nil
+}
+
+// holdingsText says what a list of resources is, by kind, such as
+// "2 plans, 1 customer email and 1 theme".
+func holdingsText(kinds *store.KindRegistry, list []*store.Resource) string {
+	var order []string
+	counts := map[string]int{}
+	for _, r := range list {
+		if counts[r.Kind] == 0 {
+			order = append(order, r.Kind)
+		}
+		counts[r.Kind]++
+	}
+	parts := make([]string, 0, len(order))
+	for _, kind := range order {
+		title := kind
+		if k, ok := kinds.Get(kind); ok {
+			title = strings.ToLower(k.Info().Title)
+		}
+		if n := counts[kind]; n == 1 {
+			parts = append(parts, "1 "+title)
+		} else {
+			parts = append(parts, fmt.Sprintf("%d %ss", n, title))
+		}
+	}
+	if len(parts) <= 1 {
+		return strings.Join(parts, "")
+	}
+	return strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1]
+}
+
+// resellerRemoval deletes a reseller with everything that belongs to it, in
+// one change set: what it holds first, so undoing the change set puts the
+// reseller back before the rest, then the reseller.
+func resellerRemoval(ctx context.Context, rd store.Reader, kinds *store.KindRegistry, r *store.Object[ResellerSpec, ResellerStatus]) (changeset.Request, error) {
+	held, err := resellerHoldings(ctx, rd, kinds, r.ID)
+	if err != nil {
+		return changeset.Request{}, err
+	}
+	changes := make([]changeset.Change, 0, len(held)+1)
+	for _, res := range held {
+		changes = append(changes, changeset.Change{Op: changeset.OpDelete, Kind: res.Kind, ID: res.ID})
+	}
+	changes = append(changes, changeset.Change{Op: changeset.OpDelete, Kind: Reseller.Name(), ID: r.ID, Revision: r.Revision})
+	return changeset.Request{Title: "Remove the reseller " + r.Spec.Name + " with everything it has", Changes: changes}, nil
 }
 
 // checkAccountAllocation keeps a reseller to the number of accounts its
@@ -221,7 +309,7 @@ func (m *Module) checkAccountAllocation(ctx context.Context, c *hooks.Context) e
 		}
 	}
 	if total+1 > limit {
-		return ErrAllocation.New("reseller", r.Spec.Name, "what", "accounts", "limit", limit, "total", total+1)
+		return ErrAllocation.New("reseller", r.Spec.Name, "what", "accounts", "limit", fmt.Sprint(limit), "total", fmt.Sprint(total+1))
 	}
 	return nil
 }
@@ -586,7 +674,9 @@ func (m *Module) customerApplied(ctx context.Context, c *hooks.Context) {
 			if sus := sub.Spec.Suspension; sus != nil {
 				n.Reason = string(sus.Reason)
 			}
-			m.tellBilling(ctx, sub, n)
+			if err := m.tellBilling(ctx, sub, n); err != nil {
+				m.log().Warn("keeping a billing notice to send again", "customer", ch.ID, "event", t.event, "error", err)
+			}
 		}
 	}
 }

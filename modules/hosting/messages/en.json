@@ -1,4 +1,7 @@
 {
+  "hosting.amount.bytes": "{count, number} {unit}",
+  "hosting.amount.count": "{count, number, integer}",
+  "hosting.amount.per_hour": "{count, number, integer}/h",
   "hosting.email.action.panel": "Open your account",
   "hosting.email.greeting": "Hello {name},",
   "hosting.email.message.body": "{body}",

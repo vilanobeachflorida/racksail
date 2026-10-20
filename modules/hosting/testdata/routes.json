@@ -1,16 +1,15 @@
 [
   {
-    "id": "suspended",
+    "id": "suspended-1",
     "owner": "cust_01k6aaaaaaaaaaaaaaaaaaaaaa",
     "hosts": [
-      "acme.example",
-      "www.acme.example"
+      "acme.example"
     ],
     "priority": 1000000,
     "handler": {
       "type": "respond",
       "code": 503,
-      "body": "page"
+      "body": "page of acme.example"
     },
     "tls": {
       "mode": "auto"
@@ -40,11 +39,41 @@
     "handler": {
       "type": "respond",
       "code": 503,
-      "body": "page"
+      "body": "page of shop.acme.example"
     },
     "tls": {
       "mode": "certificate",
       "certificate": "shop"
+    },
+    "headers": [
+      {
+        "name": "Content-Type",
+        "value": "text/html; charset=utf-8"
+      },
+      {
+        "name": "Cache-Control",
+        "value": "no-store"
+      },
+      {
+        "name": "X-Robots-Tag",
+        "value": "noindex"
+      }
+    ]
+  },
+  {
+    "id": "suspended-3",
+    "owner": "cust_01k6aaaaaaaaaaaaaaaaaaaaaa",
+    "hosts": [
+      "www.acme.example"
+    ],
+    "priority": 1000000,
+    "handler": {
+      "type": "respond",
+      "code": 503,
+      "body": "page of www.acme.example"
+    },
+    "tls": {
+      "mode": "auto"
     },
     "headers": [
       {

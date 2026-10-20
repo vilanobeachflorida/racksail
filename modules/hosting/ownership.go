@@ -2,6 +2,7 @@ package hosting
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -96,6 +97,37 @@ func (o *ownership) expect(acct, reseller store.ID, ttl time.Duration) {
 		}
 	}
 	o.expected[acct] = expected{reseller: reseller, until: now.Add(ttl)}
+}
+
+// PanelHosts implements modules.PanelHostProvider: resellers' own host
+// names for the panel, where it wears the reseller's theme and goes by the
+// reseller's name, and passkeys are made for them.
+func (m *Module) PanelHosts(svc *modules.Services) auth.PanelHosts {
+	m.use(svc)
+	return panelHosts{m: m}
+}
+
+type panelHosts struct{ m *Module }
+
+var _ auth.PanelHosts = panelHosts{}
+
+// PanelHost implements auth.PanelHosts.
+func (p panelHosts) PanelHost(ctx context.Context, host string) (auth.PanelHost, bool, error) {
+	svc := p.m.services()
+	host = strings.ToLower(host)
+	if svc == nil || host == "" {
+		return auth.PanelHost{}, false, nil
+	}
+	list, _, err := Reseller.List(ctx, svc.Store, store.Query{Index: map[string]string{"panelHostname": host}, Limit: 2})
+	if err != nil {
+		return auth.PanelHost{}, false, err
+	}
+	for _, r := range list {
+		if !r.Deleted() && strings.EqualFold(r.Spec.Branding.PanelHostname, host) {
+			return auth.PanelHost{Owner: r.Scope, Brand: r.Spec.Name}, true, nil
+		}
+	}
+	return auth.PanelHost{}, false, nil
 }
 
 // Accounts implements modules.AccountProvider: an account's add-ons run in

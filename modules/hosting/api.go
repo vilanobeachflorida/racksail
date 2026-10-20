@@ -31,6 +31,9 @@ const tag = "Hosting"
 // Errors of the API.
 var (
 	ErrNoPlan = i18n.Define("hosting.no_such_plan", http.StatusUnprocessableEntity, "There is no plan {plan} for this account: name one by its ID or its code.")
+	// ErrServiceAmbiguous refuses a service reference several accounts
+	// have, as two billing systems that number their services alike do.
+	ErrServiceAmbiguous = i18n.Define("hosting.service_ambiguous", http.StatusConflict, "{count} accounts have the service reference {service}. Name the billing system with system=, or the account by its ID or short name.")
 )
 
 // MeterInfo is a meter plans can limit.
@@ -138,7 +141,8 @@ type provisionOutput struct {
 }
 
 type refInput struct {
-	Ref string `path:"ref" minLength:"1" maxLength:"140" doc:"The account: its ID, its customer record's ID, its short name, or service:<reference> for the billing system's reference of its service" example:"service:7781"`
+	Ref    string `path:"ref" minLength:"1" maxLength:"140" doc:"The account: its ID, its customer record's ID, its short name, or service:<reference> for the billing system's reference of its service" example:"service:7781"`
+	System string `query:"system" maxLength:"64" doc:"For service:<reference>, the billing system that opened the account, as it named itself in billing.system; only its accounts match" example:"fossbilling"`
 }
 
 // ProvisionedAccount is an account as a billing system sees it.
@@ -178,10 +182,16 @@ type AccountChange struct {
 	Plan          string           `json:"plan,omitempty" maxLength:"64" doc:"The plan to move to, by its ID or its code"`
 }
 
+type resellerRemovalInput struct {
+	api.ChangeParams
+	ID store.ID `path:"id" doc:"The reseller"`
+}
+
 type changeInput struct {
 	api.ChangeParams
-	Ref  string `path:"ref" minLength:"1" maxLength:"140" doc:"The account: its ID, its customer record's ID, its short name, or service:<reference> for the billing system's reference of its service" example:"service:7781"`
-	Body AccountChange
+	Ref    string `path:"ref" minLength:"1" maxLength:"140" doc:"The account: its ID, its customer record's ID, its short name, or service:<reference> for the billing system's reference of its service" example:"service:7781"`
+	System string `query:"system" maxLength:"64" doc:"For service:<reference>, the billing system that opened the account, as it named itself in billing.system; only its accounts match" example:"fossbilling"`
+	Body   AccountChange
 }
 
 // RegisterAPI implements modules.APIProvider.
@@ -271,11 +281,12 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		OperationID: "getHostingProvisionedAccount", Method: http.MethodGet, Path: api.Prefix + "/hosting/provisioning/accounts/{ref}", Tags: []string{tag}, Security: api.Protected,
 		Summary: "Find an account as a billing system knows it",
 		Description: "Finds an account by its ID, its customer record's ID, its short name, or service:<reference>, the billing system's reference of its service, " +
-			"and answers with its state, plan, usage, owners and where its people sign in.",
+			"and answers with its state, plan, usage, owners and where its people sign in. A service reference finds the accounts the caller may see whose billing " +
+			"system gave it, narrowed to one billing system with system=; when it finds several, the answer is hosting.service_ambiguous rather than any one of them.",
 	}
 	api.Describe(&op, api.Info{Kind: Customer.Name(), Operation: "find", Permission: "hosting.customer.read", Risk: store.RiskRead})
 	huma.Register(a, op, func(ctx context.Context, in *refInput) (*provisionedOutput, error) {
-		sub, err := m.findAccount(ctx, in.Ref)
+		sub, err := m.findAccount(ctx, in.Ref, in.System)
 		if err != nil {
 			return nil, err
 		}
@@ -297,11 +308,39 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 	api.Describe(&op, api.Info{Kind: Customer.Name(), Operation: "change", Permission: "hosting.customer.update", Risk: store.RiskMedium, DryRun: true, Reversible: true})
 	huma.Register(a, op, func(ctx context.Context, in *changeInput) (*api.ChangeSetOutput, error) {
 		return api.SubmitFunc(ctx, m.services().Pipeline, in.ChangeParams, func() (changeset.Request, error) {
-			sub, err := m.findAccount(ctx, in.Ref)
+			sub, err := m.findAccount(ctx, in.Ref, in.System)
 			if err != nil {
 				return changeset.Request{}, err
 			}
 			return m.changeRequest(ctx, sub, in.Body)
+		})
+	})
+
+	op = huma.Operation{
+		OperationID: "removeHostingReseller", Method: http.MethodPost, Path: api.Prefix + "/hosting/resellers/{id}/removal", Tags: []string{tag}, Security: api.Protected,
+		Summary: "Remove a reseller with everything it has",
+		Description: "Removes a reseller together with everything that belongs to it, in one change set: its plans, customer emails, notices and billing connections, " +
+			"its theme and rules and its people first, then the reseller itself, whose name servers' records and addresses are released. A reseller that still has " +
+			"accounts can't be removed; move or remove them first. A plain delete of a reseller that still has any of these is refused. With dryRun=true the answer " +
+			"is the preview and nothing is removed, and undoing the change set puts it all back.",
+		Responses: api.ChangeSetResponses(a, "The change set, applied to the settings"),
+	}
+	api.Describe(&op, api.Info{Kind: Reseller.Name(), Operation: "removal", Permission: "hosting.reseller.delete", Risk: store.RiskHigh, DryRun: true, Destructive: true, Reversible: true})
+	huma.Register(a, op, func(ctx context.Context, in *resellerRemovalInput) (*api.ChangeSetOutput, error) {
+		return api.SubmitFunc(ctx, m.services().Pipeline, in.ChangeParams, func() (changeset.Request, error) {
+			svc := m.services()
+			target := auth.Target{Scope: store.ResellerScope(in.ID), Object: in.ID}
+			if err := api.Authorize(ctx, svc.Authorizer, "hosting.reseller.delete", target); err != nil {
+				return changeset.Request{}, err
+			}
+			r, err := Reseller.Get(ctx, svc.Store, in.ID)
+			if err == nil && r.Deleted() {
+				err = store.ErrNotFound.New("what", "The reseller "+string(in.ID))
+			}
+			if err != nil {
+				return changeset.Request{}, err
+			}
+			return resellerRemoval(ctx, svc.Store, svc.Kinds, r)
 		})
 	})
 
@@ -554,8 +593,10 @@ func findPlan(ctx context.Context, rd store.Reader, seller store.Scope, ref stri
 }
 
 // findAccount finds the customer of an account a billing system names,
-// as the caller may read it.
-func (m *Module) findAccount(ctx context.Context, ref string) (*store.Object[CustomerSpec, CustomerStatus], error) {
+// as the caller may read it. A service reference matches every account
+// whose billing system gave it, of the billing system named when one is,
+// and must match one.
+func (m *Module) findAccount(ctx context.Context, ref, system string) (*store.Object[CustomerSpec, CustomerStatus], error) {
 	svc := m.services()
 	// An account the caller may not read is one there isn't, as the
 	// authorizer answers.
@@ -564,15 +605,30 @@ func (m *Module) findAccount(ctx context.Context, ref string) (*store.Object[Cus
 	switch {
 	case strings.HasPrefix(ref, "service:"):
 		service := strings.TrimPrefix(ref, "service:")
-		list, _, err := Customer.List(ctx, svc.Store, store.Query{Index: map[string]string{"billingService": service}, Limit: store.MaxLimit})
+		var found []*store.Object[CustomerSpec, CustomerStatus]
+		q := store.Query{Kind: Customer.Name(), Index: map[string]string{"billingService": service}}
+		all, err := listAll(ctx, svc.Store, q)
 		if err != nil {
 			return nil, err
 		}
-		for _, s := range list {
-			if !s.Deleted() && api.AuthorizeRead(ctx, svc.Authorizer, s.Meta) == nil {
-				sub = s
-				break
+		for _, r := range all {
+			s, err := Customer.Decode(r)
+			if err != nil {
+				return nil, err
 			}
+			if s.Spec.Billing.Service != service || (system != "" && !strings.EqualFold(s.Spec.Billing.System, system)) {
+				continue
+			}
+			if api.AuthorizeRead(ctx, svc.Authorizer, s.Meta) == nil {
+				found = append(found, s)
+			}
+		}
+		switch len(found) {
+		case 0:
+		case 1:
+			sub = found[0]
+		default:
+			return nil, ErrServiceAmbiguous.New("count", len(found), "service", service)
 		}
 	default:
 		acct := store.ID(ref)

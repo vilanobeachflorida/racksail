@@ -37,9 +37,11 @@ type BillingSpec struct {
 type BillingStatus struct {
 	store.Status
 	LastSent  *time.Time `json:"lastSent,omitempty" doc:"When the billing system was last told something"`
-	LastError string     `json:"lastError,omitempty" doc:"Why it couldn't be told something the last time it failed"`
+	LastError string     `json:"lastError,omitempty" doc:"Why it couldn't be told something the last time it failed; cleared once it takes a notice"`
 	Sent      int64      `json:"sent,omitempty" doc:"How many notices it got"`
-	Failed    int64      `json:"failed,omitempty" doc:"How many notices couldn't be sent"`
+	// Pending are notices it couldn't be told yet, which are sent again.
+	Pending int64 `json:"pending,omitempty" doc:"How many notices it couldn't be told yet, which are sent again with longer pauses in between, for up to a week"`
+	Failed  int64 `json:"failed,omitempty" doc:"How many notices were given up after a week of trying"`
 }
 
 // ErrNoBillingProvider says no add-on provides the billing system.

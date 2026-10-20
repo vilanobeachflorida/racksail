@@ -365,7 +365,10 @@ func (m *Module) addresseeOf(ctx context.Context, rd store.Reader, sub *store.Ob
 
 // presenting is how a seller presents itself to its customers: its brand,
 // where to get help, where replies go and where its customers sign in. A
-// reseller's customers hear from the reseller alone.
+// reseller's customers hear from the reseller alone, so they are sent to
+// the panel under the reseller's host name, and, while the reseller has
+// none, told of the panel without an address rather than given the
+// server's.
 func (m *Module) presenting(ctx context.Context, rd store.Reader, seller store.Scope) (*addressee, error) {
 	c := &addressee{seller: seller}
 	settings := m.settings(ctx)
@@ -375,7 +378,6 @@ func (m *Module) presenting(ctx context.Context, rd store.Reader, seller store.S
 			c.replyTo = settings.SupportEmail
 		}
 	} else {
-		c.panelURL = m.panelURL()
 		res, err := Reseller.Get(ctx, rd, seller.ID)
 		switch {
 		case err == nil:
@@ -384,9 +386,7 @@ func (m *Module) presenting(ctx context.Context, rd store.Reader, seller store.S
 			if validEmail(res.Spec.Branding.SupportEmail) {
 				c.replyTo = res.Spec.Branding.SupportEmail
 			}
-			if url := res.Spec.Branding.panelURL(); url != "" {
-				c.panelURL = url
-			}
+			c.panelURL = res.Spec.Branding.panelURL()
 		case !store.ErrNotFound.Is(err):
 			return nil, err
 		}

@@ -160,11 +160,49 @@ func TestBillingConnection(t *testing.T) {
 	e.action(t, cust, ActionUnsuspendAccount, nil)
 	waitFor(t, func() bool {
 		b, _ := Billing.Get(ctx, e.Store, conn)
-		return b.Status.Failed == 1
+		return b.Status.Pending == 1
 	})
 	items, err := e.m.billingItems(ctx, inbox.Query{All: true, Now: time.Now()})
 	if err != nil || len(items) != 1 || items[0].Code != "billing_failing" || !strings.Contains(items[0].Message, "the ledger is down") {
 		t.Errorf("inbox = %+v, %v", items, err)
+	}
+	// A notice it couldn't take is sent again once its pause is over, with
+	// the ID it had, and the connection is well again.
+	if err := e.m.retryBilling(ctx, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if got := provider.events(); len(got) != 4 {
+		t.Errorf("a held notice went out before its pause was over: %v", got)
+	}
+	provider.mu.Lock()
+	provider.fail = nil
+	provider.mu.Unlock()
+	if err := e.m.retryBilling(ctx, time.Now().UTC().Add(billingRetryFirst)); err != nil {
+		t.Fatal(err)
+	}
+	if got := provider.events(); len(got) != 5 || got[4] != "hosting.customer.unsuspended" {
+		t.Errorf("billing notices after the ledger came back = %v", got)
+	}
+	if b, _ := Billing.Get(ctx, e.Store, conn); b.Status.Pending != 0 || b.Status.LastError != "" || b.Status.Sent != 5 {
+		t.Errorf("connection after the ledger came back = %+v", b.Status)
+	}
+	if items, _ := e.m.billingItems(ctx, inbox.Query{All: true, Now: time.Now()}); len(items) != 0 {
+		t.Errorf("inbox after the ledger came back = %+v", items)
+	}
+	// One that can't be told for a week is given up.
+	provider.mu.Lock()
+	provider.fail = errors.New("the ledger is gone")
+	provider.mu.Unlock()
+	e.action(t, cust, ActionSuspendAccount, SuspendInput{Reason: ReasonAbuse})
+	waitFor(t, func() bool {
+		b, _ := Billing.Get(ctx, e.Store, conn)
+		return b.Status.Pending == 1
+	})
+	if err := e.m.retryBilling(ctx, time.Now().UTC().Add(billingGiveUp)); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := Billing.Get(ctx, e.Store, conn); b.Status.Pending != 0 || b.Status.Failed != 1 {
+		t.Errorf("connection after a week = %+v", b.Status)
 	}
 
 	// Without its add-on the connection is degraded.

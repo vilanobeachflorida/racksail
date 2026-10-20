@@ -36,7 +36,7 @@ func accountSteps(slug string, sub CustomerSpec, plan PlanSpec, freeze *bool) []
 	steps := []agent.Step{AccountQuota.Titled("Limit the disk space of "+slug, AccountQuotaInput{Slug: slug, LimitBytes: limits[MeterDisk]})}
 	if sub.Throttle != nil {
 		steps = append(steps, agent.EnsureDropIn.Titled("Slow "+slug+" down", agent.DropInInput{
-			Unit: slice, Name: throttleDropIn, Content: renderThrottle(plan.OverLimit.throttle()),
+			Unit: slice, Name: throttleDropIn, Content: renderThrottle(plan.slowedDown()),
 		}))
 	} else {
 		steps = append(steps, agent.RemoveDropIn.Titled("Let "+slug+" run at full speed", agent.DropInInput{Unit: slice, Name: throttleDropIn}))
@@ -66,6 +66,14 @@ func markReady(st *store.Status, generation int64, now time.Time) {
 	st.ObservedGeneration = generation
 	st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
 	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: generation}, now)
+}
+
+// markFailed records a reconcile whose steps failed.
+func markFailed(st *store.Status, generation int64, err error, now time.Time) {
+	e := i18n.From(err)
+	st.ObservedGeneration = generation
+	st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
+	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, now)
 }
 
 // markDegraded records a reconcile that worked only in part.
@@ -105,13 +113,92 @@ func (r *planReconciler) Plan(ctx context.Context, obj *store.Object[PlanSpec, P
 
 func (r *planReconciler) Apply(ctx context.Context, obj *store.Object[PlanSpec, PlanStatus], plan reconcile.Plan, ex reconcile.Executor) (PlanStatus, error) {
 	st := obj.Status
-	err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now())
-	if svc := r.m.services(); svc != nil && !obj.Deleted() {
-		if subs, lerr := planCustomers(ctx, svc.Store, obj.ID); lerr == nil {
-			st.Accounts = len(subs)
+	now := time.Now().UTC()
+	results, err := ex.Run(ctx, plan.Steps)
+	if err != nil {
+		markFailed(&st.Status, obj.Generation, err, now)
+		return st, err
+	}
+	markReady(&st.Status, obj.Generation, now)
+	svc := r.m.services()
+	if svc == nil || obj.Deleted() {
+		return st, nil
+	}
+	subs, err := planCustomers(ctx, svc.Store, obj.ID)
+	if err != nil {
+		r.m.log().Warn("reading a plan's customers", "plan", obj.ID, "error", err)
+		return st, nil
+	}
+	st.Accounts = len(subs)
+	quotas := quotaResults(results)
+	for _, sub := range subs {
+		r.m.planApplied(ctx, svc.Store, sub, obj, quotas)
+	}
+	if obj.Scope.Level == store.ScopeReseller {
+		r.m.recountReseller(ctx, svc.Store, obj.Scope.ID)
+	}
+	// The accounts stand against new limits, which the next round
+	// measures them against now rather than in a while.
+	if len(subs) > 0 {
+		r.m.Measure()
+	}
+	return st, nil
+}
+
+// quotaResults are the disk quotas a plan's reconcile set, by the slug of
+// the account each is for.
+func quotaResults(results []agent.StepResult) map[string]AccountQuotaResult {
+	out := map[string]AccountQuotaResult{}
+	for _, res := range results {
+		if res.Step.Op != AccountQuota.Name() {
+			continue
+		}
+		// The step's input is as it was planned, typed or decoded.
+		raw, err := json.Marshal(res.Step.Input)
+		if err != nil {
+			continue
+		}
+		var in AccountQuotaInput
+		var q AccountQuotaResult
+		if json.Unmarshal(raw, &in) == nil && json.Unmarshal(res.Output, &q) == nil {
+			out[in.Slug] = q
 		}
 	}
-	return st, err
+	return out
+}
+
+// planApplied brings what a customer's status says of its plan in line
+// with the plan as it was just applied: the plan's summary, the limits and
+// resources that apply, the disk quota, and its usage against the new
+// limits.
+func (m *Module) planApplied(ctx context.Context, st store.Store, sub *store.Object[CustomerSpec, CustomerStatus], plan *store.Object[PlanSpec, PlanStatus], quotas map[string]AccountQuotaResult) {
+	limits := sub.Spec.Limits(plan.Spec)
+	lines, at, err := m.usageLines(ctx, sub, limits)
+	if err != nil {
+		m.log().Warn("reading a customer's usage", "customer", sub.ID, "error", err)
+	}
+	var quota *AccountQuotaResult
+	if acct, err := account.Kind.Get(ctx, st, sub.Scope.ID); err == nil {
+		if q, ok := quotas[acct.Spec.Slug]; ok {
+			quota = &q
+		}
+	}
+	err = updateStatusOf(ctx, st, sub.ID, func(s *CustomerStatus) {
+		s.Plan, s.Limits, s.Resources = summary(plan.ID, plan.Spec), limits, plan.Spec.Resources
+		s.Quota.LimitBytes = limits[MeterDisk]
+		if quota != nil {
+			s.Quota.Enforced, s.Quota.Note, s.Quota.Reason = quota.Enforced, quota.Note, quota.Reason
+		}
+		if len(lines) > 0 {
+			s.Usage = lines
+			if at != nil {
+				s.UsageAt = at
+			}
+		}
+	})
+	if err != nil && !store.ErrNotFound.Is(err) {
+		m.log().Warn("updating a customer after its plan changed", "customer", sub.ID, "error", err)
+	}
 }
 
 // recount keeps the account counts of plans and of an account's reseller
@@ -140,7 +227,13 @@ func (m *Module) recount(ctx context.Context, st store.Store, acct store.ID, pla
 	if err != nil || a.Spec.Reseller == "" {
 		return
 	}
-	r, err := Reseller.Get(ctx, st, a.Spec.Reseller)
+	m.recountReseller(ctx, st, a.Spec.Reseller)
+}
+
+// recountReseller keeps a reseller's account count and what its
+// customers' limits add up to current.
+func (m *Module) recountReseller(ctx context.Context, st store.Store, reseller store.ID) {
+	r, err := Reseller.Get(ctx, st, reseller)
 	if err != nil {
 		return
 	}
@@ -207,10 +300,7 @@ func (r *customerReconciler) Apply(ctx context.Context, obj *store.Object[Custom
 	now := time.Now().UTC()
 	results, err := ex.Run(ctx, plan.Steps)
 	if err != nil {
-		e := i18n.From(err)
-		st.ObservedGeneration = obj.Generation
-		st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
-		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, ObservedGeneration: obj.Generation}, now)
+		markFailed(&st.Status, obj.Generation, err, now)
 		return st, err
 	}
 	svc := r.m.services()
@@ -236,7 +326,7 @@ func (r *customerReconciler) Apply(ctx context.Context, obj *store.Object[Custom
 		if res.Step.Op == AccountQuota.Name() {
 			var q AccountQuotaResult
 			if json.Unmarshal(res.Output, &q) == nil {
-				st.Quota = Quota{Enforced: q.Enforced, Note: q.Note}
+				st.Quota = Quota{Enforced: q.Enforced, Note: q.Note, Reason: q.Reason}
 			}
 		}
 	}
@@ -314,7 +404,8 @@ func (m *Module) applySuspensionPage(ctx context.Context, obj *store.Object[Cust
 	if err != nil {
 		return nil, err
 	}
-	page, err := suspensionPage(m.sellerTheme(ctx, svc.Store, c.seller), c, state)
+	pkg := m.sellerTheme(ctx, svc.Store, c.seller)
+	routes, err := suspensionRoutes(obj.ID, hosts, func(host string) (string, error) { return suspensionPage(pkg, c, state, host) })
 	if err != nil {
 		return nil, err
 	}
@@ -322,7 +413,7 @@ func (m *Module) applySuspensionPage(ctx context.Context, obj *store.Object[Cust
 	for h := range hosts {
 		names = append(names, h)
 	}
-	return sortedStrings(names), svc.Edge.SetRoutes(ctx, obj.ID, suspensionRoutes(obj.ID, hosts, page))
+	return sortedStrings(names), svc.Edge.SetRoutes(ctx, obj.ID, routes)
 }
 
 // dedicatedAddresses lists the addresses the network module dedicated to

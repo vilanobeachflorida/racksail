@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"maps"
@@ -13,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -78,6 +80,16 @@ type usageStore interface {
 	RecordTraffic(ctx context.Context, marks map[store.ID]trafficMark, served map[store.ID]int64, month string) error
 	// Bandwidth is what an account's sites and apps served in a month.
 	Bandwidth(ctx context.Context, account store.ID, month string) (int64, error)
+	// Hold keeps a notice a billing connection couldn't be told, to send
+	// again from its Next on; one held already keeps when it was first.
+	Hold(ctx context.Context, n heldNotice) error
+	// Due returns up to limit held notices whose time to be sent again
+	// came by now, the longest held first.
+	Due(ctx context.Context, now time.Time, limit int) ([]heldNotice, error)
+	// Release drops a held notice, once it went out or was given up.
+	Release(ctx context.Context, connection store.ID, notice string) error
+	// Held counts the notices held for a connection.
+	Held(ctx context.Context, connection store.ID) (int, error)
 	// Forget drops everything kept of an account.
 	Forget(ctx context.Context, account store.ID) error
 	// Prune drops the days, months and reports before a time.
@@ -90,6 +102,18 @@ type trafficMark struct {
 	Since   time.Time
 	Bytes   int64
 	Account store.ID
+}
+
+// heldNotice is a notice a billing connection couldn't be told yet.
+type heldNotice struct {
+	Connection store.ID
+	Account    store.ID
+	Notice     hooks.BillingNotice
+	// Attempts is how many times it was sent.
+	Attempts int
+	First    time.Time
+	Next     time.Time
+	Error    string
 }
 
 // monthOf is a time's calendar month in UTC.
@@ -276,6 +300,58 @@ func (s *sqlUsage) Bandwidth(ctx context.Context, account store.ID, month string
 	return n, err
 }
 
+func (s *sqlUsage) Hold(ctx context.Context, n heldNotice) error {
+	body, err := json.Marshal(n.Notice)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(ctx, `INSERT INTO hosting_billing_outbox (connection, notice, account, body, attempts, first_at, next_at, error)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (connection, notice) DO UPDATE SET attempts = excluded.attempts, next_at = excluded.next_at, error = excluded.error`,
+		string(n.Connection), n.Notice.ID, string(n.Account), string(body), n.Attempts, store.FormatTime(n.First), store.FormatTime(n.Next), n.Error)
+	return err
+}
+
+func (s *sqlUsage) Due(ctx context.Context, now time.Time, limit int) ([]heldNotice, error) {
+	rows, err := s.db.Reader().QueryContext(ctx, `SELECT connection, account, body, attempts, first_at, next_at, error FROM hosting_billing_outbox
+		WHERE next_at <= ? ORDER BY first_at, connection, notice LIMIT ?`, store.FormatTime(now), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []heldNotice
+	for rows.Next() {
+		var conn, acct, body, first, next, msg string
+		var attempts int
+		if err := rows.Scan(&conn, &acct, &body, &attempts, &first, &next, &msg); err != nil {
+			return nil, err
+		}
+		n := heldNotice{Connection: store.ID(conn), Account: store.ID(acct), Attempts: attempts, Error: msg}
+		if err := json.Unmarshal([]byte(body), &n.Notice); err != nil {
+			return nil, err
+		}
+		if n.First, err = store.ParseTime(first); err != nil {
+			return nil, err
+		}
+		if n.Next, err = store.ParseTime(next); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
+func (s *sqlUsage) Release(ctx context.Context, connection store.ID, notice string) error {
+	_, err := s.db.Exec(ctx, `DELETE FROM hosting_billing_outbox WHERE connection = ? AND notice = ?`, string(connection), notice)
+	return err
+}
+
+func (s *sqlUsage) Held(ctx context.Context, connection store.ID) (int, error) {
+	var n int
+	err := s.db.Reader().QueryRowContext(ctx, `SELECT count(*) FROM hosting_billing_outbox WHERE connection = ?`, string(connection)).Scan(&n)
+	return n, err
+}
+
 func (s *sqlUsage) Forget(ctx context.Context, account store.ID) error {
 	return s.db.Write(ctx, func(tx *sql.Tx) error {
 		for _, table := range []string{"hosting_usage", "hosting_limits", "hosting_reports", "hosting_bandwidth", "hosting_traffic"} {
@@ -308,6 +384,12 @@ type memoryUsage struct {
 	reports   map[store.ID]map[string]time.Time
 	marks     map[store.ID]trafficMark
 	bandwidth map[store.ID]map[string]int64
+	held      map[heldKey]heldNotice
+}
+
+type heldKey struct {
+	connection store.ID
+	notice     string
 }
 
 type memDay struct {
@@ -319,6 +401,7 @@ func newMemoryUsage() *memoryUsage {
 	return &memoryUsage{
 		days: map[store.ID]map[string]map[string]memDay{}, states: map[store.ID]map[string]meterState{},
 		reports: map[store.ID]map[string]time.Time{}, marks: map[store.ID]trafficMark{}, bandwidth: map[store.ID]map[string]int64{},
+		held: map[heldKey]heldNotice{},
 	}
 }
 
@@ -470,6 +553,62 @@ func (s *memoryUsage) Bandwidth(ctx context.Context, account store.ID, month str
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.bandwidth[account][month], nil
+}
+
+func (s *memoryUsage) Hold(ctx context.Context, n heldNotice) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	key := heldKey{n.Connection, n.Notice.ID}
+	if was, ok := s.held[key]; ok {
+		n.First, n.Notice, n.Account = was.First, was.Notice, was.Account
+	}
+	n.First, n.Next = n.First.UTC(), n.Next.UTC()
+	s.held[key] = n
+	return nil
+}
+
+func (s *memoryUsage) Due(ctx context.Context, now time.Time, limit int) ([]heldNotice, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []heldNotice
+	for _, n := range s.held {
+		if !n.Next.After(now) {
+			out = append(out, n)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if !a.First.Equal(b.First) {
+			return a.First.Before(b.First)
+		}
+		if a.Connection != b.Connection {
+			return a.Connection < b.Connection
+		}
+		return a.Notice.ID < b.Notice.ID
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+
+func (s *memoryUsage) Release(ctx context.Context, connection store.ID, notice string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.held, heldKey{connection, notice})
+	return nil
+}
+
+func (s *memoryUsage) Held(ctx context.Context, connection store.ID) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for key := range s.held {
+		if key.connection == connection {
+			n++
+		}
+	}
+	return n, nil
 }
 
 func (s *memoryUsage) Forget(ctx context.Context, account store.ID) error {

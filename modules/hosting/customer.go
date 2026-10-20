@@ -2,6 +2,7 @@ package hosting
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"net/http"
 	"regexp"
@@ -155,6 +156,8 @@ type Quota struct {
 	// account's subvolume; otherwise the usage checks do.
 	Enforced bool   `json:"enforced,omitempty" doc:"Whether the file system enforces the limit, rather than the usage checks alone"`
 	Note     string `json:"note,omitempty" doc:"Why the file system doesn't enforce the limit"`
+	// Reason is Note as a code the screens translate.
+	Reason QuotaReason `json:"reason,omitempty" enum:"no_files,not_btrfs,not_own_subvolume" doc:"Why the file system doesn't enforce the limit, as a code: the account has no files yet, they aren't on Btrfs, or they aren't a subvolume of their own"`
 }
 
 // Level is how close usage is to a limit.
@@ -485,50 +488,88 @@ func checkResellerAllocation(ctx context.Context, rd store.Reader, reseller, sel
 		return err
 	}
 	a := r.Spec.Allocation
-	subs, err := resellerCustomers(ctx, rd, reseller)
+	count, totals, err := allocationTotals(ctx, rd, r, allocationChange{customer: self, spec: &spec})
 	if err != nil {
 		return err
 	}
-	count := 1
-	totals := map[string]int64{}
-	add := func(spec CustomerSpec) error {
-		plan, err := Plan.Get(ctx, rd, spec.Plan)
-		if err != nil {
-			if store.ErrNotFound.Is(err) {
-				return nil
-			}
-			return err
-		}
-		limits := spec.Limits(plan.Spec)
-		for meter := range a.Limits {
-			totals[meter] += limits[meter]
-		}
-		return nil
-	}
-	if err := add(spec); err != nil {
-		return err
-	}
-	for _, sub := range subs {
-		if sub.ID == self {
-			continue
-		}
-		count++
-		if err := add(sub.Spec); err != nil {
-			return err
-		}
-	}
 	if a.Accounts > 0 && count > a.Accounts {
-		return ErrAllocation.New("reseller", r.Spec.Name, "what", "accounts", "limit", a.Accounts, "total", count)
+		return ErrAllocation.New("reseller", r.Spec.Name, "what", "accounts", "limit", fmt.Sprint(a.Accounts), "total", fmt.Sprint(count))
 	}
 	if a.Oversell {
 		return nil
 	}
 	for _, meter := range slices.Sorted(maps.Keys(a.Limits)) {
 		if totals[meter] > a.Limits[meter] {
-			return ErrAllocation.New("reseller", r.Spec.Name, "what", meter, "limit", a.Limits[meter], "total", totals[meter])
+			return ErrAllocation.New("reseller", r.Spec.Name, "what", meterText(meter), "limit", amountText(meter, a.Limits[meter]), "total", amountText(meter, totals[meter]))
 		}
 	}
 	return nil
+}
+
+// allocationChange is a change that moves what a reseller's customers add
+// up to: a customer's new settings, or a plan's new limits. Neither set is
+// the customers as they are.
+type allocationChange struct {
+	customer store.ID
+	spec     *CustomerSpec
+	plan     store.ID
+	planSpec *PlanSpec
+}
+
+// allocationTotals counts a reseller's customers and adds up their limits
+// on every meter its allocation caps, as a change would leave them.
+func allocationTotals(ctx context.Context, rd store.Reader, r *store.Object[ResellerSpec, ResellerStatus], change allocationChange) (int, map[string]int64, error) {
+	subs, err := resellerCustomers(ctx, rd, r.ID)
+	if err != nil {
+		return 0, nil, err
+	}
+	plans := map[store.ID]*PlanSpec{}
+	planOf := func(id store.ID) (*PlanSpec, error) {
+		if change.planSpec != nil && id == change.plan {
+			return change.planSpec, nil
+		}
+		if p, ok := plans[id]; ok {
+			return p, nil
+		}
+		p, err := Plan.Get(ctx, rd, id)
+		switch {
+		case store.ErrNotFound.Is(err):
+			plans[id] = nil
+			return nil, nil
+		case err != nil:
+			return nil, err
+		}
+		plans[id] = &p.Spec
+		return &p.Spec, nil
+	}
+	count := 0
+	totals := map[string]int64{}
+	add := func(spec CustomerSpec) error {
+		count++
+		plan, err := planOf(spec.Plan)
+		if err != nil || plan == nil {
+			return err
+		}
+		limits := spec.Limits(*plan)
+		for meter := range r.Spec.Allocation.Limits {
+			totals[meter] += limits[meter]
+		}
+		return nil
+	}
+	if change.spec != nil {
+		if err := add(*change.spec); err != nil {
+			return 0, nil, err
+		}
+	}
+	for _, sub := range subs {
+		if change.spec != nil && sub.ID == change.customer {
+			continue
+		}
+		if err := add(sub.Spec); err != nil {
+			return 0, nil, err
+		}
+	}
+	return count, totals, nil
 }
 
 // resellerCustomers lists the customers of a reseller's customers.

@@ -136,7 +136,7 @@ func (m *Module) billingItems(ctx context.Context, q inbox.Query) ([]inbox.Item,
 			ID: "hosting.billing_failing/" + string(b.ID), Category: inbox.CategoryResource, Severity: events.SeverityWarning,
 			Code: "billing_failing", Params: map[string]string{"provider": b.Spec.Provider, "reason": b.Status.LastError},
 			Title: fmt.Sprintf("%s can't be told what happens to its accounts", b.Spec.Provider), Message: b.Status.LastError,
-			Time: q.Now, Subject: b.ID, Kind: Billing.Name(), Scope: b.Scope, Version: fmt.Sprint(b.Status.Failed),
+			Time: q.Now, Subject: b.ID, Kind: Billing.Name(), Scope: b.Scope, Version: fmt.Sprintf("%d/%d", b.Status.Pending, b.Status.Failed),
 			Actions: []inbox.Action{{Type: inbox.ActionOpenResource, Title: "Open the billing connection", Target: string(b.ID)}},
 			Access:  inbox.Access{Resource: &meta},
 		})

@@ -44,9 +44,22 @@ type AccountQuotaResult struct {
 	// Enforced says the account's files are a Btrfs subvolume of their own,
 	// whose quota group holds the limit.
 	Enforced bool `json:"enforced,omitempty" doc:"Whether the file system enforces the limit"`
-	// Note says why it doesn't.
-	Note string `json:"note,omitempty" doc:"Why the file system doesn't enforce the limit"`
+	// Note says why it doesn't, and Reason says it in a word the panel
+	// translates.
+	Note   string      `json:"note,omitempty" doc:"Why the file system doesn't enforce the limit"`
+	Reason QuotaReason `json:"reason,omitempty" enum:"no_files,not_btrfs,not_own_subvolume" doc:"Why the file system doesn't enforce the limit, as a code: the account has no files yet, they aren't on Btrfs, or they aren't a subvolume of their own"`
 }
+
+// QuotaReason is why the file system doesn't enforce an account's disk
+// space.
+type QuotaReason string
+
+// Why the file system doesn't enforce an account's disk space.
+const (
+	QuotaNoFiles         QuotaReason = "no_files"
+	QuotaNotBtrfs        QuotaReason = "not_btrfs"
+	QuotaNotOwnSubvolume QuotaReason = "not_own_subvolume"
+)
 
 // Notes of AccountQuota, which the customer's status shows.
 const (
@@ -75,7 +88,7 @@ var AccountQuota = agent.Register(agent.Def[AccountQuotaInput, AccountQuotaResul
 		info, err := files.Stat(ctx, dir)
 		switch {
 		case errors.Is(err, system.ErrNotFound):
-			return AccountQuotaResult{Note: noteNoFiles}, nil
+			return AccountQuotaResult{Note: noteNoFiles, Reason: QuotaNoFiles}, nil
 		case err != nil:
 			return AccountQuotaResult{}, err
 		case !info.IsDir() || info.IsSymlink():
@@ -84,7 +97,7 @@ var AccountQuota = agent.Register(agent.Def[AccountQuotaInput, AccountQuotaResul
 		btrfs := env.System.Btrfs
 		subs, err := btrfs.Subvolumes(ctx, path.Dir(dir))
 		if err != nil {
-			return AccountQuotaResult{Note: noteNotBtrfs}, nil
+			return AccountQuotaResult{Note: noteNotBtrfs, Reason: QuotaNotBtrfs}, nil
 		}
 		own := false
 		for _, sv := range subs {
@@ -102,7 +115,7 @@ var AccountQuota = agent.Register(agent.Def[AccountQuotaInput, AccountQuotaResul
 				return AccountQuotaResult{}, err
 			}
 			if len(entries) > 0 {
-				return AccountQuotaResult{Note: noteNotOwnSubvo}, nil
+				return AccountQuotaResult{Note: noteNotOwnSubvo, Reason: QuotaNotOwnSubvolume}, nil
 			}
 			effects = append(effects, system.Effect{Type: system.EffectStorage, Action: "create-subvolume", Target: dir})
 			if !env.Check {

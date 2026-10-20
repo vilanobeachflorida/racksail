@@ -398,6 +398,13 @@ func TestBandwidth(t *testing.T) {
 	if line := usageLine(cust.Status.Usage, MeterBandwidth); line == nil || line.Value != 1000 {
 		t.Errorf("the account's bandwidth = %+v", line)
 	}
+	// What the suspension page serves for a suspended account isn't the
+	// account's bandwidth.
+	e.edge.served(cust.ID, 5*gib)
+	round(now.AddDate(0, 1, 0).Add(time.Hour))
+	if got := bandwidth(acct, now.AddDate(0, 1, 0)); got != 1000 {
+		t.Errorf("the bandwidth with the suspension page's = %d", got)
+	}
 }
 
 // An account's domains are the registered domains its sites answer on.
@@ -630,6 +637,7 @@ func TestResellerBrand(t *testing.T) {
 // sites' suspension page is the reseller's own.
 func TestResellerWhiteLabel(t *testing.T) {
 	e := newEnv(t)
+	e.Services.Config.Panel.Hostname = "server.example.net"
 	reseller := store.NewID(Reseller.Info().Prefix)
 	e.MustApply(t, changeset.Request{Title: "Add a reseller", Changes: []changeset.Change{{
 		Op: changeset.OpCreate, Kind: Reseller.Name(), ID: reseller, Scope: store.ResellerScope(reseller),
@@ -649,7 +657,8 @@ func TestResellerWhiteLabel(t *testing.T) {
 	if msg.Theme != store.ResellerScope(reseller).String() || msg.Brand != "Brightweb Hosting" || msg.ReplyTo != "help@brightweb.example" {
 		t.Errorf("the welcome email is dressed as %q, %q, %q", msg.Theme, msg.Brand, msg.ReplyTo)
 	}
-	if strings.Contains(msg.Body, "Racksail") || !strings.Contains(msg.Body, "Brightweb Hosting") || !strings.Contains(msg.Body, "help@brightweb.example") {
+	if strings.Contains(msg.Body, "Racksail") || strings.Contains(msg.Body, "server.example.net") ||
+		!strings.Contains(msg.Body, "Brightweb Hosting") || !strings.Contains(msg.Body, "help@brightweb.example") {
 		t.Errorf("the welcome email says:\n%s", msg.Body)
 	}
 
@@ -665,8 +674,9 @@ func TestResellerWhiteLabel(t *testing.T) {
 	own := e.account(t, "own", "")
 	e.customer(t, own, server, "own@example.com")
 	e.waitEmails(t, 3)
-	if msg := e.message(t, "own@example.com"); msg.Theme != "server" || msg.Brand != "Racksail" || msg.ReplyTo != "" {
-		t.Errorf("the server's customer's email is dressed as %q, %q, %q", msg.Theme, msg.Brand, msg.ReplyTo)
+	if msg := e.message(t, "own@example.com"); msg.Theme != "server" || msg.Brand != "Racksail" || msg.ReplyTo != "" ||
+		!strings.Contains(msg.Body, "https://server.example.net/") {
+		t.Errorf("the server's customer's email is dressed as %q, %q, %q:\n%s", msg.Theme, msg.Brand, msg.ReplyTo, msg.Body)
 	}
 }
 
@@ -711,4 +721,122 @@ func TestProvidesWhatTheCoreAsks(t *testing.T) {
 		t.Errorf("placement = %+v, %v", place, err)
 	}
 	var _ modules.OwnershipProvider = e.m
+}
+
+// Two limits going over in one round take one slowdown, which holds while
+// either is still over and is let go once both are back under.
+func TestTwoLimitsOver(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	limited := starter
+	limited.Limits = map[string]int64{MeterBandwidth: 50 * gib, MeterDomains: 1}
+	plan := e.plan(t, store.ServerScope(), limited)
+	acct := e.account(t, "acme", "")
+	cust := e.customer(t, acct, plan, "jo@example.com")
+	site := e.site(t, acct, "acme.example")
+	other := e.site(t, acct, "acme-shop.example")
+	now := time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)
+	e.edge.served(site, 60*gib)
+	if err := e.m.Round(ctx, now); err != nil {
+		t.Fatalf("a round with two limits over = %v", err)
+	}
+	e.Settle(t)
+	obj := e.get(t, cust)
+	if obj.Spec.Throttle == nil || obj.Spec.Throttle.Meter != MeterBandwidth || !obj.Status.Throttled {
+		t.Fatalf("an account over two limits = %+v", obj.Spec.Throttle)
+	}
+	// A new month brings the bandwidth back under; the domains still hold
+	// the slowdown.
+	if err := e.m.Round(ctx, now.AddDate(0, 1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	if obj = e.get(t, cust); obj.Spec.Throttle == nil || obj.Spec.Throttle.Meter != MeterDomains || !obj.Status.Throttled {
+		t.Fatalf("the slowdown once the bandwidth is back under = %+v", obj.Spec.Throttle)
+	}
+	e.MustApply(t, changeset.Request{Title: "Remove the shop", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: siteKind.Name(), ID: other}}})
+	if err := e.edge.Table.SetRoutes(ctx, other, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.m.Round(ctx, now.AddDate(0, 1, 0).Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	if obj = e.get(t, cust); obj.Spec.Throttle != nil || obj.Status.Throttled {
+		t.Errorf("the slowdown once both are back under = %+v", obj.Spec.Throttle)
+	}
+
+	// Suspending works alike: the second limit keeps the first's suspension.
+	suspending := limited
+	suspending.Name, suspending.Code = "Strict", "strict"
+	suspending.OverLimit = OverLimitPolicy{Action: ActionSuspend}
+	strict := e.plan(t, store.ServerScope(), suspending)
+	acct2 := e.account(t, "bolt", "")
+	cust2 := e.customer(t, acct2, strict, "")
+	e.edge.served(e.site(t, acct2, "bolt.example"), 70*gib)
+	e.site(t, acct2, "bolt-shop.example")
+	if err := e.m.Round(ctx, now.Add(2*time.Hour)); err != nil {
+		t.Fatalf("a round suspending for two limits = %v", err)
+	}
+	e.Settle(t)
+	if s := e.get(t, cust2).Spec.Suspension; s == nil || !s.Automatic || s.Meter != MeterBandwidth {
+		t.Errorf("an account suspended for two limits = %+v", s)
+	}
+}
+
+// Changing a plan that accounts are on keeps a reseller's customers within
+// its allocation, and brings what they and the reseller show up to date.
+func TestPlanChangeWithinAllocation(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	reseller := store.NewID(Reseller.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "Add a reseller", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Reseller.Name(), ID: reseller, Scope: store.ResellerScope(reseller),
+		Spec: modulestest.JSON(t, ResellerSpec{Name: "Brightweb", Allocation: Allocation{Limits: map[string]int64{MeterDisk: 10 * gib}}}),
+	}}})
+	them := person("bright", auth.RoleReseller, store.ResellerScope(reseller))
+	spec := starter
+	spec.Limits = map[string]int64{MeterDisk: 5 * gib}
+	plan := e.plan(t, store.ResellerScope(reseller), spec)
+	var subs []store.ID
+	for _, slug := range []string{"first", "second"} {
+		subs = append(subs, e.customer(t, e.account(t, slug, reseller), plan, ""))
+	}
+	edit := func(disk int64) error {
+		p, err := Plan.Get(ctx, e.Store, plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next := p.Spec
+		next.Limits = map[string]int64{MeterDisk: disk}
+		_, err = e.Submit(t, changeset.Request{Actor: them, Title: "Change the plan", Changes: []changeset.Change{{
+			Op: changeset.OpUpdate, Kind: Plan.Name(), ID: plan, Revision: p.Revision, Spec: modulestest.JSON(t, next),
+		}}})
+		return err
+	}
+	// Each plan fits on its own, but two accounts on it don't.
+	if err := edit(6 * gib); !hasField(err, "spec.limits."+MeterDisk, ErrAllocation) {
+		t.Errorf("raising a plan past what the allocation holds for its accounts: %v", err)
+	}
+	if err := edit(4 * gib); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	for _, id := range subs {
+		if st := e.get(t, id).Status; st.Limits[MeterDisk] != 4*gib || st.Quota.LimitBytes != 4*gib {
+			t.Errorf("a customer after its plan changed = %+v, %+v", st.Limits, st.Quota)
+		}
+	}
+	if r, _ := Reseller.Get(ctx, e.Store, reseller); len(r.Status.Allocated) != 1 || r.Status.Allocated[0].Value != 8*gib {
+		t.Errorf("the reseller after its plan changed = %+v", r.Status.Allocated)
+	}
+	// One that may oversell may raise it.
+	r, _ := Reseller.Get(ctx, e.Store, reseller)
+	r.Spec.Allocation.Oversell = true
+	e.MustApply(t, changeset.Request{Title: "Oversell", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Reseller.Name(), ID: reseller, Revision: r.Revision, Spec: modulestest.JSON(t, r.Spec),
+	}}})
+	if err := edit(6 * gib); err != nil {
+		t.Errorf("raising the plan of a reseller that may oversell: %v", err)
+	}
 }
