@@ -31,7 +31,7 @@
       "type": "array",
       "uniqueItems": true,
       "items": {
-        "enum": ["dns", "registrar", "backup-target", "notifier", "ai", "billing", "importer", "auth-provider", "mfa"]
+        "enum": ["dns", "registrar", "backup-target", "notifier", "ai", "billing", "importer", "failover-ip", "auth-provider", "mfa"]
       }
     },
     "permissions": { "$ref": "#/$defs/permissions" },
