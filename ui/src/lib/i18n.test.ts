@@ -127,6 +127,8 @@ describe("messages", () => {
         "../app/screens/kinds/messages/*.json",
         "../modules/*/messages/*.json",
         "../modules/*/messages/errors/*.json",
+        // A module's screens can keep their words apart, loading with them.
+        "../modules/*/messages/screens/*.json",
       ],
       { eager: true, import: "default" },
     );

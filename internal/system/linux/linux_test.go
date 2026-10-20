@@ -883,6 +883,24 @@ func TestOSRunner(t *testing.T) {
 	if err := r.Stream(ctx, system.Command{Path: "/bin/cat"}, strings.NewReader("streamed"), &buf); err != nil || buf.String() != "streamed" {
 		t.Errorf("stream = %q, %v", buf.String(), err)
 	}
+	dir := t.TempDir()
+	in := filepath.Join(dir, "input.sql")
+	if err := os.WriteFile(in, []byte("SELECT 1;\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err = r.Run(ctx, system.Command{Path: "/bin/cat", StdinFile: in})
+	if err != nil || string(out.Stdout) != "SELECT 1;\n" {
+		t.Errorf("standard input from a file = %q, %v", out.Stdout, err)
+	}
+	if err := os.Symlink(in, filepath.Join(dir, "link.sql")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Run(ctx, system.Command{Path: "/bin/cat", StdinFile: filepath.Join(dir, "link.sql")}); err == nil {
+		t.Error("standard input should never come through a link")
+	}
+	if _, err := r.Run(ctx, system.Command{Path: "/bin/cat", Stdin: []byte("x"), StdinFile: in}); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("standard input given twice: %v", err)
+	}
 }
 
 // sendCommand builds one command of a Btrfs send stream, with its checksum.
