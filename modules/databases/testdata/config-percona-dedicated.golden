@@ -11,6 +11,7 @@ local_infile = OFF
 log_error = /var/lib/racksail-db/acme-percona84/log/error.log
 log_slow_admin_statements = OFF
 max_connections = 150
+mysql_native_password = ON
 mysqlx = OFF
 pid_file = /run/racksail-db/acme-percona84/mysqld.pid
 plugin_load_add = auth_socket.so

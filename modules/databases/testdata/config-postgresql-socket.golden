@@ -26,9 +26,9 @@ unix_socket_permissions = '0777'
 ==> /etc/racksail/databases/quiet/pg_hba.conf
 # Managed by Racksail. Changes made here are overwritten.
 local all acme peer map=racksail
-local all all scram-sha-256
-host all all 127.0.0.1/32 scram-sha-256
-host all all ::1/128 scram-sha-256
+local all all md5
+host all all 127.0.0.1/32 md5
+host all all ::1/128 md5
 ==> /etc/racksail/databases/quiet/pg_ident.conf
 # Managed by Racksail. Changes made here are overwritten.
 racksail root acme

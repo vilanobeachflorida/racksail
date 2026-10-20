@@ -162,7 +162,7 @@ func TestPostgresServerFlow(t *testing.T) {
 	uspec := u.Spec
 	uspec.RemoteHosts = []string{"203.0.113.0/24"}
 	te.apply(t, "Let the reader in from the office", changeset.Change{Op: changeset.OpUpdate, Kind: User.Name(), ID: reader, Spec: modulestest.JSON(t, uspec)})
-	if hba := te.readFile(t, "/etc/racksail/databases/reports/pg_hba.conf"); !strings.Contains(hba, "\nhostssl "+slug+"_stats "+slug+"_read 203.0.113.0/24 scram-sha-256") {
+	if hba := te.readFile(t, "/etc/racksail/databases/reports/pg_hba.conf"); !strings.Contains(hba, "\nhostssl "+slug+"_stats "+slug+"_read 203.0.113.0/24 md5") {
 		t.Errorf("pg_hba.conf:\n%s", hba)
 	}
 	if conf := te.readFile(t, "/etc/racksail/databases/reports/postgresql.conf"); !strings.Contains(conf, "listen_addresses = '*'") || !strings.Contains(conf, "ssl = 'on'") {

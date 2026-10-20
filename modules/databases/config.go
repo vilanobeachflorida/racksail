@@ -345,6 +345,12 @@ func renderMyCnf(c ServerConfig) []byte {
 		// MySQL and Percona Server do with this plugin.
 		settings["plugin_load_add"] = "auth_socket.so"
 		settings["mysqlx"] = "OFF"
+		// Users brought from elsewhere may have only a native password
+		// hash, which 8.4 no longer takes unless asked; 8.0 always does.
+		// Users made here sign in with caching_sha2_password either way.
+		if majorMinor(s.Version) >= 8004 {
+			settings["mysql_native_password"] = "ON"
+		}
 	}
 	maps.Copy(settings, c.Settings)
 	var b bytes.Buffer
@@ -420,9 +426,13 @@ func renderPgHba(c ServerConfig) []byte {
 	var b bytes.Buffer
 	b.WriteString(system.GeneratedHeader + "\n")
 	fmt.Fprintf(&b, "local all %s peer map=racksail\n", pgHbaWord(s.Superuser()))
-	b.WriteString("local all all scram-sha-256\n")
-	b.WriteString("host all all 127.0.0.1/32 scram-sha-256\n")
-	b.WriteString("host all all ::1/128 scram-sha-256\n")
+	// The md5 method signs a user in with SCRAM whenever the server keeps
+	// its password that way, as it keeps every password set here; only
+	// users brought from elsewhere with an MD5 hash sign in with it, until
+	// their password changes.
+	b.WriteString("local all all " + pgPasswordMethod + "\n")
+	b.WriteString("host all all 127.0.0.1/32 " + pgPasswordMethod + "\n")
+	b.WriteString("host all all ::1/128 " + pgPasswordMethod + "\n")
 	remote := "host"
 	if c.remoteTLS() {
 		remote = "hostssl"
@@ -434,11 +444,14 @@ func renderPgHba(c ServerConfig) []byte {
 		}
 		prefixes, _ := remotePrefixes([]string{r.Network})
 		for _, p := range prefixes {
-			fmt.Fprintf(&b, "%s %s %s %s scram-sha-256\n", remote, db, r.User, p)
+			fmt.Fprintf(&b, "%s %s %s %s %s\n", remote, db, r.User, p, pgPasswordMethod)
 		}
 	}
 	return b.Bytes()
 }
+
+// pgPasswordMethod is how pg_hba.conf has users sign in with a password.
+const pgPasswordMethod = "md5"
 
 // renderPgIdent maps who may sign in as the server's superuser by who they
 // are on the machine: root, which the agent runs as, and the user the
