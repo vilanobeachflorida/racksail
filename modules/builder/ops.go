@@ -529,6 +529,11 @@ func finishBundle(ctx context.Context, env *agent.Env, p BuildPlan, staging, sou
 		Format: bundleFormat, Hash: p.Hash, Recipe: p.Recipe, Arch: p.Arch, Debian: p.Debian, Source: source, Digest: digest,
 		Size: size, Installed: time.Now().UTC(),
 	}, "", "  ")
+	// Whatever the bundle brought at the marker's name goes first, so the
+	// marker is a file of this server's own.
+	if err := runtimes.RemoveAll(ctx, path.Join(staging, bundleFile)); err != nil {
+		return discard(err)
+	}
 	if err := runtimes.WriteFile(ctx, path.Join(staging, bundleFile), append(m, '\n'), 0o644, system.Owner{}); err != nil {
 		return 0, err
 	}
