@@ -13,9 +13,25 @@ import (
 
 // The simulated server runs SnapRAID as this: a sync writes the parity
 // and content files, a status says whether they are there, and a scrub or
-// a fix finds nothing wrong.
+// a fix finds nothing wrong. SnapRAID's runs take their pool's lock with
+// flock first, which the simulator, running one program at a time, always
+// finds free.
 func init() {
 	sim.RegisterProgram("/usr/bin/snapraid", simulateSnapraid)
+	sim.RegisterProgram("/usr/bin/flock", simulateFlock)
+}
+
+// simulateFlock runs the command after the lock file, as flock does once
+// it holds the lock.
+func simulateFlock(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+	args := cmd.Args
+	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
+		args = args[1:]
+	}
+	if len(args) < 2 {
+		return system.Output{}, &system.ExitError{Program: "flock", ExitCode: 64, Stderr: "flock: not enough arguments"}
+	}
+	return m.Backend().Exec.Run(ctx, system.Command{Path: args[1], Args: args[2:]})
 }
 
 // snapraidFiles are what a configuration names.

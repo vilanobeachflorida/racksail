@@ -345,6 +345,17 @@ func (c SnapraidConfig) Render() ([]byte, error) {
 // SnapraidConfigPath is where a parity pool's configuration is written.
 func SnapraidConfigPath(pool string) string { return StorageConfigDir + "/snapraid-" + pool + ".conf" }
 
+// SnapraidLockPath is the lock a parity pool's sync, scrub and rebuild
+// take in turn. SnapRAID refuses to start while another run holds its own
+// lock, so each waits here for the one before it to finish instead.
+func SnapraidLockPath(pool string) string { return "/run/lock/racksail-snapraid-" + pool + ".lock" }
+
+// snapraidCommand runs SnapRAID on a pool's configuration once no other
+// run of the pool's holds its lock.
+func snapraidCommand(pool string, args ...string) string {
+	return strings.Join(append([]string{"/usr/bin/flock", SnapraidLockPath(pool), "/usr/bin/snapraid", "--conf", SnapraidConfigPath(pool)}, args...), " ")
+}
+
 // ParitySchedule is when a parity pool's parity is updated and checked.
 type ParitySchedule struct {
 	Pool string
@@ -382,7 +393,6 @@ func (s ParitySchedule) Units() (map[string][]byte, error) {
 	if s.ScrubPercent < 1 || s.ScrubPercent > 100 || s.ScrubOlderThanDays < 0 || s.ScrubOlderThanDays > 365 {
 		return nil, fmt.Errorf("scrub of %d%% of blocks older than %d days: %w", s.ScrubPercent, s.ScrubOlderThanDays, ErrInvalid)
 	}
-	conf := SnapraidConfigPath(s.Pool)
 	out := map[string][]byte{}
 	runs := []struct {
 		run, title string
@@ -398,13 +408,9 @@ func (s ParitySchedule) Units() (map[string][]byte, error) {
 		if len(s.Needs) > 0 {
 			fmt.Fprintf(&svc, "RequiresMountsFor=%s\n", strings.Join(s.Needs, " "))
 		}
-		// A sync and a scrub of one pool never run at once.
-		other := "scrub"
-		if r.run == "scrub" {
-			other = "sync"
-		}
-		fmt.Fprintf(&svc, "Conflicts=%s\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/snapraid --conf %s %s\nNice=19\nIOSchedulingClass=idle\n",
-			SnapraidUnitName(s.Pool, other, "service"), conf, strings.Join(r.args, " "))
+		// A sync and a scrub of one pool never run at once: one that starts
+		// while the other runs waits for it rather than stopping it.
+		fmt.Fprintf(&svc, "\n[Service]\nType=oneshot\nExecStart=%s\nNice=19\nIOSchedulingClass=idle\n", snapraidCommand(s.Pool, r.args...))
 		out[SnapraidUnitName(s.Pool, r.run, "service")] = svc.Bytes()
 		var timer bytes.Buffer
 		fmt.Fprintf(&timer, "[Unit]\nDescription=%s on schedule\n\n[Timer]\nOnCalendar=%s\nRandomizedDelaySec=10min\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
@@ -622,7 +628,7 @@ func (t PoolTask) Unit() (string, []byte, error) {
 			return "", nil, fmt.Errorf("data disk name %q: %w", t.Disk, ErrInvalid)
 		}
 		title = "Rebuild the disk " + t.Disk + " of the pool " + t.Pool + " from its parity"
-		args = []string{"/usr/bin/snapraid", "--conf", SnapraidConfigPath(t.Pool), "fix", "-d", t.Disk}
+		args = []string{snapraidCommand(t.Pool, "fix", "-d", t.Disk)}
 	default:
 		return "", nil, fmt.Errorf("a %s pool has no %s task: %w", t.Type, t.Kind, ErrInvalid)
 	}

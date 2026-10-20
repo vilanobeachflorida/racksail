@@ -190,7 +190,7 @@ RequiresMountsFor=/mnt/racksail/media
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/snapraid --conf /etc/racksail/generated/storage/snapraid-media.conf fix -d disk2
+ExecStart=/usr/bin/flock /run/lock/racksail-snapraid-media.lock /usr/bin/snapraid --conf /etc/racksail/generated/storage/snapraid-media.conf fix -d disk2
 Nice=19
 IOSchedulingClass=idle
 
@@ -198,11 +198,10 @@ IOSchedulingClass=idle
 [Unit]
 Description=Check the data of the pool media against its parity
 RequiresMountsFor=/mnt/racksail/media.disk1 /mnt/racksail/media.parity1
-Conflicts=racksail-snapraid-media-sync.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/snapraid --conf /etc/racksail/generated/storage/snapraid-media.conf scrub --plan 8 --older-than 10
+ExecStart=/usr/bin/flock /run/lock/racksail-snapraid-media.lock /usr/bin/snapraid --conf /etc/racksail/generated/storage/snapraid-media.conf scrub --plan 8 --older-than 10
 Nice=19
 IOSchedulingClass=idle
 
@@ -222,11 +221,10 @@ WantedBy=timers.target
 [Unit]
 Description=Update the parity of the pool media
 RequiresMountsFor=/mnt/racksail/media.disk1 /mnt/racksail/media.parity1
-Conflicts=racksail-snapraid-media-scrub.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/snapraid --conf /etc/racksail/generated/storage/snapraid-media.conf sync
+ExecStart=/usr/bin/flock /run/lock/racksail-snapraid-media.lock /usr/bin/snapraid --conf /etc/racksail/generated/storage/snapraid-media.conf sync
 Nice=19
 IOSchedulingClass=idle
 
