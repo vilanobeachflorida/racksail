@@ -300,3 +300,28 @@ func TestHooksPatchTheGeneratedConfiguration(t *testing.T) {
 		t.Errorf("the mover's timer: %s %v", unit, err)
 	}
 }
+
+func TestPoolInboxItemsKeepTheirOwnParams(t *testing.T) {
+	e, m := newModule(t)
+	pool := createPool(t, PoolSpec{Name: "tank", Type: TypeBtrfs, Disks: []PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}}})
+	e.MustApply(t, changeset.Request{Title: "Tank", Changes: []changeset.Change{pool}})
+	// The pool is nearly full and degraded at once.
+	ctx := context.Background()
+	obj := getPool(t, e, pool.ID)
+	obj.Status.Health, obj.Status.Problems = HealthDegraded, []string{"degraded"}
+	obj.Status.SizeBytes, obj.Status.UsedBytes = 100, 95
+	if err := store.SetStatus(ctx, e.Store, pool.ID, obj.Status); err != nil {
+		t.Fatal(err)
+	}
+	items, err := m.inboxItems(ctx, e.Services)
+	if err != nil {
+		t.Fatal(err)
+	}
+	codes := map[string]map[string]string{}
+	for _, it := range items {
+		codes[it.Code] = it.Params
+	}
+	if codes["pool_full"]["percent"] != "95" || codes["pool_degraded"] == nil || codes["pool_degraded"]["percent"] != "" {
+		t.Fatalf("inbox params = %v", codes)
+	}
+}

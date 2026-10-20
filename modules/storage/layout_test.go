@@ -37,6 +37,13 @@ func TestForecast(t *testing.T) {
 	if f := forecast(old, now); f.Samples != 1 || f.DaysToFull != nil {
 		t.Fatalf("an old sample: %+v", f)
 	}
+	// A huge pool growing a byte a day fills after a century at most, not
+	// at a date past what time can count.
+	slow := []UsageSample{{Time: now.Add(-48 * time.Hour), UsedBytes: 1, SizeBytes: 1 << 62}, {Time: now, UsedBytes: 3, SizeBytes: 1 << 62}}
+	f = forecast(slow, now)
+	if f.DaysToFull == nil || *f.DaysToFull != maxForecastDays || f.FullAt == nil || f.FullAt.Before(now) || f.FullAt.Year() > now.Year()+101 {
+		t.Fatalf("a slow pool: %+v", f)
+	}
 }
 
 func TestAddSample(t *testing.T) {
