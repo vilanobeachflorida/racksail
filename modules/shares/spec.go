@@ -111,7 +111,7 @@ type ShareSpec struct {
 // UserSpec is a share user's desired state: someone who signs in to
 // shares over SMB and WebDAV.
 type UserSpec struct {
-	Name     string `json:"name" pattern:"^[a-z][a-z0-9._-]{0,25}$" doc:"The name the user signs in to shares with" example:"alice"`
+	Name     string `json:"name" pattern:"^[a-z][a-z0-9._-]{0,16}$" doc:"The name the user signs in to shares with" example:"alice"`
 	FullName string `json:"fullName,omitempty" maxLength:"100" doc:"The person's name, for lists"`
 	// Password is a reference to one of the user's secrets.
 	Password string     `json:"password,omitempty" doc:"The password the user signs in to shares with"`
@@ -122,14 +122,14 @@ type UserSpec struct {
 // GroupSpec is a share group's desired state: people given access to
 // shares together.
 type GroupSpec struct {
-	Name        string `json:"name" pattern:"^[a-z][a-z0-9._-]{0,19}$" doc:"The group's name" example:"family"`
+	Name        string `json:"name" pattern:"^[a-z][a-z0-9._-]{0,16}$" doc:"The group's name" example:"family"`
 	Description string `json:"description,omitempty" maxLength:"200" doc:"Who the group is for"`
 }
 
 var (
 	shareNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
-	userNamePattern  = regexp.MustCompile(`^[a-z][a-z0-9._-]{0,25}$`)
-	groupNamePattern = regexp.MustCompile(`^[a-z][a-z0-9._-]{0,19}$`)
+	userNamePattern  = regexp.MustCompile(`^[a-z][a-z0-9._-]{0,16}$`)
+	groupNamePattern = regexp.MustCompile(`^[a-z][a-z0-9._-]{0,16}$`)
 )
 
 // reservedShareNames are section names smb.conf gives a meaning of its own,
@@ -324,7 +324,7 @@ func checkUser(u UserSpec) []i18n.FieldError {
 	}
 	switch {
 	case !userNamePattern.MatchString(u.Name):
-		bad("name", "use up to 26 lowercase letters, digits, dots, dashes and underscores, starting with a letter")
+		bad("name", "use up to 17 lowercase letters, digits, dots, dashes and underscores, starting with a letter")
 	case slices.Contains(reservedUserNames, u.Name):
 		bad("name", "%s is a name shares keep for themselves", u.Name)
 	}
@@ -351,7 +351,7 @@ func checkGroup(g GroupSpec) []i18n.FieldError {
 	var fields []i18n.FieldError
 	if !groupNamePattern.MatchString(g.Name) {
 		fields = append(fields, i18n.Field("spec.name", i18n.ErrBadValue, "reason",
-			"use up to 20 lowercase letters, digits, dots, dashes and underscores, starting with a letter"))
+			"use up to 17 lowercase letters, digits, dots, dashes and underscores, starting with a letter"))
 	}
 	if strings.ContainsAny(g.Description, "\r\n") {
 		fields = append(fields, i18n.Field("spec.description", i18n.ErrBadValue, "reason", "keep it to one line"))

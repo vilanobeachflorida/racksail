@@ -26,8 +26,8 @@ func snapshotDir(volumePath string) string {
 // Linux names of share users and groups carry a prefix, so they never
 // collide with the server's own users or the accounts' ones.
 const (
-	unixUserPrefix  = "share-"
-	unixGroupPrefix = "sharegroup-"
+	unixUserPrefix  = "racksail-share-"
+	unixGroupPrefix = "racksail-group-"
 	// sharesGroup owns every share's directory; every share user is a
 	// member, and Samba acts with it, so guests write where shares let
 	// them.
