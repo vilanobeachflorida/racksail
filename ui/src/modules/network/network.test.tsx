@@ -228,7 +228,7 @@ function panel(routes: Record<string, Route> = {}) {
     ...Object.fromEntries(kinds.map((k) => [`GET /api/v1/kinds/${k.name}`, () => json(k)])),
     "GET /api/v1/network/inventory": () => json(inventory),
     "GET /api/v1/network/changes/pending": () => json({}),
-    "GET /api/v1/network/bans": () => json({ bans: [ban] }),
+    "GET /api/v1/network/bans": () => json({ bans: [ban], total: 1 }),
     "GET /api/v1/network/interfaces": () => json({ items: [] }),
     "GET /api/v1/network/bridges": () => json({ items: [] }),
     "GET /api/v1/network/settings": () => json({ items: [settings] }),
@@ -351,6 +351,23 @@ describe("the network screens", () => {
       screen.queryByRole("dialog", { name: "Keep this network change?" }),
     ).not.toBeInTheDocument();
     expect(sent.some((r) => r.path === "/api/v1/network/changes/pending")).toBe(false);
+  });
+
+  it("pages through the bans", async () => {
+    const user = userEvent.setup();
+    const second = { ...ban, address: "203.0.113.67" };
+    render("/network/bans", {
+      "GET /api/v1/network/bans": (request) =>
+        new URL(request.url).searchParams.get("cursor") === "page2"
+          ? json({ bans: [second], total: 2 })
+          : json({ bans: [ban], total: 2, next: "page2" }),
+    });
+    const table = await screen.findByRole("table", { name: "Banned now" });
+    expect(within(table).getByText("203.0.113.66")).toBeInTheDocument();
+    expect(within(table).queryByText("203.0.113.67")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Show more (1 of 2)" }));
+    expect(await within(table).findByText("203.0.113.67")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Show more/ })).not.toBeInTheDocument();
   });
 
   it("list bans, and lift one through the change's preview", {

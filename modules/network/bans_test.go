@@ -345,3 +345,49 @@ func TestElementOverlaps(t *testing.T) {
 		t.Errorf("lastAddr = %v", got)
 	}
 }
+
+// The bans come in pages that follow each other, even when bans come or
+// go between them.
+func TestBansComeInPages(t *testing.T) {
+	now := time.Now().Truncate(time.Second)
+	var all []Ban
+	for i := range 250 {
+		all = append(all, Ban{Address: fmt.Sprintf("198.51.100.%d", i), Jail: JailSSH, Until: now.Add(time.Duration(i%7) * time.Minute)})
+	}
+	slices.SortFunc(all, compareBans)
+	var got []Ban
+	cursor := ""
+	for pages := 0; ; pages++ {
+		if pages > 10 {
+			t.Fatal("the pages don't end")
+		}
+		page, next, err := pageBans(all, cursor, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, page...)
+		if next == "" {
+			break
+		}
+		cursor = next
+		// A ban ends between the pages: the next page starts after the
+		// last one shown all the same.
+		all = all[1:]
+	}
+	if len(got) != 250 {
+		t.Errorf("got %d bans", len(got))
+	}
+	seen := map[string]bool{}
+	for _, b := range got {
+		if seen[b.Address] {
+			t.Errorf("%s twice", b.Address)
+		}
+		seen[b.Address] = true
+	}
+	if page, next, err := pageBans(all, "", 0); err != nil || len(page) != defaultBanPage || next == "" {
+		t.Errorf("the first page = %d, %q, %v", len(page), next, err)
+	}
+	if _, _, err := pageBans(all, "not a cursor", 10); err == nil {
+		t.Error("a cursor that isn't one is taken")
+	}
+}

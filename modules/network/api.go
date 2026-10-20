@@ -122,9 +122,19 @@ func outcome(dryRun, done bool) *pendingResult {
 // BanList is the addresses banned now.
 type BanList struct {
 	Bans []Ban `json:"bans" doc:"The addresses banned now, those whose ban ends last first"`
+	// Total counts the bans on every page.
+	Total int `json:"total" doc:"How many bans are in force, on every page"`
+	// Next continues the list.
+	Next string `json:"next,omitempty" doc:"Pass as cursor to get the page after this one; empty on the last page"`
 }
 
 type bansOutput struct{ Body BanList }
+
+// bansInput pages through the bans.
+type bansInput struct {
+	Cursor string `query:"cursor" doc:"Continues the list where the page before it ended, as its next says"`
+	Limit  int    `query:"limit" minimum:"0" maximum:"1000" doc:"How many to return; 100 when left out"`
+}
 
 // checkAddressInput names the address to check. A dry run answers with
 // what the last check found, asking nothing; a repeat with the same
@@ -265,11 +275,11 @@ func (m *Module) registerAPI(a huma.API, svc *modules.Services) {
 	op = huma.Operation{
 		OperationID: "listNetworkBans", Method: http.MethodGet, Path: prefix + "/bans",
 		Summary:     "List the banned addresses",
-		Description: "Lists the addresses the firewall bans now, by what banned them: SSH, SFTP, the panel, mail or WordPress sign-ins that kept failing, or a ban made by hand, with how long each lasts and why, when the panel knows.",
+		Description: "Lists the addresses the firewall bans now, by what banned them: SSH, SFTP, the panel, mail or WordPress sign-ins that kept failing, or a ban made by hand, with how long each lasts and why, when the panel knows. The list comes in pages, those whose ban ends last first; pass a page's next as cursor for the one after it.",
 		Tags:        tags, Security: api.Protected,
 	}
 	api.Describe(&op, api.Info{Kind: Firewall.Name(), Operation: "bans", Permission: "network.firewall.read", Risk: store.RiskRead})
-	huma.Register(a, op, func(ctx context.Context, _ *struct{}) (*bansOutput, error) {
+	huma.Register(a, op, func(ctx context.Context, in *bansInput) (*bansOutput, error) {
 		if err := api.Authorize(ctx, svc.Authorizer, "network.firewall.read", serverTarget); err != nil {
 			return nil, err
 		}
@@ -277,8 +287,12 @@ func (m *Module) registerAPI(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
+		page, next, err := pageBans(list, in.Cursor, in.Limit)
+		if err != nil {
+			return nil, err
+		}
 		out := &bansOutput{}
-		out.Body.Bans = list
+		out.Body.Bans, out.Body.Total, out.Body.Next = page, len(list), next
 		if out.Body.Bans == nil {
 			out.Body.Bans = []Ban{}
 		}

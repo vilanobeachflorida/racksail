@@ -26,7 +26,11 @@ function Bans() {
     <>
       <dt className="text-muted-foreground">{intl.formatMessage(m("network.card.bans"))}</dt>
       <dd className="tabular-nums">
-        {bans.data ? intl.formatNumber(bans.data.length) : <Skeleton className="h-4 w-8" />}
+        {bans.data ? (
+          intl.formatNumber(bans.data.pages[0]?.total ?? 0)
+        ) : (
+          <Skeleton className="h-4 w-8" />
+        )}
       </dd>
     </>
   );

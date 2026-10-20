@@ -13,6 +13,7 @@ export type InventoryAddress = Schemas["NetworkInventoryAddress"];
 export type SystemRoute = Schemas["Route"];
 export type PendingChange = Schemas["NetworkPendingChange"];
 export type Ban = Schemas["NetworkBan"];
+export type BanList = Schemas["NetworkBanList"];
 export type AddressCheck = Schemas["NetworkAddressCheck"];
 export type MailCheck = Schemas["NetworkMailCheck"];
 
@@ -81,10 +82,13 @@ export async function undoChange(api: ApiClient, token: string): Promise<boolean
   return answer.done;
 }
 
-/** The bans in force, those that last longest first. */
-export async function listBans(api: ApiClient): Promise<Ban[]> {
-  const answer = await unwrap(api.GET("/api/v1/network/bans"));
-  return answer.bans ?? [];
+/** A page of the bans in force, those that last longest first. */
+export function listBans(api: ApiClient, cursor?: string): Promise<BanList> {
+  return unwrap(
+    api.GET("/api/v1/network/bans", {
+      params: { query: { limit: 200, ...(cursor ? { cursor } : {}) } },
+    }),
+  );
 }
 
 /** Looks up an address's reverse DNS and checks it against the DNS blocklists now. */

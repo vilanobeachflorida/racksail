@@ -1,4 +1,5 @@
 import { Ban as BanIcon, Pencil, ShieldOff } from "lucide-react";
+import { useMemo } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
 import { Duration, When } from "@/app/screens/resources/values";
@@ -28,6 +29,7 @@ function BansScreen() {
   const allowed = usePermission();
   const changes = useNetworkChanges();
   const bans = useBans();
+  const list = useMemo(() => (bans.data?.pages ?? []).flatMap((p) => p.bans ?? []), [bans.data]);
   const firewall = useTypedList<FirewallSpec, FirewallStatus>(kinds.firewall);
   const fw = firewall.items?.[0];
   const kind = firewall.kind;
@@ -58,7 +60,7 @@ function BansScreen() {
           <LoadFailed error={bans.error} onRetry={() => void bans.refetch()} />
         ) : bans.isPending ? (
           <Skeleton className="h-32 w-full" />
-        ) : bans.data.length === 0 ? (
+        ) : list.length === 0 ? (
           <EmptyState
             icon={ShieldOff}
             title={intl.formatMessage(m("network.bans.none"))}
@@ -78,7 +80,7 @@ function BansScreen() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {bans.data.map((b) => (
+              {list.map((b) => (
                 <TableRow key={`${b.jail}-${b.address}`}>
                   <TableCell>
                     <Mono className="font-medium text-sm">{b.address}</Mono>
@@ -135,6 +137,19 @@ function BansScreen() {
             </TableBody>
           </Table>
         )}
+        {bans.hasNextPage ? (
+          <Button
+            variant="outline"
+            className="self-center"
+            busy={bans.isFetchingNextPage}
+            onClick={() => void bans.fetchNextPage()}
+          >
+            {intl.formatMessage(m("network.bans.more"), {
+              shown: list.length,
+              total: bans.data?.pages[0]?.total ?? list.length,
+            })}
+          </Button>
+        ) : null}
       </Section>
       <Section
         id="network-jails"

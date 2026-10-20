@@ -8983,10 +8983,20 @@
               "array",
               "null"
             ]
+          },
+          "next": {
+            "description": "Pass as cursor to get the page after this one; empty on the last page",
+            "type": "string"
+          },
+          "total": {
+            "description": "How many bans are in force, on every page",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
-          "bans"
+          "bans",
+          "total"
         ],
         "type": "object"
       },
@@ -11496,6 +11506,18 @@
             "maximum": 65535,
             "minimum": 0,
             "type": "integer"
+          },
+          "ports": {
+            "description": "Other ports SSH listens on, which stay open the same way",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "maxItems": 16,
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -41113,8 +41135,33 @@
     },
     "/api/v1/network/bans": {
       "get": {
-        "description": "Lists the addresses the firewall bans now, by what banned them: SSH, SFTP, the panel, mail or WordPress sign-ins that kept failing, or a ban made by hand, with how long each lasts and why, when the panel knows.",
+        "description": "Lists the addresses the firewall bans now, by what banned them: SSH, SFTP, the panel, mail or WordPress sign-ins that kept failing, or a ban made by hand, with how long each lasts and why, when the panel knows. The list comes in pages, those whose ban ends last first; pass a page's next as cursor for the one after it.",
         "operationId": "listNetworkBans",
+        "parameters": [
+          {
+            "description": "Continues the list where the page before it ended, as its next says",
+            "explode": false,
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "description": "Continues the list where the page before it ended, as its next says",
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many to return; 100 when left out",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "description": "How many to return; 100 when left out",
+              "format": "int64",
+              "maximum": 1000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {

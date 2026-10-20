@@ -1,11 +1,11 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useApi } from "@/lib/api/context";
 import { streams } from "@/lib/api/operations";
 import type { paths } from "@/lib/api/schema";
 import type { TimelineEvent } from "@/lib/events";
 import { useLiveEvents } from "@/lib/live";
-import { getInventory, getPendingChange, listBans, type PendingChange } from "./api";
+import { type BanList, getInventory, getPendingChange, listBans, type PendingChange } from "./api";
 
 /*
  * The module's own data, kept current by the panel's streams. The home
@@ -105,8 +105,13 @@ export function usePendingWatch(): PendingChange | null {
   return pending.data ?? null;
 }
 
-/** The bans in force. */
+/** The bans in force, a page at a time, since a wave of attempts can ban thousands. */
 export function useBans() {
   const api = useApi();
-  return useQuery({ queryKey: [...networkKey, "bans"], queryFn: () => listBans(api) });
+  return useInfiniteQuery({
+    queryKey: [...networkKey, "bans"],
+    queryFn: ({ pageParam }) => listBans(api, pageParam || undefined),
+    initialPageParam: "",
+    getNextPageParam: (last: BanList) => last.next || undefined,
+  });
 }

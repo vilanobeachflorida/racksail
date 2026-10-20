@@ -2,6 +2,7 @@ package network
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/netip"
@@ -17,6 +18,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -579,7 +581,9 @@ func (b *banManager) list(ctx context.Context) ([]Ban, error) {
 				return nil, err
 			}
 			for _, e := range list.Elements {
-				out = append(out, Ban{Address: e.Value, Jail: jail, Remaining: e.Timeout, Until: now.Add(e.Timeout)})
+				// To the second, so pages read moments apart order a ban
+				// the same.
+				out = append(out, Ban{Address: e.Value, Jail: jail, Remaining: e.Timeout, Until: now.Add(e.Timeout).Truncate(time.Second)})
 			}
 		}
 	}
@@ -590,16 +594,73 @@ func (b *banManager) list(ctx context.Context) ([]Ban, error) {
 			out[i].Reason, out[i].Failures, out[i].BannedAt = rec.Reason, rec.Failures, &at
 		}
 	}
-	slices.SortFunc(out, func(x, y Ban) int {
-		if x.Until.Equal(y.Until) {
-			return strings.Compare(x.Address, y.Address)
-		}
-		if x.Until.After(y.Until) {
-			return -1
-		}
-		return 1
-	})
+	slices.SortFunc(out, compareBans)
 	return out, nil
+}
+
+// compareBans orders bans those that end last first, then by address and
+// what banned them, which tells every ban apart.
+func compareBans(x, y Ban) int {
+	switch {
+	case x.Until.After(y.Until):
+		return -1
+	case y.Until.After(x.Until):
+		return 1
+	}
+	if c := strings.Compare(x.Address, y.Address); c != 0 {
+		return c
+	}
+	return strings.Compare(x.Jail, y.Jail)
+}
+
+// banCursor is where a page of bans ended: the last ban's place in their
+// order, so the next page starts after it even when bans came or went in
+// between.
+type banCursor struct {
+	Until   int64  `json:"u"`
+	Address string `json:"a"`
+	Jail    string `json:"j"`
+}
+
+// defaultBanPage is how many bans a page has when the request doesn't say.
+const defaultBanPage = 100
+
+// pageBans returns the page of bans after cursor, and the cursor of the
+// page after it, empty on the last.
+func pageBans(all []Ban, cursor string, limit int) ([]Ban, string, error) {
+	if limit <= 0 {
+		limit = defaultBanPage
+	}
+	start := 0
+	if cursor != "" {
+		raw, err := base64.RawURLEncoding.DecodeString(cursor)
+		var c banCursor
+		if err == nil {
+			err = json.Unmarshal(raw, &c)
+		}
+		if err != nil {
+			return nil, "", i18n.ErrBadRequest.New("reason", "the cursor isn't one a page of bans returned")
+		}
+		after := Ban{Until: time.Unix(c.Until, 0), Address: c.Address, Jail: c.Jail}
+		start = len(all)
+		for i, b := range all {
+			if compareBans(b, after) > 0 {
+				start = i
+				break
+			}
+		}
+	}
+	end := min(start+limit, len(all))
+	page := all[start:end]
+	if end == len(all) {
+		return page, "", nil
+	}
+	last := page[len(page)-1]
+	raw, err := json.Marshal(banCursor{Until: last.Until.Unix(), Address: last.Address, Jail: last.Jail})
+	if err != nil {
+		return nil, "", err
+	}
+	return page, base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
 // known are the reasons of bans: those made since the panel started, and

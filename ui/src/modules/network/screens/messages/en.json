@@ -180,6 +180,7 @@
   "network.bans.unknown": "Before the panel last started",
   "network.bans.failures": "{count, plural, one {# failed sign-in} other {# failed sign-ins}}",
   "network.bans.lift": "Lift the ban",
+  "network.bans.more": "Show more ({shown, number} of {total, number})",
   "network.bans.lift_named": "Lift the ban on {address}",
   "network.bans.watchers": "Watchers",
   "network.bans.watchers_description": "How many failures each watcher allows, and how long its bans last.",

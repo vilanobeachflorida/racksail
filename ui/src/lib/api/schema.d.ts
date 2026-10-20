@@ -3817,7 +3817,7 @@ export interface paths {
         };
         /**
          * List the banned addresses
-         * @description Lists the addresses the firewall bans now, by what banned them: SSH, SFTP, the panel, mail or WordPress sign-ins that kept failing, or a ban made by hand, with how long each lasts and why, when the panel knows.
+         * @description Lists the addresses the firewall bans now, by what banned them: SSH, SFTP, the panel, mail or WordPress sign-ins that kept failing, or a ban made by hand, with how long each lasts and why, when the panel knows. The list comes in pages, those whose ban ends last first; pass a page's next as cursor for the one after it.
          */
         get: operations["listNetworkBans"];
         put?: never;
@@ -9968,6 +9968,13 @@ export interface components {
         NetworkBanList: {
             /** @description The addresses banned now, those whose ban ends last first */
             bans: components["schemas"]["NetworkBan"][] | null;
+            /** @description Pass as cursor to get the page after this one; empty on the last page */
+            next?: string;
+            /**
+             * Format: int64
+             * @description How many bans are in force, on every page
+             */
+            total: number;
         };
         NetworkBanSettings: {
             /** @description Whether the brute-force watchers are off */
@@ -11144,6 +11151,8 @@ export interface components {
              * @description The port SSH listens on; 22 when left out
              */
             port?: number;
+            /** @description Other ports SSH listens on, which stay open the same way */
+            ports?: number[] | null;
         };
         /** @description Network settings: The server's host name and fully qualified name, the DNS blocklists its addresses are checked against, and the mail server the outbound mail check connects to. Changes to interfaces, addresses, routes and bridges are applied on probation: unless someone keeps them from the panel within 60 seconds, the server goes back to the configuration before. */
         NetworkSettings: {
@@ -25826,7 +25835,12 @@ export interface operations {
     };
     listNetworkBans: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Continues the list where the page before it ended, as its next says */
+                cursor?: string;
+                /** @description How many to return; 100 when left out */
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
