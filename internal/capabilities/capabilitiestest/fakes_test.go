@@ -31,6 +31,7 @@ func TestFakesProvide(t *testing.T) {
 		capabilities.Edge.Provide(NewEdge()), capabilities.Certificates.Provide(NewCertificates()), capabilities.Mail.Provide(NewMail("127.0.0.1", 25)),
 		capabilities.Data.Provide(NewData()), capabilities.Monitoring.Provide(NewMonitoring()), capabilities.Usage.Provide(NewUsage()),
 		capabilities.Snapshots.Provide(NewSnapshots()), capabilities.Files.Provide(NewFiles()), capabilities.Archive.Provide(NewArchive(nil)),
+		capabilities.Suspensions.Provide(NewSuspensions()),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -614,5 +615,28 @@ func TestArchiveAndImporter(t *testing.T) {
 	}
 	if _, err := p.Records(ctx, "example.org"); !store.ErrNotFound.Is(err) {
 		t.Errorf("a zone it doesn't hold: %v", err)
+	}
+}
+
+func TestSuspensions(t *testing.T) {
+	s := NewSuspensions()
+	acct := store.NewID("acct")
+	if _, held, err := s.Suspension(ctx, nil, acct); held || err != nil {
+		t.Errorf("an account is held at first: %v", err)
+	}
+	s.Suspend(acct, capabilities.AccountSuspension{State: "suspended", Reason: "billing"})
+	if got, held, _ := s.Suspension(ctx, nil, acct); !held || got.Reason != "billing" {
+		t.Errorf("suspension = %+v, %v", got, held)
+	}
+	s.Lift(acct)
+	if _, held, _ := s.Suspension(ctx, nil, acct); held {
+		t.Error("a lifted suspension holds the account")
+	}
+	s.Err = errors.New("down")
+	if _, _, err := s.Suspension(ctx, nil, acct); err == nil {
+		t.Error("Err isn't answered")
+	}
+	if len(s.Requests) != 4 {
+		t.Errorf("requests = %v", s.Requests)
 	}
 }
