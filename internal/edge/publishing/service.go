@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -144,7 +145,7 @@ func (s *Service) Handler(next http.Handler) http.Handler {
 	mux.HandleFunc("GET "+CallbackPrefix+"{publication}", s.callback)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, edgePaths) {
-			if !fromEdge(r) {
+			if !s.fromEdge(r) {
 				http.NotFound(w, r)
 				return
 			}
@@ -156,12 +157,21 @@ func (s *Service) Handler(next http.Handler) http.Handler {
 }
 
 // fromEdge reports whether a request reached the panel the way the edge
-// reaches it: over the panel's socket, whose peers have no address, or
-// from this machine on its own port. Nobody else asks the panel about
-// publications, wherever panel.allow_from lets them reach it.
-func fromEdge(r *http.Request) bool {
+// reaches it: over the panel's socket, which only the edge connects to, or,
+// when the panel has no socket and the edge reaches it on its own port, as
+// in development, from this machine. Loopback peers aren't trusted while
+// the panel has its socket, since sandboxed sites reach its port over
+// loopback too, and the edge's route for the panel's hostname answers these
+// paths itself (edge.PanelEdgePaths), so nobody reaches them through it.
+func (s *Service) fromEdge(r *http.Request) bool {
+	if local, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok && local.Network() == "unix" {
+		return true
+	}
+	if up, err := s.panelUpstream(); err != nil || up.Network != "tcp" {
+		return false
+	}
 	peer, err := netip.ParseAddrPort(r.RemoteAddr)
-	return err != nil || peer.Addr().Unmap().IsLoopback()
+	return err == nil && peer.Addr().Unmap().IsLoopback()
 }
 
 // SignIn is the handler of GET /api/v1/edge/sign-in, which the panel's API

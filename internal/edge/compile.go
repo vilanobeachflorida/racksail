@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -271,6 +272,16 @@ func (e *Edge) compile(r Route, fsName string) (caddyhttp.RouteList, error) {
 	default:
 		return nil, errors.New("unknown handler type " + string(h.Type))
 	}
+	if r.Owner == PanelOwner {
+		// Caddy matches paths without regard to case, after decoding them
+		// and merging slashes, so no spelling of these reaches the panel.
+		hidden := caddyhttp.Route{
+			MatcherSetsRaw: matchers(obj{"path": []string{PanelEdgePaths + "*"}}),
+			HandlersRaw:    []json.RawMessage{module("static_response", obj{"status_code": strconv.Itoa(http.StatusNotFound)})},
+			Terminal:       true,
+		}
+		return append(caddyhttp.RouteList{hidden}, append(e.compileRules(r), caddyhttp.Route{HandlersRaw: append(pre, handlers...)})...), nil
+	}
 	if r.Auth == nil {
 		return append(e.compileRules(r), caddyhttp.Route{HandlersRaw: append(pre, handlers...)}), nil
 	}
@@ -340,7 +351,7 @@ func forwardAuth(a *Auth) []json.RawMessage {
 	})
 	out := []json.RawMessage{check}
 	if len(a.Headers) > 0 {
-		out = append([]json.RawMessage{module("headers", obj{"request": obj{"delete": canonical(a.Headers)}})}, out...)
+		out = append([]json.RawMessage{module("headers", obj{"request": obj{"delete": spellings(a.Headers)}})}, out...)
 	}
 	if a.Cookie != "" {
 		// Only the panel reads the sign-in's cookie; the upstream gets the
@@ -362,13 +373,47 @@ func signInProxy(a *Auth) json.RawMessage {
 	})
 }
 
-func canonical(names []string) []string {
-	out := make([]string, len(names))
-	for i, n := range names {
-		out[i] = http.CanonicalHeaderKey(n)
+// spellings are the names of headers as a client may send them for an
+// upstream to read as the same: as they are, and with underscores for any
+// of their dashes, which CGI, FastCGI and WSGI servers turn into the same
+// variable, such as HTTP_REMOTE_USER for both Remote-User and Remote_User.
+// Letter case is the same header already.
+func spellings(names []string) []string {
+	var out []string
+	add := func(n string) {
+		if c := http.CanonicalHeaderKey(n); !slices.Contains(out, c) {
+			out = append(out, c)
+		}
+	}
+	for _, n := range names {
+		parts := strings.Split(n, "-")
+		if len(parts) > maxSpelledDashes+1 {
+			add(n)
+			add(strings.ReplaceAll(n, "-", "_"))
+			continue
+		}
+		// Each dash is a dash or an underscore: bit i of mask says which.
+		for mask := 0; mask < 1<<(len(parts)-1); mask++ {
+			var b strings.Builder
+			b.WriteString(parts[0])
+			for i, p := range parts[1:] {
+				if mask&(1<<i) != 0 {
+					b.WriteByte('_')
+				} else {
+					b.WriteByte('-')
+				}
+				b.WriteString(p)
+			}
+			add(b.String())
+		}
 	}
 	return out
 }
+
+// maxSpelledDashes bounds the dashes of a header name whose every mix of
+// dashes and underscores spellings lists; longer names get the two plain
+// ones.
+const maxSpelledDashes = 4
 
 func mustJSON(v any) json.RawMessage {
 	b, err := json.Marshal(v)

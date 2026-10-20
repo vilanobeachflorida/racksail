@@ -3,6 +3,7 @@ package publishing
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -126,10 +128,17 @@ func newSignInEnv(t *testing.T, path string) *signInEnv {
 // edgePeer is the edge as the panel's socket sees it, without an address.
 const edgePeer = "@"
 
+// overSocket has a request reach the panel over its socket, as the edge's
+// do.
+func overSocket(req *http.Request) *http.Request {
+	req.RemoteAddr = edgePeer
+	return req.WithContext(context.WithValue(req.Context(), http.LocalAddrContextKey, &net.UnixAddr{Name: "/run/racksail/panel.sock", Net: "unix"}))
+}
+
 // edgeAsks is the check the edge makes for a request of the browser's.
 func (e *signInEnv) edgeAsks(b *browser, method, uri string) *http.Response {
-	req := httptest.NewRequest(http.MethodGet, CheckPrefix+string(e.pub.ID), nil)
-	req.Host, req.RemoteAddr = "media.example.org", edgePeer
+	req := overSocket(httptest.NewRequest(http.MethodGet, CheckPrefix+string(e.pub.ID), nil))
+	req.Host = "media.example.org"
 	req.Header.Set("X-Forwarded-Method", method)
 	req.Header.Set("X-Forwarded-Uri", uri)
 	req.Header.Set("X-Forwarded-Proto", "https")
@@ -160,8 +169,8 @@ func (e *signInEnv) visitPanel(b *browser, target, actor string, header http.Hea
 // signing in, which the edge passes to the panel.
 func (e *signInEnv) comeBack(b *browser, location string) *http.Response {
 	u, _ := url.Parse(location)
-	req := httptest.NewRequest(http.MethodGet, CallbackPrefix+string(e.pub.ID)+"?"+u.RawQuery, nil)
-	req.Host, req.RemoteAddr = u.Host, edgePeer
+	req := overSocket(httptest.NewRequest(http.MethodGet, CallbackPrefix+string(e.pub.ID)+"?"+u.RawQuery, nil))
+	req.Host = u.Host
 	req.Header.Set("X-Forwarded-Proto", "https")
 	b.send(u.Hostname(), req)
 	w := httptest.NewRecorder()
@@ -327,25 +336,36 @@ func TestChecksStayWithTheirPublication(t *testing.T) {
 	if _, err := e.service.opts.Sessions.Get(context.Background(), hashOf(token)); !store.ErrNotFound.Is(err) {
 		t.Errorf("the expired session = %v", err)
 	}
-	req := httptest.NewRequest(http.MethodGet, CheckPrefix+"pub_01h455vb4pex5vsknk084sn02q", nil)
-	req.RemoteAddr = edgePeer
+	req := overSocket(httptest.NewRequest(http.MethodGet, CheckPrefix+"pub_01h455vb4pex5vsknk084sn02q", nil))
 	w := httptest.NewRecorder()
 	e.panel.ServeHTTP(w, req)
 	if w.Code != http.StatusNotFound {
 		t.Errorf("a publication that isn't = %d", w.Code)
 	}
-	// Only the edge asks: over the socket, or from this machine on the
-	// panel's port; anyone else reaching the panel's port is answered as if
-	// nothing were there.
-	for peer, want := range map[string]int{"127.0.0.1:41234": http.StatusFound, "[::1]:41234": http.StatusFound, "203.0.113.9:41234": http.StatusNotFound, "[2001:db8::9]:41234": http.StatusNotFound} {
+	// Only the edge asks: over the socket, or, when the panel has none and
+	// the edge reaches it on its port, from this machine; anyone else
+	// reaching the panel's port, loopback peers such as sandboxed sites
+	// included while it has its socket, is answered as if nothing were
+	// there.
+	checkFrom := func(peer string) int {
 		req := httptest.NewRequest(http.MethodGet, CheckPrefix+string(e.pub.ID), nil)
 		req.Host, req.RemoteAddr = "media.example.org", peer
 		req.Header.Set("X-Forwarded-Method", http.MethodGet)
 		req.Header.Set("X-Forwarded-Uri", "/")
 		w := httptest.NewRecorder()
 		e.panel.ServeHTTP(w, req)
-		if w.Code != want {
-			t.Errorf("the check from %s = %d, want %d", peer, w.Code, want)
+		return w.Code
+	}
+	peers := []string{"127.0.0.1:41234", "[::1]:41234", "203.0.113.9:41234", "[2001:db8::9]:41234"}
+	for _, peer := range peers {
+		if got := checkFrom(peer); got != http.StatusNotFound {
+			t.Errorf("the check from %s while the panel has its socket = %d", peer, got)
+		}
+	}
+	e.service.UsePanel(edge.Upstream{Network: "tcp", Address: "127.0.0.1:8443", TLS: true}, "https://panel.example.test")
+	for peer, want := range map[string]int{peers[0]: http.StatusFound, peers[1]: http.StatusFound, peers[2]: http.StatusNotFound, peers[3]: http.StatusNotFound} {
+		if got := checkFrom(peer); got != want {
+			t.Errorf("the check from %s without the panel's socket = %d, want %d", peer, got, want)
 		}
 	}
 	req = httptest.NewRequest(http.MethodGet, CallbackPrefix+string(e.pub.ID)+"?code="+strings.Repeat("a", 43), nil)

@@ -129,7 +129,8 @@ type Auth struct {
 	SignIn   string `json:"signIn"`
 	SignInTo string `json:"signInTo"`
 	// Headers are what the panel's answer says about the person, such as
-	// Remote-User. The edge removes any of them a client sent, so only the
+	// Remote-User. The edge removes any of them a client sent, also spelled
+	// with underscores, which some servers read as the same, so only the
 	// panel's reach the upstream.
 	Headers []string `json:"headers,omitempty"`
 	// Cookie is the cookie the panel's sign-in sets on the route's hosts,

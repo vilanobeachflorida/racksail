@@ -73,13 +73,16 @@ func TestForwardAuthentication(t *testing.T) {
 	defer panelSrv.Close()
 	type seen struct {
 		method, path, user, groups, cookie, body string
+		// spelled are what came in the headers' spellings with underscores.
+		spelled string
 	}
 	var mu sync.Mutex
 	var upstream []seen
 	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		mu.Lock()
-		upstream = append(upstream, seen{r.Method, r.URL.Path, r.Header.Get("Remote-User"), r.Header.Get("Remote-Groups"), r.Header.Get("Cookie"), string(body)})
+		upstream = append(upstream, seen{r.Method, r.URL.Path, r.Header.Get("Remote-User"), r.Header.Get("Remote-Groups"), r.Header.Get("Cookie"), string(body),
+			r.Header.Get("Remote_User") + r.Header.Get("Remote_Groups")})
 		mu.Unlock()
 		io.WriteString(w, "the app")
 	}))
@@ -156,12 +159,14 @@ func TestForwardAuthentication(t *testing.T) {
 
 	// Signed in, the request goes on with who the panel says the person
 	// is, whatever the client claimed, and without the sign-in's cookie.
-	forged := http.Header{"Remote-User": {"mallory"}, "Remote-Groups": {"admin"}}
+	// Underscores for the dashes are the same header to CGI, FastCGI and
+	// WSGI servers, so those go too.
+	forged := http.Header{"Remote-User": {"mallory"}, "Remote-Groups": {"admin"}, "Remote_User": {"mallory"}, "REMOTE_GROUPS": {"admin"}}
 	resp, body := do("GET", "https://app.test/page", "theme=dark; racksail_edge=alice; lang=en", "", forged)
 	if resp.StatusCode != http.StatusOK || body != "the app" || resp.Header.Get("X-Frame-Options") != "DENY" {
 		t.Fatalf("signed in = %d %q %v", resp.StatusCode, body, resp.Header)
 	}
-	if got := last(); got.user != "alice" || got.groups != "owner,admin" || strings.Contains(got.cookie, "racksail_edge") ||
+	if got := last(); got.user != "alice" || got.groups != "owner,admin" || got.spelled != "" || strings.Contains(got.cookie, "racksail_edge") ||
 		!strings.Contains(got.cookie, "theme=dark") || !strings.Contains(got.cookie, "lang=en") {
 		t.Errorf("the app saw %+v", got)
 	}
@@ -182,7 +187,7 @@ func TestForwardAuthentication(t *testing.T) {
 	// A 2xx without the headers lets the request through without the
 	// client's.
 	do("GET", "https://app.test/quiet", "racksail_edge=quiet", "", forged)
-	if got := last(); got.path != "/quiet" || got.user != "" || got.groups != "" {
+	if got := last(); got.path != "/quiet" || got.user != "" || got.groups != "" || got.spelled != "" {
 		t.Errorf("the app saw %+v", got)
 	}
 	// Someone the panel refuses gets its refusal.
@@ -352,4 +357,75 @@ func sortedNames(leaf *x509.Certificate) []string {
 	names := slices.Clone(leaf.DNSNames)
 	slices.Sort(names)
 	return names
+}
+
+// The headers that say who someone is are removed in every spelling an
+// upstream reads as the same.
+func TestIdentityHeaderSpellings(t *testing.T) {
+	got := spellings([]string{"Remote-User", "remote-groups", "X-Remote-Real-Name"})
+	for _, want := range []string{"Remote-User", "Remote_user", "Remote-Groups", "Remote_groups", "X-Remote-Real-Name", "X_remote_real_name", "X-Remote_real-Name"} {
+		if !slices.Contains(got, want) {
+			t.Errorf("spellings has no %s: %v", want, got)
+		}
+	}
+	if len(got) != 2+2+8 {
+		t.Errorf("spellings = %v", got)
+	}
+	long := spellings([]string{"A-B-C-D-E-F-G"})
+	if !slices.Equal(long, []string{"A-B-C-D-E-F-G", "A_b_c_d_e_f_g"}) {
+		t.Errorf("a long name's spellings = %v", long)
+	}
+}
+
+// The route that serves the panel under its hostname never passes on the
+// paths that answer the edge alone, however they are spelled, so only the
+// edge's own checks reach them over the panel's socket.
+func TestPanelRouteHidesTheEdgesPaths(t *testing.T) {
+	ctx := context.Background()
+	var mu sync.Mutex
+	var reached []string
+	panel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		reached = append(reached, r.URL.Path)
+		mu.Unlock()
+		io.WriteString(w, "the panel")
+	}))
+	defer panel.Close()
+	te := startEdge(t, Options{Dev: true})
+	route, err := PanelRoute("panel.test", strings.TrimPrefix(panel.URL, "http://"), "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := te.admin.SetRoutes(ctx, PanelOwner, []Route{route}); err != nil {
+		t.Fatal(err)
+	}
+	// The panel's route is passive, so a site has the edge serve it.
+	if err := te.admin.SetRoutes(ctx, store.NewID("site"), []Route{{ID: "main", Hosts: []string{"site.test"}, Handler: Handler{Type: HandleRespond, Body: "a site"}}}); err != nil {
+		t.Fatal(err)
+	}
+	te.waitRunning(t, true)
+	c := te.client(t)
+	get := func(url string) (int, string) {
+		t.Helper()
+		resp, err := c.Get(url)
+		if err != nil {
+			t.Fatalf("GET %s: %v", url, err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	for _, path := range []string{"/_racksail/edge/check/pub_1", "/_RACKSAIL/Edge/sign-in/pub_1?code=x", "//_racksail/edge/check/pub_1", "/_racksail%2Fedge/check/pub_1"} {
+		if status, body := get("https://panel.test" + path); status != http.StatusNotFound || body == "the panel" {
+			t.Errorf("%s through the panel's route = %d %q", path, status, body)
+		}
+	}
+	if status, body := get("https://panel.test/api/v1/health"); status != http.StatusOK || body != "the panel" {
+		t.Errorf("the panel's API through its route = %d %q", status, body)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(reached, []string{"/api/v1/health"}) {
+		t.Errorf("the panel was reached at %v", reached)
+	}
 }

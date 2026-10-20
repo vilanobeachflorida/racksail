@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io/fs"
 	"math/big"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -745,5 +746,121 @@ func TestPublicationRecords(t *testing.T) {
 	owner.Scope = te.Account(t)
 	if _, err := edges.Publish(ctx, te.Store, capabilities.PublishRequest{Owner: owner, Publications: []capabilities.EdgePublication{served}}); !capabilities.ErrHostTaken.Is(err) {
 		t.Errorf("a host in the server's zone = %v", err)
+	}
+}
+
+// The edge is reached on its ports for what the panel keeps through it on
+// a server without web hosting too: each publication opens HTTP, HTTPS and
+// HTTP/3, and each certificate for a service the ports its names are
+// validated on, until they go, and while any is kept the module manager
+// knows those ports are the edge's.
+func TestEdgePortsStayOpenForWhatItKeeps(t *testing.T) {
+	ctx := context.Background()
+	fw := capabilitiestest.NewFirewall()
+	te := newEnv(t, "server.example.test", map[string][]capabilities.Provision{"network": {capabilities.Firewall.Provide(fw)}})
+	scope := te.Account(t)
+	app := te.newApp(t, scope, appSpec{Publications: []capabilities.EdgePublication{web("web", capabilities.EdgePublic)}})
+	pub := te.publications(t, app)["web"]
+	opened, _ := fw.Openings(ctx, te.Store, pub.ID)
+	if !reflect.DeepEqual(opened, publicationPorts) {
+		t.Fatalf("the publication's openings = %+v", opened)
+	}
+	for _, port := range []struct {
+		protocol string
+		port     uint16
+	}{{"tcp", 80}, {"tcp", 443}, {"udp", 443}} {
+		if !fw.Opened(port.protocol, port.port) {
+			t.Errorf("%s/%d isn't open", port.protocol, port.port)
+		}
+	}
+	kept, err := te.service.KeptPorts(ctx, te.Store)
+	if err != nil || kept["tcp/80"] != capabilities.Edge.Info().Title || kept["udp/443"] != capabilities.Edge.Info().Title {
+		t.Errorf("the ports kept = %v, %v", kept, err)
+	}
+
+	// A certificate for a service opens what its names are validated on.
+	mail := te.newApp(t, store.ServerScope(), appSpec{Certificate: &appCertificate{Name: "mail", Hosts: []string{"mail.example.org"}}})
+	cert, err := capabilities.OwnedBy(ctx, te.Store, CertificateKind.Name(), mail)
+	if err != nil || len(cert) != 1 {
+		t.Fatalf("the certificate = %+v, %v", cert, err)
+	}
+	if opened, _ := fw.Openings(ctx, te.Store, cert[0].ID); !reflect.DeepEqual(opened, certificatePorts) {
+		t.Errorf("the certificate's openings = %+v", opened)
+	}
+
+	// Taking the publication away closes its openings; the certificate's
+	// stay, and keep their ports the edge's.
+	if cs, err := te.changeApp(t, app, appSpec{}); err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("unpublishing = %+v, %v", cs, err)
+	}
+	if opened, _ := fw.Openings(ctx, te.Store, pub.ID); len(opened) != 0 || fw.Opened("udp", 443) || !fw.Opened("tcp", 443) {
+		t.Errorf("after unpublishing, the publication's openings = %+v", opened)
+	}
+	kept, err = te.service.KeptPorts(ctx, te.Store)
+	if err != nil || len(kept) != 2 || kept["tcp/443"] != capabilities.Certificates.Info().Title {
+		t.Errorf("the ports kept for the certificate = %v, %v", kept, err)
+	}
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: appKind.Name(), ID: mail}}})
+	if fw.Opened("tcp", 80) || fw.Opened("tcp", 443) {
+		t.Error("the certificate's openings stayed once it went")
+	}
+	if kept, err := te.service.KeptPorts(ctx, te.Store); err != nil || len(kept) != 0 {
+		t.Errorf("the ports kept with nothing published = %v, %v", kept, err)
+	}
+}
+
+// What Publications answers, temporary names included, can be published
+// again as it is, as a form that shows the host and is saved unchanged
+// does; the server's own resources may have names under its hostname, but
+// no publication the hostname itself, where the panel answers, while the
+// server's services may have certificates for it.
+func TestPublishingWhatWasPublished(t *testing.T) {
+	ctx := context.Background()
+	te := newEnv(t, "server.example.test", nil)
+	edges, _ := capabilities.Edge.Get(te.Capabilities)
+	certs, _ := capabilities.Certificates.Get(te.Capabilities)
+	app := te.newApp(t, te.Account(t), appSpec{Publications: []capabilities.EdgePublication{web("web", capabilities.EdgePanel)}})
+	owner := capabilities.Owner{ID: app, Kind: appKind.Name(), Scope: te.publications(t, app)["web"].Scope}
+	list, err := edges.Publications(ctx, te.Store, app)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("Publications = %+v, %v", list, err)
+	}
+	plan, err := edges.Publish(ctx, te.Store, capabilities.PublishRequest{Owner: owner, Publications: list})
+	if err != nil {
+		t.Fatalf("publishing what Publications answered = %v", err)
+	}
+	if len(plan.Changes) != 0 || plan.Publications[0].Host != list[0].Host {
+		t.Errorf("publishing it again changes %+v, at %s", plan.Changes, plan.Publications[0].Host)
+	}
+	// So can what a plan answered before the publication was made.
+	fresh := appIn(owner.Scope)
+	first, err := edges.Publish(ctx, te.Store, capabilities.PublishRequest{Owner: fresh, Publications: []capabilities.EdgePublication{web("web", capabilities.EdgePublic)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := edges.Publish(ctx, te.Store, capabilities.PublishRequest{Owner: fresh, Publications: first.Publications}); err != nil {
+		t.Errorf("publishing what a plan answered = %v", err)
+	}
+	// Someone else's temporary name is still the server's.
+	if err := te.refused(fresh, appSpec{Publications: list}); !capabilities.ErrHostReserved.Is(err) {
+		t.Errorf("another app at an app's temporary name = %v", err)
+	}
+
+	server := appIn(store.ServerScope())
+	at := func(host, path string) appSpec {
+		p := web("web", capabilities.EdgePublic)
+		p.Host, p.Path = host, path
+		return appSpec{Publications: []capabilities.EdgePublication{p}}
+	}
+	for _, spec := range []appSpec{at("server.example.test", ""), at("server.example.test", "/api")} {
+		if err := te.refused(server, spec); !capabilities.ErrHostReserved.Is(err) {
+			t.Errorf("a publication of the server's at the panel's hostname, %s = %v", spec.Publications[0].Path, err)
+		}
+	}
+	if err := te.refused(server, at("media.server.example.test", "")); err != nil {
+		t.Errorf("a publication of the server's under its hostname = %v", err)
+	}
+	if _, err := certs.Request(ctx, te.Store, capabilities.CertificateRequest{Owner: server, Name: "mail", Hosts: []string{"server.example.test"}}); err != nil {
+		t.Errorf("a certificate of the server's services for its hostname = %v", err)
 	}
 }

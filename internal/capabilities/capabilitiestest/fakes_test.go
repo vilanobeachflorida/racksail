@@ -338,6 +338,22 @@ func TestEdgeAndCertificates(t *testing.T) {
 	if _, err := e.Publish(ctx, nil, capabilities.PublishRequest{Owner: other, Publications: []capabilities.EdgePublication{taken}}); !capabilities.ErrHostReserved.Is(err) {
 		t.Errorf("a name under the server's = %v", err)
 	}
+	// The server's own resources may have names under its hostname, but
+	// not the hostname itself, where the panel is.
+	server := owner("home.service")
+	server.Scope = store.ServerScope()
+	if _, err := e.Publish(ctx, nil, capabilities.PublishRequest{Owner: server, Publications: []capabilities.EdgePublication{taken}}); err != nil {
+		t.Errorf("the server's own name under its hostname = %v", err)
+	}
+	taken.Host = "server.example.com"
+	if _, err := e.Publish(ctx, nil, capabilities.PublishRequest{Owner: server, Publications: []capabilities.EdgePublication{taken}}); !capabilities.ErrHostReserved.Is(err) {
+		t.Errorf("the panel's own hostname = %v", err)
+	}
+	// What Publications answers can be sent back as it is.
+	list, _ := e.Publications(ctx, nil, app.ID)
+	if again, err := e.Publish(ctx, nil, capabilities.PublishRequest{Owner: app, Publications: list}); err != nil || again.Publications[0].Host != list[0].Host {
+		t.Errorf("publishing what Publications answered again = %+v, %v", again, err)
+	}
 	e.Unpublish(ctx, nil, app.ID)
 	if list, _ := e.Publications(ctx, nil, app.ID); len(list) != 0 {
 		t.Errorf("after Unpublish = %+v", list)

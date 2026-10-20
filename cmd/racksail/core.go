@@ -472,6 +472,10 @@ func openSecrets(ctx context.Context, cfg config.Config, log *slog.Logger, agent
 	return vault, nil
 }
 
+// The edge's ports stay open while the panel publishes or keeps a
+// certificate through it, whichever modules are on.
+var _ modules.PortKeeper = (*publishing.Service)(nil)
+
 // newPublishing builds the panel's publishing through the edge, which asks
 // the panel about requests where the edge's panel route reaches it, and
 // sends browsers to sign in where people reach the panel.

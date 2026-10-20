@@ -11,6 +11,14 @@ import (
 // PanelOwner owns the route that serves the panel under its hostname.
 var PanelOwner = store.FromUUID("panel", uuid.UUID{})
 
+// PanelEdgePaths are the panel's paths that answer the edge alone: its
+// checks of requests to routes with Auth, and the browser coming back from
+// signing in to one, which the edge reaches at Auth.Check and
+// Auth.SignInTo. The route that serves the panel under its hostname
+// answers 404 for them rather than passing them on, so nobody else reaches
+// them over the panel's socket.
+const PanelEdgePaths = "/_racksail/edge/"
+
 // PanelRoute serves the panel on the edge under its own hostname. The route
 // is passive: the panel keeps its own port and never starts the edge, but
 // once modules route sites, the panel is reachable on 443 too. When socket is

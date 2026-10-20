@@ -21,6 +21,86 @@ import (
 // agent's InstallCertificate puts them.
 const certsDir = "/etc/racksail/certs/"
 
+// The firewall openings the edge needs for what it keeps for modules,
+// whichever modules are on, so web hosting's ports aren't the only ones
+// that let people and certificate authorities reach it: a publication is
+// reached over HTTP, which redirects to HTTPS and answers certificate
+// challenges, HTTPS and HTTP/3, and a certificate for a service has its
+// names validated over HTTP or HTTPS. Each publication and certificate owns
+// its openings (network.firewall), so they close when the last of them
+// goes, unless a module's manifest keeps the port open.
+var (
+	publicationPorts = []capabilities.FirewallOpening{
+		{Name: "http", Protocol: "tcp", Port: 80, Description: "HTTP to the edge, which redirects to HTTPS and answers certificate challenges"},
+		{Name: "https", Protocol: "tcp", Port: 443, Description: "HTTPS to the edge"},
+		{Name: "http3", Protocol: "udp", Port: 443, Description: "HTTP/3 to the edge"},
+	}
+	certificatePorts = publicationPorts[:2]
+)
+
+// openings returns the changes that make what is kept's firewall openings
+// those of ports, or close them when ports is empty. Without the firewall
+// capability, as in tests without the network module, there is nothing to
+// open.
+func (s *Service) openings(ctx context.Context, rd store.Reader, kept capabilities.Owner, ports []capabilities.FirewallOpening) ([]changeset.Change, error) {
+	fw, err := capabilities.Firewall.Get(s.opts.Capabilities)
+	if err != nil {
+		return nil, nil
+	}
+	if len(ports) == 0 {
+		return fw.Close(ctx, rd, kept.ID)
+	}
+	return fw.Open(ctx, rd, capabilities.OpeningsRequest{Owner: kept, Openings: slices.Clone(ports)})
+}
+
+// KeptPorts implements modules.PortKeeper: the edge's ports stay open
+// while it keeps a publication, or a certificate for a service, whose own
+// openings keep them so, and turning web hosting off doesn't close them.
+func (s *Service) KeptPorts(ctx context.Context, rd store.Reader) (map[string]string, error) {
+	out := map[string]string{}
+	for _, k := range []struct {
+		kind  string
+		ports []capabilities.FirewallOpening
+		by    string
+	}{
+		{PublicationKind.Name(), publicationPorts, capabilities.Edge.Info().Title},
+		{CertificateKind.Name(), certificatePorts, capabilities.Certificates.Info().Title},
+	} {
+		ok, err := keepsAny(ctx, rd, k.kind)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			continue
+		}
+		for _, p := range k.ports {
+			if name := fmt.Sprintf("%s/%d", p.Protocol, p.Port); out[name] == "" {
+				out[name] = k.by
+			}
+		}
+	}
+	return out, nil
+}
+
+// keepsAny reports whether rd shows a resource of a kind that isn't being
+// deleted.
+func keepsAny(ctx context.Context, rd store.Reader, kind string) (bool, error) {
+	q := store.Query{Kind: kind, Limit: 100}
+	for {
+		page, err := rd.List(ctx, q)
+		if err != nil {
+			return false, err
+		}
+		if slices.ContainsFunc(page.Items, func(r *store.Resource) bool { return !r.Deleted() }) {
+			return true, nil
+		}
+		if page.Next == "" {
+			return false, nil
+		}
+		q.Cursor = page.Next
+	}
+}
+
 // ErrNoHostname says a publication needs a host of its own on a server
 // without a hostname to put temporary names under.
 var ErrNoHostname = i18n.Define("edge.no_hostname", http.StatusConflict,
@@ -57,6 +137,16 @@ func (s *Service) temporaryHost(name string, owner store.ID) string {
 	return name + "-" + strings.ToLower(id[len(id)-8:]) + "." + s.opts.Hostname
 }
 
+// temporary reports whether host is the temporary name of an owner's
+// publication: the one it has, or the one it gets under the server's
+// hostname.
+func (s *Service) temporary(name string, owner store.ID, old *publication, host string) bool {
+	if old != nil && old.Spec.Temporary && old.Spec.Host == host {
+		return true
+	}
+	return s.opts.Hostname != "" && host == s.temporaryHost(name, owner)
+}
+
 // claimant is what asks for host names: a publication at its path, or a
 // certificate for a service, which shares its names with everything else
 // of its scope. mine tells the owner's own resources apart, which never
@@ -85,14 +175,16 @@ func (s *Service) edgeRoutes(ctx context.Context, c *claimant) ([]edge.Route, er
 }
 
 // claim checks that a host is one an owner may use: not the server's own,
-// unless what claims it is the server's, not published or certified for
-// another scope, nor at the same path by another owner of the scope, not
-// served by the edge for another scope, such as a website's, nor at the
-// same path for another owner of the scope, and not in a DNS zone this
-// server serves for someone else.
+// unless what claims it is the server's, and never the panel's own
+// hostname for a publication, whose routes would come before the panel's
+// for their paths; not published or certified for another scope, nor at
+// the same path by another owner of the scope, not served by the edge for
+// another scope, such as a website's, nor at the same path for another
+// owner of the scope, and not in a DNS zone this server serves for someone
+// else.
 func (s *Service) claim(ctx context.Context, rd store.Reader, c *claimant, host string) error {
 	server := c.owner.Scope.Level == store.ScopeServer
-	if s.reserved(host) && !server {
+	if s.reserved(host) && (!server || host == s.opts.Hostname && !c.certificate) {
 		return capabilities.ErrHostReserved.New("host", host, "what", c.what)
 	}
 	taken := capabilities.ErrHostTaken.New("host", host, "what", c.what)
@@ -247,6 +339,10 @@ func (s *Service) Publish(ctx context.Context, rd store.Reader, req capabilities
 		}
 		old := have[p.Name]
 		switch {
+		case spec.Host != "" && s.temporary(p.Name, req.Owner.ID, old, spec.Host):
+			// The temporary name Publish or Publications answered with, sent
+			// back as it was, is kept.
+			spec.Temporary = true
 		case spec.Host != "":
 			claims.what, claims.path = p.Name, spec.Path
 			if err := s.claim(ctx, rd, claims, spec.Host); err != nil {
@@ -295,10 +391,33 @@ func (s *Service) Publish(ctx context.Context, rd store.Reader, req capabilities
 			gone = append(gone, have[name].ID)
 		}
 	}
+	if err := s.publicationOpenings(ctx, rd, req.Owner, kept, gone, &plan); err != nil {
+		return capabilities.PublishPlan{}, err
+	}
 	if err := s.publicationRecords(ctx, rd, req.Owner, kept, gone, &plan); err != nil {
 		return capabilities.PublishPlan{}, err
 	}
 	return plan, nil
+}
+
+// publicationOpenings adds the changes that keep the edge's ports open for
+// each publication kept, and close those of the publications that go.
+func (s *Service) publicationOpenings(ctx context.Context, rd store.Reader, owner capabilities.Owner, kept []*publication, gone []store.ID, plan *capabilities.PublishPlan) error {
+	for _, p := range kept {
+		changes, err := s.openings(ctx, rd, capabilities.Owner{ID: p.ID, Kind: PublicationKind.Name(), Scope: owner.Scope}, publicationPorts)
+		if err != nil {
+			return err
+		}
+		plan.Changes = append(plan.Changes, changes...)
+	}
+	for _, id := range gone {
+		changes, err := s.openings(ctx, rd, capabilities.Owner{ID: id, Kind: PublicationKind.Name(), Scope: owner.Scope}, nil)
+		if err != nil {
+			return err
+		}
+		plan.Changes = append(plan.Changes, changes...)
+	}
+	return nil
 }
 
 // publicationRecords adds the changes that keep each publication's host
@@ -385,6 +504,13 @@ func (s *Service) Unpublish(ctx context.Context, rd store.Reader, owner store.ID
 	if err != nil {
 		return nil, err
 	}
+	for _, r := range list {
+		changes, err := s.openings(ctx, rd, capabilities.Owner{ID: r.ID, Kind: r.Kind, Scope: r.Scope}, nil)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, changes...)
+	}
 	if dns, err := capabilities.DNS.Get(s.opts.Capabilities); err == nil {
 		for _, r := range list {
 			changes, err := dns.Release(ctx, rd, r.ID)
@@ -467,6 +593,11 @@ func (s *Service) Request(ctx context.Context, rd store.Reader, req capabilities
 	if err != nil {
 		return capabilities.CertificatePlan{}, err
 	}
+	opened, err := s.openings(ctx, rd, capabilities.Owner{ID: id, Kind: CertificateKind.Name(), Scope: req.Owner.Scope}, certificatePorts)
+	if err != nil {
+		return capabilities.CertificatePlan{}, err
+	}
+	changes = append(changes, opened...)
 	cert := serviceCertificate(spec, ServiceCertificateStatus{})
 	if old != nil && slices.Equal(old.Spec.Hosts, spec.Hosts) {
 		cert = serviceCertificate(spec, old.Status)
@@ -485,7 +616,22 @@ func serviceCertificate(spec ServiceCertificateSpec, st ServiceCertificateStatus
 
 // Release implements capabilities.ServiceCertificates.
 func (s *Service) Release(ctx context.Context, rd store.Reader, owner store.ID) ([]changeset.Change, error) {
-	return capabilities.ReleaseOwned(ctx, rd, owner, CertificateKind.Name())
+	list, err := capabilities.OwnedBy(ctx, rd, CertificateKind.Name(), owner)
+	if err != nil {
+		return nil, err
+	}
+	out, err := capabilities.ReleaseOwned(ctx, rd, owner, CertificateKind.Name())
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range list {
+		changes, err := s.openings(ctx, rd, capabilities.Owner{ID: r.ID, Kind: r.Kind, Scope: r.Scope}, nil)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, changes...)
+	}
+	return out, nil
 }
 
 // Certificates implements capabilities.ServiceCertificates.

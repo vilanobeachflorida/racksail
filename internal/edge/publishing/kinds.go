@@ -76,7 +76,11 @@ var (
 		Description: "A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, " +
 			"and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it.",
 		Indexes: []store.Index{{Name: "host", Path: "host", Fold: true}, {Name: "owner", Path: "owner"}},
-		UI:      store.UIHints{Icon: "globe", TitleField: "host", SubtitleField: "name", Hidden: true},
+		// It comes and goes with what it belongs to, whose own change says
+		// how risky that is.
+		Risks:  store.Risks{Create: store.RiskLow, Update: store.RiskLow, Delete: store.RiskLow},
+		UI:     store.UIHints{Icon: "globe", TitleField: "host", SubtitleField: "name", Hidden: true},
+		Backup: store.Backup{Exclude: true, Reason: "A publication is settings what it belongs to makes again; that resource's backup holds its data."},
 	}).WithValidator(validatePublication)
 	CertificateKind = store.Define[ServiceCertificateSpec, ServiceCertificateStatus](store.KindInfo{
 		Name: "core.service_certificate", Prefix: "svccert", Scope: store.ScopeAccount, Levels: []store.ScopeLevel{store.ScopeReseller, store.ScopeServer},
@@ -84,7 +88,11 @@ var (
 		Description: "A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, " +
 			"installed where the service reads it. The resource it belongs to keeps it.",
 		Indexes: []store.Index{{Name: "certificate", Path: "name", Unique: true}, {Name: "host", Path: "hosts", Fold: true}, {Name: "owner", Path: "owner"}},
-		UI:      store.UIHints{Icon: "shield-check", TitleField: "name", Hidden: true},
+		// It comes and goes with the service it is for, whose own change
+		// says how risky that is.
+		Risks:  store.Risks{Create: store.RiskLow, Update: store.RiskLow, Delete: store.RiskLow},
+		UI:     store.UIHints{Icon: "shield-check", TitleField: "name", Hidden: true},
+		Backup: store.Backup{Exclude: true, Reason: "Certificates are obtained again from their authority whenever they are needed, and what they are for asks for them again."},
 	}).WithValidator(validateCertificate)
 )
 

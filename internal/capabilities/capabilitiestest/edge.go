@@ -41,10 +41,12 @@ func (e *Edge) hostname() string {
 }
 
 // Publish implements capabilities.EdgePublishing. Publications without a
-// host get <name>-<owner's ID ending>.<hostname>. Like the panel, it
-// refuses a host another scope publishes, or that another owner publishes
-// at the same path, with capabilities.ErrHostTaken, and the server's own
-// names with capabilities.ErrHostReserved.
+// host, or with the temporary one they were given, get
+// <name>-<owner's ID ending>.<hostname>. Like the panel, it refuses a host
+// another scope publishes, or that another owner publishes at the same
+// path, with capabilities.ErrHostTaken, and with
+// capabilities.ErrHostReserved the hostname itself, and names under it
+// unless the owner is the server's.
 func (e *Edge) Publish(ctx context.Context, rd store.Reader, req capabilities.PublishRequest) (capabilities.PublishPlan, error) {
 	if e.Err != nil {
 		return capabilities.PublishPlan{}, e.Err
@@ -64,10 +66,13 @@ func (e *Edge) Publish(ctx context.Context, rd store.Reader, req capabilities.Pu
 		case p.Access != capabilities.EdgePublic && p.Access != capabilities.EdgePanel:
 			return capabilities.PublishPlan{}, fmt.Errorf("publication %s: access %q", p.Name, p.Access)
 		}
-		if p.Host == "" {
-			id := string(req.Owner.ID)
-			p.Host = fmt.Sprintf("%s-%s.%s", p.Name, strings.ToLower(id[len(id)-8:]), e.hostname())
-		} else if p.Host == e.hostname() || strings.HasSuffix(p.Host, "."+e.hostname()) {
+		id := string(req.Owner.ID)
+		temporary := fmt.Sprintf("%s-%s.%s", p.Name, strings.ToLower(id[len(id)-8:]), e.hostname())
+		switch {
+		case p.Host == "" || p.Host == temporary:
+			p.Host = temporary
+		case p.Host == e.hostname(),
+			strings.HasSuffix(p.Host, "."+e.hostname()) && req.Owner.Scope.Level != store.ScopeServer:
 			return capabilities.PublishPlan{}, capabilities.ErrHostReserved.New("host", p.Host, "what", p.Name)
 		}
 		for other, list := range e.published {

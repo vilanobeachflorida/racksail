@@ -38,7 +38,7 @@ import (
 // themselves with a code of theirs.
 const (
 	// edgePaths are the panel's paths the edge reaches for publications.
-	edgePaths = "/_racksail/edge/"
+	edgePaths = edge.PanelEdgePaths
 	// CheckPrefix is where the edge asks about a publication's requests,
 	// followed by its ID.
 	CheckPrefix = edgePaths + "check/"

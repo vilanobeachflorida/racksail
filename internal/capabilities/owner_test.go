@@ -142,3 +142,58 @@ func TestOwnedByStaysInTheOwnersScope(t *testing.T) {
 		t.Errorf("owned by a resource that isn't there = %+v, %v", owned, err)
 	}
 }
+
+// A preview a request from outside the panel's own code made is held to
+// what such changes may do when it is applied by its ID as well: one that
+// sent a record's reserved labels back as they were can't put them back
+// once the panel has changed them since.
+func TestPreviewsFromOutsideStayOutside(t *testing.T) {
+	ctx := context.Background()
+	e := modulestest.New(t, modulestest.Options{},
+		&dnsModule{Base: modules.NewBase(manifest("dns", "dns.records"))}, &webModule{Base: modules.NewBase(manifest("web", ""))})
+	e.TurnOn(t, "dns")
+	e.TurnOn(t, "web")
+	for _, h := range hooks.ReservedLabelHooks() {
+		if err := e.Hooks.Registry.Register(h); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scope := e.Account(t)
+	first := e.MustApply(t, changeset.Request{Changes: []changeset.Change{newSite(scope, "example.com")}}).Changes[0].ID
+	second := e.MustApply(t, changeset.Request{Changes: []changeset.Change{newSite(scope, "example.net")}}).Changes[0].ID
+	record := e.MustApply(t, changeset.Request{Changes: []changeset.Change{newRecord(scope, "www.example.com", map[string]string{capabilities.OwnerLabel: string(first)})}}).Changes[0].ID
+	obj, err := e.Store.Get(ctx, record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	update := changeset.Change{Op: changeset.OpUpdate, Kind: recordKind.Name(), ID: record, Spec: obj.Spec,
+		Labels: map[string]string{capabilities.OwnerLabel: string(first), "team": "shop"}}
+	preview, err := e.Pipeline.Submit(store.WithOutsideChanges(ctx), changeset.Request{Actor: e.Admin, Changes: []changeset.Change{update}, DryRun: true})
+	if err != nil || !preview.DryRun {
+		t.Fatalf("the preview from outside = %+v, %v", preview, err)
+	}
+	// The panel's own code gives the record to the other site meanwhile.
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: recordKind.Name(), ID: record, Spec: obj.Spec,
+		Labels: map[string]string{capabilities.OwnerLabel: string(second)}}}})
+	if _, err := e.Pipeline.Apply(ctx, changeset.ApplyRequest{Actor: e.Admin, ChangeSet: preview.ID}); !hooks.ErrDenied.Is(err) {
+		t.Fatalf("applying the preview from outside after the owner changed = %v", err)
+	}
+	if obj, err := e.Store.Get(ctx, record); err != nil || obj.Labels[capabilities.OwnerLabel] != string(second) {
+		t.Errorf("the record's labels = %v, %v", obj.Labels, err)
+	}
+	// One the panel's own code made applies as it was planned.
+	own, err := e.Pipeline.Submit(ctx, changeset.Request{Actor: e.Admin, Changes: []changeset.Change{update}, DryRun: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs, err := e.Pipeline.Apply(ctx, changeset.ApplyRequest{Actor: e.Admin, ChangeSet: own.ID})
+	if err != nil {
+		t.Fatalf("applying the panel's own preview = %v", err)
+	}
+	if _, err := e.Queue.Wait(ctx, cs.Job); err != nil {
+		t.Fatal(err)
+	}
+	if obj, err := e.Store.Get(ctx, record); err != nil || obj.Labels[capabilities.OwnerLabel] != string(first) {
+		t.Errorf("the record's labels after the panel's own change = %v, %v", obj.Labels, err)
+	}
+}
