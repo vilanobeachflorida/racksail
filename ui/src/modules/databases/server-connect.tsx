@@ -16,8 +16,9 @@ type SignIn = "made" | "set" | "own" | "open" | "users";
 /**
  * A Valkey server others than its account could reach, a shared one or
  * one on a port, makes its clients sign in, with a password Racksail made
- * unless one is set; Memcached can't ask who connects; SQL servers' clients
- * sign in as their users.
+ * unless one is set; Memcached runs without a sign-in, as few of its
+ * clients speak its SASL or authentication file; SQL servers' clients sign
+ * in as their users.
  */
 function signInOf(
   engine: string | undefined,

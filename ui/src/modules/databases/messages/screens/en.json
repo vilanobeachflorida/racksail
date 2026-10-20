@@ -129,7 +129,7 @@
   "databases.site.user": "Signs in as {user}",
   "databases.site.caches": "Caches",
   "databases.serverConnect.notYet": "Where the server listens shows here once it runs.",
-  "databases.serverConnect.open": "Memcached has no sign-in, so every process on this machine can reach this server. Keep nothing private in it.",
+  "databases.serverConnect.open": "Memcached runs without a sign-in, so every process on this machine can reach this server. Keep nothing private in it.",
   "databases.serverConnect.signIn": "Signing in",
   "databases.serverConnect.how": "{how, select, made {Clients sign in with a password Racksail made, which apps given this cache through Racksail get. To connect apps of your own, set a password of your own in the server's settings.} set {Clients sign in with the password set in the server's settings.} own {Only the account's own processes reach this server's socket, so its clients don't sign in.} other {Clients sign in as the server's users, each with its own password and the databases it may use.}}",
   "databases.serverConnect.setPassword": "Set a password",

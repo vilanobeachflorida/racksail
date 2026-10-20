@@ -528,7 +528,7 @@ func validateServer(ctx context.Context, obj, old *store.Object[ServerSpec, Serv
 			bad("persistence", "Memcached keeps nothing on disk and drops what was used least")
 		}
 		if s.Engine == engineMemcached && s.Port != 0 && obj.Scope.Level == store.ScopeAccount {
-			bad("port", "Memcached has no sign-in, so a server of an account's own is reached on its socket alone")
+			bad("port", "Memcached runs without a sign-in, so a server of an account's own is reached on its socket alone")
 		}
 		if s.Password != "" && s.Engine != engineValkey {
 			bad("password", "only Valkey servers have a password")

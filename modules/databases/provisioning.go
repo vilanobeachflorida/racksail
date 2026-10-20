@@ -472,8 +472,9 @@ func (p *provisioning) cache(ctx context.Context, rd store.Reader, req capabilit
 	}
 	ownAccount := req.Owner.Scope.Level == store.ScopeAccount
 	if !ownAccount && engineID == engineMemcached {
-		// Every process on the machine could reach it, and Memcached
-		// can't ask who they are.
+		// Every process on the machine could reach it, and Memcached runs
+		// without a sign-in: few of the clients sites use speak its SASL or
+		// its authentication file.
 		return capabilities.DatabasePlan{}, ErrCacheNoSignIn.New("owner", string(req.Owner.ID))
 	}
 	sum := sha256.Sum256([]byte(string(req.Owner.ID) + "\x00" + req.Name))

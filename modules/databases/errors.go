@@ -29,6 +29,6 @@ var (
 	ErrUnknownServer    = i18n.Define("databases.unknown_server", http.StatusUnprocessableEntity, "{server} isn't a database server.")
 	ErrVendorKey        = i18n.Define("databases.vendor_key", http.StatusBadGateway, "The key {key} isn't the one Racksail trusts for {vendor}: its fingerprint is {fingerprint}.")
 	ErrNotRunning       = i18n.Define("databases.not_running", http.StatusConflict, "The database server {server} isn't answering. Check that it runs, then try again.")
-	ErrCacheNoSignIn    = i18n.Define("databases.cache_no_sign_in", http.StatusUnprocessableEntity, "Memcached has no sign-in, so a cache for {owner} would be open to every account on this server. Use Valkey for it.")
+	ErrCacheNoSignIn    = i18n.Define("databases.cache_no_sign_in", http.StatusUnprocessableEntity, "Memcached runs without a sign-in, which few of its clients could use, so a cache for {owner} would be open to every account on this server. Use Valkey for it.")
 	ErrNoBuild          = i18n.Define("databases.no_build", http.StatusUnprocessableEntity, "{engine} has no build for {arch} servers. Choose another version.")
 )

@@ -28,8 +28,8 @@ func refusedAt(err error, path string) bool {
 // TestCacheSignIn checks who reaches key-value servers: clients of a
 // shared Valkey server, or of one listening on TCP, sign in with a
 // password the module makes unless one is set; a site's cache on its
-// account's socket needs none; and Memcached, which can't ask who
-// connects, never listens where other accounts reach it for them.
+// account's socket needs none; and Memcached, which runs without a
+// sign-in, never listens where other accounts reach it for them.
 func TestCacheSignIn(t *testing.T) {
 	te := newEnv(t)
 	ctx := context.Background()

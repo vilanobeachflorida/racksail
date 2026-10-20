@@ -49,7 +49,7 @@ A server's **Connect** tab says where it listens, its socket and its port, and h
 A cache dedicated to an account listens on its socket alone, which only the account's own processes can open, so it needs no password. Anything else every process on the machine could reach, so:
 
 - A Valkey server that is shared, or that listens on a port, always makes its clients sign in. Racksail makes a strong password for it, which apps given the cache through Racksail get; to connect apps of your own, set its **password** in the server's settings. Its preview and its history show that the password changed, never the password itself.
-- Memcached can't ask who connects. A Memcached server of an account's own has no port, only its socket, and a site or an app of the server's own that asks for a Memcached cache is told to use Valkey instead. A shared Memcached server you make yourself is open to every account on the machine, so keep nothing private in it.
+- Memcached runs without a sign-in. It has two, SASL over its binary protocol and an authentication file over its text protocol, but few of the clients sites use speak either, so Racksail leaves them off. A Memcached server of an account's own has no port, only its socket, and a site or an app of the server's own that asks for a Memcached cache is told to use Valkey instead. A shared Memcached server you make yourself is open to every account on the machine, so keep nothing private in it.
 
 Caches don't take clients from other machines; only SQL servers do, for the networks their users connect from.
 
