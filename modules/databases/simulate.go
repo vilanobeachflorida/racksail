@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -27,7 +26,7 @@ import (
 // a file in the server's data directory, and answers exactly the
 // statements Racksail sends, so every operation works against it as it
 // would against the real engines. A simulated server has no network: the
-// vendors' keys and published checksums it downloads are its own.
+// vendors' keys it downloads are its own.
 
 func init() {
 	for _, e := range engines {
@@ -59,13 +58,6 @@ func init() {
 	}
 	for _, k := range vendorKeys {
 		sim.RegisterDownload(k.URL, simVendor.armored)
-	}
-	for _, r := range releases {
-		for _, f := range r.Files {
-			if f.Checksum != "" {
-				sim.RegisterDownload(f.Checksum, []byte(strings.Repeat("0", 64)+"  "+path.Base(f.URL)+"\n"))
-			}
-		}
 	}
 }
 

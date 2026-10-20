@@ -18425,7 +18425,7 @@
     },
     "/v1/ops/databases.InstallRelease": {
       "post": {
-        "description": "Downloads the vendor's archive of an engine version for this machine's architecture, checks it against the vendor's signature or published SHA-256, unpacks it into a directory of its own under /opt/racksail/runtimes and points the version's link at it. Libraries Debian renamed, which the vendor's build asks for by their old names, get links of those names beside the release.",
+        "description": "Downloads the vendor's archive of an engine version for this machine's architecture, checks it against the vendor's signature or the SHA-256 pinned for it, unpacks it into a directory of its own under /opt/racksail/runtimes and points the version's link at it. Libraries Debian renamed, which the vendor's build asks for by their old names, get links of those names beside the release.",
         "operationId": "databases.InstallRelease",
         "parameters": [
           {

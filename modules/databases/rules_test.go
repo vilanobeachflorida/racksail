@@ -230,7 +230,7 @@ func TestCatalog(t *testing.T) {
 					t.Error(err)
 				}
 				for arch, f := range v.Release.Files {
-					for _, u := range []string{f.URL, f.Signature, f.Checksum} {
+					for _, u := range []string{f.URL, f.Signature} {
 						if u != "" && !strings.HasPrefix(u, "https://") {
 							t.Errorf("%s %s for %s is fetched from %s", e.ID, v.Version, arch, u)
 						}

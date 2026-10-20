@@ -154,6 +154,13 @@ func TestMariaDBFromItsArchives(t *testing.T) {
 	}
 	legacy := te.server(t, "legacy", engineMariaDB, "10.11")
 	main := te.server(t, "main", engineMariaDB, "")
+	// The archive is checked against the checksum pinned for it, never one
+	// fetched from where the archive comes from.
+	r := releaseOf(engineMariaDB, "10.11")
+	dir, _ := releaseDirs(*r)
+	if marker := te.readFile(t, dir+"/.racksail-archive"); !strings.Contains(marker, "sha256="+r.Files["amd64"].SHA256+"\n") {
+		t.Errorf("the archive was checked as\n%s", marker)
+	}
 	te.RequireUnit(t, "racksail-db-legacy.service", "active")
 	te.RequireUnit(t, "racksail-db-main.service", "active")
 	installed, err := te.Machine.Backend().Packages.Installed(ctx, append([]string{"mariadb-client"}, engineLibraries...)...)

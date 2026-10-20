@@ -12,9 +12,9 @@ Nothing is installed until it's needed. The first server of an engine and versio
 | Engine | Versions | Where it comes from |
 |---|---|---|
 | MariaDB | 11.8 | Debian |
-| MariaDB | 11.4, 10.11 | MariaDB's archives, checked against the checksum MariaDB publishes; amd64 servers only |
+| MariaDB | 11.4, 10.11 | MariaDB's archives, checked against the checksum Racksail pins for each, as MariaDB published it; amd64 servers only |
 | MySQL | 8.4, 8.0 | Oracle's archives, checked against their signature |
-| Percona Server | 8.4, 8.0 | Percona's archives, checked against the checksum Percona publishes; amd64 servers only |
+| Percona Server | 8.4, 8.0 | Percona's archives, checked against the checksum Racksail pins for each, as Percona published it; amd64 servers only |
 | PostgreSQL | 18, 17, 16, 15, 14 | The PostgreSQL project's repository for Debian |
 | Valkey | 8.1 | Debian |
 | Memcached | 1.6 | Debian |

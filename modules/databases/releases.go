@@ -9,18 +9,20 @@ import (
 
 // Vendor archives are checked before they're unpacked: MySQL's against
 // Oracle's detached signature, made with the MySQL release key, and Percona
-// Server's and MariaDB's against the SHA-256 each publishes beside its
-// archives. The keys repositories and archives are signed with are pinned
-// here by their fingerprints and fetched from their vendors the first time
-// they're needed, so the panel can name a key but never supply one.
+// Server's and MariaDB's, which come unsigned, against the SHA-256 pinned
+// here for each, as its vendor published it beside the archive when the
+// release was added, so a host serving another archive can't pass its own
+// checksum with it. The keys repositories and archives are signed with are
+// pinned here by their fingerprints and fetched from their vendors the
+// first time they're needed, so the panel can name a key but never supply
+// one.
 
 // Ways an archive is checked.
 const (
 	// verifySignature checks the vendor's detached signature of the
 	// archive with its pinned key.
 	verifySignature = "signature"
-	// verifyChecksum checks the archive against the SHA-256 its vendor
-	// publishes beside it, over HTTPS from the vendor's own host.
+	// verifyChecksum checks the archive against the SHA-256 pinned for it.
 	verifyChecksum = "checksum"
 )
 
@@ -84,10 +86,10 @@ type release struct {
 // releaseFile is an archive for one architecture.
 type releaseFile struct {
 	URL string
-	// Signature is the detached signature's URL, and Checksum the URL of
-	// the published SHA-256.
+	// Signature is the detached signature's URL, and SHA256 the archive's
+	// checksum, in hex.
 	Signature string
-	Checksum  string
+	SHA256    string
 }
 
 // releases are the vendor archives servers of MySQL, Percona Server and
@@ -96,10 +98,10 @@ type releaseFile struct {
 var releases = []release{
 	mysqlRelease("8.4", "8.4.6"),
 	mysqlRelease("8.0", "8.0.43"),
-	perconaRelease("8.4", "8.4.5-5"),
-	perconaRelease("8.0", "8.0.42-33"),
-	mariadbRelease("11.4", "11.4.8"),
-	mariadbRelease("10.11", "10.11.14"),
+	perconaRelease("8.4", "8.4.5-5", "f1942d5c050147a14a603844d502166b6056084547b1687e5a5f70b709e098b9"),
+	perconaRelease("8.0", "8.0.42-33", "ac66c58ee31d0117a4ba98565e005e095155ad1a543b4191c2f4542a45380963"),
+	mariadbRelease("11.4", "11.4.8", "c29f9b8e935a30375df3ac61da1b71638633d3a408237cbb956df2430789d47a"),
+	mariadbRelease("10.11", "10.11.14", "f8710a80f71aae6c95d452468ae7ec9764ce06346fd76a9d0f0e5df6a385febf"),
 }
 
 func mysqlRelease(series, version string) release {
@@ -117,25 +119,25 @@ func mysqlRelease(series, version string) release {
 // perconaRelease is a version of Percona Server from Percona's archives.
 // Percona builds its binary archives for amd64 alone, so Percona Server
 // runs on amd64 machines.
-func perconaRelease(series, version string) release {
+func perconaRelease(series, version, sha256 string) release {
 	url := "https://downloads.percona.com/downloads/Percona-Server-" + series + "/Percona-Server-" + version +
 		"/binary/tarball/Percona-Server-" + version + "-Linux.x86_64.glibc2.35.tar.gz"
 	return release{
 		Engine: enginePercona, Upstream: "percona-server", Series: series, Version: version, Verify: verifyChecksum,
 		Format: "tar.gz", Strip: 1, MaxBytes: 1 << 30,
-		Files: map[string]releaseFile{"amd64": {URL: url, Checksum: url + ".sha256sum"}},
+		Files: map[string]releaseFile{"amd64": {URL: url, SHA256: sha256}},
 	}
 }
 
 // mariadbRelease is a version of MariaDB from MariaDB's own archives, for
 // versions Debian doesn't ship. MariaDB builds its systemd-aware archives
 // for amd64 alone; servers of these versions run on amd64 machines.
-func mariadbRelease(series, version string) release {
+func mariadbRelease(series, version, sha256 string) release {
 	dir := "https://archive.mariadb.org/mariadb-" + version + "/bintar-linux-systemd-x86_64/"
 	return release{
 		Engine: engineMariaDB, Upstream: "mariadb-archive", Series: series, Version: version, Verify: verifyChecksum,
 		Format: "tar.gz", Strip: 1, MaxBytes: 1 << 30,
-		Files: map[string]releaseFile{"amd64": {URL: dir + "mariadb-" + version + "-linux-systemd-x86_64.tar.gz", Checksum: dir + "sha256sums.txt"}},
+		Files: map[string]releaseFile{"amd64": {URL: dir + "mariadb-" + version + "-linux-systemd-x86_64.tar.gz", SHA256: sha256}},
 	}
 }
 
@@ -170,6 +172,7 @@ func releaseOf(engineID, series string) *release {
 
 var (
 	fingerprintPattern    = regexp.MustCompile(`^[0-9A-F]{40}$`)
+	sha256Pattern         = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	releaseVersionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?$`)
 )
 
@@ -190,7 +193,7 @@ func (r release) check() error {
 		return fmt.Errorf("release %s of %s has no size limit", r.Version, r.Engine)
 	}
 	for arch, f := range r.Files {
-		if f.URL == "" || (r.Verify == verifySignature) != (f.Signature != "") || (r.Verify == verifyChecksum) != (f.Checksum != "") {
+		if f.URL == "" || (r.Verify == verifySignature) != (f.Signature != "") || (r.Verify == verifyChecksum) != sha256Pattern.MatchString(f.SHA256) {
 			return fmt.Errorf("release %s of %s for %s doesn't say where it and what checks it are", r.Version, r.Engine, arch)
 		}
 	}

@@ -278,7 +278,7 @@ var InstallRelease = agent.Register(agent.Def[ReleaseInput, agent.Result]{
 	Name:    "databases.InstallRelease",
 	Summary: "Install a database engine from its vendor's archive",
 	Description: "Downloads the vendor's archive of an engine version for this machine's architecture, checks it against the vendor's " +
-		"signature or published SHA-256, unpacks it into a directory of its own under /opt/racksail/runtimes and points the version's link at it. " +
+		"signature or the SHA-256 pinned for it, unpacks it into a directory of its own under /opt/racksail/runtimes and points the version's link at it. " +
 		"Libraries Debian renamed, which the vendor's build asks for by their old names, get links of those names beside the release.",
 	Effects: func(in ReleaseInput) []system.Effect {
 		r := releaseOf(in.Engine, in.Version)
@@ -336,11 +336,7 @@ var InstallRelease = agent.Register(agent.Def[ReleaseInput, agent.Result]{
 				}
 				a.Signature = &system.ArchiveSignature{Key: r.Key, URL: f.Signature, PublicKey: key}
 			case verifyChecksum:
-				sum, err := publishedChecksum(ctx, env, f)
-				if err != nil {
-					return agent.Result{}, err
-				}
-				a.SHA256 = sum
+				a.SHA256 = f.SHA256
 			}
 			if err := env.System.Packages.InstallArchive(ctx, a); err != nil {
 				return agent.Result{}, err
@@ -407,18 +403,3 @@ var StopDistroUnit = agent.Register(agent.Def[DistroUnitInput, agent.Result]{
 		return agent.Changed(effect), nil
 	},
 })
-
-// publishedChecksum fetches the SHA-256 a vendor publishes beside an
-// archive.
-func publishedChecksum(ctx context.Context, env *agent.Env, f releaseFile) (string, error) {
-	r, err := env.System.Packages.Fetch(ctx, f.Checksum)
-	if err != nil {
-		return "", err
-	}
-	defer r.Close()
-	list, err := io.ReadAll(io.LimitReader(r, system.MaxChecksumsBytes))
-	if err != nil {
-		return "", fmt.Errorf("downloading %s: %w", f.Checksum, err)
-	}
-	return system.ChecksumFor(list, path.Base(f.URL))
-}
