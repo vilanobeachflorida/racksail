@@ -259,6 +259,7 @@ func (m *Module) adoptForInterfaces(ctx context.Context, c *hooks.Context) error
 		if err := json.Unmarshal(ch.After, &spec); err != nil {
 			return err
 		}
+		var from []string
 		switch spec.Type {
 		case TypeEthernet:
 			name := spec.Name
@@ -269,10 +270,12 @@ func (m *Module) adoptForInterfaces(ctx context.Context, c *hooks.Context) error
 					}
 				}
 			}
+			from = []string{name}
 			err = t.adopt(name, spec.Name, spec.DHCP)
 		case TypeVLAN:
 			err = t.configure(spec.Parent)
 		case TypeBond:
+			from = spec.Members
 			for _, member := range spec.Members {
 				if err = t.adopt(member, spec.Name, spec.DHCP); err != nil {
 					break
@@ -282,8 +285,45 @@ func (m *Module) adoptForInterfaces(ctx context.Context, c *hooks.Context) error
 		if err != nil {
 			return err
 		}
+		// The DNS servers and domains the file it had named, unless the
+		// change names its own.
+		if len(from) > 0 && len(spec.DNS) == 0 && len(spec.Domains) == 0 {
+			dns, domains, err := m.resolversOf(ctx, from)
+			if err != nil {
+				return err
+			}
+			if len(dns)+len(domains) > 0 {
+				spec.DNS, spec.Domains = dns, domains
+				raw, err := json.Marshal(spec)
+				if err != nil {
+					return err
+				}
+				c.ChangeSet.Changes[i].After = raw
+			}
+		}
 	}
 	return capabilities.Contribute(c.ChangeSet, t.changes)
+}
+
+// resolversOf asks the server which DNS servers and domains the files that
+// configure the interfaces name, those of the first that names any.
+func (m *Module) resolversOf(ctx context.Context, names []string) (dns, domains []string, err error) {
+	svc := m.services()
+	if svc == nil || svc.Agent == nil {
+		return nil, nil, errNoServices
+	}
+	res, err := ReadLinkResolvers.Call(ctx, svc.Agent, LinkResolversInput{Interfaces: names}, agent.CallOptions{})
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, name := range names {
+		for _, l := range res.Links {
+			if l.Interface == name {
+				return l.DNS, l.Domains, nil
+			}
+		}
+	}
+	return nil, nil, nil
 }
 
 // adoptForBridges takes over the interface a new bridge on the local

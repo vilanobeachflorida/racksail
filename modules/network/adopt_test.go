@@ -195,3 +195,51 @@ func TestTakingOverWhatDHCPGave(t *testing.T) {
 		t.Errorf("configuring a card that isn't there = %v", err)
 	}
 }
+
+// The DNS servers and domains the file an interface had named come with it,
+// unless the change names its own.
+func TestConfiguringAnInterfaceKeepsItsDNSServers(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	ctx := context.Background()
+	files := e.Machine.Backend().Files
+	for _, d := range []string{"/etc/systemd", system.NetworkdDir} {
+		if _, err := files.Stat(ctx, d); err != nil {
+			if err := files.Mkdir(ctx, d, 0o755, system.Owner{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	installer := "[Match]\nName=enp1s0\n\n[Network]\nAddress=203.0.113.10/24\nGateway=203.0.113.1\nDNS=192.0.2.53\nDNS=2001:db8::53 dns.example\nDomains=example.com ~corp.example\n"
+	if err := files.WriteFile(ctx, system.NetworkdDir+"/90-installer.network", []byte(installer), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Configure enp1s0", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Interface.Name(), Scope: store.ServerScope(), Spec: spec(t, InterfaceSpec{Name: "enp1s0", Type: TypeEthernet}),
+	}}})
+	list, err := listAll(ctx, e.Store, Interface)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("interfaces = %v, %v", list, err)
+	}
+	if got := list[0].Spec; !slices.Equal(got.DNS, []string{"192.0.2.53", "2001:db8::53"}) || !slices.Equal(got.Domains, []string{"example.com", "~corp.example"}) {
+		t.Errorf("enp1s0 = %+v", got)
+	}
+	keep(t, e, m)
+}
+
+func TestParseResolvers(t *testing.T) {
+	for name, c := range map[string]struct {
+		file         string
+		dns, domains []string
+	}{
+		"none":         {"[Match]\nName=eth0\n[Network]\nDHCP=yes\n", nil, nil},
+		"several":      {"[Network]\nDNS=9.9.9.9 149.112.112.112\nDNS=2620:fe::fe\nDomains=example.com\n", []string{"9.9.9.9", "149.112.112.112", "2620:fe::fe"}, []string{"example.com"}},
+		"reset":        {"[Network]\nDNS=9.9.9.9\nDNS=\nDNS=1.1.1.1\n", []string{"1.1.1.1"}, nil},
+		"other places": {"[Match]\nDNS=9.9.9.9\n[DHCPv4]\nUseDNS=no\n# DNS=8.8.8.8\n", nil, nil},
+		"not plain":    {"[Network]\nDNS=9.9.9.9:53 1.1.1.1#cloudflare-dns.com fe80::1%eth0 192.0.2.1\n", []string{"192.0.2.1"}, nil},
+	} {
+		dns, domains := ParseResolvers([]byte(c.file))
+		if !slices.Equal(dns, c.dns) || !slices.Equal(domains, c.domains) {
+			t.Errorf("%s: %v, %v; want %v, %v", name, dns, domains, c.dns, c.domains)
+		}
+	}
+}
