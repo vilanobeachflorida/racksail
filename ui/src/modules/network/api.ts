@@ -83,10 +83,10 @@ export async function undoChange(api: ApiClient, token: string): Promise<boolean
 }
 
 /** A page of the bans in force, those that last longest first. */
-export function listBans(api: ApiClient, cursor?: string): Promise<BanList> {
+export function listBans(api: ApiClient, cursor?: string, limit = 200): Promise<BanList> {
   return unwrap(
     api.GET("/api/v1/network/bans", {
-      params: { query: { limit: 200, ...(cursor ? { cursor } : {}) } },
+      params: { query: { limit, ...(cursor ? { cursor } : {}) } },
     }),
   );
 }

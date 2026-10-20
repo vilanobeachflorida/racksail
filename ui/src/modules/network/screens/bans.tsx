@@ -1,3 +1,4 @@
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Ban as BanIcon, Pencil, ShieldOff } from "lucide-react";
 import { useMemo } from "react";
 import { useIntl } from "react-intl";
@@ -14,14 +15,26 @@ import {
   TableHeader,
   TableRow,
 } from "@/design/components/ui/table";
-import { type FirewallSpec, type FirewallStatus, kinds } from "../api";
+import { useApi } from "@/lib/api/context";
+import { type BanList, type FirewallSpec, type FirewallStatus, kinds, listBans } from "../api";
 import { useNetworkChanges } from "../changes";
-import { useBans } from "../hooks";
+import { networkKey } from "../hooks";
 import { withNetworkMessages } from "../i18n";
 import { LoadFailed, NetworkScreen } from "../layout";
 import { Mono, Section, Values } from "../parts";
 import { useTypedList } from "../resources";
 import { m } from "../text";
+
+/** The bans in force, a page at a time, since a wave of attempts can ban thousands. */
+function useBans() {
+  const api = useApi();
+  return useInfiniteQuery({
+    queryKey: [...networkKey, "bans"],
+    queryFn: ({ pageParam }) => listBans(api, pageParam || undefined),
+    initialPageParam: "",
+    getNextPageParam: (last: BanList) => last.next || undefined,
+  });
+}
 
 /** /bans: who the brute-force watchers and people banned, and how the watchers ban. */
 function BansScreen() {

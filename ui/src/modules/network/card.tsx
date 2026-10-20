@@ -12,7 +12,7 @@ import {
 } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { StatusDot } from "@/design/components/ui/states";
-import { useBans, useInventory, useNetworkUpdates, usePendingChange } from "./hooks";
+import { useBanCount, useInventory, useNetworkUpdates, usePendingChange } from "./hooks";
 import { m } from "./text";
 
 // The banner and its words load only while a change waits to be kept.
@@ -21,16 +21,12 @@ const Banner = lazy(async () => ({ default: (await import("./countdown")).Countd
 /** How many bans are in force, for people who may see them. */
 function Bans() {
   const intl = useIntl();
-  const bans = useBans();
+  const bans = useBanCount();
   return (
     <>
       <dt className="text-muted-foreground">{intl.formatMessage(m("network.card.bans"))}</dt>
       <dd className="tabular-nums">
-        {bans.data ? (
-          intl.formatNumber(bans.data.pages[0]?.total ?? 0)
-        ) : (
-          <Skeleton className="h-4 w-8" />
-        )}
+        {bans.data !== undefined ? intl.formatNumber(bans.data) : <Skeleton className="h-4 w-8" />}
       </dd>
     </>
   );
