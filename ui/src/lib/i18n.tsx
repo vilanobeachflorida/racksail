@@ -25,6 +25,11 @@ const errorCatalogs = import.meta.glob<Messages>("../app/messages/errors/*.json"
 const moduleCatalogs = import.meta.glob<Messages>("../modules/*/messages/*.json", {
   import: "default",
 });
+// A module's errors are the panel's answers too, explained in English by
+// the answers themselves, so their catalogs load with other languages alone.
+const moduleErrorCatalogs = import.meta.glob<Messages>("../modules/*/messages/errors/*.json", {
+  import: "default",
+});
 // The shell's screens, such as the lists and details of resources, the
 // jobs and the timeline, have a catalog of their own that loads with the
 // first of them, so the shell shows without it. The attention inbox, the
@@ -136,12 +141,15 @@ export async function loadMessages(
   moduleIds: readonly string[],
 ): Promise<Messages> {
   if (isPseudoLocale(locale)) {
-    const [{ pseudoMessages }, english, errors] = await Promise.all([
+    const [{ pseudoMessages }, english, ...errors] = await Promise.all([
       import("./pseudo"),
       loadMessages(defaultLocale, moduleIds),
       load(errorCatalogs, `../app/messages/errors/${defaultLocale}.json`),
+      ...moduleIds.map((id) =>
+        load(moduleErrorCatalogs, `../modules/${id}/messages/errors/${defaultLocale}.json`),
+      ),
     ]);
-    return pseudoMessages({ ...english, ...errors }, locale);
+    return pseudoMessages(Object.assign({}, english, ...errors), locale);
   }
   const layers = locale === defaultLocale ? [defaultLocale] : [defaultLocale, locale];
   const loads: Promise<Messages>[] = [];
@@ -156,6 +164,13 @@ export async function loadMessages(
     }
     for (const id of moduleIds) {
       loads.push(load(moduleCatalogs, `../modules/${id}/messages/${layer}.json`));
+      if (layer !== defaultLocale) {
+        // English under a translation fills in the errors it leaves out.
+        loads.push(
+          load(moduleErrorCatalogs, `../modules/${id}/messages/errors/${defaultLocale}.json`),
+          load(moduleErrorCatalogs, `../modules/${id}/messages/errors/${layer}.json`),
+        );
+      }
     }
   }
   return Object.assign({}, ...(await Promise.all(loads)));
