@@ -269,6 +269,9 @@ func (c *IMAPClient) wait(tag string) ([][]any, error) {
 			untagged = append(untagged, values)
 		case first == "+":
 		case first == tag:
+			if len(values) < 2 {
+				return untagged, &IMAPError{Status: "BAD", Text: "a response without its status"}
+			}
 			status := strings.ToUpper(atom(values[1]))
 			if status == "OK" {
 				return untagged, nil
@@ -303,15 +306,17 @@ func (c *IMAPClient) readLine() ([]byte, error) {
 		if !ok {
 			return out, nil
 		}
-		if n > maxLiteral {
+		if n > maxLiteral || len(out)+n > maxLiteral {
 			return nil, fmt.Errorf("the IMAP server sent a literal of %d bytes", n)
 		}
-		lit := make([]byte, n)
-		if _, err := io.ReadFull(c.r, lit); err != nil {
+		// The buffer grows with what arrives rather than with what the
+		// server announced.
+		var lit bytes.Buffer
+		if _, err := io.CopyN(&lit, c.r, int64(n)); err != nil {
 			return nil, err
 		}
 		out = append(out, "\r\n"...)
-		out = append(out, lit...)
+		out = append(out, lit.Bytes()...)
 	}
 }
 
@@ -331,6 +336,9 @@ func literalLength(line []byte) (int, bool) {
 	return n, true
 }
 
+// maxNesting bounds how deep lists nest in a response.
+const maxNesting = 64
+
 // parseIMAP parses a logical line into values.
 func parseIMAP(line []byte) ([]any, error) {
 	p := &imapParser{s: line}
@@ -349,8 +357,9 @@ func parseIMAP(line []byte) ([]any, error) {
 }
 
 type imapParser struct {
-	s []byte
-	i int
+	s     []byte
+	i     int
+	depth int
 }
 
 func (p *imapParser) skipSpaces() {
@@ -364,7 +373,14 @@ func (p *imapParser) value() (any, error) {
 		return nil, errors.New("IMAP response ended early")
 	}
 	switch p.s[p.i] {
+	case ')':
+		return nil, errors.New("IMAP list ended that didn't begin")
 	case '(':
+		if p.depth >= maxNesting {
+			return nil, errors.New("IMAP lists nested too deep")
+		}
+		p.depth++
+		defer func() { p.depth-- }()
 		p.i++
 		var list []any
 		for {
@@ -407,8 +423,8 @@ func (p *imapParser) value() (any, error) {
 			return nil, errors.New("IMAP literal without its length")
 		}
 		n, err := strconv.Atoi(strings.TrimSuffix(string(p.s[p.i+1:p.i+end]), "+"))
-		if err != nil {
-			return nil, err
+		if err != nil || n < 0 {
+			return nil, errors.New("IMAP literal with a length that isn't one")
 		}
 		start := p.i + end + 1 + 2
 		if start+n > len(p.s) {

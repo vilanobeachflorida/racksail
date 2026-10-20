@@ -20,7 +20,7 @@ import (
 
 var quiet = slog.New(slog.DiscardHandler)
 
-func writeJSON(t *testing.T, path string, v any) {
+func writeJSON(t testing.TB, path string, v any) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
@@ -36,7 +36,7 @@ func writeJSON(t *testing.T, path string, v any) {
 
 // fixture writes a data directory with a server, a domain, two mailboxes,
 // an app password, an alias and an account.
-func fixture(t *testing.T) (string, *Store) {
+func fixture(t testing.TB) (string, *Store) {
 	t.Helper()
 	dir := t.TempDir()
 	writeJSON(t, ServerFile(dir), Server{

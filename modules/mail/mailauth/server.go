@@ -168,6 +168,14 @@ func accept(ctx context.Context, l net.Listener, handle func(context.Context, ne
 		go func() {
 			defer wg.Done()
 			defer func() { <-busy }()
+			// One client's request can't take down sign-ins and lookups
+			// for the whole server.
+			defer func() {
+				if r := recover(); r != nil {
+					log.Error("answering a connection failed", "panic", r)
+					conn.Close()
+				}
+			}()
 			handle(ctx, conn)
 		}()
 	}

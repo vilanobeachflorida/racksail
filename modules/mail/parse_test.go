@@ -183,3 +183,21 @@ func TestPruneKeepsLongerDomains(t *testing.T) {
 		}
 	}
 }
+
+func TestParseQueue(t *testing.T) {
+	data := []byte(`{"queue_name":"deferred","queue_id":"4bQxYk2rLzz9vQ","arrival_time":1760918500,"message_size":2210,"sender":"ann@example.org","recipients":[{"address":"sam@example.net","delay_reason":"connect to mx.example.net[198.51.100.25]:25: Connection timed out"}]}
+{"queue_name":"hold","queue_id":"4bQxZ01Wkcz9vR","arrival_time":1760918400,"message_size":900,"sender":"win@example.biz","recipients":[{"address":"jo@example.com"}]}
+
+`)
+	msgs, err := ParseQueue(data)
+	if err != nil || len(msgs) != 2 {
+		t.Fatalf("read %+v, %v", msgs, err)
+	}
+	// Oldest first.
+	if msgs[0].ID != "4bQxZ01Wkcz9vR" || msgs[0].Queue != "hold" || msgs[1].Recipients[0].Reason == "" || msgs[1].Size != 2210 || msgs[1].Arrived.Unix() != 1760918500 {
+		t.Errorf("the queue: %+v", msgs)
+	}
+	if _, err := ParseQueue([]byte("not json\n")); err == nil {
+		t.Error("a broken queue listing read")
+	}
+}
