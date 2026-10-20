@@ -154,7 +154,7 @@ type RecordCheck struct {
 type Deliverability struct {
 	Domain    string                `json:"domain" doc:"The domain"`
 	Address   string                `json:"address,omitempty" doc:"The address its mail leaves from"`
-	Score     int                   `json:"score" doc:"The share of checks that pass, from 0 to 100"`
+	Score     int                   `json:"score" doc:"The share of checks that pass, from 0 to 100; those that couldn't run don't"`
 	Checks    []DeliverabilityCheck `json:"checks" doc:"The checks, the most important first"`
 	CheckedAt time.Time             `json:"checkedAt" doc:"When the checks ran"`
 }
@@ -409,19 +409,14 @@ func (m *Module) deliverability(ctx context.Context, rd store.Reader, d *store.O
 	align := m.alignmentCheck(ctx, d.Spec.Name)
 
 	out.Checks = []DeliverabilityCheck{rc, ptr, host, port, lists, dkim, spf, dmarc, align, cert, sts, tlsrpt}
-	pass, total := 0, 0
+	// A check that couldn't run hasn't passed.
+	pass := 0
 	for _, c := range out.Checks {
-		if c.State == stateUnknown {
-			continue
-		}
-		total++
 		if c.State == statePass {
 			pass++
 		}
 	}
-	if total > 0 {
-		out.Score = pass * 100 / total
-	}
+	out.Score = pass * 100 / len(out.Checks)
 	return out
 }
 

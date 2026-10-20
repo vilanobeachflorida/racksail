@@ -107,7 +107,7 @@ func CheckIMAPD(doc Patched) error {
 // WriteIMAPD writes imapd.conf.
 func WriteIMAPD(doc Patched) []byte {
 	var b strings.Builder
-	b.WriteString(header("#"))
+	b.WriteString(patchableHeader("#"))
 	for _, k := range sortedKeys(doc) {
 		fmt.Fprintf(&b, "%s: %s\n", k, oneLine(scalar(doc[k])))
 	}
@@ -195,7 +195,7 @@ var cyrusProgram = regexp.MustCompile(`^(imapd|pop3d|lmtpd|timsieved|httpd|nntpd
 // WriteCyrus writes cyrus.conf.
 func WriteCyrus(doc Patched) []byte {
 	var b strings.Builder
-	b.WriteString(header("#"))
+	b.WriteString(patchableHeader("#"))
 	for _, section := range []string{"start", "services", "events", "daemon"} {
 		entries, _ := doc[section].(map[string]any)
 		fmt.Fprintf(&b, "%s {\n", strings.ToUpper(section))

@@ -211,7 +211,7 @@ var Autoresponder = store.Define[AutoresponderSpec, ScriptStatus](store.KindInfo
 		Icon: "reply", TitleField: "subject",
 		Fields: map[string]store.FieldHint{
 			"mailbox": {Order: 0, Widget: "resource", Kind: "mail.mailbox", CreateOnly: true}, "subject": {Order: 1},
-			"body": {Order: 2, Widget: "textarea"}, "script": {Widget: "code"},
+			"body": {Order: 2, Widget: "textarea"},
 		},
 	},
 }).WithDefaults(defaultAutoresponder).WithValidator(validateAutoresponder)

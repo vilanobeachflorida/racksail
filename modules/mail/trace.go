@@ -38,6 +38,8 @@ type TraceRecipient struct {
 	DSN     string    `json:"dsn,omitempty" doc:"The delivery status code, such as 2.0.0 or 5.1.1"`
 	Detail  string    `json:"detail,omitempty" doc:"What the other end said"`
 	Time    time.Time `json:"time" doc:"When the last try was"`
+	// origTo is the address mail was sent to before an alias led it on.
+	origTo string
 }
 
 // TraceSpam is the spam filter's verdict.
@@ -67,6 +69,8 @@ var (
 	logField    = regexp.MustCompile(`([a-z_]+)=(<[^>]*>|[^,\s]+)`)
 	statusLine  = regexp.MustCompile(`status=([a-z]+)(?: \((.*)\))?$`)
 	noQueue     = regexp.MustCompile(`^NOQUEUE: reject: \S+ from (\S+): (.*?); from=<([^>]*)> to=<([^>]*)>`)
+	toField     = regexp.MustCompile(`\bto=<([^>]*)>`)
+	rspamdRcpts = regexp.MustCompile(`\b(mime_rcpts|rcpts): <[^>]*>`)
 )
 
 // ParseTrace groups log lines into messages, newest first.
@@ -117,7 +121,7 @@ func ParseTrace(entries []system.JournalEntry) []TraceMessage {
 		if nq := noQueue.FindStringSubmatch(text); nq != nil {
 			code, detail, _ := strings.Cut(nq[2], " ")
 			rejected = append(rejected, TraceMessage{
-				Received: e.Time, Client: nq[1], From: nq[3], Status: "rejected",
+				Received: e.Time, Client: nq[1], From: srsOriginal(nq[3]), Status: "rejected",
 				Recipients: []TraceRecipient{{Address: nq[4], Status: "rejected", DSN: dsnOf(code, detail), Detail: nq[2], Time: e.Time}},
 				Events:     []TraceEvent{{Time: e.Time, Program: program, Text: text}},
 			})
@@ -145,10 +149,10 @@ func ParseTrace(entries []system.JournalEntry) []TraceMessage {
 		case strings.HasPrefix(rest, "message-id="):
 			m.MessageID = fields["message-id"]
 		case strings.HasPrefix(rest, "from="):
-			m.From = fields["from"]
+			m.From = srsOriginal(fields["from"])
 			m.Size, _ = strconv.ParseInt(fields["size"], 10, 64)
 		case strings.HasPrefix(rest, "to="):
-			r := TraceRecipient{Address: fields["to"], Relay: fields["relay"], DSN: fields["dsn"], Time: e.Time}
+			r := TraceRecipient{Address: fields["to"], Relay: fields["relay"], DSN: fields["dsn"], Time: e.Time, origTo: fields["orig_to"]}
 			if st := statusLine.FindStringSubmatch(rest); st != nil {
 				r.Status, r.Detail = st[1], st[2]
 			}
@@ -284,5 +288,52 @@ func (t TraceMessage) matches(q string) bool {
 
 // about reports whether a message is from or to an address at a domain.
 func (t TraceMessage) about(domain string) bool {
-	return t.matches("@" + domain)
+	return t.matches("@"+domain) || slices.ContainsFunc(t.Recipients, func(r TraceRecipient) bool { return atDomain(r.origTo, domain) })
+}
+
+func atDomain(address, domain string) bool {
+	return strings.HasSuffix(strings.ToLower(address), "@"+domain)
+}
+
+// within is what a message shows the people of one of its domains: all of
+// it when the domain sent it, and otherwise the domain's own recipients
+// and the log lines about them alone, since the rest, Bcc among them, are
+// other people's.
+func (t TraceMessage) within(domain string) TraceMessage {
+	if atDomain(t.From, domain) || atDomain(t.SASLUser, domain) {
+		return t
+	}
+	out := t
+	keep := map[string]bool{}
+	out.Recipients = []TraceRecipient{}
+	for _, r := range t.Recipients {
+		if atDomain(r.Address, domain) || atDomain(r.origTo, domain) {
+			out.Recipients = append(out.Recipients, r)
+			keep[strings.ToLower(r.Address)] = true
+		}
+	}
+	out.Events = []TraceEvent{}
+	for _, e := range t.Events {
+		if to := toField.FindStringSubmatch(e.Text); to != nil && !keep[strings.ToLower(to[1])] {
+			continue
+		}
+		e.Text = rspamdRcpts.ReplaceAllString(e.Text, "$1: <...>")
+		out.Events = append(out.Events, e)
+	}
+	return out
+}
+
+// srsOriginal is the sender an SRS address stands for, as forwarded mail
+// leaves with, or the address itself: SRS0=hash=time=example.org=ann@...
+// is ann@example.org. The trace shows senders as they wrote themselves.
+func srsOriginal(address string) string {
+	local, _, ok := strings.Cut(address, "@")
+	if !ok || len(local) < 5 || !strings.EqualFold(local[:5], "SRS0=") {
+		return address
+	}
+	parts := strings.SplitN(local[5:], "=", 4)
+	if len(parts) != 4 || parts[2] == "" || parts[3] == "" {
+		return address
+	}
+	return parts[3] + "@" + parts[2]
 }

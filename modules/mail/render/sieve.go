@@ -2,6 +2,7 @@ package render
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -132,7 +133,13 @@ func ruleTest(r SieveRule) string {
 		if r.Match == "under" {
 			dir = ":under"
 		}
-		return fmt.Sprintf("size %s %sK", dir, strings.TrimSpace(r.Value))
+		// A size that isn't a number would break the whole script, so
+		// it matches nothing instead.
+		n, err := strconv.ParseUint(strings.TrimSpace(r.Value), 10, 32)
+		if err != nil {
+			return "false"
+		}
+		return fmt.Sprintf("size %s %dK", dir, n)
 	}
 	return "true"
 }
@@ -167,7 +174,7 @@ func SieveScript(in SieveInput) string {
 	b.WriteString(header("#"))
 	b.WriteString(`require ["fileinto", "mailbox", "imap4flags", "envelope", "variables", "relational", "date", "vacation", "include", "reject", "copy"];` + "\n\n")
 	if len(in.Block) > 0 {
-		b.WriteString("# Senders the mailbox or its domain block.\n")
+		b.WriteString("# Senders the mailbox or its domain block: their mail is dropped unseen.\n")
 		fmt.Fprintf(&b, "if %s {\n  discard;\n  stop;\n}\n\n", senderTest(in.Block))
 	}
 	if len(in.Allow) > 0 {

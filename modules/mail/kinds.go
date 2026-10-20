@@ -137,7 +137,7 @@ type MTASTSSettings struct {
 // DomainSpam are a domain's own allow and block lists.
 type DomainSpam struct {
 	AllowList []string `json:"allowList,omitempty" maxItems:"1000" doc:"Senders, as addresses or @domains, whose mail to the domain is never spam"`
-	BlockList []string `json:"blockList,omitempty" maxItems:"1000" doc:"Senders, as addresses or @domains, whose mail to the domain is refused"`
+	BlockList []string `json:"blockList,omitempty" maxItems:"1000" doc:"Senders, as addresses or @domains, whose mail to the domain is dropped without being delivered"`
 }
 
 // DomainSpec is a domain that receives mail.
@@ -203,7 +203,7 @@ type MailboxSpam struct {
 	JunkScore       float64  `json:"junkScore,omitempty" minimum:"0" maximum:"100" doc:"The score above which mail goes to Junk for this mailbox; the server's when left out"`
 	QuarantineScore float64  `json:"quarantineScore,omitempty" minimum:"0" maximum:"100" doc:"The score above which mail for this mailbox is held in quarantine; the server's when left out"`
 	AllowList       []string `json:"allowList,omitempty" maxItems:"1000" doc:"Senders, as addresses or @domains, whose mail is never spam for this mailbox"`
-	BlockList       []string `json:"blockList,omitempty" maxItems:"1000" doc:"Senders, as addresses or @domains, whose mail to this mailbox is refused"`
+	BlockList       []string `json:"blockList,omitempty" maxItems:"1000" doc:"Senders, as addresses or @domains, whose mail to this mailbox is dropped without being delivered"`
 }
 
 // MailboxSpec is a mailbox someone reads.

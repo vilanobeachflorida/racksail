@@ -238,7 +238,7 @@ func WriteRspamd(doc Patched) map[string][]byte {
 	for _, f := range sortedKeys(doc) {
 		obj, _ := doc[f].(map[string]any)
 		var b strings.Builder
-		b.WriteString(header(rspamdConfComment))
+		b.WriteString(patchableHeader(rspamdConfComment))
 		writeUCL(&b, obj, "")
 		out[f] = []byte(b.String())
 	}

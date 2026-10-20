@@ -154,7 +154,7 @@ func CheckMain(doc Patched) error {
 // WriteMain writes main.cf, its settings sorted by name.
 func WriteMain(doc Patched) []byte {
 	var b strings.Builder
-	b.WriteString(header("#"))
+	b.WriteString(patchableHeader("#"))
 	for _, k := range sortedKeys(doc) {
 		fmt.Fprintf(&b, "%s = %s\n", k, oneLine(scalar(doc[k])))
 	}
@@ -314,7 +314,7 @@ func WriteMaster(doc Patched) []byte {
 		}
 	}
 	var b strings.Builder
-	b.WriteString(header("#"))
+	b.WriteString(patchableHeader("#"))
 	b.WriteString("# service type  private unpriv  chroot  wakeup  maxproc command + args\n")
 	for _, name := range names {
 		s, ok := services[name].(map[string]any)

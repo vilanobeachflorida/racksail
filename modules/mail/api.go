@@ -765,7 +765,13 @@ func (m *Module) trace(ctx context.Context, svc *modules.Services, in traceInput
 	}
 	out.Complete = len(page.Entries) < traceLimit
 	for _, msg := range ParseTrace(page.Entries) {
-		if domain != "" && !msg.about(domain) || !msg.matches(in.Q) {
+		if domain != "" {
+			if !msg.about(domain) {
+				continue
+			}
+			msg = msg.within(domain)
+		}
+		if !msg.matches(in.Q) {
 			continue
 		}
 		out.Messages = append(out.Messages, msg)

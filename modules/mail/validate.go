@@ -42,6 +42,7 @@ var defaultWebmailPlugins = []string{"managesieve", "markasjunk", "archive", "zi
 
 var (
 	selectorPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	sizePattern     = regexp.MustCompile(`^[0-9]{1,9}$`)
 	// spfDomainPattern takes domains whose labels may start with an
 	// underscore, as _spf.provider.example does.
 	spfDomainPattern = regexp.MustCompile(`^(_?[a-z0-9]([a-z0-9_-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
@@ -459,8 +460,9 @@ func checkRule(p string, r FilterRule) []i18n.FieldError {
 		if r.Match != "over" && r.Match != "under" {
 			out = append(out, field(p+".match", "a size is over or under a number of KB"))
 		}
-		if n, err := fmt.Sscanf(r.Value, "%d", new(int)); n != 1 || err != nil {
-			out = append(out, field(p+".value", "give the size in KB"))
+		// The size goes into the Sieve script as it is written.
+		if !sizePattern.MatchString(r.Value) {
+			out = append(out, field(p+".value", "give the size in KB, as a whole number"))
 		}
 	case "any":
 	default:

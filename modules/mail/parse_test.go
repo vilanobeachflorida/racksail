@@ -201,3 +201,42 @@ func TestParseQueue(t *testing.T) {
 		t.Error("a broken queue listing read")
 	}
 }
+
+func TestTraceForADomain(t *testing.T) {
+	msgs := ParseTrace(journal(
+		"postfix/qmgr: 4bQyAAAAAAz9vQ: from=<SRS0=Hk3d=ZZ=example.org=ann@mail.example.net>, size=900, nrcpt=2 (queue active)",
+		"rspamd: rspamd_task_write_log: id: <x1@example.org>, qid: <4bQyAAAAAAz9vQ>, ip: 203.0.113.7, from: <ann@example.org>, (default: F (no action): [0.10/15.00] [MIME_GOOD(-0.10){text/plain;}]), len: 900, rcpts: <jo@example.com,lee@other.example>",
+		"postfix/lmtp: 4bQyAAAAAAz9vQ: to=<jo@example.com>, relay=cyrus, dsn=2.1.5, status=sent (250 2.1.5 Ok)",
+		"postfix/lmtp: 4bQyAAAAAAz9vQ: to=<lee@other.example>, relay=cyrus, dsn=2.1.5, status=sent (250 2.1.5 Ok)",
+	))
+	if len(msgs) != 1 || msgs[0].From != "ann@example.org" || !msgs[0].matches("ann@example.org") {
+		t.Fatalf("the sender isn't the one who wrote: %+v", msgs)
+	}
+	mine := msgs[0].within("example.com")
+	if len(mine.Recipients) != 1 || mine.Recipients[0].Address != "jo@example.com" {
+		t.Errorf("example.com sees recipients %+v", mine.Recipients)
+	}
+	for _, e := range mine.Events {
+		if strings.Contains(e.Text, "lee@other.example") {
+			t.Errorf("example.com sees another domain's recipient: %s", e.Text)
+		}
+	}
+	if len(mine.Events) != 3 || len(msgs[0].Recipients) != 2 {
+		t.Errorf("events %+v; the whole message still has %+v", mine.Events, msgs[0].Recipients)
+	}
+	// What a domain sends, it sees all of.
+	sent := TraceMessage{From: "jo@example.com", Recipients: []TraceRecipient{{Address: "lee@other.example"}}}
+	if got := sent.within("example.com"); len(got.Recipients) != 1 {
+		t.Errorf("the sender doesn't see its recipients: %+v", got)
+	}
+	for in, want := range map[string]string{
+		"SRS0=Hk3d=ZZ=example.org=ann@mail.example.net": "ann@example.org",
+		"srs0=Hk3d=ZZ=example.org=a=b@mail.example.net": "a=b@example.org",
+		"SRS0=broken@mail.example.net":                  "SRS0=broken@mail.example.net",
+		"ann@example.org":                               "ann@example.org",
+	} {
+		if got := srsOriginal(in); got != want {
+			t.Errorf("srsOriginal(%s) = %s", in, got)
+		}
+	}
+}
