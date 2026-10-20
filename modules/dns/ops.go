@@ -1279,6 +1279,41 @@ func knotBackupDir(dir, zone string) (parent, backup string) {
 	return parent, path.Join(parent, zone)
 }
 
+// backupFiles is the view a zone's backup is reached through: the backup
+// root that holds dir, below which no symbolic link is followed, so a link
+// planted where a backup goes can't send what the agent does as root
+// anywhere else. knotc is handed the backup's path and would follow a
+// link, so the directories on the way to it can't be links either.
+func backupFiles(ctx context.Context, env *agent.Env, in BackupInput) (system.Files, error) {
+	root := ""
+	for _, r := range backupRoots {
+		if strings.HasPrefix(in.Dir+"/", r) {
+			root = strings.TrimSuffix(r, "/")
+		}
+	}
+	if root == "" {
+		return nil, fmt.Errorf("%s isn't somewhere backups are kept: %w", in.Dir, system.ErrInvalid)
+	}
+	files := env.System.Files.Beneath(root)
+	parent, backup := knotBackupDir(in.Dir, in.Zone)
+	for _, p := range []string{in.Dir, parent, backup} {
+		info, err := files.Stat(ctx, p)
+		switch {
+		case errors.Is(err, system.ErrNotFound):
+			if p == in.Dir {
+				return nil, fmt.Errorf("the backup directory %s: %w", in.Dir, fs.ErrNotExist)
+			}
+		case err != nil:
+			return nil, err
+		case info.IsSymlink():
+			return nil, fmt.Errorf("%s is a symbolic link, which isn't followed here: %w", p, system.ErrInvalid)
+		case !info.IsDir():
+			return nil, fmt.Errorf("%s isn't a directory: %w", p, system.ErrInvalid)
+		}
+	}
+	return files, nil
+}
+
 // BackupZone writes a zone's DNSSEC keys to a backup.
 var BackupZone = agent.Register(agent.Def[BackupInput, agent.Result]{
 	Name:    "dns.BackupZone",
@@ -1298,9 +1333,9 @@ var BackupZone = agent.Register(agent.Def[BackupInput, agent.Result]{
 		if !unitActive(ctx, env, knotUnit) {
 			return agent.Result{}, ErrKnotStopped.New("what", "back up the keys of "+in.Zone)
 		}
-		f := env.System.Files.Beneath(in.Dir)
-		if _, err := env.System.Files.Stat(ctx, in.Dir); errors.Is(err, system.ErrNotFound) {
-			return agent.Result{}, fmt.Errorf("the backup directory %s: %w", in.Dir, fs.ErrNotExist)
+		f, err := backupFiles(ctx, env, in)
+		if err != nil {
+			return agent.Result{}, err
 		}
 		if _, err := f.Stat(ctx, parent); errors.Is(err, system.ErrNotFound) {
 			if err := f.Mkdir(ctx, parent, 0o700, system.Owner{User: "knot", Group: "knot"}); err != nil {
@@ -1335,6 +1370,9 @@ var RestoreZone = agent.Register(agent.Def[BackupInput, agent.Result]{
 		}
 		if !unitActive(ctx, env, knotUnit) {
 			return agent.Result{}, ErrKnotStopped.New("what", "restore the keys of "+in.Zone)
+		}
+		if _, err := backupFiles(ctx, env, in); err != nil {
+			return agent.Result{}, err
 		}
 		if out, err := runProgram(ctx, env, knotcPath, "-b", "zone-restore", in.Zone, "+backupdir", backup,
 			"+kaspdb", "+nozonefile", "+nojournal", "+notimers", "+nocatalog"); err != nil {

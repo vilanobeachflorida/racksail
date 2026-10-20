@@ -401,3 +401,65 @@ func TestChallengesOutliveARestart(t *testing.T) {
 		t.Error("the kept challenges stay behind")
 	}
 }
+
+// A zone's backup is written as root through the backup root's view, so a
+// link planted in a backup directory's place can't reach anywhere else.
+func TestZoneBackupsFollowNoLinks(t *testing.T) {
+	ctx := context.Background()
+	m, a := installed(t)
+	b := m.Backend()
+	if _, err := ApplyServerConfig.Call(ctx, a, ServerConfigInput{Config: simpleConfig("example.com")}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Units.Start(ctx, knotUnit); err != nil {
+		t.Fatal(err)
+	}
+	mkdirs := func(dirs ...string) {
+		for _, dir := range dirs {
+			if _, err := b.Files.Stat(ctx, dir); err == nil {
+				continue
+			}
+			if err := b.Files.Mkdir(ctx, dir, 0o700, system.Owner{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	mkdirs("/var/lib/racksail", "/var/lib/racksail/secrets", "/srv/racksail", "/srv/racksail/backups", "/srv/racksail/backups/run1")
+	in := BackupInput{Zone: "example.com", Dir: "/srv/racksail/backups/run1"}
+	if _, err := BackupZone.Call(ctx, a, in, agent.CallOptions{}); err != nil {
+		t.Fatalf("a backup: %v", err)
+	}
+	if _, err := RestoreZone.Call(ctx, a, in, agent.CallOptions{}); err != nil {
+		t.Fatalf("a restore: %v", err)
+	}
+
+	if err := b.Files.Symlink(ctx, "/etc", "/var/lib/racksail/secrets/x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Files.Symlink(ctx, "/etc/knot", "/srv/racksail/backups/run1/knot2"); err != nil {
+		t.Fatal(err)
+	}
+	mkdirs("/srv/racksail/backups/run2", "/srv/racksail/backups/run2/knot")
+	if err := b.Files.Symlink(ctx, "/etc/knot", "/srv/racksail/backups/run2/knot/example.com"); err != nil {
+		t.Fatal(err)
+	}
+	for name, in := range map[string]BackupInput{
+		"a backup directory that is a link": {Zone: "knot.conf", Dir: "/var/lib/racksail/secrets/x"},
+		"a backup below a link":             {Zone: "knot.conf", Dir: "/var/lib/racksail/secrets/x/knot"},
+		"a zone's backup that is a link":    {Zone: "example.com", Dir: "/srv/racksail/backups/run2"},
+		"a backup through a link to /etc":   {Zone: "example.com", Dir: "/srv/racksail/backups/run1/knot2"},
+	} {
+		if _, err := BackupZone.Call(ctx, a, in, agent.CallOptions{}); err == nil {
+			t.Errorf("%s was backed up to", name)
+		}
+		if _, err := RestoreZone.Call(ctx, a, in, agent.CallOptions{}); err == nil {
+			t.Errorf("%s was restored from", name)
+		}
+	}
+	if _, err := b.Files.Stat(ctx, KnotConfigFile); err != nil {
+		t.Errorf("knot.conf: %v", err)
+	}
+	if _, err := b.Files.Stat(ctx, "/etc/knot/knot"); err == nil {
+		t.Error("a backup made a directory below /etc")
+	}
+}
