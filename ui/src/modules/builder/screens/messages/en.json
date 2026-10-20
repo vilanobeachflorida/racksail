@@ -140,6 +140,7 @@
   "builder.cache.inUse": "In use",
   "builder.cache.yes": "Yes",
   "builder.cache.no": "No",
+  "builder.cache.running": "By a service",
   "builder.cache.clean": "Clean up now",
   "builder.site.none": "This site runs on a packaged runtime",
   "builder.site.noneHelp": "Choose a build for the site under Custom build in its runtime settings, by the hash on the recipe's page, and this tab shows its recipe and how its builds went.",

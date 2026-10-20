@@ -15,7 +15,11 @@ import { Switch } from "@/design/components/ui/choice";
 import { Field, Label } from "@/design/components/ui/field";
 import { Input } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
-import { EmptyState, ErrorState, StatTile } from "@/design/components/ui/states";
+import {
+  EmptyState,
+  ErrorState,
+  StatTile,
+} from "@/design/components/ui/states";
 import {
   Table,
   TableBody,
@@ -26,7 +30,14 @@ import {
 } from "@/design/components/ui/table";
 import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
-import { builderKey, type Cache, type CacheSpec, cleanCache, saveCache, useCache } from "../api";
+import {
+  builderKey,
+  type Cache,
+  type CacheSpec,
+  cleanCache,
+  saveCache,
+  useCache,
+} from "../api";
 import { withBuilderMessages } from "../catalog";
 import { ChangeDialog, useChange } from "../change";
 import { type Runtime, runtimes, shortHash } from "../editor";
@@ -89,8 +100,12 @@ function SettingsCard({ cache }: { cache: Cache | null }) {
     <Card aria-labelledby={`${ids}-title`}>
       <form onSubmit={submit}>
         <CardHeader>
-          <CardTitle id={`${ids}-title`}>{intl.formatMessage(m("builder.cache.title"))}</CardTitle>
-          <CardDescription>{intl.formatMessage(m("builder.cache.intro"))}</CardDescription>
+          <CardTitle id={`${ids}-title`}>
+            {intl.formatMessage(m("builder.cache.title"))}
+          </CardTitle>
+          <CardDescription>
+            {intl.formatMessage(m("builder.cache.intro"))}
+          </CardDescription>
         </CardHeader>
         <CardContent className="grid gap-4 sm:grid-cols-2">
           <Field
@@ -133,7 +148,10 @@ function SettingsCard({ cache }: { cache: Cache | null }) {
               <Label htmlFor={`${ids}-local`}>
                 {intl.formatMessage(m("builder.cache.localOnly"))}
               </Label>
-              <p id={`${ids}-local-help`} className="text-muted-foreground text-xs">
+              <p
+                id={`${ids}-local-help`}
+                className="text-muted-foreground text-xs"
+              >
                 {intl.formatMessage(m("builder.cache.localOnlyHelp"))}
               </p>
             </div>
@@ -228,11 +246,21 @@ function Contents({ cache }: { cache: Cache | null }) {
               <Table aria-label={intl.formatMessage(m("builder.cache.builds"))}>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>{intl.formatMessage(m("builder.builds.recipe"))}</TableHead>
-                    <TableHead>{intl.formatMessage(m("builder.builds.hash"))}</TableHead>
-                    <TableHead>{intl.formatMessage(m("builder.recipe.size"))}</TableHead>
-                    <TableHead>{intl.formatMessage(m("builder.cache.lastUsed"))}</TableHead>
-                    <TableHead>{intl.formatMessage(m("builder.cache.inUse"))}</TableHead>
+                    <TableHead>
+                      {intl.formatMessage(m("builder.builds.recipe"))}
+                    </TableHead>
+                    <TableHead>
+                      {intl.formatMessage(m("builder.builds.hash"))}
+                    </TableHead>
+                    <TableHead>
+                      {intl.formatMessage(m("builder.recipe.size"))}
+                    </TableHead>
+                    <TableHead>
+                      {intl.formatMessage(m("builder.cache.lastUsed"))}
+                    </TableHead>
+                    <TableHead>
+                      {intl.formatMessage(m("builder.cache.inUse"))}
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -241,7 +269,9 @@ function Contents({ cache }: { cache: Cache | null }) {
                       <TableCell>
                         {intl.formatMessage(m("builder.recipe.name"), {
                           runtime: runtimes.includes(b.runtime as Runtime)
-                            ? intl.formatMessage(m(`builder.runtime.${b.runtime as Runtime}`))
+                            ? intl.formatMessage(
+                                m(`builder.runtime.${b.runtime as Runtime}`),
+                              )
                             : b.runtime,
                           version: b.version,
                         })}
@@ -252,10 +282,16 @@ function Contents({ cache }: { cache: Cache | null }) {
                         </code>
                       </TableCell>
                       <TableCell>{f.bytes(b.size)}</TableCell>
-                      <TableCell>{b.lastUsed ? f.relative(new Date(b.lastUsed)) : ""}</TableCell>
+                      <TableCell>
+                        {b.lastUsed ? f.relative(new Date(b.lastUsed)) : ""}
+                      </TableCell>
                       <TableCell>
                         {intl.formatMessage(
-                          b.inUse ? m("builder.cache.yes") : m("builder.cache.no"),
+                          b.inUse
+                            ? m("builder.cache.yes")
+                            : b.running
+                              ? m("builder.cache.running")
+                              : m("builder.cache.no"),
                         )}
                       </TableCell>
                     </TableRow>
@@ -267,10 +303,18 @@ function Contents({ cache }: { cache: Cache | null }) {
               <Table aria-label={intl.formatMessage(m("builder.cache.roots"))}>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>{intl.formatMessage(m("builder.cache.root"))}</TableHead>
-                    <TableHead>{intl.formatMessage(m("builder.recipe.size"))}</TableHead>
-                    <TableHead>{intl.formatMessage(m("builder.cache.created"))}</TableHead>
-                    <TableHead>{intl.formatMessage(m("builder.cache.lastUsed"))}</TableHead>
+                    <TableHead>
+                      {intl.formatMessage(m("builder.cache.root"))}
+                    </TableHead>
+                    <TableHead>
+                      {intl.formatMessage(m("builder.recipe.size"))}
+                    </TableHead>
+                    <TableHead>
+                      {intl.formatMessage(m("builder.cache.created"))}
+                    </TableHead>
+                    <TableHead>
+                      {intl.formatMessage(m("builder.cache.lastUsed"))}
+                    </TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -283,7 +327,9 @@ function Contents({ cache }: { cache: Cache | null }) {
                       </TableCell>
                       <TableCell>{r.size ? f.bytes(r.size) : ""}</TableCell>
                       <TableCell>{f.relative(new Date(r.created))}</TableCell>
-                      <TableCell>{r.lastUsed ? f.relative(new Date(r.lastUsed)) : ""}</TableCell>
+                      <TableCell>
+                        {r.lastUsed ? f.relative(new Date(r.lastUsed)) : ""}
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
