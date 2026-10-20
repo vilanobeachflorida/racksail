@@ -9,9 +9,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/modules/mail/render"
@@ -38,7 +40,25 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 			OnModify: f,
 		}
 	}
+	validate := func(kind, op string) hooks.Registration {
+		return hooks.Registration{
+			Point: hooks.KindPoint(kind, op, changeset.StageValidate), Kind: hooks.Validate, Owner: owner,
+			Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Mail",
+			OnValidate: m.reserved,
+		}
+	}
 	return []hooks.Registration{
+		validate(kindDomain, "create"),
+		validate(kindMailbox, "create"),
+		validate(kindMailbox, "update"),
+		validate(kindAlias, "create"),
+		validate(kindAlias, "update"),
+		{
+			// What a customer's first domain can't add itself, the mail
+			// module adds once it is in place.
+			Point: hooks.KindPoint(kindDomain, "create", changeset.StageApplied), Kind: hooks.Observe, Owner: owner,
+			Label: "Mail", OnObserve: m.ensureServer,
+		},
 		modify(kindDomain, "create", m.domainCreated),
 		modify(kindDomain, "update", m.domainRecords),
 		modify(kindDomain, "rotate_dkim", m.domainRecords),
@@ -85,7 +105,10 @@ func changedDomain(c changeset.ResourceChange) (*store.Object[DomainSpec, Domain
 }
 
 // domainCreated adds the mail server's settings with the first domain, and
-// the domain's DNS records.
+// the domain's DNS records. The settings, and the hostname's certificate
+// and records they ask for, are the server's, so they come in the same
+// change set only when whoever adds the domain may make them; otherwise
+// ensureServer adds them once the domain is in place.
 func (m *Module) domainCreated(ctx context.Context, c *hooks.Context) error {
 	rd := m.reader(ctx)
 	srv, err := serverOf(ctx, rd)
@@ -93,26 +116,121 @@ func (m *Module) domainCreated(ctx context.Context, c *hooks.Context) error {
 		return err
 	}
 	added := slices.ContainsFunc(c.ChangeSet.Changes, func(rc changeset.ResourceChange) bool { return rc.Kind == kindServer })
-	if srv == nil && !added {
-		obj := &store.Object[ServerSpec, ServerStatus]{}
-		if err := defaultServer(ctx, obj); err != nil {
-			return err
-		}
-		spec, err := json.Marshal(obj.Spec)
+	if srv == nil && !added && mayServer(ctx, c.Actor, "create") {
+		obj, change, err := newServerChange(ctx)
 		if err != nil {
 			return err
 		}
-		id := store.NewID(Server.Info().Prefix)
-		change := changeset.Change{Op: changeset.OpCreate, Kind: kindServer, ID: id, Scope: store.ServerScope(), Spec: spec}
 		if err := capabilities.Contribute(c.ChangeSet, []changeset.Change{change}); err != nil {
 			return err
 		}
-		server := &store.Object[ServerSpec, ServerStatus]{Meta: store.Meta{ID: id, Kind: kindServer, Scope: store.ServerScope()}, Spec: obj.Spec}
-		if err := m.serverContributions(ctx, rd, c.ChangeSet, server); err != nil {
+		if err := m.serverContributions(ctx, rd, c.ChangeSet, obj); err != nil {
 			return err
 		}
 	}
 	return m.domainRecords(ctx, c)
+}
+
+// mayServer reports whether an actor may do op to the mail server's
+// settings, as only the server's admins may.
+func mayServer(ctx context.Context, actor *auth.Actor, op string) bool {
+	az, ok := auth.AuthorizerFrom(ctx)
+	if !ok || actor == nil {
+		return actor != nil && actor.Type == auth.ActorSystem
+	}
+	return az.Authorize(ctx, actor, auth.KindPermission(kindServer, op), auth.Target{Scope: store.ServerScope()}) == nil
+}
+
+// newServerChange is the change that adds the mail server's settings as
+// they start out.
+func newServerChange(ctx context.Context) (*store.Object[ServerSpec, ServerStatus], changeset.Change, error) {
+	obj := &store.Object[ServerSpec, ServerStatus]{}
+	if err := defaultServer(ctx, obj); err != nil {
+		return nil, changeset.Change{}, err
+	}
+	spec, err := json.Marshal(obj.Spec)
+	if err != nil {
+		return nil, changeset.Change{}, err
+	}
+	obj.Meta = store.Meta{ID: store.NewID(Server.Info().Prefix), Kind: kindServer, Scope: store.ServerScope()}
+	return obj, changeset.Change{Op: changeset.OpCreate, Kind: kindServer, ID: obj.ID, Scope: store.ServerScope(), Spec: spec}, nil
+}
+
+// ensureServer adds the mail server's settings, as the mail module, once a
+// domain is in place without them: a customer's first domain can't add
+// what is the server's.
+func (m *Module) ensureServer(ctx context.Context, _ *hooks.Context) {
+	svc := m.services()
+	if svc == nil || svc.Pipeline == nil {
+		return
+	}
+	m.serverMu.Lock()
+	defer m.serverMu.Unlock()
+	if srv, err := serverOf(ctx, svc.Store); err != nil || srv != nil {
+		return
+	}
+	if domains, err := exists(ctx, svc.Store, kindDomain); err != nil || !domains {
+		return
+	}
+	_, change, err := newServerChange(ctx)
+	if err != nil {
+		return
+	}
+	_, err = svc.Pipeline.Submit(ctx, changeset.Request{
+		Actor: auth.System("mail"), Title: "Set up the mail server for its first domain", Changes: []changeset.Change{change},
+	})
+	if err != nil && svc.Log != nil {
+		svc.Log.Warn("setting up the mail server", "error", err)
+	}
+}
+
+// reserved keeps the server's own mail hostname from accounts, unless the
+// server's admins give it to one, and the panel's own addresses from
+// everyone: whoever had them could send as the panel.
+func (m *Module) reserved(ctx context.Context, c *hooks.Context) error {
+	if c.Change == nil {
+		return nil
+	}
+	rd := m.reader(ctx)
+	if rd == nil {
+		return nil
+	}
+	var spec ServerSpec
+	if srv, err := serverOf(ctx, rd); err != nil {
+		return err
+	} else if srv != nil {
+		spec = srv.Spec
+	}
+	hostname := hostnameOf(effectiveServer(spec), m.cachedFacts(ctx))
+	var doc struct {
+		Name    string `json:"name"`
+		Address string `json:"address"`
+	}
+	if err := json.Unmarshal(c.Change.After, &doc); err != nil {
+		return nil
+	}
+	switch c.Change.Kind {
+	case kindDomain:
+		if strings.EqualFold(doc.Name, hostname) && !mayServer(ctx, c.Actor, "update") {
+			return invalid([]i18n.FieldError{field("spec.name", "the mail hostname is the server's own; use a domain of the account")})
+		}
+	default:
+		addr := strings.ToLower(doc.Address)
+		if slices.Contains(panelAddresses(spec, hostname), addr) {
+			return invalid([]i18n.FieldError{field("spec.address", "the panel sends and receives its own mail at this address")})
+		}
+	}
+	return nil
+}
+
+// panelAddresses are the addresses the panel's own mail comes from and
+// reports go to.
+func panelAddresses(spec ServerSpec, hostname string) []string {
+	out := []string{"racksail@" + hostname, "reports@" + hostname}
+	if spec.PlatformSender != "" {
+		out = append(out, strings.ToLower(spec.PlatformSender))
+	}
+	return out
 }
 
 // domainRecords keeps a domain's DNS records in the zones this server
@@ -196,28 +314,53 @@ func (m *Module) serverChanged(ctx context.Context, c *hooks.Context) error {
 			return err
 		}
 	}
-	if svc := m.services(); svc != nil && capabilities.DNS.Available(svc.Capabilities) {
-		domains, _, err := Domain.List(ctx, rd, store.Query{Limit: store.MaxLimit})
+	svc := m.services()
+	if svc == nil || !slices.ContainsFunc(c.Changes, func(i int) bool { return m.recordsChanged(ctx, c.ChangeSet.Changes[i]) }) {
+		return nil
+	}
+	dns, err := capabilities.DNS.Get(svc.Capabilities)
+	if err != nil {
+		return nil
+	}
+	domains, _, err := Domain.List(ctx, rd, store.Query{Limit: store.MaxLimit})
+	if err != nil {
+		return err
+	}
+	for _, d := range domains {
+		if d.Deleted() || d.Spec.DNS == "manual" {
+			continue
+		}
+		// The domain's own keys are in its status once applied, so a
+		// change of the server's settings derives none.
+		info, err := m.domainDNSKnown(ctx, rd, nil, d, true)
 		if err != nil {
 			return err
 		}
-		inner := &hooks.Context{Point: c.Point, Actor: c.Actor, ChangeSet: c.ChangeSet}
-		for _, d := range domains {
-			if d.Deleted() {
-				continue
-			}
-			spec, _ := json.Marshal(d.Spec)
-			// The records are worked out from the domain as it is; the
-			// change only reads it.
-			inner.ChangeSet = &changeset.ChangeSet{Changes: []changeset.ResourceChange{{ID: d.ID, Kind: d.Kind, Scope: d.Scope, After: spec}}}
-			inner.Changes = []int{0}
-			if err := m.domainRecords(ctx, inner); err != nil {
-				return err
-			}
-			c.ChangeSet.Changes = append(c.ChangeSet.Changes, inner.ChangeSet.Changes[1:]...)
+		var records []capabilities.DNSRecord
+		for _, r := range render.Records(info.dns) {
+			records = append(records, capabilities.DNSRecord{Name: r.Name, Type: capabilities.DNSRecordType(r.Type), Value: r.Value})
+		}
+		plan, err := dns.Ensure(ctx, rd, capabilities.DNSRecordsRequest{Owner: capabilities.Owner{ID: d.ID, Kind: d.Kind, Scope: d.Scope}, Records: records})
+		if err != nil {
+			return err
+		}
+		if err := capabilities.Contribute(c.ChangeSet, plan.Changes); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// recordsChanged reports whether a change of the server's settings
+// changes what the domains' records say: the hostname their MX, SPF and
+// client setup records name, or whether POP3 is offered.
+func (m *Module) recordsChanged(ctx context.Context, rc changeset.ResourceChange) bool {
+	var before, after ServerSpec
+	_ = json.Unmarshal(rc.Before, &before)
+	_ = json.Unmarshal(rc.After, &after)
+	facts := m.cachedFacts(ctx)
+	return hostnameOf(effectiveServer(before), facts) != hostnameOf(effectiveServer(after), facts) ||
+		before.Protocols.POP3 != after.Protocols.POP3
 }
 
 // serverContributions are what the server's settings need of other
@@ -268,15 +411,18 @@ func (m *Module) serverContributions(ctx context.Context, rd store.Reader, cs *c
 	return nil
 }
 
-// hostRecords are the address records of a mail hostname of its own,
-// which the domains' MX records name: the server's shared addresses, as
-// the world reaches them. The machine's own name has its records already.
+// hostRecords are the records of the mail hostname: the one that lets
+// every domain's DMARC reports come to it (RFC 7489, 7.1), and, for a
+// hostname of its own, which the domains' MX records name, the server's
+// shared addresses as the world reaches them. The machine's own name has
+// its address records already.
 func (m *Module) hostRecords(ctx context.Context, rd store.Reader, spec ServerSpec) []capabilities.DNSRecord {
 	facts := m.cachedFacts(ctx)
+	hostname := hostnameOf(effectiveServer(spec), facts)
+	out := []capabilities.DNSRecord{{Name: render.ReportAuthorization(hostname), Type: capabilities.DNSTXT, Value: "v=DMARC1"}}
 	if spec.Hostname == "" || strings.EqualFold(spec.Hostname, facts.FQDN) || strings.EqualFold(spec.Hostname, facts.Hostname) {
-		return nil
+		return out
 	}
-	var out []capabilities.DNSRecord
 	for _, a := range m.sharedAddresses(ctx, rd) {
 		typ := capabilities.DNSA
 		if a.Is6() {

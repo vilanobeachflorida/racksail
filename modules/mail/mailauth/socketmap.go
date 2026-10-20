@@ -204,13 +204,16 @@ func (m *Maps) alias(srv *Server, key string) (string, bool, error) {
 	return "", false, nil
 }
 
-// senders answers who may send as an address: the mailbox itself, those
-// its aliases lead to, and the panel for its own addresses.
+// senders answers who may send as an address: the mailbox itself and
+// those its aliases lead to, or the panel alone for its own addresses.
 func (m *Maps) senders(srv *Server, key string) (string, bool, error) {
-	var owners []string
-	if slices.Contains(srv.Platform.From, key) && srv.Platform.Username != "" {
-		owners = append(owners, srv.Platform.Username)
+	if slices.Contains(srv.Platform.From, key) {
+		if srv.Platform.Username == "" {
+			return "", false, nil
+		}
+		return srv.Platform.Username, true, nil
 	}
+	var owners []string
 	mb, ok, err := m.Store.Mailbox(key)
 	if err != nil {
 		return "", false, errTemp{err}

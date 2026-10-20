@@ -3,7 +3,6 @@ example.com	TXT	v=spf1 mx a:mail.example.net ip4:203.0.113.25 ip4:198.51.100.0/2
 rs2._domainkey.example.com	TXT	v=DKIM1; k=rsa; p=MIIB	dkim
 rs1._domainkey.example.com	TXT	v=DKIM1; k=rsa; p=MIIA	dkim
 _dmarc.example.com	TXT	v=DMARC1; p=quarantine; pct=50; rua=mailto:reports@mail.example.net; adkim=s; aspf=s	dmarc
-example.com._report._dmarc.mail.example.net	TXT	v=DMARC1	dmarc
 _mta-sts.example.com	TXT	v=STSv1; id=abc123	mta-sts
 mta-sts.example.com	CNAME	mail.example.net	mta-sts
 _smtp._tls.example.com	TXT	v=TLSRPTv1; rua=mailto:reports@mail.example.net	tls-rpt

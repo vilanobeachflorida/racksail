@@ -38,6 +38,9 @@ type Module struct {
 	handled bool
 	stop    context.CancelFunc
 	done    chan struct{}
+	// serverMu keeps two first domains from both adding the server's
+	// settings.
+	serverMu sync.Mutex
 }
 
 // New returns the mail module.

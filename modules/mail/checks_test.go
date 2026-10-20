@@ -2,6 +2,7 @@ package mail
 
 import (
 	"context"
+	"slices"
 	"encoding/json"
 	"net/netip"
 	"os"
@@ -47,8 +48,11 @@ func TestCustomHostname(t *testing.T) {
 	e.MustApply(t, changeset.Request{Title: "Name the mail server", Changes: []changeset.Change{{
 		Op: changeset.OpUpdate, Kind: kindServer, ID: srv.ID, Spec: modulestest.JSON(t, spec),
 	}}})
+	// The hostname's address, and the record that takes every domain's
+	// DMARC reports, are the server's.
 	owned := e.dns.Owned(srv.ID)
-	if len(owned) != 1 || owned[0].Name != "mail.example.com" || owned[0].Type != capabilities.DNSA || owned[0].Value != "203.0.113.10" {
+	if len(owned) != 2 || !slices.Contains(owned, capabilities.DNSRecord{Name: "mail.example.com", Type: capabilities.DNSA, Value: "203.0.113.10", Owner: srv.ID}) ||
+		!slices.Contains(owned, capabilities.DNSRecord{Name: "*._report._dmarc.mail.example.com", Type: capabilities.DNSTXT, Value: "v=DMARC1", Owner: srv.ID}) {
 		t.Fatalf("the hostname's records are %+v", owned)
 	}
 	if c := e.check(t, "hostname"); c.State != statePass {
@@ -133,21 +137,16 @@ func TestPublishRecordsFix(t *testing.T) {
 	if owned := e.dns.Owned(d.ID); len(owned) < 5 {
 		t.Errorf("publishing kept %+v", owned)
 	}
-	// What the hostname's zone needs, which this server doesn't serve, is
-	// left to make where it is hosted.
+	// Every record the domain needs is in its own zone: the one that lets
+	// the hostname take its reports is the server's.
 	rc := e.check(t, "records")
-	if rc.State != stateFail || rc.Fix != "" || !strings.Contains(rc.Detail, "where the domain's DNS is hosted") {
+	if rc.State != statePass {
 		t.Errorf("after the fix: %+v", rc)
 	}
 	for _, r := range rc.Records {
-		if !r.Managed {
-			e.dns.Publish(capabilities.DNSRecord{Name: r.Name, Type: capabilities.DNSRecordType(r.Type), Value: r.Value})
-		} else if !r.Found {
-			t.Errorf("%s %s isn't published", r.Name, r.Type)
+		if !r.Managed || !r.Found || strings.Contains(r.Name, "._report._dmarc.") {
+			t.Errorf("%s %s: kept %v, found %v", r.Name, r.Type, r.Managed, r.Found)
 		}
-	}
-	if rc := e.check(t, "records"); rc.State != statePass {
-		t.Errorf("with the rest made elsewhere: %+v", rc)
 	}
 }
 

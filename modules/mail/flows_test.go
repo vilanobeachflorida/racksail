@@ -84,8 +84,9 @@ func TestMailFlows(t *testing.T) {
 		purposes := map[string]bool{}
 		for _, r := range d.Status.Records {
 			purposes[r.Purpose] = true
-			// The record that lets the hostname take the domain's reports
-			// is in the hostname's zone, which this DNS doesn't serve.
+			// Every record is in example.com's zone, which this DNS
+			// serves; the one that lets the hostname take the domain's
+			// reports is the server's.
 			if !r.Managed && strings.HasSuffix(r.Name, "example.com") {
 				t.Errorf("%s %s isn't kept by this server's DNS, which serves example.com", r.Name, r.Type)
 			}

@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"net/netip"
 	"strings"
-
-	"github.com/vilanobeachflorida/racksail/modules/mail/mailauth"
 )
 
 // The DNS records a mail domain needs: where its mail goes, who may send
@@ -128,6 +126,11 @@ func DMARC(d DomainDNS) string {
 	return strings.Join(parts, "; ")
 }
 
+// ReportAuthorization is the name of the record by which the mail
+// hostname takes every domain's DMARC reports (RFC 7489, 7.1). It is the
+// server's, in the hostname's zone, so a domain needs nothing there.
+func ReportAuthorization(hostname string) string { return "*._report._dmarc." + hostname }
+
 // Records lists every record the domain needs.
 func Records(d DomainDNS) []Record {
 	rec := func(name, typ, value, purpose string) Record {
@@ -141,13 +144,6 @@ func Records(d DomainDNS) []Record {
 		out = append(out, rec(k.Selector+"._domainkey."+d.Domain, "TXT", k.Record, PurposeDKIM))
 	}
 	out = append(out, rec("_dmarc."+d.Domain, "TXT", DMARC(d), PurposeDMARC))
-	// Reports sent to an address of another domain need that domain's
-	// leave (RFC 7489, 7.1): the mail hostname's zone says it takes them.
-	for _, a := range d.DMARCReports {
-		if _, rd, ok := mailauth.SplitAddress(a); ok && rd == d.Hostname && rd != d.Domain && !strings.HasSuffix(rd, "."+d.Domain) {
-			out = append(out, rec(d.Domain+"._report._dmarc."+rd, "TXT", "v=DMARC1", PurposeDMARC))
-		}
-	}
 	if d.MTASTSID != "" {
 		out = append(out,
 			rec("_mta-sts."+d.Domain, "TXT", "v=STSv1; id="+d.MTASTSID, PurposeMTASTS),

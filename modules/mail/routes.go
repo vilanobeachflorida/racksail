@@ -2,6 +2,7 @@ package mail
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -244,7 +245,15 @@ type domainInfo struct {
 
 // domainDNS works out a domain's DKIM keys and the DNS records it needs.
 func (m *Module) domainDNS(ctx context.Context, rd store.Reader, sr secrets.Reader, d *store.Object[DomainSpec, DomainStatus]) (domainInfo, error) {
+	return m.domainDNSKnown(ctx, rd, sr, d, false)
+}
+
+// domainDNSKnown is domainDNS, taking the published keys from the
+// domain's status when known says so and the status is of its spec as it
+// is, rather than deriving them.
+func (m *Module) domainDNSKnown(ctx context.Context, rd store.Reader, sr secrets.Reader, d *store.Object[DomainSpec, DomainStatus], known bool) (domainInfo, error) {
 	spec := d.Spec
+	current := known && d.Status.ObservedGeneration == d.Generation
 	hostname := m.hostname(ctx, rd)
 	var info domainInfo
 	in := render.DomainDNS{
@@ -273,6 +282,14 @@ func (m *Module) domainDNS(ctx context.Context, rd store.Reader, sr secrets.Read
 		in.MTASTSID = render.MTASTSID(render.MTASTSPolicy(orDefault(mode, "testing"), hostname, orDefaultInt(spec.MTASTS.MaxAgeDays, defaultMTASTSMaxAge)))
 	}
 	for _, k := range selectors(spec) {
+		if i := slices.IndexFunc(d.Status.DKIM, func(s DKIMKey) bool {
+			return s.Selector == k.Selector && s.Algorithm == k.Algorithm && s.Record != ""
+		}); current && i >= 0 {
+			k.Record = d.Status.DKIM[i].Record
+			info.keys = append(info.keys, k)
+			in.DKIM = append(in.DKIM, render.DKIMRecord{Selector: k.Selector, Record: k.Record})
+			continue
+		}
 		key, err := m.dkimKeyFor(ctx, sr, d.ID, k.Selector, dkimAlgorithm(spec), dkimBits(spec))
 		if err != nil {
 			return info, err
