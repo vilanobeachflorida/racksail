@@ -42829,7 +42829,7 @@
     },
     "/api/v1/storage/pools/{id}/actions/remove_disk": {
       "post": {
-        "description": "Moves the data off a disk and takes it out of the pool, for pools that keep their data without it: a Btrfs pool moves the data to its other disks, an mdadm array drops a spare or a mirror, a parity pool drops the disk from its union and its parity. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
+        "description": "Takes a disk out of the pool where the pool keeps all its data without it: a Btrfs pool first moves the disk's data onto its other disks, an mdadm array gives up a spare or one disk of a mirror, and a parity pool gives up its highest parity level, which leaves it surviving one disk failure fewer. A parity pool's data disks and a ZFS pool's disks are replaced instead. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
         "operationId": "removeDiskStoragePool",
         "parameters": [
           {
