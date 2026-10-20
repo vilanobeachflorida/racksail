@@ -32,6 +32,10 @@ type fakeIncus struct {
 	// restored the instances and volumes restored, as name/snapshot.
 	imported []string
 	restored []string
+	// states are the state changes asked of instances, as name/action,
+	// and failRestore a volume whose restore fails.
+	states      []string
+	failRestore string
 	// snapshots are the instances' snapshots' settings, and
 	// volumeSnapshots the volumes' snapshots, by name.
 	snapshots       map[string]api.InstanceSnapshot
@@ -171,6 +175,25 @@ func (f *fakeIncus) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.instances[post.Name] = in
 			done(w)
 		}
+	case parts[0] == "instances" && len(parts) == 3 && parts[2] == "state" && r.Method == http.MethodPut:
+		in, ok := f.instances[parts[1]]
+		if !ok {
+			fail(w, http.StatusNotFound, "Instance not found")
+			return
+		}
+		var put api.InstanceStatePut
+		if err := json.NewDecoder(r.Body).Decode(&put); err != nil {
+			fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		f.states = append(f.states, parts[1]+"/"+put.Action)
+		switch put.Action {
+		case "stop":
+			in.Status, in.StatusCode = "Stopped", api.Stopped
+		case "start":
+			in.Status, in.StatusCode = "Running", api.Running
+		}
+		done(w)
 	case parts[0] == "instances" && len(parts) == 4 && parts[2] == "snapshots" && r.Method == http.MethodGet:
 		s, ok := f.snapshots[parts[1]+"/"+parts[3]]
 		if !ok {
@@ -221,6 +244,14 @@ func (f *fakeIncus) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if put.Restore != "" {
+				if parts[4] == f.failRestore {
+					fail(w, http.StatusInternalServerError, "Failed to restore the volume")
+					return
+				}
+				if in, ok := f.instances[v.Config[incusVolumeInstanceKey]]; ok && in.StatusCode != api.Stopped {
+					fail(w, http.StatusBadRequest, "Cannot restore custom volume used by running instances")
+					return
+				}
 				f.restored = append(f.restored, parts[4]+"/"+put.Restore)
 				sync200(w, map[string]any{})
 				return
@@ -463,7 +494,29 @@ func TestRestoreSnapshotIncus(t *testing.T) {
 	if err := v.RestoreSnapshot(ctx, "web", "clean"); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(f.restored, []string{"web/clean", "web-data/clean"}) {
-		t.Errorf("restored %v", f.restored)
+	if !slices.Equal(f.restored, []string{"web-data/clean", "web/clean"}) || len(f.states) != 0 {
+		t.Errorf("restored %v, states %v", f.restored, f.states)
+	}
+	// Incus won't restore the volume of a running instance, so the
+	// instance is stopped for the restore and started again after it.
+	f.restored = nil
+	f.instances["web"].Status, f.instances["web"].StatusCode = "Running", api.Running
+	if err := v.RestoreSnapshot(ctx, "web", "clean"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.restored, []string{"web-data/clean", "web/clean"}) || !slices.Equal(f.states, []string{"web/stop", "web/start"}) {
+		t.Errorf("restored %v, states %v", f.restored, f.states)
+	}
+	if f.instances["web"].StatusCode != api.Running {
+		t.Error("the instance was left stopped")
+	}
+	// One that fails part way is started again too.
+	f.restored, f.states = nil, nil
+	f.failRestore = "web-data"
+	if err := v.RestoreSnapshot(ctx, "web", "clean"); err == nil {
+		t.Error("a restore whose volume is gone succeeded")
+	}
+	if !slices.Equal(f.states, []string{"web/stop", "web/start"}) || f.instances["web"].StatusCode != api.Running {
+		t.Errorf("states %v after a failed restore", f.states)
 	}
 }

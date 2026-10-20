@@ -728,26 +728,58 @@ func (v *virt) RestoreSnapshot(ctx context.Context, name, snapshot string) error
 	if bad := append(keys, devices...); len(bad) > 0 || len(snap.Profiles) > 0 {
 		return fmt.Errorf("the snapshot %s of %s has settings Racksail doesn't give an instance (%s): %w", snapshot, name, strings.Join(append(bad, snap.Profiles...), ", "), system.ErrInvalid)
 	}
-	op, err := c.UpdateInstance(name, api.InstancePut{Restore: snapshot}, "")
-	if err := wait(ctx, "restoring "+name+"/"+snapshot, op, err); err != nil {
-		return err
-	}
+	var vols []string
 	for _, vol := range view.Volumes {
 		names, err := c.GetStoragePoolVolumeSnapshotNames(view.Pool, "custom", vol.Name)
-		if err != nil || !slices.ContainsFunc(names, func(n string) bool { return path.Base(n) == snapshot }) {
-			continue
+		if err == nil && slices.ContainsFunc(names, func(n string) bool { return path.Base(n) == snapshot }) {
+			vols = append(vols, vol.Name)
 		}
-		cur, etag, err := c.GetStoragePoolVolume(view.Pool, "custom", vol.Name)
+	}
+	// Incus won't restore a custom volume a running instance uses, so a
+	// running instance is stopped first, which loses nothing the restore
+	// keeps, and started again afterwards, also when the restore fails
+	// part way. Its volumes go back before its root disk, since a stateful
+	// snapshot brings the instance back running.
+	running := full.StatusCode != api.Stopped
+	if running {
+		op, err := c.UpdateInstanceState(name, api.InstanceStatePut{Action: "stop", Force: true, Timeout: -1}, "")
+		if err := wait(ctx, "stopping "+name, op, err); err != nil {
+			return err
+		}
+	}
+	err = v.restoreAll(ctx, c, name, snapshot, view.Pool, vols)
+	if !running {
+		return err
+	}
+	in, _, gerr := c.GetInstance(name)
+	if gerr != nil {
+		return errors.Join(err, incusErr("instance "+name, gerr))
+	}
+	if in.StatusCode == api.Stopped {
+		op, serr := c.UpdateInstanceState(name, api.InstanceStatePut{Action: "start", Timeout: -1}, "")
+		if serr := wait(ctx, "starting "+name, op, serr); serr != nil {
+			return errors.Join(err, serr)
+		}
+	}
+	return err
+}
+
+// restoreAll restores a stopped instance's volumes and then the instance
+// to the snapshot.
+func (v *virt) restoreAll(ctx context.Context, c incus.InstanceServer, name, snapshot, pool string, vols []string) error {
+	for _, vol := range vols {
+		cur, etag, err := c.GetStoragePoolVolume(pool, "custom", vol)
 		if err != nil {
-			return incusErr("volume "+vol.Name, err)
+			return incusErr("volume "+vol, err)
 		}
 		put := cur.Writable()
 		put.Restore = snapshot
-		if err := c.UpdateStoragePoolVolume(view.Pool, "custom", vol.Name, put, etag); err != nil {
-			return incusErr("restoring "+vol.Name+"/"+snapshot, err)
+		if err := c.UpdateStoragePoolVolume(pool, "custom", vol, put, etag); err != nil {
+			return incusErr("restoring "+vol+"/"+snapshot, err)
 		}
 	}
-	return nil
+	op, err := c.UpdateInstance(name, api.InstancePut{Restore: snapshot}, "")
+	return wait(ctx, "restoring "+name+"/"+snapshot, op, err)
 }
 
 func (v *virt) DeleteSnapshot(ctx context.Context, name, snapshot string) error {
