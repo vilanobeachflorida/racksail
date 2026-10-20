@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -553,4 +554,40 @@ func TestForwards(t *testing.T) {
 	if openings, _ := te.firewall.Openings(ctx, nil, web.ID); len(openings) != 1 || len(openings[0].To) != 0 {
 		t.Errorf("the server's machine's openings = %+v", openings)
 	}
+}
+
+// An account's machines, which run outside its slice, stay within the
+// memory and CPUs its limits give it.
+func TestAccountLimits(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	acct := te.Account(t)
+	obj, err := account.Kind.Get(ctx, te.Store, acct.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limited := obj.Spec
+	limited.Limits = account.AccountLimits{MemoryMax: 6 << 30, CPU: 300}
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: account.Kind.Name(), ID: acct.ID, Spec: spec(t, limited)}}})
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: acct, Spec: spec(t, debian("one"))}}})
+	submit := func(s MachineSpec) error {
+		_, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: acct, Spec: spec(t, s)}}})
+		return err
+	}
+	big := debian("two")
+	big.MemoryMB = 8192
+	if err := submit(big); !ErrAccountLimit.Is(err) || !strings.Contains(err.Error(), "memory") {
+		t.Errorf("more memory than the account has: %v", err)
+	}
+	wide := debian("two")
+	wide.CPUs = 2
+	if err := submit(wide); !ErrAccountLimit.Is(err) || !strings.Contains(err.Error(), "CPUs") {
+		t.Errorf("more CPUs than the account has: %v", err)
+	}
+	small := debian("two")
+	small.CPUs, small.MemoryMB = 1, 2048
+	if err := submit(small); err != nil {
+		t.Errorf("what fits: %v", err)
+	}
+	// The server's own machines aren't the account's.
+	te.create(t, big)
 }

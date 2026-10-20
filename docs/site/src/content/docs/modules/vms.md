@@ -46,7 +46,7 @@ Change a machine later on its **Settings** tab, which has every setting, or on i
 
   A forward takes a port nothing else has: not one the server serves itself, such as SSH's, the websites', the panel's or a module's, and not one another machine forwards.
 
-  An account's machine reaches the network through NAT, with a fixed address. Its card sends only from its own MAC and address and can't reach other accounts' machines, and it forwards ports only on an address dedicated to its account.
+  An account's machines together stay within the memory and CPUs the account's limits give it. An account's machine reaches the network through NAT, with a fixed address. Its card sends only from its own MAC and address and can't reach other accounts' machines, and it forwards ports only on an address dedicated to its account.
 - **Firmware**: UEFI, with Secure Boot on or off, or BIOS for systems that can't boot with UEFI, and a virtual TPM 2.0.
 
 Changes that a running virtual machine only takes when it boots, such as its firmware, pinned CPUs, a TPM or a passed-through device, restart it, and the preview says so first.

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -428,7 +429,45 @@ func (m *Module) validateMachine(ctx context.Context, c *hooks.Context) error {
 	if err := checkAddresses(ctx, caps, rd, ch, s); err != nil {
 		return err
 	}
+	if err := checkAccountLimits(ctx, rd, ch, s); err != nil {
+		return err
+	}
 	return checkForwards(ctx, caps, rd, ch, s)
+}
+
+// checkAccountLimits keeps an account's machines, which Incus runs outside
+// the account's slice, within the memory and CPUs its limits give all of
+// its processes.
+func checkAccountLimits(ctx context.Context, rd store.Reader, ch *changeset.ResourceChange, s MachineSpec) error {
+	if ch.Scope.Level != store.ScopeAccount {
+		return nil
+	}
+	acct, err := account.Kind.Get(ctx, rd, ch.Scope.ID)
+	if err != nil {
+		return nil
+	}
+	limits := acct.Spec.Limits
+	if limits.MemoryMax <= 0 && limits.CPU <= 0 {
+		return nil
+	}
+	others, err := listMachines(ctx, rd, nil)
+	if err != nil {
+		return err
+	}
+	memory, cpus := int64(s.MemoryMB)<<20, s.CPUs
+	for _, o := range others {
+		if o.ID != ch.ID && !o.Deleted() && o.Scope == ch.Scope {
+			memory += int64(o.Spec.MemoryMB) << 20
+			cpus += o.Spec.CPUs
+		}
+	}
+	if limits.MemoryMax > 0 && memory > limits.MemoryMax {
+		return ErrAccountLimit.New("total", fmt.Sprintf("%d MiB", memory>>20), "what", "memory", "limit", fmt.Sprintf("%d MiB", limits.MemoryMax>>20))
+	}
+	if limits.CPU > 0 && cpus*100 > limits.CPU {
+		return ErrAccountLimit.New("total", strconv.Itoa(cpus), "what", "CPUs", "limit", strconv.FormatFloat(float64(limits.CPU)/100, 'f', -1, 64))
+	}
+	return nil
 }
 
 // checkAddresses refuses a card's fixed address outside its bridge's

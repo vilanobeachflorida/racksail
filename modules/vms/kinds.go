@@ -356,6 +356,7 @@ var (
 	ErrConsole          = i18n.Define("vms.console", http.StatusConflict, "{machine} has no {console} console now: {reason}.")
 	ErrPortTaken        = i18n.Define("vms.port_taken", http.StatusConflict, "Port {port} of the server can't be forwarded to {machine}: {reason}.")
 	ErrAddressTaken     = i18n.Define("vms.address_taken", http.StatusConflict, "{address} can't be the address of the card {card}: {reason}.")
+	ErrAccountLimit     = i18n.Define("vms.account_limit", http.StatusConflict, "The account's machines would have {total} of {what}, and its limit is {limit}.")
 )
 
 var (

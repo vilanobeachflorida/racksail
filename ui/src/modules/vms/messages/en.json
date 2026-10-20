@@ -103,5 +103,6 @@
   "error.vms.import_definition": "The definition can't be read: {reason}.",
   "error.vms.console": "{machine} has no {console} console now: {reason}.",
   "error.vms.port_taken": "Port {port} of the server can't be forwarded to {machine}: {reason}.",
-  "error.vms.address_taken": "{address} can't be the address of the card {card}: {reason}."
+  "error.vms.address_taken": "{address} can't be the address of the card {card}: {reason}.",
+  "error.vms.account_limit": "The account's machines would have {total} of {what}, and its limit is {limit}."
 }
