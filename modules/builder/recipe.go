@@ -158,7 +158,10 @@ var Recipe = store.Define[RecipeSpec, RecipeStatus](store.KindInfo{
 			{Name: "Switching", Fields: []string{"restart", "checks"}, Advanced: true},
 		},
 	},
-	Backup: store.Backup{Exclude: true, Reason: "A build is made again from its recipe, which the store keeps; the bundle itself holds no data."},
+	// Recipes are settings people write, which sites name the builds of,
+	// so backups, restores and account archives carry them; their builds
+	// are made again from them.
+	Backup: store.Backup{},
 }).WithDefaults(defaultRecipe).WithValidator(validateRecipe)
 
 // Errors of recipes. What can't be built for a version has the code of
