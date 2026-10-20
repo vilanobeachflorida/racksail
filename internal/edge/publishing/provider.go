@@ -27,8 +27,8 @@ const certsDir = "/etc/racksail/certs/"
 // reached over HTTP, which redirects to HTTPS and answers certificate
 // challenges, HTTPS and HTTP/3, and a certificate for a service has its
 // names validated over HTTP or HTTPS. Each publication and certificate owns
-// its openings (network.firewall), so they close when the last of them
-// goes, unless a module's manifest keeps the port open.
+// its openings (network.firewall), so a port closes once nothing that opened
+// it is kept, unless a module's manifest keeps it open.
 var (
 	publicationPorts = []capabilities.FirewallOpening{
 		{Name: "http", Protocol: "tcp", Port: 80, Description: "HTTP to the edge, which redirects to HTTPS and answers certificate challenges"},
@@ -38,10 +38,10 @@ var (
 	certificatePorts = publicationPorts[:2]
 )
 
-// openings returns the changes that make what is kept's firewall openings
-// those of ports, or close them when ports is empty. Without the firewall
-// capability, as in tests without the network module, there is nothing to
-// open.
+// openings returns the changes that make the firewall openings of a
+// publication or a certificate those of ports, or close them when ports is
+// empty. Without the firewall capability, as in tests without the network
+// module, there is nothing to open.
 func (s *Service) openings(ctx context.Context, rd store.Reader, kept capabilities.Owner, ports []capabilities.FirewallOpening) ([]changeset.Change, error) {
 	fw, err := capabilities.Firewall.Get(s.opts.Capabilities)
 	if err != nil {

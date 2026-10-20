@@ -571,7 +571,7 @@ Each fake keeps in memory what its provider would, as if the plans it answered w
 | `storage.pools` | `StorageAllocation` | storage | shares, containers, vms, backups |
 | `network.addresses` | `AddressAllocation` | network | web, mail, hosting, dns, containers, vms, cluster |
 | `network.bridges` | `BridgeAllocation` | network | vms, containers |
-| `network.firewall` | `FirewallOpenings` | network | every module that serves a port |
+| `network.firewall` | `FirewallOpenings` | network | every module that serves a port, and the panel for the edge's publications and certificates |
 | `edge.routes` | `EdgePublishing` | the panel (`internal/edge/publishing`) | containers, vms, home |
 | `edge.certificates` | `ServiceCertificates` | the panel (`internal/edge/publishing`) | mail, dns |
 | `mail.sending` | `PlatformMail` | mail | the panel's notifications |
