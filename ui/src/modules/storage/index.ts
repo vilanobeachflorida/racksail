@@ -130,27 +130,4 @@ export default defineModule({
       permission: "storage.volume.read",
     },
   ],
-  assistantHints: [
-    {
-      id: "health",
-      description: m("storage.hint.health"),
-      examples: [m("storage.hint.health.example1")],
-      permission: "storage.disk.read",
-    },
-    {
-      id: "replace",
-      kind: "storage.pool",
-      action: "replace_disk",
-      description: m("storage.hint.replace"),
-      examples: [m("storage.hint.replace.example1")],
-      permission: "storage.pool.update",
-    },
-    {
-      id: "new-pool",
-      kind: "storage.pool",
-      description: m("storage.hint.newPool"),
-      examples: [m("storage.hint.newPool.example1")],
-      permission: "storage.pool.create",
-    },
-  ],
 });
