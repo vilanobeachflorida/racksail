@@ -284,3 +284,31 @@ func TestTheCommandRefusesWhatIsntAPopularRecipe(t *testing.T) {
 		t.Errorf("an unknown command: %v", err)
 	}
 }
+
+// The roots the recipes of a job need are made once each, before the
+// job builds in them.
+func TestRootsAreMadeOncePerRelease(t *testing.T) {
+	m := sim.New(sim.Options{})
+	client := agent.NewLocal(m.Backend(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	recipes := []builder.RecipeContent{recipe(t, builder.PHP, "8.4.26"), recipe(t, builder.PHP, "8.3.35"), recipe(t, builder.PHP, "7.4.33")}
+	var log bytes.Buffer
+	names, err := roots(ctx, client, recipes, builder.ARM64, &log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(names) != 2 || !strings.HasPrefix(names[0], "bookworm-arm64-") || !strings.HasPrefix(names[1], "buster-arm64-") {
+		t.Errorf("roots %v", names)
+	}
+	made := 0
+	for _, c := range m.Calls() {
+		if c.Area == "exec" && c.Op == "run" && c.Target == "/usr/bin/mmdebstrap" {
+			made++
+		}
+	}
+	if made != 2 || !strings.Contains(log.String(), "::group::The Debian 12 build root, arm64") {
+		t.Errorf("mmdebstrap ran %d times:\n%s", made, log.String())
+	}
+	if _, err := roots(ctx, client, []builder.RecipeContent{{Runtime: "php", Version: "4.4.9"}}, builder.ARM64, &log); err == nil {
+		t.Error("a root for a recipe the builder doesn't know")
+	}
+}

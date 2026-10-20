@@ -189,6 +189,35 @@ func layerFile(dir, hash, arch string) string {
 	return filepath.Join(dir, hash+"-"+arch+".tar.gz")
 }
 
+// roots makes the build roots of recipes on an architecture, each once,
+// and returns their names.
+func roots(ctx context.Context, client agent.Client, recipes []builder.RecipeContent, arch string, log io.Writer) ([]string, error) {
+	var names []string
+	seen := map[string]bool{}
+	for _, c := range recipes {
+		rel, ok := builder.LookupRelease(c.Runtime, c.Version)
+		if !ok {
+			return names, fmt.Errorf("the builder doesn't know %s", c.Title())
+		}
+		if seen[rel.Debian] {
+			continue
+		}
+		seen[rel.Debian] = true
+		deb, _ := builder.Debian(rel.Debian)
+		fmt.Fprintf(log, "::group::The Debian %s build root, %s\n", deb.Version, arch)
+		out, err := builder.EnsureRoot.Call(ctx, client, builder.EnsureRootInput{Debian: rel.Debian, Arch: arch}, agent.CallOptions{})
+		if out.Log != "" {
+			fmt.Fprintln(log, out.Log)
+		}
+		fmt.Fprintln(log, "::endgroup::")
+		if err != nil {
+			return names, fmt.Errorf("the Debian %s build root: %w", deb.Version, err)
+		}
+		names = append(names, out.Name)
+	}
+	return names, nil
+}
+
 // build compiles recipes on this machine through the agent's operations,
 // as a server does, and packs each bundle as its layer. A build that fails
 // doesn't stop the others; build returns the layers it wrote and what

@@ -3,13 +3,17 @@
 // .github/workflows/builds.yml, runs it:
 //
 //	go run ./modules/builder/publish plan >> "$GITHUB_OUTPUT"
+//	publish roots -arch amd64 HASH...     (as root, in a Debian 13 container)
 //	sudo publish build -arch amd64 -out dist HASH...
 //	cosign sign-blob --yes --bundle dist/HASH-amd64.tar.gz.sigstore.json dist/HASH-amd64.tar.gz
 //	publish push -dir dist
 //	publish index -dir dist
 //
 // plan lists the popular recipes the registry has no bundle of, as the
-// workflow's build matrix. build compiles recipes on this machine with
+// workflow's build matrix. roots makes the build roots the recipes need
+// with mmdebstrap, as a server makes them: run in a Debian 13 container,
+// whose apt checks the signatures of old snapshots as of when they were
+// made, as a server's does. build compiles recipes on this machine with
 // the agent's own operations, in the same build roots and sandbox as a
 // server, and packs each bundle as a layer. push checks each layer's
 // signature as servers will and uploads it with its manifest, and index
@@ -45,6 +49,7 @@ const usage = `Prebuilds the builder's popular recipes and publishes them.
 
 Commands:
   plan    list the recipes the registry lacks as a build matrix, for $GITHUB_OUTPUT
+  roots   make the build roots of recipes with mmdebstrap; needs root, and Debian 13's apt
   build   compile recipes on this machine and pack their bundles; needs root
   push    check the signed layers in a directory and upload them
   index   tag each recipe hash with the manifests of its architectures
@@ -75,6 +80,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	switch cmd {
 	case "plan":
 		return runPlan(ctx, args, stdout, stderr)
+	case "roots":
+		return runRoots(ctx, args, stdout, stderr)
 	case "build":
 		return runBuild(ctx, args, stdout, stderr)
 	case "push":
@@ -136,6 +143,48 @@ func runPlan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	return nil
 }
 
+// recipesOf returns the popular recipes of the hashes given.
+func recipesOf(hashes []string) ([]builder.RecipeContent, error) {
+	recipes := popular()
+	var out []builder.RecipeContent
+	for _, hash := range hashes {
+		c, ok := recipes[hash]
+		if !ok {
+			return nil, fmt.Errorf("%s isn't the hash of a popular recipe", hash)
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+func runRoots(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	flags := flag.NewFlagSet("roots", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	arch := flags.String("arch", "", "the architecture of this machine: amd64 or arm64")
+	if err := parse(flags, args); err != nil {
+		return err
+	}
+	if *arch != builder.AMD64 && *arch != builder.ARM64 {
+		fmt.Fprintln(stderr, "roots needs -arch amd64 or -arch arm64")
+		return errUsage
+	}
+	todo, err := recipesOf(flags.Args())
+	if err != nil {
+		return err
+	}
+	if len(todo) == 0 {
+		fmt.Fprintln(stderr, "roots needs the hashes of the recipes whose roots to make")
+		return errUsage
+	}
+	if os.Geteuid() != 0 {
+		return errors.New("build roots are made as the agent makes them, as root")
+	}
+	// Making a root needs no systemd, which a container has none of.
+	backend := linux.NewWith(linux.Options{Root: "/", Runner: &linux.OSRunner{Accounts: linux.AccountIDs("/")}, HTTP: httpClient})
+	_, err = roots(ctx, agent.NewLocal(backend, nil), todo, *arch, stdout)
+	return err
+}
+
 func runBuild(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("build", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -151,14 +200,9 @@ func runBuild(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		fmt.Fprintln(stderr, "build needs -arch amd64 or -arch arm64")
 		return errUsage
 	}
-	recipes := popular()
-	var todo []builder.RecipeContent
-	for _, hash := range flags.Args() {
-		c, ok := recipes[hash]
-		if !ok {
-			return fmt.Errorf("%s isn't the hash of a popular recipe", hash)
-		}
-		todo = append(todo, c)
+	todo, err := recipesOf(flags.Args())
+	if err != nil {
+		return err
 	}
 	if len(todo) == 0 {
 		fmt.Fprintln(stderr, "build needs the hashes of the recipes to build")

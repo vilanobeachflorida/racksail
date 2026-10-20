@@ -12,12 +12,14 @@ The builder is in no profile. It turns itself on when a site or a catalog item n
 A recipe says what to build:
 
 - the **runtime**: PHP, Node.js, Python or Ruby
-- its exact **version**, such as `8.4.26`; when you create a recipe you can name a line, such as `8.4`, and it takes the newest release of that line
+- its **version**: a release, such as `8.4.26`, which the recipe stays on, or a line, such as `8.4`, which follows the line's newest release. When an update of Racksail brings a new release of the line, the recipe moves to it as it would for any change of yours, and back if the new build's checks fail
 - for PHP, the **extensions** to build in, besides those every build has (`ctype`, `json`, `pdo_sqlite`, `openssl`, `zlib` and the other defaults). Extensions from PECL, such as `redis` or `imagick`, come with a release; the builder picks the newest one that supports the PHP version, and you can choose another where it offers more than one
 - **build options**, such as a thread-safe PHP (`zts`), Argon2 password hashing (`argon2`), Python's profile-guided optimization (`optimizations`) or Ruby's YJIT (`yjit`)
 - for PHP, **php.ini defaults** the build carries, such as `memory_limit`. Sites can still set their own
 
-The recipe's **hash** is its identity: the same recipe, however you write it, is the same build. It names the build on disk and in Racksail's registry, so two sites that ask for the same PHP with the same extensions share one build, in one place on disk and in memory.
+The recipe's **hash** is its identity: the same recipe, however you write it, is the same build. It names the build on disk and in Racksail's registry, so two sites that ask for the same PHP with the same extensions share one build, in one place on disk and in memory. The hash also covers how the recipe is built: the sources and options the builder's tables give, the packages of its build root and the build scripts. When an update of Racksail changes any of those for a recipe, the recipe has a new hash, so it is built again, prebuilt or here, and what runs on it switches to the new build.
+
+Releases stay in the builder's tables once they are there, so a recipe pinned to `8.4.26` keeps building after `8.4.27` arrives. If you go back to an older Racksail that doesn't know a recipe's release, the build in use stays in use, and the recipe says it can't be built again.
 
 Open **Builder** in the rail and choose **New build**. The form shows every version the builder knows. Extensions and options a version can't build are greyed out, with the reason:
 
@@ -42,7 +44,7 @@ An old PHP doesn't build with today's compilers and libraries: PHP 5.6 wants Ope
 | 12 (bookworm) | 8.2, 8.3, 8.4 | 3.11, 3.12 | 3.1, 3.2, 3.3 |
 | 13 (trixie) | 8.5 | 3.13 and later | 3.4 and later |
 
-Node.js builds unpack the project's own binaries, which already run on any Linux of their architecture. Roots are made once per Debian release and architecture, with mmdebstrap, and checked against Debian's archive keys. They take about 1.5 GB each.
+Node.js builds unpack the project's own binaries, which already run on any Linux of their architecture. Roots are made once per Debian release and architecture, with mmdebstrap, and apt checks each snapshot against Debian's archive keys. The snapshots of Debian 8 and 9 are signed only by keys that have expired since; Debian 13's apt checks a signature as of when it was made, when those keys were valid, so they still verify. Debian 8's security updates never had arm64, so its arm64 root has Debian 8.11 alone. Roots take about 1.5 GB each.
 
 A build carries the libraries its binaries load, copied from its root, and finds them relative to itself, so a PHP 5.6 built on Debian 8 runs on your Debian 13 server. Only glibc is the server's own, which runs older binaries unchanged.
 
@@ -54,23 +56,27 @@ When a recipe has no build on the server yet, the builder looks in this order:
 
 1. **The build cache**, which keeps builds no recipe uses for a while, so going back to one costs nothing.
 2. **Racksail's registry**. Racksail's build service publishes prebuilt bundles of popular recipes to the GitHub Container Registry, for amd64 and arm64, signed keyless with Sigstore by Racksail's builds workflow: every PHP version with `opcache` alone and with the extensions most sites need (`apcu`, `bcmath`, `curl`, `exif`, `gd`, `imagick`, `intl`, `mbstring`, `mysqli`, `opcache`, `pdo_mysql`, `pdo_pgsql`, `redis`, `soap`, `sodium` and `zip`, and for PHP 5 and 7 also `mcrypt`, `mysql` and `xmlrpc`, as far as each version builds them), and every Node.js, Python and Ruby release the builder knows, Ruby with YJIT where it has it. The server checks the signature against the trusted root it pins before it unpacks anything, and a bundle without that signature is refused, wherever it came from.
-3. **A build on your server**. The build runs as a transient service, `racksail-build-<hash>.service`, as the user `racksail-builder`, inside its root, without network, at idle CPU and disk priority and within the memory and time the build cache allows. The sources are downloaded first and checked against the checksums the builder pins for every release.
+3. **A build on your server**. The build runs as a transient service, `racksail-build-<hash>.service`, as the user `racksail-builder`, inside its root, without network, at idle CPU and disk priority and within the memory and time the build cache allows. The sources are downloaded first and checked against the checksums the builder pins for every release. The first build on a server installs mmdebstrap and adds the user, which its preview lists.
+
+Builds on your server compile one at a time, unless the build cache allows two, so they leave room for everything else the panel does. The others wait their turn, and when a build ends, the accounts that have builds waiting take turns, so one account's many builds don't hold up another's. Recipes with the same hash share one build. A build that fails isn't started again by itself: its log says what went wrong, and **Rebuild**, or changing the recipe, tries again.
 
 The recipe's page shows the latest build with its log, line by line while it compiles. A PHP build takes from five to thirty minutes on a small server, depending on its extensions.
 
 ## Switching builds
 
-Each recipe has a **link**, `/opt/racksail/runtimes/current/<recipe>`, that leads to the build in use; what runs on the recipe runs from it. When you change a recipe, its new build is made while the old one keeps running. Once the new build is ready, the link moves to it in a single step and the services that run on it restart. If the recipe has checks, such as the site answering, and one fails, the link moves back and the services restart on the build before. The recipe then says what failed, and isn't tried again until you change it.
+Each recipe has a **link**, `/opt/racksail/runtimes/current/<recipe>`, that leads to the build in use; what runs on the recipe runs from it. When you change a recipe, its new build is made while the old one keeps running. Once the new build is ready, the link moves to it in a single step and the services that run on it restart. If the recipe has checks, such as the site answering, and one fails, the link moves back and the services restart on the build before. The recipe then says what failed, and isn't tried again until you change it. Each check waits at most a minute, and all of a recipe's checks three minutes.
+
+On a recipe of an account, which services restart and the checks are set by the module the recipe is made for, such as web hosting for a site's PHP, or by an admin; the account's own people change the rest of the recipe. The services must run in the account's own slice: a switch that would restart another account's service, or one of Racksail's own, stops before the link moves.
 
 **Roll back** on a recipe's page goes back to the build before the last change at once: it puts the previous settings back, and the build is still in the cache. You can also undo the change itself, like any other.
 
-**Rebuild** compiles a recipe on your server again and swaps the new build in, for a build that seems broken.
+**Rebuild** compiles a recipe on your server again and swaps the new build in, for a build that seems broken or one that failed. It waits for its turn like any build, and isn't taken while a build of the recipe runs.
 
 ## Sites and the catalog
 
 The catalog has an item for each PHP line, from PHP 5.4 to 8.5, whose recipe is the line's prebuilt build with the extensions most sites need; installing one makes that recipe, and upgrading it moves the recipe to the line's newest release.
 
-A site that needs a runtime no package offers asks the builder for one, and its page gets a **Runtime build** tab. **Change extensions** there opens the site's recipe: add `imagick`, preview the change, and the site switches to the new build once it is ready, or stays where it was if it fails.
+A site that needs a runtime no package offers asks the builder for one, and its page gets a **Runtime build** tab with the recipe, the build in use and the latest build's log. You change the site's extensions in the site's own settings, which ask the builder for the new recipe: add `imagick`, preview the change, and the site switches to the new build once it is ready, or stays where it was if it fails. The site's recipe follows the site, so its page in the builder shows it without a way to change it.
 
 ## The build cache
 
@@ -79,13 +85,14 @@ A site that needs a runtime no package offers asks the builder for one, and its 
 | Setting | Default | What it does |
 |---|---|---|
 | Keep unused builds | 14 days | How long a build no recipe uses stays, so going back to it doesn't build it again |
-| Keep unused build roots | 30 days | How long a root no build used stays |
+| Keep unused build roots | 30 days | How long a root, or a downloaded source, no build used stays |
 | Most the cache may hold | no limit | Unused builds go first, those used longest ago first |
 | Prebuilt bundles from | Racksail's registry | A mirror of it, if you keep one; bundles must carry Racksail's signature either way |
 | Compile every build here | off | Never downloads prebuilt bundles |
 | Compile jobs, memory and time | half the processors, 2 GB, 4 hours | The limits of a build on this server |
+| Builds at once | 1 | How many builds compile at once, at most 2; the others wait their turn |
 
-The cache cleans itself up every hour. **Clean up now** removes every build and root nothing uses at once, after a preview of what goes.
+The cache cleans itself up every hour, and as soon as you save new settings. **Clean up now** removes every build, root and downloaded source nothing uses at once, with what builds that stopped halfway left, after a preview of what goes, and then says what it removed and freed. Nothing a running build uses is removed.
 
 ## Command line and API
 

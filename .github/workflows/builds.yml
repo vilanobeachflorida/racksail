@@ -9,9 +9,11 @@ name: Builds
 # step does.
 #
 # A recipe's hash names its bundle, so only what the registry lacks is
-# built: a change to the builder's tables or build scripts that changes what
-# a recipe builds gives it a new hash and a new build, and nothing else
-# does. The weekly run builds again what failed before.
+# built. The hash covers everything that builds the recipe, the tables'
+# downloads and options, the build root's packages and the build scripts,
+# so a change to any of them gives the recipes it touches a new hash and a
+# new build here, and servers move to it. The weekly run builds again what
+# failed before.
 #
 # The first run creates the runtimes package, private; make it public in
 # the package's settings once, so servers can download from it.
@@ -79,20 +81,41 @@ jobs:
         with:
           go-version-file: go.mod
       - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
-      - name: Install mmdebstrap
+      - name: Build the publish tool
+        run: CGO_ENABLED=0 go build -o "$RUNNER_TEMP/publish" ./modules/builder/publish
+      - name: Make the build roots
+        # Roots are made as a server makes them, with Debian 13's mmdebstrap
+        # and apt. The snapshots of Debian 8 and 9 are signed only by keys
+        # that have expired since; Debian 13's apt checks a signature as of
+        # when it was made, while the runner's refuses it.
+        env:
+          ARCH: ${{ matrix.arch }}
+          RECIPES: ${{ matrix.recipes }}
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends mmdebstrap debian-archive-keyring
+          read -ra hashes <<< "$RECIPES"
+          sudo mkdir -p /var/cache/racksail
+          # mmdebstrap mounts file systems in the roots it makes, so the
+          # container is privileged.
+          # shellcheck disable=SC2016
+          sudo docker run --rm --privileged \
+            --volume "$RUNNER_TEMP/publish:/usr/local/bin/publish:ro" \
+            --volume /var/cache/racksail:/var/cache/racksail \
+            docker.io/library/debian:trixie bash -c '
+              set -euo pipefail
+              export DEBIAN_FRONTEND=noninteractive
+              apt-get update -qq
+              apt-get install -qq -y --no-install-recommends mmdebstrap debian-archive-keyring ca-certificates >/dev/null
+              exec publish roots "$@"
+            ' bash -arch "$ARCH" "${hashes[@]}"
       - name: Build
         env:
           ARCH: ${{ matrix.arch }}
           RECIPES: ${{ matrix.recipes }}
         run: |
-          go build -o "$RUNNER_TEMP/publish" ./modules/builder/publish
           mkdir -p dist
           read -ra hashes <<< "$RECIPES"
-          # The agent's own operations build, as on a server, and they run
-          # as root.
+          # The agent's own operations build, as on a server, in the roots
+          # made above, and they run as root.
           sudo "$RUNNER_TEMP/publish" build -arch "$ARCH" -out dist "${hashes[@]}"
       # What built is published even when another recipe of the job failed.
       - name: Sign
