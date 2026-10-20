@@ -2,9 +2,13 @@ package databases
 
 import (
 	"bytes"
+	"compress/gzip"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 func TestLoadCommandNeverRunsAsTheSuperuser(t *testing.T) {
@@ -138,6 +142,50 @@ func TestArchivePlaces(t *testing.T) {
 	} {
 		if _, got := rootOf(p); got != ok {
 			t.Errorf("%s may hold dumps: %v", p, got)
+		}
+	}
+}
+
+// TestLoadsStayWithinTheirLimit refuses SQL that decompresses past what a
+// load may take before any of it loads.
+func TestLoadsStayWithinTheirLimit(t *testing.T) {
+	f := newFixture(t, engineMariaDB, "11.8")
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	if _, err := zw.Write([]byte(sqlFile(map[string]int{"posts": 2000}))); err != nil {
+		t.Fatal(err)
+	}
+	zw.Close()
+	f.writeFile(t, system.AccountDir(f.slug)+"/big.sql.gz", buf.String(), system.Owner{User: f.slug, Group: f.slug})
+	_, ref, err := serverOf(f.ctx, f.Store, f.srv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := LoadInput{Server: ref, Database: f.dbName(), From: FilePlace{Place: placeAccount, Account: f.slug, Path: "big.sql.gz"}, MaxBytes: int64(buf.Len())}
+	if _, err := LoadDump.Call(f.ctx, f.Services.Agent, in, agent.CallOptions{}); err == nil || !strings.Contains(err.Error(), "more than") {
+		t.Errorf("loading more SQL than the limit: %v", err)
+	}
+	if tables := f.state(t, f.name).Databases[f.dbName()].Tables; tables["posts"] != nil {
+		t.Errorf("past its limit the load made %v", tables)
+	}
+	in.MaxBytes = 0
+	if _, err := LoadDump.Call(f.ctx, f.Services.Agent, in, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range []struct {
+		account bool
+		quota   int64
+		want    int64
+	}{
+		{true, 0, accountSQLBytes},
+		{false, 0, maxSQLBytes},
+		{true, 1 << 30, 3 << 30},
+		{false, 1 << 10, minSQLBytes},
+		{true, 1 << 40, maxSQLBytes},
+	} {
+		if got := sqlLimit(c.account, c.quota); got != c.want {
+			t.Errorf("sqlLimit(%v, %d) = %d, want %d", c.account, c.quota, got, c.want)
 		}
 	}
 }

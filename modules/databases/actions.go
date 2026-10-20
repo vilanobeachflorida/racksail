@@ -144,6 +144,7 @@ func (r *databaseReconciler) PlanAction(ctx context.Context, req reconcile.Actio
 		in2 := databaseInput(ref, obj.Spec)
 		steps = append(steps, LoadDump.Titled("Load "+path.Base(in.Path)+" into "+name, LoadInput{
 			Server: ref, Database: name, From: from, Replace: in.Replace, Charset: in2.Charset, Collation: in2.Collation,
+			MaxBytes: sqlLimit(slug != "", obj.Spec.QuotaBytes),
 		}))
 		if in.Replace {
 			more, err := regrantSteps(ctx, req, ref, obj.ID)

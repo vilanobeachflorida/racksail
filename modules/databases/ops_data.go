@@ -661,6 +661,9 @@ type LoadInput struct {
 	// Charset is the database's, for making it again when it is emptied.
 	Charset   string `json:"charset,omitempty" doc:"The database's character set, to make it again with"`
 	Collation string `json:"collation,omitempty" doc:"The database's collation, to make it again with"`
+	// MaxBytes bounds the SQL the file may hold once decompressed, which
+	// is staged before anything loads.
+	MaxBytes int64 `json:"maxBytes,omitempty" minimum:"0" doc:"The most SQL the file may hold once decompressed, in bytes; the largest a load takes when zero"`
 }
 
 // Validate implements agent.Input.
@@ -668,12 +671,60 @@ func (in LoadInput) Validate() error {
 	if err := (DatabaseInput{Server: in.Server, Database: in.Database, Charset: in.Charset, Collation: in.Collation}).Validate(); err != nil {
 		return err
 	}
+	if in.MaxBytes < 0 {
+		return fmt.Errorf("the most a load takes can't be negative")
+	}
 	_, _, err := in.From.resolve(in.Server, in.Database)
 	return err
 }
 
 // maxSQLBytes bounds the SQL a load takes in.
 const maxSQLBytes = 64 << 30
+
+// Bounds on the SQL loaded into an account's database: a few times its
+// quota, as SQL takes more room than the tables it makes, or a default
+// when it has none. A small compressed file can hold far more, and it is
+// staged where every account's servers keep their data.
+const (
+	accountSQLBytes = 8 << 30
+	quotaSQLFactor  = 3
+	minSQLBytes     = 64 << 20
+)
+
+// sqlLimit is the most SQL a load into a database may take in.
+func sqlLimit(account bool, quotaBytes int64) int64 {
+	switch {
+	case quotaBytes > 0:
+		return min(max(quotaBytes*quotaSQLFactor, minSQLBytes), maxSQLBytes)
+	case account:
+		return accountSQLBytes
+	}
+	return maxSQLBytes
+}
+
+// roomToStage narrows a load's limit to the space free where it is staged,
+// keeping some of the filesystem free for the servers that share it.
+func roomToStage(ctx context.Context, env *agent.Env, s ServerRef, limit int64) (int64, error) {
+	m, err := env.System.Metrics.System(ctx)
+	if err != nil {
+		return 0, err
+	}
+	dir := s.StagingDir()
+	var fs *system.FSUsage
+	for i, f := range m.Filesystems {
+		if (f.Mount == "/" || dir == f.Mount || strings.HasPrefix(dir, f.Mount+"/")) && (fs == nil || len(f.Mount) > len(fs.Mount)) {
+			fs = &m.Filesystems[i]
+		}
+	}
+	if fs == nil {
+		return limit, nil
+	}
+	room := fs.FreeBytes - max(fs.SizeBytes/20, 1<<30)
+	if room < minSQLBytes {
+		return 0, fmt.Errorf("%s has too little free space to stage SQL in: %w", fs.Mount, system.ErrTooLarge)
+	}
+	return min(limit, room), nil
+}
 
 // emptyDatabase makes a database again with nothing in it.
 func emptyDatabase(ctx context.Context, env *agent.Env, s ServerRef, database, charset, collation string) error {
@@ -730,11 +781,18 @@ var LoadDump = agent.Register(agent.Def[LoadInput, agent.Result]{
 			}
 			return agent.Result{}, err
 		}
+		limit := int64(maxSQLBytes)
+		if in.MaxBytes > 0 {
+			limit = min(in.MaxBytes, limit)
+		}
+		if limit, err = roomToStage(ctx, env, s, limit); err != nil {
+			return agent.Result{}, err
+		}
 		src, err := openSQL(ctx, env, root, file)
 		if err != nil {
 			return agent.Result{}, err
 		}
-		staged, _, err := stageLoad(ctx, env, s, src, maxSQLBytes)
+		staged, _, err := stageLoad(ctx, env, s, src, limit)
 		src.Close()
 		if err != nil {
 			return agent.Result{}, fmt.Errorf("reading %s: %w", path.Base(file), err)

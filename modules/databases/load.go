@@ -252,7 +252,12 @@ func loadFile(ctx context.Context, env *agent.Env, s ServerRef, database, file s
 	if err != nil {
 		return err
 	}
-	staged, _, err := stageLoad(ctx, env, s, f, maxSQLBytes)
+	limit, err := roomToStage(ctx, env, s, maxSQLBytes)
+	if err != nil {
+		f.Close()
+		return fmt.Errorf("loading into %s: %w", database, err)
+	}
+	staged, _, err := stageLoad(ctx, env, s, f, limit)
 	f.Close()
 	if err != nil {
 		return fmt.Errorf("loading into %s: %w", database, err)
