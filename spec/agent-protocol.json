@@ -1732,6 +1732,15 @@
           "note": {
             "description": "Why the file system doesn't enforce the limit",
             "type": "string"
+          },
+          "reason": {
+            "description": "Why the file system doesn't enforce the limit, as a code: the account has no files yet, they aren't on Btrfs, or they aren't a subvolume of their own",
+            "enum": [
+              "no_files",
+              "not_btrfs",
+              "not_own_subvolume"
+            ],
+            "type": "string"
           }
         },
         "required": [

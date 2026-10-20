@@ -6684,12 +6684,12 @@
             ]
           },
           "failed": {
-            "description": "How many notices couldn't be sent",
+            "description": "How many notices were given up after a week of trying",
             "format": "int64",
             "type": "integer"
           },
           "lastError": {
-            "description": "Why it couldn't be told something the last time it failed",
+            "description": "Why it couldn't be told something the last time it failed; cleared once it takes a notice",
             "type": "string"
           },
           "lastSent": {
@@ -6703,6 +6703,11 @@
           },
           "observedGeneration": {
             "description": "The generation the reconciler last acted on",
+            "format": "int64",
+            "type": "integer"
+          },
+          "pending": {
+            "description": "How many notices it couldn't be told yet, which are sent again with longer pauses in between, for up to a week",
             "format": "int64",
             "type": "integer"
           },
@@ -8717,6 +8722,15 @@
           },
           "note": {
             "description": "Why the file system doesn't enforce the limit",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why the file system doesn't enforce the limit, as a code: the account has no files yet, they aren't on Btrfs, or they aren't a subvolume of their own",
+            "enum": [
+              "no_files",
+              "not_btrfs",
+              "not_own_subvolume"
+            ],
             "type": "string"
           }
         },
@@ -14662,6 +14676,10 @@
           "setupRequired": {
             "description": "Whether the panel still waits for its first admin",
             "type": "boolean"
+          },
+          "theme": {
+            "$ref": "#/components/schemas/SessionTheme",
+            "description": "How the panel looks at the address it was opened at before anyone signs in: the server's theme, and under a reseller's own host name the reseller's over it, with the reseller's brand name"
           }
         },
         "required": [
@@ -21275,7 +21293,7 @@
     },
     "/api/v1/auth/options": {
       "get": {
-        "description": "Says what the sign-in screen offers: whether the panel still waits for its first admin, whether passkeys work at the address it was opened at, and which outside providers people can sign in with. It needs no sign-in.",
+        "description": "Says what the sign-in screen offers: whether the panel still waits for its first admin, whether passkeys work at the address it was opened at, which outside providers people can sign in with, and how the panel looks there, in the server's theme or, under a reseller's own host name, the reseller's. It needs no sign-in.",
         "operationId": "getSignInOptions",
         "responses": {
           "200": {
@@ -39427,7 +39445,7 @@
     },
     "/api/v1/hosting/provisioning/accounts/{ref}": {
       "get": {
-        "description": "Finds an account by its ID, its customer record's ID, its short name, or service:\u003creference\u003e, the billing system's reference of its service, and answers with its state, plan, usage, owners and where its people sign in.",
+        "description": "Finds an account by its ID, its customer record's ID, its short name, or service:\u003creference\u003e, the billing system's reference of its service, and answers with its state, plan, usage, owners and where its people sign in. A service reference finds the accounts the caller may see whose billing system gave it, narrowed to one billing system with system=; when it finds several, the answer is hosting.service_ambiguous rather than any one of them.",
         "operationId": "getHostingProvisionedAccount",
         "parameters": [
           {
@@ -39442,6 +39460,20 @@
               ],
               "maxLength": 140,
               "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "For service:\u003creference\u003e, the billing system that opened the account, as it named itself in billing.system; only its accounts match",
+            "explode": false,
+            "in": "query",
+            "name": "system",
+            "schema": {
+              "description": "For service:\u003creference\u003e, the billing system that opened the account, as it named itself in billing.system; only its accounts match",
+              "examples": [
+                "fossbilling"
+              ],
+              "maxLength": 64,
               "type": "string"
             }
           }
@@ -39521,6 +39553,20 @@
               ],
               "maxLength": 140,
               "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "For service:\u003creference\u003e, the billing system that opened the account, as it named itself in billing.system; only its accounts match",
+            "explode": false,
+            "in": "query",
+            "name": "system",
+            "schema": {
+              "description": "For service:\u003creference\u003e, the billing system that opened the account, as it named itself in billing.system; only its accounts match",
+              "examples": [
+                "fossbilling"
+              ],
+              "maxLength": 64,
               "type": "string"
             }
           }
@@ -40113,6 +40159,95 @@
         "x-racksail-operation": "history",
         "x-racksail-permission": "hosting.reseller.read",
         "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/hosting/resellers/{id}/removal": {
+      "post": {
+        "description": "Removes a reseller together with everything that belongs to it, in one change set: its plans, customer emails, notices and billing connections, its theme and rules and its people first, then the reseller itself, whose name servers' records and addresses are released. A reseller that still has accounts can't be removed; move or remove them first. A plain delete of a reseller that still has any of these is refused. With dryRun=true the answer is the preview and nothing is removed, and undoing the change set puts it all back.",
+        "operationId": "removeHostingReseller",
+        "parameters": [
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Plan the change and return its change set without applying it",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The reseller",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The reseller",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Remove a reseller with everything it has",
+        "tags": [
+          "Hosting"
+        ],
+        "x-racksail-destructive": true,
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "hosting.reseller",
+        "x-racksail-operation": "removal",
+        "x-racksail-permission": "hosting.reseller.delete",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "high"
       }
     },
     "/api/v1/inbox": {

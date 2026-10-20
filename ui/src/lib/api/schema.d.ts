@@ -133,7 +133,7 @@ export interface paths {
         };
         /**
          * See how to sign in
-         * @description Says what the sign-in screen offers: whether the panel still waits for its first admin, whether passkeys work at the address it was opened at, and which outside providers people can sign in with. It needs no sign-in.
+         * @description Says what the sign-in screen offers: whether the panel still waits for its first admin, whether passkeys work at the address it was opened at, which outside providers people can sign in with, and how the panel looks there, in the server's theme or, under a reseller's own host name, the reseller's. It needs no sign-in.
          */
         get: operations["getSignInOptions"];
         put?: never;
@@ -3269,7 +3269,7 @@ export interface paths {
         };
         /**
          * Find an account as a billing system knows it
-         * @description Finds an account by its ID, its customer record's ID, its short name, or service:<reference>, the billing system's reference of its service, and answers with its state, plan, usage, owners and where its people sign in.
+         * @description Finds an account by its ID, its customer record's ID, its short name, or service:<reference>, the billing system's reference of its service, and answers with its state, plan, usage, owners and where its people sign in. A service reference finds the accounts the caller may see whose billing system gave it, narrowed to one billing system with system=; when it finds several, the answer is hosting.service_ambiguous rather than any one of them.
          */
         get: operations["getHostingProvisionedAccount"];
         put?: never;
@@ -3350,6 +3350,26 @@ export interface paths {
         get: operations["getHostingResellerHistory"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/resellers/{id}/removal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove a reseller with everything it has
+         * @description Removes a reseller together with everything that belongs to it, in one change set: its plans, customer emails, notices and billing connections, its theme and rules and its people first, then the reseller itself, whose name servers' records and addresses are released. A reseller that still has accounts can't be removed; move or remove them first. A plain delete of a reseller that still has any of these is refused. With dryRun=true the answer is the preview and nothing is removed, and undoing the change set puts it all back.
+         */
+        post: operations["removeHostingReseller"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8916,10 +8936,10 @@ export interface components {
             conditions?: components["schemas"]["Condition"][] | null;
             /**
              * Format: int64
-             * @description How many notices couldn't be sent
+             * @description How many notices were given up after a week of trying
              */
             failed?: number;
-            /** @description Why it couldn't be told something the last time it failed */
+            /** @description Why it couldn't be told something the last time it failed; cleared once it takes a notice */
             lastError?: string;
             /**
              * Format: date-time
@@ -8933,6 +8953,11 @@ export interface components {
              * @description The generation the reconciler last acted on
              */
             observedGeneration?: number;
+            /**
+             * Format: int64
+             * @description How many notices it couldn't be told yet, which are sent again with longer pauses in between, for up to a week
+             */
+            pending?: number;
             /**
              * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
              * @enum {string}
@@ -9929,6 +9954,11 @@ export interface components {
             limitBytes?: number;
             /** @description Why the file system doesn't enforce the limit */
             note?: string;
+            /**
+             * @description Why the file system doesn't enforce the limit, as a code: the account has no files yet, they aren't on Btrfs, or they aren't a subvolume of their own
+             * @enum {string}
+             */
+            reason?: "no_files" | "not_btrfs" | "not_own_subvolume";
         };
         /** @description Reseller: Someone who sells hosting from this server: plans of their own within the allocation the server's admins give them, customers whose accounts belong to them, their own theme and host name for the panel, their own names for the server's name servers, and addresses of the server dedicated to them. A reseller belongs to itself; the people who run it have a reseller grant on it. */
         HostingReseller: {
@@ -12403,6 +12433,8 @@ export interface components {
             providers: components["schemas"]["SignInOption"][] | null;
             /** @description Whether the panel still waits for its first admin */
             setupRequired: boolean;
+            /** @description How the panel looks at the address it was opened at before anyone signs in: the server's theme, and under a reseller's own host name the reseller's over it, with the reseller's brand name */
+            theme?: components["schemas"]["SessionTheme"];
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         SignInPolicySpec: {
@@ -24725,7 +24757,10 @@ export interface operations {
     };
     getHostingProvisionedAccount: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description For service:<reference>, the billing system that opened the account, as it named itself in billing.system; only its accounts match */
+                system?: string;
+            };
             header?: never;
             path: {
                 /** @description The account: its ID, its customer record's ID, its short name, or service:<reference> for the billing system's reference of its service */
@@ -24760,6 +24795,8 @@ export interface operations {
             query?: {
                 /** @description Plan the change and return its change set without applying it */
                 dryRun?: boolean;
+                /** @description For service:<reference>, the billing system that opened the account, as it named itself in billing.system; only its accounts match */
+                system?: string;
             };
             header?: {
                 /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
@@ -25060,6 +25097,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    removeHostingReseller: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The reseller */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
                 };
             };
             /** @description A problem; its code says what went wrong */
