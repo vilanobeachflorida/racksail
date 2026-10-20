@@ -1,6 +1,7 @@
 package dns
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,11 +11,13 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -702,18 +705,86 @@ func keyFor(ctx context.Context, sr secrets.Reader, ref string) (string, error) 
 	return strings.TrimSpace(string(v)), nil
 }
 
+// transferKey is the TSIG key a zone or secondary signs its transfers
+// with.
+type transferKey struct {
+	owner     store.ID
+	created   time.Time
+	field     string
+	name      string
+	algorithm string
+	ref       string
+}
+
+// declareKeys adds the keys transfers are signed with and returns the
+// name each zone or secondary signs with. Knot DNS signs with a key's ID
+// as the key's name, so the ID is the name the other server knows, and a
+// name holds one key on a server: whoever has used it the longest keeps
+// it. A key that can't be used is a problem of its own zone or secondary
+// alone, whose transfers are left out of the configuration.
+func (c *KnotConfig) declareKeys(ctx context.Context, sr secrets.Reader, users []transferKey, problems map[store.ID]error) map[store.ID]string {
+	// What a change is about to create has no time yet, and comes last.
+	slices.SortStableFunc(users, func(a, b transferKey) int {
+		if a.created.IsZero() != b.created.IsZero() {
+			return cmp.Compare(btoi(a.created.IsZero()), btoi(b.created.IsZero()))
+		}
+		return cmp.Or(a.created.Compare(b.created), cmp.Compare(a.owner, b.owner))
+	})
+	held := map[string]KnotKey{}
+	names := map[store.ID]string{}
+	for _, u := range users {
+		if !validKeyName(u.name) {
+			problems[u.owner] = keyProblem(u.field+"tsigName", "use a domain name of lowercase letters, digits, hyphens and underscores, without the final dot")
+			continue
+		}
+		secret, err := keyFor(ctx, sr, u.ref)
+		if err != nil {
+			problems[u.owner] = keyProblem("spec.tsigKey", "the key can't be read; send it again")
+			continue
+		}
+		if !validKeySecret(secret) {
+			problems[u.owner] = keyProblem("spec.tsigKey", "use a key of at least 16 bytes, in base64, as the secondary service gives it")
+			continue
+		}
+		k := KnotKey{ID: u.name, Algorithm: cmp.Or(u.algorithm, "hmac-sha256"), Secret: secret}
+		if prev, ok := held[u.name]; !ok {
+			held[u.name] = k
+			c.Keys = append(c.Keys, k)
+		} else if prev != k {
+			problems[u.owner] = keyProblem(u.field+"tsigName", "another zone or secondary on this server has a key of this name; ask the secondary service for a key of another name")
+			continue
+		}
+		names[u.owner] = u.name
+	}
+	return names
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func keyProblem(path, reason string) error {
+	return i18n.Invalid(i18n.Field(path, i18n.ErrBadValue, "reason", reason))
+}
+
 // knotConfig works out Knot DNS's configuration on a server: the primary
 // zones placed there, the secondaries that copy them, and the catalog a
-// cluster secondary placed there reads.
-func (m *Module) knotConfig(ctx context.Context, rd store.Reader, sr secrets.Reader, server store.ID, env environment) (KnotConfig, error) {
+// cluster secondary placed there reads. A zone or secondary whose own
+// settings can't be configured doesn't hold up the others: its problem
+// is returned by its ID, and the configuration leaves out its transfers.
+func (m *Module) knotConfig(ctx context.Context, rd store.Reader, sr secrets.Reader, server store.ID, env environment) (KnotConfig, map[store.ID]error, error) {
 	var c KnotConfig
+	problems := map[store.ID]error{}
 	zones, err := allZones(ctx, rd)
 	if err != nil {
-		return c, err
+		return c, nil, err
 	}
 	secondaries, err := listTyped(ctx, rd, Secondary, store.Query{})
 	if err != nil {
-		return c, err
+		return c, nil, err
 	}
 	listen := env.listenOn(server, secondaries)
 	if len(listen) == 0 {
@@ -726,21 +797,30 @@ func (m *Module) knotConfig(ctx context.Context, rd store.Reader, sr secrets.Rea
 	if env.resolverOn(server) {
 		c.Listen = append(c.Listen, KnotLocal)
 	}
-	addKey := func(id, algorithm, ref string) (string, error) {
-		if ref == "" {
-			return "", nil
+	// A cluster secondary placed here copies from elsewhere; every other
+	// secondary copies from here.
+	placedHere := func(s *store.Object[SecondarySpec, SecondaryStatus]) bool {
+		return s.Spec.Type == SecondaryCluster && s.Server == server
+	}
+	var users []transferKey
+	for _, s := range secondaries {
+		if s.Spec.TSIGKey != "" && (!placedHere(s) || server != "") {
+			users = append(users, transferKey{owner: s.ID, created: s.CreatedAt, field: "spec.", name: s.Spec.TSIGName, algorithm: s.Spec.Algorithm, ref: s.Spec.TSIGKey})
 		}
-		secret, err := keyFor(ctx, sr, ref)
-		if err != nil {
-			return "", err
+	}
+	for _, z := range zones {
+		if z.Server == server && z.Spec.mode() == ModePrimary && len(z.Spec.Transfers.Addresses) > 0 && z.Spec.TSIGKey != "" {
+			users = append(users, transferKey{owner: z.ID, created: z.CreatedAt, field: "spec.transfers.", name: z.Spec.Transfers.TSIGName, algorithm: z.Spec.Transfers.Algorithm, ref: z.Spec.TSIGKey})
 		}
-		if algorithm == "" {
-			algorithm = "hmac-sha256"
+	}
+	keys := c.declareKeys(ctx, sr, users, problems)
+	// signed reports the key an owner's transfers are signed with, and
+	// whether they can be configured at all.
+	signed := func(owner store.ID, ref string) (string, bool) {
+		if problems[owner] != nil {
+			return "", false
 		}
-		if !slices.ContainsFunc(c.Keys, func(k KnotKey) bool { return k.ID == id }) {
-			c.Keys = append(c.Keys, KnotKey{ID: id, Algorithm: algorithm, Secret: secret})
-		}
-		return id, nil
+		return keys[owner], ref == "" || keys[owner] != ""
 	}
 	// What each outgoing secondary needs: a remote per address to notify
 	// and an ACL that lets it transfer.
@@ -751,21 +831,21 @@ func (m *Module) knotConfig(ctx context.Context, rd store.Reader, sr secrets.Rea
 	out := map[store.ID]outgoing{}
 	var cluster []store.ID
 	for _, s := range secondaries {
-		// A cluster secondary placed here copies from elsewhere, below.
-		if s.Spec.Type == SecondaryCluster && s.Server == server {
+		if placedHere(s) {
 			continue
 		}
-		key, err := addKey(knotID("secondary", string(s.ID)), s.Spec.Algorithm, s.Spec.TSIGKey)
-		if err != nil {
-			return c, fmt.Errorf("the transfer key of %s: %w", s.Spec.Title, err)
+		key, ok := signed(s.ID, s.Spec.TSIGKey)
+		if !ok {
+			continue
 		}
+		base := knotID("secondary", string(s.ID))
 		var o outgoing
 		for i, a := range plainAddresses(s.Spec.Addresses) {
-			id := fmt.Sprintf("%s-%d", knotID("secondary", string(s.ID)), i+1)
+			id := fmt.Sprintf("%s-%d", base, i+1)
 			c.Remotes = append(c.Remotes, KnotRemote{ID: id, Addresses: []string{withPort(a)}, Key: key})
 			o.notify = append(o.notify, id)
 		}
-		o.acl = knotID("secondary", string(s.ID))
+		o.acl = base
 		c.ACLs = append(c.ACLs, KnotACL{ID: o.acl, Addresses: s.Spec.Addresses, Key: key, Actions: []string{"transfer"}})
 		out[s.ID] = o
 		if s.Spec.Type == SecondaryCluster {
@@ -800,17 +880,28 @@ func (m *Module) knotConfig(ctx context.Context, rd store.Reader, sr secrets.Rea
 			kz.Policy = id
 		}
 		if t := z.Spec.Transfers; len(t.Addresses) > 0 {
-			key, err := addKey(knotID("zone", z.Spec.Name), t.Algorithm, z.Spec.TSIGKey)
-			if err != nil {
-				return c, fmt.Errorf("the transfer key of %s: %w", z.Spec.Name, err)
-			}
-			acl := knotID("zone", z.Spec.Name)
-			c.ACLs = append(c.ACLs, KnotACL{ID: acl, Addresses: t.Addresses, Key: key, Actions: []string{"transfer"}})
-			kz.ACLs = append(kz.ACLs, acl)
-			for i, a := range plainAddresses(t.Addresses) {
-				id := fmt.Sprintf("%s-%d", acl, i+1)
-				c.Remotes = append(c.Remotes, KnotRemote{ID: id, Addresses: []string{withPort(a)}, Key: key})
-				kz.Notify = append(kz.Notify, id)
+			if key, ok := signed(z.ID, z.Spec.TSIGKey); ok {
+				acl := knotID("zone", z.Spec.Name)
+				part := KnotConfig{Listen: c.Listen, ACLs: []KnotACL{{ID: acl, Addresses: t.Addresses, Key: key, Actions: []string{"transfer"}}}}
+				if key != "" {
+					part.Keys = []KnotKey{c.Keys[slices.IndexFunc(c.Keys, func(k KnotKey) bool { return k.ID == key })]}
+				}
+				var notify []string
+				for i, a := range plainAddresses(t.Addresses) {
+					id := fmt.Sprintf("%s-%d", acl, i+1)
+					part.Remotes = append(part.Remotes, KnotRemote{ID: id, Addresses: []string{withPort(a)}, Key: key})
+					notify = append(notify, id)
+				}
+				// The zone's own transfers are checked apart, so a setting
+				// the configuration can't hold fails this zone only.
+				if err := part.Validate(); err != nil {
+					problems[z.ID] = keyProblem("spec.transfers", err.Error())
+				} else {
+					c.ACLs = append(c.ACLs, part.ACLs...)
+					c.Remotes = append(c.Remotes, part.Remotes...)
+					kz.ACLs = append(kz.ACLs, acl)
+					kz.Notify = append(kz.Notify, notify...)
+				}
 			}
 		}
 		for _, s := range secondaries {
@@ -835,14 +926,14 @@ func (m *Module) knotConfig(ctx context.Context, rd store.Reader, sr secrets.Rea
 		c.Zones = append(c.Zones, catalog)
 	}
 	// A cluster secondary placed on this server reads the catalog of the
-	// server it copies from.
+	// server it copies from, signed with the same key name both sides use.
 	for _, s := range secondaries {
-		if s.Server != server || server == "" || s.Spec.Type != SecondaryCluster {
+		if server == "" || !placedHere(s) {
 			continue
 		}
-		key, err := addKey(knotID("primary", string(s.ID)), s.Spec.Algorithm, s.Spec.TSIGKey)
-		if err != nil {
-			return c, err
+		key, ok := signed(s.ID, s.Spec.TSIGKey)
+		if !ok {
+			continue
 		}
 		primaries := s.Spec.Primaries
 		if len(primaries) == 0 {
@@ -867,7 +958,8 @@ func (m *Module) knotConfig(ctx context.Context, rd store.Reader, sr secrets.Rea
 		c.Remotes = append(c.Remotes, parent)
 		c.Submission = &KnotSubmission{ID: "racksail", Parents: []string{parent.ID}, CheckInterval: "1h"}
 	}
-	return m.patchKnotConfig(ctx, c)
+	patched, err := m.patchKnotConfig(ctx, c)
+	return patched, problems, err
 }
 
 // patchKnotConfig offers the configuration to the system.knot.config

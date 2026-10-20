@@ -297,8 +297,8 @@ func checkAddresses(f *fieldErrors, path string, addrs []string, networks bool) 
 }
 
 func checkKey(f *fieldErrors, prefix, name, algorithm, key string) {
-	if name != "" && !keyNamePattern.MatchString(name) {
-		f.bad(prefix+"tsigName", "use lowercase letters, digits, dots, hyphens and underscores")
+	if name != "" && !validKeyName(name) {
+		f.bad(prefix+"tsigName", "use a domain name of lowercase letters, digits, hyphens and underscores, without the final dot")
 	}
 	if algorithm != "" && !slices.Contains(algorithms, algorithm) {
 		f.bad(prefix+"algorithm", "use one of "+strings.Join(algorithms, ", "))

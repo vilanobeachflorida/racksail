@@ -13,6 +13,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
@@ -270,7 +271,9 @@ func TestSecondariesAndTransfers(t *testing.T) {
 
 	conf := readFile(t, e, KnotConfigFile)
 	for _, want := range []string{
-		"secret: em9uZS1rZXktem9uZS1rZXktem9uZS1rZXk=", "secret: c2VjcmV0LXNlY3JldC1zZWNyZXQtc2VjcmV0LTE=",
+		// Knot DNS signs with a key's ID, so it's the name the other side knows.
+		"- id: example-transfer\n    algorithm: hmac-sha256\n    secret: em9uZS1rZXktem9uZS1rZXktem9uZS1rZXk=",
+		"- id: racksail-he\n    algorithm: hmac-sha256\n    secret: c2VjcmV0LXNlY3JldC1zZWNyZXQtc2VjcmV0LTE=",
 		"address: [ 192.0.2.53, 192.0.2.0/28 ]", "address: [ 216.218.133.2@53 ]", "action: [ transfer ]",
 	} {
 		if !strings.Contains(conf, want) {
@@ -394,7 +397,7 @@ func TestClusterSecondaryConfigs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	primary, err := m.knotConfig(ctx, e.Store, e.Services.Secrets, "", env)
+	primary, _, err := m.knotConfig(ctx, e.Store, e.Services.Secrets, "", env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +414,7 @@ func TestClusterSecondaryConfigs(t *testing.T) {
 		}
 	}
 
-	secondary, err := m.knotConfig(ctx, e.Store, e.Services.Secrets, other, env)
+	secondary, _, err := m.knotConfig(ctx, e.Store, e.Services.Secrets, other, env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -438,5 +441,87 @@ func TestClusterSecondaryConfigs(t *testing.T) {
 	}}})
 	if err == nil {
 		t.Error("a cluster secondary of some zones was let through")
+	}
+}
+
+// Every zone shares one knot.conf, so one account's settings mustn't keep
+// another's zones from being served.
+func TestOneZonesTransfersDontBreakTheOthers(t *testing.T) {
+	e, _ := newEnv(t, nil)
+	ctx := context.Background()
+	alice, bob := e.Account(t), e.Account(t)
+	az := zoneChange(t, alice, ZoneSpec{Name: "alice.example"})
+	e.MustApply(t, changeset.Request{Title: "Create alice.example", Changes: []changeset.Change{az}})
+
+	// A key Knot DNS can't take is refused at the change.
+	bad := ZoneSpec{Name: "alice.example", Transfers: ZoneTransfers{Addresses: []string{"192.0.2.53"}, TSIGName: "alice-he-key"}}
+	_, err := e.Submit(t, changeset.Request{Title: "Sign transfers", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Zone.Name(), ID: az.ID, Spec: modulestest.JSON(t, bad), Secrets: map[string]string{"tsigKey": "short"},
+	}}})
+	refused(t, err, "a key of five bytes", "16 bytes")
+
+	// Long names, alike in their first 58 characters, each with a
+	// transfer address, make valid IDs that don't collide.
+	long := strings.Repeat("x", 52)
+	for _, name := range []string{"shop-" + long + "1.alice.example", "shop-" + long + "2.alice.example"} {
+		zc := zoneChange(t, alice, ZoneSpec{Name: name, Transfers: ZoneTransfers{Addresses: []string{"192.0.2.53"}}})
+		e.MustApply(t, changeset.Request{Title: "Create " + name, Changes: []changeset.Change{zc}})
+	}
+
+	// Signed with the name the secondary service knows; another account
+	// can't take the name with a key of its own.
+	good := bad
+	e.MustApply(t, changeset.Request{Title: "Sign transfers", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Zone.Name(), ID: az.ID, Spec: modulestest.JSON(t, good), Secrets: map[string]string{"tsigKey": "YWxpY2UtYWxpY2UtYWxpY2UtYWxpY2U="},
+	}}})
+	taken := zoneChange(t, bob, ZoneSpec{Name: "bob.example", Transfers: ZoneTransfers{Addresses: []string{"192.0.2.54"}, TSIGName: "alice-he-key"}})
+	taken.Secrets = map[string]string{"tsigKey": "Ym9iLWJvYi1ib2ItYm9iLWJvYi1ib2I="}
+	_, err = e.Submit(t, changeset.Request{Title: "Create bob.example", Changes: []changeset.Change{taken}})
+	refused(t, err, "another account's key of the same name", "has a key of this name")
+
+	// A zone whose key is gone, as when its secret was lost, fails alone.
+	z := getZone(t, e, az.ID)
+	z.Spec.TSIGKey = string(secrets.NewRef(az.ID, "tsig-key.lost"))
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		r, err := tx.Get(ctx, az.ID)
+		if err != nil {
+			return err
+		}
+		r.Spec = modulestest.JSON(t, z.Spec)
+		return tx.Update(ctx, r)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	bz := zoneChange(t, bob, ZoneSpec{Name: "bob-two.example"})
+	e.MustApply(t, changeset.Request{Title: "Create bob-two.example", Changes: []changeset.Change{bz}})
+	conf := readFile(t, e, KnotConfigFile)
+	for _, want := range []string{"domain: bob-two.example", "domain: alice.example", "domain: shop-" + long + "2.alice.example"} {
+		if !strings.Contains(conf, want) {
+			t.Errorf("knot.conf lacks %q:\n%s", want, conf)
+		}
+	}
+	if strings.Contains(conf, "alice-he-key") {
+		t.Errorf("the transfers of a zone whose key is gone are configured:\n%s", conf)
+	}
+	if err := e.Runner.Reconcile(ctx, az.ID, nil); err == nil {
+		t.Error("the zone whose key is gone reconciled without a word")
+	}
+}
+
+func TestKnotIDs(t *testing.T) {
+	seen := map[string]bool{}
+	for _, name := range []string{
+		"example.com", "Example_Com", "*.wild.example", strings.Repeat("a", 250), strings.Repeat("a", 249) + "b", "sec_01j9zzzzzzzzzzzzzzzzzzzz", "",
+	} {
+		for _, prefix := range []string{"zone", "secondary", "from-primary"} {
+			id := knotID(prefix, name)
+			if !knotIDPattern.MatchString(id+"-16") || seen[id] {
+				t.Errorf("knotID(%q, %q) = %q", prefix, name, id)
+			}
+			seen[id] = true
+		}
+	}
+	if !validKeyName("he_key.example") || validKeyName("key.") || validKeyName("a..b") || validKeyName("Key") {
+		t.Error("key names")
 	}
 }

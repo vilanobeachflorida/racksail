@@ -1,7 +1,9 @@
 package dns
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -152,11 +154,19 @@ func (c KnotConfig) Validate() error {
 		}
 	}
 	for _, k := range c.Keys {
-		declare("key", k.ID)
+		// A key's ID is its name in transfers, so it follows the rules of
+		// TSIG key names rather than the other IDs'.
+		switch {
+		case !validKeyName(k.ID):
+			bad("key %q isn't a valid name", k.ID)
+		case ids["key"][k.ID]:
+			bad("key %s is declared twice", k.ID)
+		}
+		ids["key"][k.ID] = true
 		if !slices.Contains(algorithms, k.Algorithm) {
 			bad("key %s has the algorithm %q", k.ID, k.Algorithm)
 		}
-		if raw, err := base64.StdEncoding.DecodeString(k.Secret); err != nil || len(raw) < 16 {
+		if !validKeySecret(k.Secret) {
 			bad("key %s needs at least 16 bytes in base64", k.ID)
 		}
 	}
@@ -415,13 +425,40 @@ func policyID(algorithm string, nsec3 bool, ksk, zsk int) string {
 	return fmt.Sprintf("%s-ksk%s-zsk%s", id, lifetime(ksk), lifetime(zsk))
 }
 
-// keyID makes a TSIG key's name usable in the configuration.
+// knotID names a remote, ACL or template after what it belongs to. The
+// readable part is cut short, and a hash of the whole name keeps two long
+// names that start alike apart; the result leaves room for the numbered
+// suffixes of remotes and is always a valid name, whatever the name.
 func knotID(prefix, name string) string {
-	id := prefix + "-" + strings.NewReplacer("_", "-", "*", "x").Replace(name)
-	if len(id) > 63 {
-		id = id[:63]
+	readable := strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '.' || r == '-' {
+			return r
+		}
+		return '-'
+	}, strings.ToLower(name))
+	if len(readable) > 32 {
+		readable = readable[:32]
 	}
-	return strings.TrimRight(id, ".-")
+	readable = strings.Trim(readable, ".-")
+	sum := sha256.Sum256([]byte(name))
+	id := prefix + "-"
+	if readable != "" {
+		id += readable + "-"
+	}
+	return id + hex.EncodeToString(sum[:5])
+}
+
+// validKeyName reports whether name can be a TSIG key's name: a domain
+// name, which is also how Knot DNS refers to the key.
+func validKeyName(name string) bool {
+	return keyNamePattern.MatchString(name) && !strings.HasSuffix(name, ".") && !strings.Contains(name, "..")
+}
+
+// validKeySecret reports whether a TSIG key is one Knot DNS takes: at
+// least 16 bytes, in base64.
+func validKeySecret(secret string) bool {
+	raw, err := base64.StdEncoding.DecodeString(secret)
+	return err == nil && len(raw) >= 16
 }
 
 // withPort adds the DNS port to an address for remotes.

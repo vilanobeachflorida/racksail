@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path"
+	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
@@ -121,8 +122,10 @@ func (a *archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 		// Connections don't travel, and transfer keys travel as secrets.
 		spec.Name, spec.Mode, spec.Connection, spec.Empty, spec.TSIGKey = name, ModePrimary, "", true, ""
 		change := changeset.Change{Op: changeset.OpCreate, Kind: Zone.Name(), ID: store.NewID(Zone.Info().Prefix), Scope: req.Scope}
-		if v, ok := req.Secret(it.Key, "spec.tsigKey"); ok && spec.Transfers.TSIGName != "" {
-			change.Secrets = map[string]string{"tsigKey": v}
+		// A key Knot DNS can't take would fail the zone's change, so it's
+		// left behind like a missing one.
+		if v, ok := req.Secret(it.Key, "spec.tsigKey"); ok && validKeyName(spec.Transfers.TSIGName) && validKeySecret(strings.TrimSpace(v)) {
+			change.Secrets = map[string]string{"tsigKey": strings.TrimSpace(v)}
 		} else {
 			spec.Transfers.TSIGName, spec.Transfers.Algorithm = "", ""
 		}

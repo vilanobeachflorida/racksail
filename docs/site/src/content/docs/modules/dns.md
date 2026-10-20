@@ -145,7 +145,7 @@ A secondary name server copies your zones and answers for them too, so the domai
 - **Cluster servers**: another server of the cluster copies every zone through a catalog zone, which tells it which zones there are as they come and go.
 - **Outside services**, such as Hurricane Electric's free secondary DNS: add one in **Settings → DNS → Secondaries** with its addresses, the names it answers as and the TSIG key its transfers are signed with. It copies every zone, or the ones you list.
 
-A single zone can also have secondaries of its own, in its **Secondaries** tab. Their name servers are added to the zone's NS records, and their addresses are told whenever the zone changes. **Notify secondaries** tells them at once. When the secondary service signs its transfers, give the key's name and the key it uses, or choose **Make a key** for a new one and give that to the service too.
+A single zone can also have secondaries of its own, in its **Secondaries** tab. Their name servers are added to the zone's NS records, and their addresses are told whenever the zone changes. **Notify secondaries** tells them at once. When the secondary service signs its transfers, give the key's name and the key it uses, or choose **Make a key** for a new one and give that to the service too. The name is part of every signed transfer, so it has to be exactly the one the service has. A key's name holds one key on the server: when another zone already uses the name with a different key, pick another name with the service. A key Knot DNS can't use, shorter than 16 bytes for example, is refused when you save it, and only ever holds up the zone it belongs to.
 
 ## Reverse zones
 
