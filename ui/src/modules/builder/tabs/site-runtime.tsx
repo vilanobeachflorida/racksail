@@ -11,16 +11,87 @@ import {
   CardTitle,
 } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
-import { EmptyState, ErrorState, StatusDot } from "@/design/components/ui/states";
+import {
+  EmptyState,
+  ErrorState,
+  StatusDot,
+} from "@/design/components/ui/states";
 import type { ResourceContext } from "@/modules/types";
-import { builderKey, building, recipeStatus, recipesFor, useRecipes } from "../api";
+import { useApi } from "@/lib/api/context";
+import {
+  builderKey,
+  building,
+  createRecipe,
+  recipeStatus,
+  recipesFor,
+  useBundle,
+  useRecipes,
+} from "../api";
 import { withBuilderMessages } from "../catalog";
+import { ChangeDialog, useChange } from "../change";
 import { shortHash } from "../editor";
 import { m } from "../messages";
 import { usePhaseLabel } from "../status";
 
+/**
+ * A build no recipe here makes: what the registry has of it, with a way
+ * to make the recipe that installs it, after a preview.
+ */
+function OrphanBuild({ hash }: { hash: string }) {
+  const intl = useIntl();
+  const api = useApi();
+  const bundle = useBundle(hash);
+  const change = useChange();
+  const recipe = bundle.data?.registry?.recipe;
+  const reason = bundle.data?.registry?.reason;
+  let description = intl.formatMessage(m("builder.site.orphanHelp"), {
+    hash: shortHash(hash),
+  });
+  if (recipe) {
+    description = intl.formatMessage(m("builder.site.registry"), {
+      hash: shortHash(hash),
+      name: intl.formatMessage(m("builder.recipe.name"), {
+        runtime: intl.formatMessage(m(`builder.runtime.${recipe.runtime}`)),
+        version: recipe.version,
+      }),
+      extensions: intl.formatList(
+        (recipe.extensions ?? []).map((e) => e.name),
+        { type: "conjunction" },
+      ),
+      count: (recipe.extensions ?? []).length,
+    });
+  } else if (reason) {
+    description = intl.formatMessage(m("builder.site.registryReason"), {
+      hash: shortHash(hash),
+      reason,
+    });
+  }
+  return (
+    <>
+      <EmptyState
+        icon={Hammer}
+        title={intl.formatMessage(m("builder.site.orphan"))}
+        description={description}
+        action={
+          recipe ? (
+            <Button
+              disabled={change.busy}
+              onClick={() => void change.preview(createRecipe(api, recipe))}
+            >
+              {intl.formatMessage(m("builder.site.registryMake"))}
+            </Button>
+          ) : undefined
+        }
+      />
+      <ChangeDialog change={change} />
+    </>
+  );
+}
+
 /** The recipe hash of the build a site's runtime names, if any. */
-export function siteBuild(resource: ResourceContext["resource"]): string | undefined {
+export function siteBuild(
+  resource: ResourceContext["resource"],
+): string | undefined {
   const spec = resource.spec as { runtime?: { build?: unknown } } | undefined;
   const build = spec?.runtime?.build;
   return typeof build === "string" && build !== "" ? build : undefined;
@@ -41,7 +112,10 @@ function SiteRuntimeTab({ resource }: ResourceContext) {
   }
   if (recipes.isError) {
     return (
-      <ErrorState title={intl.formatMessage(m("builder.builds.failed"))} error={recipes.error} />
+      <ErrorState
+        title={intl.formatMessage(m("builder.builds.failed"))}
+        error={recipes.error}
+      />
     );
   }
   const build = siteBuild(resource);
@@ -58,11 +132,7 @@ function SiteRuntimeTab({ resource }: ResourceContext) {
   const shown = [...own, ...named];
   if (shown.length === 0) {
     return build ? (
-      <EmptyState
-        icon={Hammer}
-        title={intl.formatMessage(m("builder.site.orphan"))}
-        description={intl.formatMessage(m("builder.site.orphanHelp"), { hash: shortHash(build) })}
-      />
+      <OrphanBuild hash={build} />
     ) : (
       <EmptyState
         icon={Hammer}
@@ -78,7 +148,9 @@ function SiteRuntimeTab({ resource }: ResourceContext) {
           <CardHeader>
             <CardTitle>
               {intl.formatMessage(m("builder.recipe.name"), {
-                runtime: intl.formatMessage(m(`builder.runtime.${r.spec.runtime}`)),
+                runtime: intl.formatMessage(
+                  m(`builder.runtime.${r.spec.runtime}`),
+                ),
                 version: r.spec.version,
               })}
             </CardTitle>
@@ -120,7 +192,9 @@ function SiteRuntimeTab({ resource }: ResourceContext) {
             ) : (
               <>
                 <p>
-                  {intl.formatMessage(m("builder.site.inUse"), { hash: shortHash(build ?? "") })}
+                  {intl.formatMessage(m("builder.site.inUse"), {
+                    hash: shortHash(build ?? ""),
+                  })}
                 </p>
                 <p className="text-muted-foreground">
                   {r.status?.hash === build

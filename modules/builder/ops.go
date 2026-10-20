@@ -304,6 +304,8 @@ type prebuilt struct {
 	manifest string
 	layer    oci.Descriptor
 	sig      oci.Descriptor
+	// recipe is the manifest's recipe annotation, as the registry says.
+	recipe string
 }
 
 func registryClient(env *agent.Env) (*oci.Client, error) {
@@ -367,7 +369,7 @@ func findPrebuilt(ctx context.Context, env *agent.Env, registry string, p BuildP
 	if layer.Size <= 0 || layer.Size > maxBundleBytes {
 		return nil, fmt.Errorf("the registry's bundle for %s has %d bytes", shortHash(p.Hash), layer.Size)
 	}
-	return &prebuilt{repo: repo, manifest: digest, layer: layer, sig: sig}, nil
+	return &prebuilt{repo: repo, manifest: digest, layer: layer, sig: sig, recipe: m.Annotations[AnnotationRecipe]}, nil
 }
 
 // maxBundleBytes bounds what a bundle may weigh, packed.

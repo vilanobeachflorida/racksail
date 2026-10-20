@@ -5696,6 +5696,31 @@ export interface components {
              */
             state: "queued" | "waiting" | "running" | "succeeded" | "failed";
         };
+        BuilderBundleInfo: {
+            /** @description Whether it is being built now */
+            building: boolean;
+            /** @description The recipe hash */
+            hash: string;
+            /** @description Where the build is installed */
+            path?: string;
+            /** @description Whether the build is installed */
+            ready: boolean;
+            /** @description The recipes that ask for it */
+            recipes?: string[] | null;
+            /** @description What the registry has of a build no recipe here makes */
+            registry?: components["schemas"]["BuilderRegistryBundle"];
+            /** @description The runtime */
+            runtime?: string;
+            /**
+             * Format: int64
+             * @description Its size on disk, in bytes
+             */
+            size?: number;
+            /** @description Where the build came from: prebuilt, local or cache */
+            source?: string;
+            /** @description The runtime version */
+            version?: string;
+        };
         /** @description Build cache: How the builder keeps builds: how long builds and build roots nothing uses stay, how large the cache may grow, where prebuilt bundles come from, and the limits of builds compiled here. Without it the builder keeps unused builds 14 days and build roots 30. */
         BuilderCache: {
             /**
@@ -6132,6 +6157,12 @@ export interface components {
             };
             /** @description The build recipe's new settings, which replace the old ones whole */
             spec: components["schemas"]["BuilderRecipeSpec"];
+        };
+        BuilderRegistryBundle: {
+            /** @description Why the registry's build can't be had from its recipe here */
+            reason?: string;
+            /** @description The recipe the registry's build was made from, pinned to its releases; make it to install the build */
+            recipe?: components["schemas"]["BuilderRecipeSpec"];
         };
         BuilderSwitchFailure: {
             /** @description The error code that translates the message */
@@ -10554,29 +10585,6 @@ export interface components {
             /** @description Why the release is rolled back, for the timeline and the audit log */
             reason?: string;
         };
-        RuntimeBundle: {
-            /** @description Whether it is being built now */
-            building: boolean;
-            /** @description The recipe hash */
-            hash: string;
-            /** @description Where the build is installed */
-            path?: string;
-            /** @description Whether the build is installed */
-            ready: boolean;
-            /** @description The recipes that ask for it */
-            recipes?: string[] | null;
-            /** @description The runtime */
-            runtime?: string;
-            /**
-             * Format: int64
-             * @description Its size on disk, in bytes
-             */
-            size?: number;
-            /** @description Where the build came from: prebuilt, local or cache */
-            source?: string;
-            /** @description The runtime version */
-            version?: string;
-        };
         RuntimeOffer: {
             /** @description php, node, python or ruby */
             runtime: string;
@@ -14354,7 +14362,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RuntimeBundle"];
+                    "application/json": components["schemas"]["BuilderBundleInfo"];
                 };
             };
             /** @description Error */

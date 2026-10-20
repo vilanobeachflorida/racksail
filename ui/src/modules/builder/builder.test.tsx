@@ -619,6 +619,39 @@ describe("a site's Runtime build tab", () => {
     expect(screen.getByText(/The site runs on build eeeeeeeeeeee\./)).toBeInTheDocument();
   });
 
+  it("offers the registry's recipe of a build no recipe makes, after a preview", async () => {
+    const orphan = "ee".repeat(32);
+    const { api, sent } = panel({
+      [`GET /api/v1/builder/bundles/${orphan}`]: () =>
+        json({
+          hash: orphan,
+          ready: false,
+          building: false,
+          registry: {
+            recipe: {
+              runtime: "php",
+              version: "8.3.27",
+              extensions: [{ name: "intl" }, { name: "redis", version: "6.3.0" }],
+            },
+          },
+        }),
+    });
+    const user = userEvent.setup();
+    renderAlone(
+      <SiteRuntimeTab kind="web.site" resource={site({ runtime: { build: orphan } })} />,
+      api,
+    );
+    expect(
+      await screen.findByText(
+        "The site runs on build eeeeeeeeeeee, which Racksail's registry has: PHP 8.3.27 with intl and redis. Make its recipe to install the build here, its signature checked first, and to change it later.",
+      ),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Make its recipe" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.query).toContain("dryRun=true");
+    expect(sent[0]?.body).toMatchObject({ spec: { runtime: "php", version: "8.3.27" } });
+  });
+
   it("shows a recipe made for the site, which its settings change", async () => {
     const id = "site_01jz0000000000000000000009";
     const { api } = panel({

@@ -32,6 +32,10 @@ const (
 	MediaTypeSigstore = "application/vnd.dev.sigstore.bundle.v0.3+json"
 	// AnnotationHash is the recipe hash a manifest holds the bundle of.
 	AnnotationHash = "com.racksail.recipe.hash"
+	// AnnotationRecipe is that recipe, as JSON, so a server given only
+	// the hash can make the recipe. It is believed only when it hashes to
+	// the hash.
+	AnnotationRecipe = "com.racksail.recipe"
 )
 
 // bundleFile describes an installed bundle, at the top of its directory.

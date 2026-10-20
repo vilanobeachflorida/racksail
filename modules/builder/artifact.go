@@ -52,8 +52,13 @@ func NewArtifact(c RecipeContent, arch string, layer, signature []byte) (Artifac
 		Layer:     oci.Descriptor{MediaType: MediaTypeBundle, Digest: oci.Digest(layer), Size: int64(len(layer))},
 		Signature: oci.Descriptor{MediaType: MediaTypeSigstore, Digest: oci.Digest(signature), Size: int64(len(signature))},
 	}
+	recipe, err := json.Marshal(c)
+	if err != nil {
+		return Artifact{}, err
+	}
 	annotations := map[string]string{
 		AnnotationHash:                      hash,
+		AnnotationRecipe:                    string(recipe),
 		"com.racksail.recipe.runtime":       c.Runtime,
 		"com.racksail.recipe.version":       c.Version,
 		"org.opencontainers.image.title":    runtimeTitles[c.Runtime] + " " + c.Version,

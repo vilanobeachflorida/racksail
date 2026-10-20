@@ -86,6 +86,13 @@ func publish(t *testing.T, m *sim.Machine, s testSigstore, c RecipeContent, arch
 	return layer
 }
 
+// recipeAnnotation is a recipe as the builds workflow annotates its
+// bundles' manifests with it.
+func recipeAnnotation(c RecipeContent) string {
+	data, _ := json.Marshal(c)
+	return string(data)
+}
+
 // registryBase is where the simulated registry answers.
 var registryBase = "https://" + DefaultRegistry[:strings.IndexByte(DefaultRegistry, '/')] + "/v2/" + DefaultRegistry[strings.IndexByte(DefaultRegistry, '/')+1:]
 
@@ -102,7 +109,7 @@ func serve(t *testing.T, m *sim.Machine, s testSigstore, c RecipeContent, arch s
 		SchemaVersion: 2, MediaType: oci.MediaTypeManifest, ArtifactType: ArtifactType,
 		Config:      oci.Descriptor{MediaType: oci.MediaTypeEmpty, Digest: oci.Digest(oci.EmptyConfig), Size: int64(len(oci.EmptyConfig))},
 		Layers:      []oci.Descriptor{layerDesc, sigDesc},
-		Annotations: map[string]string{AnnotationHash: c.Hash()},
+		Annotations: map[string]string{AnnotationHash: c.Hash(), AnnotationRecipe: recipeAnnotation(c)},
 	})
 	desc := oci.Descriptor{MediaType: oci.MediaTypeManifest, ArtifactType: ArtifactType, Digest: oci.Digest(manifest), Size: int64(len(manifest)), Platform: &oci.Platform{OS: "linux", Architecture: arch}}
 	index, err := ArtifactIndex(c.Hash(), []oci.Descriptor{desc})

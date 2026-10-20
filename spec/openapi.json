@@ -898,6 +898,64 @@
         ],
         "type": "object"
       },
+      "BuilderBundleInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "building": {
+            "description": "Whether it is being built now",
+            "type": "boolean"
+          },
+          "hash": {
+            "description": "The recipe hash",
+            "type": "string"
+          },
+          "path": {
+            "description": "Where the build is installed",
+            "type": "string"
+          },
+          "ready": {
+            "description": "Whether the build is installed",
+            "type": "boolean"
+          },
+          "recipes": {
+            "description": "The recipes that ask for it",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "registry": {
+            "$ref": "#/components/schemas/BuilderRegistryBundle",
+            "description": "What the registry has of a build no recipe here makes"
+          },
+          "runtime": {
+            "description": "The runtime",
+            "type": "string"
+          },
+          "size": {
+            "description": "Its size on disk, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "source": {
+            "description": "Where the build came from: prebuilt, local or cache",
+            "type": "string"
+          },
+          "version": {
+            "description": "The runtime version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hash",
+          "ready",
+          "building"
+        ],
+        "type": "object"
+      },
       "BuilderCache": {
         "additionalProperties": false,
         "description": "Build cache: How the builder keeps builds: how long builds and build roots nothing uses stay, how large the cache may grow, where prebuilt bundles come from, and the limits of builds compiled here. Without it the builder keeps unused builds 14 days and build roots 30.",
@@ -1810,6 +1868,20 @@
         "required": [
           "spec"
         ],
+        "type": "object"
+      },
+      "BuilderRegistryBundle": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "description": "Why the registry's build can't be had from its recipe here",
+            "type": "string"
+          },
+          "recipe": {
+            "$ref": "#/components/schemas/BuilderRecipeSpec",
+            "description": "The recipe the registry's build was made from, pinned to its releases; make it to install the build"
+          }
+        },
         "type": "object"
       },
       "BuilderSwitchFailure": {
@@ -11697,60 +11769,6 @@
         },
         "type": "object"
       },
-      "RuntimeBundle": {
-        "additionalProperties": false,
-        "properties": {
-          "building": {
-            "description": "Whether it is being built now",
-            "type": "boolean"
-          },
-          "hash": {
-            "description": "The recipe hash",
-            "type": "string"
-          },
-          "path": {
-            "description": "Where the build is installed",
-            "type": "string"
-          },
-          "ready": {
-            "description": "Whether the build is installed",
-            "type": "boolean"
-          },
-          "recipes": {
-            "description": "The recipes that ask for it",
-            "items": {
-              "type": "string"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "runtime": {
-            "description": "The runtime",
-            "type": "string"
-          },
-          "size": {
-            "description": "Its size on disk, in bytes",
-            "format": "int64",
-            "type": "integer"
-          },
-          "source": {
-            "description": "Where the build came from: prebuilt, local or cache",
-            "type": "string"
-          },
-          "version": {
-            "description": "The runtime version",
-            "type": "string"
-          }
-        },
-        "required": [
-          "hash",
-          "ready",
-          "building"
-        ],
-        "type": "object"
-      },
       "RuntimeOffer": {
         "additionalProperties": false,
         "properties": {
@@ -20050,7 +20068,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RuntimeBundle"
+                  "$ref": "#/components/schemas/BuilderBundleInfo"
                 }
               }
             },

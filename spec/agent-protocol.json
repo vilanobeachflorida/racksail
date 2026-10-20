@@ -765,6 +765,55 @@
         ],
         "type": "object"
       },
+      "BuilderFindRecipeInput": {
+        "additionalProperties": false,
+        "properties": {
+          "arch": {
+            "description": "The server's architecture",
+            "enum": [
+              "amd64",
+              "arm64"
+            ],
+            "type": "string"
+          },
+          "hash": {
+            "description": "The recipe hash",
+            "type": "string"
+          },
+          "registry": {
+            "description": "The OCI repository to look in",
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "required": [
+          "hash",
+          "registry",
+          "arch"
+        ],
+        "type": "object"
+      },
+      "BuilderFindRecipeOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "found": {
+            "description": "Whether the registry has a signed bundle of the hash for the architecture",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "Why the registry's bundle can't be had from its recipe here",
+            "type": "string"
+          },
+          "recipe": {
+            "$ref": "#/components/schemas/BuilderRecipeContent",
+            "description": "The recipe the registry's bundle was built from"
+          }
+        },
+        "required": [
+          "found"
+        ],
+        "type": "object"
+      },
       "BuilderInstallBundleInput": {
         "additionalProperties": false,
         "properties": {
@@ -18245,6 +18294,119 @@
           }
         },
         "summary": "Make a build root",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
+    "/v1/ops/builder.FindRecipe": {
+      "post": {
+        "description": "Reads the manifest the registry tags with a recipe hash for the server's architecture and returns the recipe it was built from, when that recipe hashes to the hash with this server's tables. It downloads nothing else and changes nothing.",
+        "operationId": "builder.FindRecipe",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BuilderFindRecipeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BuilderFindRecipeOutput"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Find the recipe of a build in the registry",
         "tags": [
           "builder"
         ]

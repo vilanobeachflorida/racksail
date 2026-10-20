@@ -7,7 +7,7 @@ import type { RecipeSpec } from "./editor";
 export type Recipe = Schemas["BuilderRecipe"];
 export type Cache = Schemas["BuilderCache"];
 export type CacheSpec = Schemas["BuilderCacheSpec"];
-export type Bundle = Schemas["RuntimeBundle"];
+export type Bundle = Schemas["BuilderBundleInfo"];
 
 /** Every query of the builder's screens starts with this, so a change reloads them all. */
 export const builderKey = ["builder"] as const;

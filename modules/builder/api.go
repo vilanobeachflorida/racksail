@@ -28,7 +28,22 @@ type bundleInput struct {
 }
 
 type bundleOutput struct {
-	Body capabilities.RuntimeBundle
+	Body BundleInfo
+}
+
+// BundleInfo is what the server has of the build of a hash, and what the
+// registry has of it when the server has nothing.
+type BundleInfo struct {
+	capabilities.RuntimeBundle
+	Registry *RegistryBundle `json:"registry,omitempty" doc:"What the registry has of a build no recipe here makes"`
+}
+
+// RegistryBundle is the registry's build of a hash.
+type RegistryBundle struct {
+	// Recipe makes the build: creating it installs the registry's
+	// bundle, signature checked, as for any prebuilt recipe.
+	Recipe *RecipeSpec `json:"recipe,omitempty" doc:"The recipe the registry's build was made from, pinned to its releases; make it to install the build"`
+	Reason string      `json:"reason,omitempty" doc:"Why the registry's build can't be had from its recipe here"`
 }
 
 // RegisterAPI adds the availability matrix the build form is made from,
@@ -79,6 +94,13 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
-		return &bundleOutput{Body: b}, nil
+		out := &bundleOutput{Body: BundleInfo{RuntimeBundle: b}}
+		if len(b.Recipes) == 0 && !b.Ready && !b.Building {
+			out.Body.Registry, err = m.findInRegistry(ctx, svc, in.Hash)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return out, nil
 	})
 }

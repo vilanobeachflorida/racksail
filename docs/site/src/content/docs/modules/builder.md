@@ -80,6 +80,8 @@ The catalog has an item for each PHP line, from PHP 5.4 to 8.5, whose recipe is 
 
 A site runs on a build when its runtime names one: copy the hash from the recipe's page into **Custom build** in the site's runtime settings. Web hosting then runs the site's PHP from `/opt/racksail/runtimes/builds/<hash>`, read-only inside the site's sandbox, with the site's own `php.ini` and the build's extensions, and the site waits until the build is on the server. A site keeps the build it names when its recipe changes, so a new build reaches a site only when you choose it: make the change, wait for the build, then put the new hash in the site's settings, and the previous hash back if something is wrong. The site's page has a **Runtime build** tab with the recipe its build comes from, the build in use and the latest build's log.
 
+A site may name a build no recipe here makes, such as one copied from another server. Its **Runtime build** tab then asks Racksail's registry, whose builds say which recipe they were made from: when the registry has the build and its recipe gives the same hash here, **Make its recipe** makes that recipe, after a preview, which installs the registry's build with its signature checked, as for any prebuilt recipe. A build another release of Racksail made can have a recipe that hashes differently here; the tab then says so.
+
 A build a site runs stays while the site runs it, even when no recipe uses it any more: the cache's cleanup leaves alone every build a Racksail service runs from. Other builds no recipe uses are removed once the cache's days for unused builds are up, so keep the recipe of a build you may want to go back to.
 
 Modules can also ask the builder for a recipe of their own, through its `builder.runtimes` capability, and run what they make from the recipe's link, so a change of the recipe switches them to the new build with its checks and rollback, as described above. Such a recipe follows what it is made for, so its page in the builder shows it without a way to change it.
@@ -111,7 +113,7 @@ racksail builder recipe bundle 1aa4210709c2eca3f6288662ccfdd38f2662038ad8d8dbf32
 racksail builder recipe offers
 ```
 
-`GET /api/v1/builder/offers` lists what can be built, version by version, with the reason for each extension a version can't build. `GET /api/v1/builder/bundles/{hash}` says what the server has of the build of a recipe hash.
+`GET /api/v1/builder/offers` lists what can be built, version by version, with the reason for each extension a version can't build. `GET /api/v1/builder/bundles/{hash}` says what the server has of the build of a recipe hash, and, when no recipe here makes it, what the registry has of it, with the recipe that makes it.
 
 ## Removing the builder
 
