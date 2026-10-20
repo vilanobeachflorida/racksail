@@ -310,14 +310,27 @@ var (
 	zfsValuePattern    = regexp.MustCompile(`^[A-Za-z0-9_./:@+-]{1,255}$`)
 )
 
-// ZFS pool names the kernel keeps for itself.
-// reservedZPools are the names zpool reserves. Unraid's usual pool name,
-// cache, isn't one of them.
-var reservedZPools = []string{"mirror", "raidz", "raidz1", "raidz2", "raidz3", "spare", "log", "draid"}
+// reservedZPoolPrefixes are the starts zpool refuses in a new pool's name,
+// since it would read them as a vdev type. Unraid's usual pool name, cache,
+// isn't among them.
+var reservedZPoolPrefixes = []string{"mirror", "raidz", "draid", "spare"}
 
-// ValidZPoolName reports whether a name may name a pool.
+// ValidZPoolName reports whether a name may name a pool. Besides the
+// reserved starts, zpool refuses log itself and names that read like a
+// Solaris disk, a c and a digit.
 func ValidZPoolName(name string) bool {
-	return zpoolNamePattern.MatchString(name) && !slices.Contains(reservedZPools, name) && !strings.HasPrefix(name, "c0")
+	if !zpoolNamePattern.MatchString(name) || name == "log" {
+		return false
+	}
+	if len(name) > 1 && name[0] == 'c' && name[1] >= '0' && name[1] <= '9' {
+		return false
+	}
+	for _, prefix := range reservedZPoolPrefixes {
+		if strings.HasPrefix(name, prefix) {
+			return false
+		}
+	}
+	return true
 }
 
 // ValidZDataset reports whether a name may name a dataset: pool/path.

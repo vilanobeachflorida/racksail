@@ -188,12 +188,12 @@ func TestScheduleOnCalendar(t *testing.T) {
 }
 
 func TestPoolNames(t *testing.T) {
-	for _, ok := range []string{"tank", "media_2", "p-1"} {
+	for _, ok := range []string{"tank", "media_2", "p-1", "cache", "c_drive", "logs", "spa"} {
 		if !ValidZPoolName(ok) || !ValidMDName(ok) {
 			t.Errorf("%s should be a valid name", ok)
 		}
 	}
-	for _, bad := range []string{"mirror", "raidz2", "1tank", "Tank", "a/b", "", strings.Repeat("a", 60)} {
+	for _, bad := range []string{"mirror", "mirror2", "raidz2", "raidz_old", "draid1", "spare", "spares", "log", "c0", "c1t0d0", "c9", "1tank", "Tank", "a/b", "", strings.Repeat("a", 60)} {
 		if ValidZPoolName(bad) {
 			t.Errorf("%s shouldn't be a valid pool name", bad)
 		}
