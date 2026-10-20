@@ -625,8 +625,9 @@ func validatePool(ctx context.Context, obj, old *store.Object[PoolSpec, PoolStat
 	return checkPoolAgainstOthers(ctx, obj)
 }
 
-// checkPoolAgainstOthers holds a pool to the rest: a cache on another
-// pool that can take it, and ZFS only once it is allowed.
+// checkPoolAgainstOthers holds a pool to the rest: its cache is another
+// pool, one that can take it. Whether ZFS is allowed is the plan's to say,
+// since installing it is what an admin allows.
 func checkPoolAgainstOthers(ctx context.Context, obj *store.Object[PoolSpec, PoolStatus]) error {
 	rd, ok := store.ReaderFrom(ctx)
 	if !ok {

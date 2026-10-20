@@ -213,6 +213,7 @@ func (m *Module) inboxItems(ctx context.Context, svc *modules.Services) ([]inbox
 		item := inbox.Item{
 			ID: "storage-disk-" + string(d.ID) + "-" + d.Status.Health, Category: inbox.CategoryResource, Subject: d.ID, Kind: Disk.Name(),
 			Scope: store.ServerScope(), Params: params, Time: d.Status.CheckedAt, Access: access(d.Meta),
+			Actions: []inbox.Action{{Type: inbox.ActionOpenResource, Title: "Open the disk", Target: string(d.ID)}},
 		}
 		if item.Time.IsZero() {
 			item.Time = d.UpdatedAt
@@ -239,7 +240,10 @@ func (m *Module) inboxItems(ctx context.Context, svc *modules.Services) ([]inbox
 	}
 	for _, p := range pools {
 		params := map[string]string{"pool": p.Spec.Name}
-		base := inbox.Item{Category: inbox.CategoryResource, Subject: p.ID, Kind: Pool.Name(), Scope: store.ServerScope(), Params: params, Time: p.UpdatedAt, Access: access(p.Meta)}
+		base := inbox.Item{
+			Category: inbox.CategoryResource, Subject: p.ID, Kind: Pool.Name(), Scope: store.ServerScope(), Params: params, Time: p.UpdatedAt, Access: access(p.Meta),
+			Actions: []inbox.Action{{Type: inbox.ActionOpenResource, Title: "Open the pool", Target: string(p.ID)}},
+		}
 		if p.Status.Health == HealthDegraded || p.Status.Health == HealthFailing {
 			item := base
 			item.ID, item.Version = "storage-pool-"+string(p.ID)+"-health", p.Status.Health

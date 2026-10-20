@@ -544,7 +544,10 @@ func TestDiskHealthAlerts(t *testing.T) {
 		t.Error("no event said the disk is failing")
 	}
 	items, err := m.inboxItems(context.Background(), e.Services)
-	if err != nil || !slices.ContainsFunc(items, func(it inbox.Item) bool { return it.Code == "disk_failing" && it.Params["disk"] == "Bay 1" }) {
+	if err != nil || !slices.ContainsFunc(items, func(it inbox.Item) bool {
+		return it.Code == "disk_failing" && it.Params["disk"] == "Bay 1" &&
+			len(it.Actions) == 1 && it.Actions[0].Type == inbox.ActionOpenResource && it.Actions[0].Target == string(it.Subject)
+	}) {
 		t.Fatalf("inbox = %+v, %v", items, err)
 	}
 	// Sleeping, the disk isn't woken to be read.
