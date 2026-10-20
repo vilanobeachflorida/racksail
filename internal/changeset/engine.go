@@ -534,6 +534,11 @@ func changeTitle(info *store.KindInfo, op Op, action store.Action) string {
 		if verb == "" {
 			verb = strings.ToUpper(action.Name[:1]) + strings.ReplaceAll(action.Name[1:], "_", " ")
 		}
+		// A title of several words, such as "Add a disk", says what it acts
+		// on itself, which the kind's name after it would garble.
+		if strings.Contains(verb, " ") {
+			return verb
+		}
 	}
 	return verb + " " + strings.ToLower(info.Title)
 }
