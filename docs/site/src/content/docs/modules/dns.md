@@ -115,7 +115,7 @@ racksail dns zone delegation zone_01j9…
 
 ## Propagation
 
-After a change, resolvers keep the old answer until its TTL runs out. The **Propagation** tab, or the radar button of a record, asks the zone's name servers and four public resolvers, Cloudflare, Google, Quad9 and OpenDNS, what they answer for a name and type, and marks each answer as up to date, different or missing. It sends questions to servers outside this one, so it only runs when you ask.
+After a change, resolvers keep the old answer until its TTL runs out. The **Propagation** tab, or the radar button of a record, asks the zone's name servers and four public resolvers, Cloudflare, Google, Quad9 and OpenDNS, what they answer for a name and type, and marks each answer as up to date, different or missing. It sends questions to servers outside this one, so it only runs when you ask. For account owners, it and the delegation check and scans only ask servers on the internet and this server itself: a name server whose address is on the networks behind the server shows as an error instead.
 
 ```sh
 racksail dns zone propagation zone_01j9… --name www --type A
@@ -145,7 +145,7 @@ A secondary name server copies your zones and answers for them too, so the domai
 - **Cluster servers**: another server of the cluster copies every zone through a catalog zone, which tells it which zones there are as they come and go.
 - **Outside services**, such as Hurricane Electric's free secondary DNS: add one in **Settings → DNS → Secondaries** with its addresses, the names it answers as and the TSIG key its transfers are signed with. It copies every zone, or the ones you list.
 
-A single zone can also have secondaries of its own, in its **Secondaries** tab. Their name servers are added to the zone's NS records, and their addresses are told whenever the zone changes. **Notify secondaries** tells them at once. When the secondary service signs its transfers, give the key's name and the key it uses, or choose **Make a key** for a new one and give that to the service too. The name is part of every signed transfer, so it has to be exactly the one the service has. A key's name holds one key on the server: when another zone already uses the name with a different key, pick another name with the service. A key Knot DNS can't use, shorter than 16 bytes for example, is refused when you save it, and only ever holds up the zone it belongs to.
+A single zone can also have secondaries of its own, in its **Secondaries** tab. Their name servers are added to the zone's NS records, and their addresses are told whenever the zone changes. Account owners name secondaries on the internet; only the server's administrators can name addresses on the networks behind it. **Notify secondaries** tells them at once. When the secondary service signs its transfers, give the key's name and the key it uses, or choose **Make a key** for a new one and give that to the service too. The name is part of every signed transfer, so it has to be exactly the one the service has. A key's name holds one key on the server: when another zone already uses the name with a different key, pick another name with the service. A key Knot DNS can't use, shorter than 16 bytes for example, is refused when you save it, and only ever holds up the zone it belongs to.
 
 ## Reverse zones
 

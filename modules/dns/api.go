@@ -229,6 +229,10 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 		if err != nil {
 			return nil, err
 		}
+		ctx, err = m.withRequestReach(ctx, svc)
+		if err != nil {
+			return nil, err
+		}
 		return &propagationOutput{Body: *m.propagation(ctx, z, absoluteName(rel, z.Spec.Name), in.Type, expected)}, nil
 	})
 
@@ -240,6 +244,10 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			"for the zone. It queries servers outside this one, so it only runs when you ask.",
 	}, read("delegation")), func(ctx context.Context, in *zoneInput) (*delegationOutput, error) {
 		z, err := zoneOf(ctx, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		ctx, err = m.withRequestReach(ctx, svc)
 		if err != nil {
 			return nil, err
 		}
@@ -492,6 +500,32 @@ func expectedValues(ctx context.Context, rd store.Reader, z *store.Object[ZoneSp
 	return slices.Compact(out), nil
 }
 
+// reachOf is where the queries of the request in ctx may go: the
+// server's administrators reach the networks behind it, and account
+// owners the internet and the server's own addresses.
+func reachOf(ctx context.Context, svc *modules.Services, env environment) reach {
+	var rc reach
+	for _, a := range env.addresses {
+		for _, ip := range []netip.Addr{a.IP, a.Public} {
+			if ip.IsValid() {
+				rc.own = append(rc.own, ip.Unmap().WithZone(""))
+			}
+		}
+	}
+	rc.private = api.Authorize(ctx, svc.Authorizer, auth.KindPermission(Zone.Name(), "create"), auth.Target{Scope: store.ServerScope()}) == nil
+	return rc
+}
+
+// withRequestReach limits the queries of the request in ctx to where it
+// may reach.
+func (m *Module) withRequestReach(ctx context.Context, svc *modules.Services) (context.Context, error) {
+	env, err := m.environment(ctx, svc.Store, system.MachineFacts{})
+	if err != nil {
+		return ctx, err
+	}
+	return withReach(ctx, reachOf(ctx, svc, env)), nil
+}
+
 // readImport reads what an import would bring in.
 func (m *Module) readImport(ctx context.Context, svc *modules.Services, scope store.Scope, name string, src ImportSource) (*ImportedZone, error) {
 	switch src.Source {
@@ -510,13 +544,13 @@ func (m *Module) readImport(ctx context.Context, svc *modules.Services, scope st
 		if err != nil {
 			return nil, err
 		}
-		var own []netip.Addr
-		for _, a := range env.addresses {
-			own = append(own, a.IP, a.Public)
-		}
-		private := api.Authorize(ctx, svc.Authorizer, auth.KindPermission(Zone.Name(), "create"), auth.Target{Scope: store.ServerScope()}) == nil
-		return m.transfer(ctx, name, src.Server, port, src.Key, own, private)
+		rc := reachOf(ctx, svc, env)
+		return m.transfer(ctx, name, src.Server, port, src.Key, rc.own, rc.private)
 	case SourceScan:
+		ctx, err := m.withRequestReach(ctx, svc)
+		if err != nil {
+			return nil, err
+		}
 		return m.scan(ctx, name)
 	case SourceConnection:
 		c, err := Connection.Get(ctx, svc.Store, src.Connection)

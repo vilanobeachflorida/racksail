@@ -186,6 +186,9 @@ func lookupAddrs(ctx context.Context, r Resolver, servers []string, name string)
 
 // ask sends one question to a server on port 53.
 func ask(ctx context.Context, r Resolver, server, name string, qtype uint16, recursive bool) (*mdns.Msg, time.Duration, error) {
+	if err := reachable(ctx, server); err != nil {
+		return nil, 0, err
+	}
 	q := new(mdns.Msg)
 	q.SetQuestion(mdns.Fqdn(name), qtype)
 	q.RecursionDesired = recursive
@@ -660,6 +663,41 @@ func publicAddress(a netip.Addr) bool {
 		return false
 	}
 	return !slices.ContainsFunc(reserved, func(p netip.Prefix) bool { return p.Contains(a) })
+}
+
+// reach is where the queries a request makes may go. Account owners'
+// checks and scans ask servers on the internet and this server's own
+// addresses only, as their transfers do: a domain's name servers can
+// resolve to anything, and would otherwise let them probe the networks
+// behind the server. The server's administrators may reach those too.
+type reach struct {
+	own     []netip.Addr
+	private bool
+}
+
+type reachKey struct{}
+
+func withReach(ctx context.Context, rc reach) context.Context {
+	return context.WithValue(ctx, reachKey{}, rc)
+}
+
+// reachable reports why a query can't go to server, when it can't. A
+// query made outside a request, as the module's own checks are, goes
+// anywhere.
+func reachable(ctx context.Context, server string) error {
+	rc, ok := ctx.Value(reachKey{}).(reach)
+	if !ok || rc.private {
+		return nil
+	}
+	a, err := netip.ParseAddr(server)
+	if err != nil {
+		return fmt.Errorf("%q isn't an address", server)
+	}
+	a = a.Unmap().WithZone("")
+	if publicAddress(a) || slices.Contains(rc.own, a) {
+		return nil
+	}
+	return fmt.Errorf("%s isn't an address on the internet", a)
 }
 
 // transfer copies a zone from its current server for an import, never

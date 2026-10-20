@@ -296,6 +296,23 @@ func checkAddresses(f *fieldErrors, path string, addrs []string, networks bool) 
 	}
 }
 
+// checkNotifyAddresses keeps the secondaries an account owner adds on the
+// internet: Knot DNS tells each single address whenever the zone changes,
+// which would otherwise let them send messages into the networks behind
+// the server. The server's administrators may name those networks.
+func checkNotifyAddresses(ctx context.Context, f *fieldErrors, addrs []string, old *store.Object[ZoneSpec, ZoneStatus]) {
+	if len(addrs) == 0 || actorMay(ctx, auth.KindPermission(Zone.Name(), "create"), store.ServerScope()) {
+		return
+	}
+	for i, s := range addrs {
+		a, err := netip.ParseAddr(s)
+		if err != nil || publicAddress(a) || (old != nil && slices.Contains(old.Spec.Transfers.Addresses, s)) {
+			continue
+		}
+		f.bad(fmt.Sprintf("spec.transfers.addresses[%d]", i), "use an address on the internet; only the server's administrators can name addresses on the networks behind it")
+	}
+}
+
 func checkKey(f *fieldErrors, prefix, name, algorithm, key string) {
 	if name != "" && !validKeyName(name) {
 		f.bad(prefix+"tsigName", "use a domain name of lowercase letters, digits, hyphens and underscores, without the final dot")
@@ -374,6 +391,7 @@ func validateZone(ctx context.Context, obj, old *store.Object[ZoneSpec, ZoneStat
 	checkNames(&f, "spec.nameservers", s.Nameservers)
 	checkNames(&f, "spec.transfers.nameservers", s.Transfers.Nameservers)
 	checkAddresses(&f, "spec.transfers.addresses", s.Transfers.Addresses, true)
+	checkNotifyAddresses(ctx, &f, s.Transfers.Addresses, old)
 	checkKey(&f, "spec.transfers.", s.Transfers.TSIGName, s.Transfers.Algorithm, s.TSIGKey)
 	if len(f) > 0 || old != nil {
 		return f.err()

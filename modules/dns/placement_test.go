@@ -2,6 +2,7 @@ package dns
 
 import (
 	"context"
+	"net/netip"
 	"strings"
 	"testing"
 
@@ -11,6 +12,8 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+
+	mdns "github.com/miekg/dns"
 )
 
 // owner is the owner of an account, who may do anything in it and nothing
@@ -124,4 +127,34 @@ func TestServerConnectionsAreForWhoMaySeeThem(t *testing.T) {
 		Changes: []changeset.Change{zoneChange(t, a, external)}})
 	refused(t, err, "an owner's zone through the server's connection", "belongs to someone else")
 	e.MustApply(t, changeset.Request{Title: "Give the account the zone", Changes: []changeset.Change{zoneChange(t, a, external)}})
+}
+
+// Account owners' zones tell only secondaries on the internet about their
+// changes, and their checks and scans ask only servers there or this
+// server itself.
+func TestAccountOwnersReachOnlyTheInternet(t *testing.T) {
+	e, _ := newEnv(t, nil)
+	a := e.Account(t)
+	zone := func(addrs ...string) changeset.Change {
+		return zoneChange(t, a, ZoneSpec{Name: "owned.example", Transfers: ZoneTransfers{Addresses: addrs}})
+	}
+	_, err := e.Submit(t, changeset.Request{Title: "Notify inside", Actor: owner(a), Changes: []changeset.Change{zone("216.218.133.2", "10.0.0.5")}})
+	refused(t, err, "an owner's secondary on the network behind the server", "address on the internet")
+	if _, err := e.Submit(t, changeset.Request{Title: "Notify outside", Actor: owner(a), Changes: []changeset.Change{zone("216.218.133.2", "10.0.0.0/8")}}); err != nil {
+		t.Errorf("an owner's secondary on the internet, and a network that may copy: %v", err)
+	}
+
+	ctx := withReach(context.Background(), reach{own: []netip.Addr{netip.MustParseAddr("192.168.1.10")}})
+	for server, ok := range map[string]bool{"216.218.133.2": true, "192.168.1.10": true, "10.0.0.5": false, "127.0.0.1": false, "::ffff:10.0.0.5": false, "ns1.example.net": false} {
+		if err := reachable(ctx, server); (err == nil) != ok {
+			t.Errorf("an owner asking %s: %v", server, err)
+		}
+	}
+	admin := withReach(context.Background(), reach{private: true})
+	if err := reachable(admin, "10.0.0.5"); err != nil {
+		t.Errorf("an administrator asking the network behind the server: %v", err)
+	}
+	if _, _, err := ask(ctx, newFakeNet(), "10.0.0.5", "owned.example", mdns.TypeSOA, false); err == nil {
+		t.Error("an owner's query reached the network behind the server")
+	}
 }
