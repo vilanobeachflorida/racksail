@@ -1317,6 +1317,20 @@
             "$ref": "#/components/schemas/EngineRef",
             "description": "The engine"
           },
+          "envFiles": {
+            "description": "Files of variables the container reads, in order, below its own variables",
+            "items": {
+              "$ref": "#/components/schemas/ContainersEnvFile"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "envRoot": {
+            "description": "The directory the env files are in: the stack's data directory",
+            "type": "string"
+          },
           "name": {
             "description": "The container's name",
             "type": "string"
@@ -1371,6 +1385,27 @@
         "required": [
           "engine"
         ],
+        "type": "object"
+      },
+      "ContainersEnvFile": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "The file, below envRoot",
+            "type": "string"
+          },
+          "required": {
+            "description": "Whether a missing file is an error rather than nothing",
+            "type": "boolean"
+          },
+          "vars": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The stack's own variables, in place of a file",
+            "type": "object"
+          }
+        },
         "type": "object"
       },
       "ContainersImageDigest": {

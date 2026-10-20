@@ -6667,6 +6667,40 @@ export interface components {
             /** @description The new app's settings */
             spec: components["schemas"]["ContainersAppSpec"];
         };
+        ContainersAppDatabase: {
+            /**
+             * @description The database engine, when the app needs a particular one
+             * @enum {string}
+             */
+            engine?: "mariadb" | "mysql" | "percona" | "postgresql" | "valkey" | "memcached";
+            /**
+             * @description The app's variables for the connection, each naming what it holds: host, port, socket, database, username, password or url; DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD and DATABASE_URL when left out
+             * @example {
+             *       "MYSQL_HOST": "host",
+             *       "MYSQL_PASSWORD": "password"
+             *     }
+             */
+            env?: {
+                [key: string]: string;
+            };
+            /**
+             * @description What the app speaks: mysql for MariaDB and MySQL, postgresql, or keyvalue for Valkey; the engine's when left out
+             * @enum {string}
+             */
+            family?: "mysql" | "postgresql" | "keyvalue";
+            /** @description The database made for the app, filled in when it is made */
+            id?: string;
+            /**
+             * @description Names the database, such as nextcloud; the server's name for it starts with its owner's
+             * @example nextcloud
+             */
+            name: string;
+            /**
+             * @description The engine's version, when the app needs a particular one
+             * @example 16
+             */
+            version?: string;
+        };
         ContainersAppHealthCheck: {
             /** @description The command that checks the app, which succeeds when it works */
             command?: string[] | null;
@@ -6801,6 +6835,8 @@ export interface components {
             };
             /** @description Where the app's data volumes live on the server. It is chosen when the app is created and can't be changed. */
             dataDir?: string;
+            /** @description A database the app gets on the server's database servers, which the Databases module makes, and the variables it reaches it through */
+            database?: components["schemas"]["ContainersAppDatabase"];
             /** @description What the app is for */
             description?: string;
             /** @description Further devices of the server the app may use, such as /dev/ttyUSB0 for a Zigbee stick */
@@ -7610,7 +7646,7 @@ export interface components {
             };
             /** @description Where it belongs: the account or the server */
             scope: components["schemas"]["Scope"];
-            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: secretEnv */
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: registry.password, secretEnv */
             secrets?: {
                 [key: string]: string;
             };
@@ -7675,6 +7711,8 @@ export interface components {
              * @description How many updates were asked for; updating the stack raises it, which pulls its images again
              */
             refresh?: number;
+            /** @description How to sign in to the registry of the stack's private images; images of other registries are pulled without it */
+            registry?: components["schemas"]["ContainersRegistryLogin"];
             /** @description A reference to the stack's secret variables, set through the change's secrets as KEY=value lines and never shown */
             secretEnv?: string;
             /** @description The names of the secret variables, which the screens show without their values */
@@ -7734,7 +7772,7 @@ export interface components {
              * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
              */
             revision?: number;
-            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: secretEnv */
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: registry.password, secretEnv */
             secrets?: {
                 [key: string]: string;
             };

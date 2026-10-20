@@ -1743,6 +1743,71 @@
         ],
         "type": "object"
       },
+      "ContainersAppDatabase": {
+        "additionalProperties": false,
+        "properties": {
+          "engine": {
+            "description": "The database engine, when the app needs a particular one",
+            "enum": [
+              "mariadb",
+              "mysql",
+              "percona",
+              "postgresql",
+              "valkey",
+              "memcached"
+            ],
+            "type": "string"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The app's variables for the connection, each naming what it holds: host, port, socket, database, username, password or url; DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD and DATABASE_URL when left out",
+            "examples": [
+              {
+                "MYSQL_HOST": "host",
+                "MYSQL_PASSWORD": "password"
+              }
+            ],
+            "type": "object"
+          },
+          "family": {
+            "description": "What the app speaks: mysql for MariaDB and MySQL, postgresql, or keyvalue for Valkey; the engine's when left out",
+            "enum": [
+              "mysql",
+              "postgresql",
+              "keyvalue"
+            ],
+            "type": "string"
+          },
+          "id": {
+            "description": "The database made for the app, filled in when it is made",
+            "type": "string"
+          },
+          "name": {
+            "description": "Names the database, such as nextcloud; the server's name for it starts with its owner's",
+            "examples": [
+              "nextcloud"
+            ],
+            "maxLength": 32,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "type": "string"
+          },
+          "version": {
+            "description": "The engine's version, when the app needs a particular one",
+            "examples": [
+              "16"
+            ],
+            "maxLength": 16,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "ContainersAppHealthCheck": {
         "additionalProperties": false,
         "properties": {
@@ -2031,6 +2096,10 @@
           "dataDir": {
             "description": "Where the app's data volumes live on the server. It is chosen when the app is created and can't be changed.",
             "type": "string"
+          },
+          "database": {
+            "$ref": "#/components/schemas/ContainersAppDatabase",
+            "description": "A database the app gets on the server's database servers, which the Databases module makes, and the variables it reaches it through"
           },
           "description": {
             "description": "What the app is for",
@@ -3771,7 +3840,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: secretEnv",
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: registry.password, secretEnv",
             "type": "object"
           },
           "server": {
@@ -3917,6 +3986,10 @@
             "format": "int64",
             "minimum": 0,
             "type": "integer"
+          },
+          "registry": {
+            "$ref": "#/components/schemas/ContainersRegistryLogin",
+            "description": "How to sign in to the registry of the stack's private images; images of other registries are pulled without it"
           },
           "secretEnv": {
             "description": "A reference to the stack's secret variables, set through the change's secrets as KEY=value lines and never shown",
@@ -4084,7 +4157,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: secretEnv",
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: registry.password, secretEnv",
             "type": "object"
           },
           "spec": {
