@@ -28,9 +28,15 @@ type fakeIncus struct {
 	mu        sync.Mutex
 	config    map[string]string
 	instances map[string]*api.InstanceFull
-	// imported are the names instances were imported under.
+	// imported are the names instances were imported under, and
+	// restored the instances and volumes restored, as name/snapshot.
 	imported []string
-	volumes  map[string]*api.StorageVolume
+	restored []string
+	// snapshots are the instances' snapshots' settings, and
+	// volumeSnapshots the volumes' snapshots, by name.
+	snapshots       map[string]api.InstanceSnapshot
+	volumeSnapshots map[string][]string
+	volumes         map[string]*api.StorageVolume
 }
 
 // fakeBackup is what a fake backup file holds: the instance as another
@@ -68,7 +74,10 @@ func startFakeIncus(t *testing.T) (*virt, *fakeIncus) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeIncus{config: map[string]string{}, instances: map[string]*api.InstanceFull{}, volumes: map[string]*api.StorageVolume{}}
+	f := &fakeIncus{
+		config: map[string]string{}, instances: map[string]*api.InstanceFull{}, volumes: map[string]*api.StorageVolume{},
+		snapshots: map[string]api.InstanceSnapshot{}, volumeSnapshots: map[string][]string{},
+	}
 	srv := &http.Server{Handler: f, ReadHeaderTimeout: 5 * time.Second}
 	go srv.Serve(ln)
 	t.Cleanup(func() { srv.Close() })
@@ -137,6 +146,11 @@ func (f *fakeIncus) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				fail(w, http.StatusBadRequest, err.Error())
 				return
 			}
+			if put.Restore != "" {
+				f.restored = append(f.restored, parts[1]+"/"+put.Restore)
+				done(w)
+				return
+			}
 			in.Config, in.Devices, in.Profiles, in.Description = put.Config, put.Devices, put.Profiles, put.Description
 			done(w)
 		case http.MethodDelete:
@@ -157,6 +171,19 @@ func (f *fakeIncus) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			f.instances[post.Name] = in
 			done(w)
 		}
+	case parts[0] == "instances" && len(parts) == 4 && parts[2] == "snapshots" && r.Method == http.MethodGet:
+		s, ok := f.snapshots[parts[1]+"/"+parts[3]]
+		if !ok {
+			fail(w, http.StatusNotFound, "Snapshot not found")
+			return
+		}
+		sync200(w, s)
+	case parts[0] == "storage-pools" && len(parts) == 6 && parts[3] == "custom" && parts[5] == "snapshots" && r.Method == http.MethodGet:
+		var urls []string
+		for _, s := range f.volumeSnapshots[parts[4]] {
+			urls = append(urls, "/1.0/storage-pools/"+parts[1]+"/volumes/custom/"+parts[4]+"/snapshots/"+s)
+		}
+		sync200(w, urls)
 	case parts[0] == "instances" && len(parts) == 4 && parts[2] == "snapshots" && r.Method == http.MethodDelete:
 		in := f.instances[parts[1]]
 		in.Snapshots = slices.DeleteFunc(in.Snapshots, func(s api.InstanceSnapshot) bool { return s.Name == parts[3] })
@@ -191,6 +218,11 @@ func (f *fakeIncus) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			var put api.StorageVolumePut
 			if err := json.NewDecoder(r.Body).Decode(&put); err != nil {
 				fail(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			if put.Restore != "" {
+				f.restored = append(f.restored, parts[4]+"/"+put.Restore)
+				sync200(w, map[string]any{})
 				return
 			}
 			v.Config = put.Config
@@ -403,5 +435,35 @@ func TestCompleteSendStopsListening(t *testing.T) {
 	}
 	if f.config["core.https_address"] != "10.0.0.2:9443" {
 		t.Error("an address the admins set was taken away")
+	}
+}
+
+// A snapshot is restored with its volumes' snapshots of its name, and one
+// whose settings Racksail wouldn't give the instance isn't restored, since
+// restoring it would bring them back.
+func TestRestoreSnapshotIncus(t *testing.T) {
+	v, f := startFakeIncus(t)
+	root := api.DevicesMap{"root": {"type": "disk", "path": "/", "pool": "racksail"}, "disk-data": {"type": "disk", "pool": "racksail", "source": "web-data", "path": "/data"}}
+	owner := map[string]string{system.InstanceOwnerKey: "vm_01web", "limits.cpu": "1"}
+	f.instances["web"] = &api.InstanceFull{Instance: api.Instance{Name: "web", Type: "container", Status: "Stopped", StatusCode: api.Stopped,
+		InstancePut: api.InstancePut{Config: owner, Devices: root}}}
+	f.volumes["web-data"] = &api.StorageVolume{Name: "web-data", Type: "custom", StorageVolumePut: api.StorageVolumePut{Config: map[string]string{incusVolumeInstanceKey: "web", "size": "4GiB"}}}
+	f.volumeSnapshots["web-data"] = []string{"clean"}
+	f.snapshots["web/clean"] = api.InstanceSnapshot{Name: "clean", Config: owner, Devices: root}
+	dirty := maps.Clone(owner)
+	dirty["security.privileged"] = "true"
+	f.snapshots["web/dirty"] = api.InstanceSnapshot{Name: "dirty", Config: dirty, Devices: root}
+	ctx := context.Background()
+	if err := v.RestoreSnapshot(ctx, "web", "dirty"); err == nil || !strings.Contains(err.Error(), "security.privileged") {
+		t.Errorf("restoring a snapshot that makes the container privileged: %v", err)
+	}
+	if len(f.restored) != 0 {
+		t.Fatalf("restored %v", f.restored)
+	}
+	if err := v.RestoreSnapshot(ctx, "web", "clean"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.restored, []string{"web/clean", "web-data/clean"}) {
+		t.Errorf("restored %v", f.restored)
 	}
 }
