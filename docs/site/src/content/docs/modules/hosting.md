@@ -64,7 +64,7 @@ Each customer's screen shows the plan, where the account is in its life as a cus
 
 Every 15 minutes Racksail measures every account: its disk space through the agent, the memory, CPU, processes and disk traffic of its slice, what the edge sent for its sites and apps since the last time and the domains they answer on, and every module's meters through `hosting.usage`. **Usage** lists every account's usage of each limit, the closest to their limits first, and a customer's screen shows how each of its limits went over the last 30 days. Each account's history is kept a row a day for 400 days, so billing by usage has each month's highest values.
 
-Bandwidth is what the edge sends: the bodies of the answers of the account's sites and apps, compressed as they went out. It adds up over the calendar month in UTC and starts again from nothing on the first of the next, so an account slowed down or suspended for its bandwidth is let go then.
+Bandwidth is what the edge sends: the bodies of the answers of the account's sites and apps, compressed as they went out, and everything sent on connections they upgrade, such as WebSockets. It adds up over the calendar month in UTC and starts again from nothing on the first of the next, so an account slowed down or suspended for its bandwidth is let go then.
 
 What happens as an account nears and passes a limit is up to its plan:
 
@@ -84,6 +84,8 @@ A slowed-down account gets the CPU time and disk share the plan sets for that, 2
 - can't be changed by its own people, while its reseller and the server's admins still can;
 - keeps its files, mail, databases and settings as they are.
 
+The suspension page and the frozen processes are the hosting module's own. Sign-ins that don't go through the edge, such as SSH and SFTP, mail and remote database access, are the business of the modules that offer them: they ask the hosting module whether an account is suspended, and their own pages say what they do while it is.
+
 The customer is emailed when an account is suspended and again when it is **unsuspended**.
 
 **Terminate** closes an account for good, after its data retention: 30 days unless you say otherwise when you terminate it, or change the default in the module's settings. Until then the account is suspended and **Reinstate** brings it back as it was. Once retention ends, Racksail removes the account, everything that belongs to it and its files. The inbox says so three days before, and a validate hook on `hosting.account.remove` can hold a removal back, as for a legal hold.
@@ -96,7 +98,7 @@ A reseller sells hosting from this server under their own brand. Only the server
 
 - **Allocation**: how many accounts the reseller may have, how much of each meter their customers' plans may add up to, such as 100 GiB of disk space across all of them, and the most CPU, memory and processes any one of their plans may give an account. Putting a customer on a plan, giving one limits of its own and changing a plan customers are on are all held to it. **Oversell** lets the plans add up to more than the allocation, which then only shows how far they went. The reseller's screen shows what their customers' plans add up to, and what the customers really use together, against the allocation.
 - **Plans and customers of their own**: a reseller signs in to the same panel and sees only their own plans, accounts and customers. Their customers can only be on their plans, and their plans can't give more than the allocation.
-- **Panel host name**: a name of the reseller's, such as `panel.example.net`, pointed at the server. The edge serves the panel there with a certificate of its own, and the reseller's customers sign in there: the sign-in screen already wears the reseller's theme and goes by the reseller's brand name, and passkeys made there are for the reseller's name. A passkey works at the name it was made at, so someone who signs in both at the reseller's name and at the server's own needs one for each.
+- **Panel host name**: a name of the reseller's, such as `panel.example.net`, pointed at the server. The edge serves the panel there with a certificate of its own, and the reseller's customers sign in there: the sign-in screen already wears the reseller's theme and goes by the reseller's brand name, and passkeys made there are for the reseller's name. A passkey works at the name it was made at, so someone who signs in both at the reseller's name and at the server's own needs one for each. The name can't be the panel's own host name or a name under it, nor a name the server already serves for someone else, such as another customer's site. Should another site come to be served at the reseller's name first, the panel stops serving it for the reseller, and the reseller's screen says why.
 - **Theme**: the reseller sets their own under **Settings → Appearance**, a layer over the server's, as [theme layers](../../themes/layers/) describes. Their panel, their customers' emails and the suspension pages of their customers' sites wear it, its own email and suspension page templates and logo included, and its brand name signs what their customers get.
 - **Support email and help page**, which their customers' emails and suspension pages show.
 - **Name servers** of their own, such as `ns1.example.net` and `ns2.example.net`, that answer for this server's DNS. When the zone of their names is on this server, the DNS module adds their records to it; otherwise the reseller's screen says which records to make at the domain's DNS host, with glue at its registrar.
@@ -110,7 +112,7 @@ Customers get an email when an account is opened, comes close to a limit, goes o
 
 Under **Settings → Customer emails** you can reword any of them, for every language or for one, such as `de`. The server's admins reword them for the server's own customers, and resellers for theirs; a reseller's customers get the reseller's words or Racksail's, never the server's. The subject and text take the email's variables in braces, such as `{name}`, `{account}`, `{plan}`, `{what}`, `{used}`, `{limit}` or `{panelUrl}`, and the form lists those each email has; a variable an email doesn't have is refused. The form starts from the words the email has now and shows how it reads as a customer gets it, with made-up values, while you type; `POST /api/v1/hosting/emails/preview` does the same for one of your customers, and answers with the email dressed in your theme too. **Use Racksail's words** goes back to the panel's own words.
 
-To tell customers about an incident or planned maintenance, write a **notice**: the command bar's **Write a notice to customers**, or `hosting.notice` in the API. A notice goes to every customer of whoever sends it, or only to those on some plans or some accounts, and leaves out suspended and terminated accounts unless asked. **Send** emails it; the notice keeps when it was sent and to how many accounts.
+To tell customers about an incident or planned maintenance, write a **notice**: the command bar's **New customer notice**, or `hosting.notice` in the API. A notice goes to every customer of whoever sends it, or only to those on some plans or some accounts, and leaves out suspended and terminated accounts unless asked. **Send** emails it; the notice keeps when it was sent and to how many accounts.
 
 ## Billing systems
 
@@ -183,7 +185,7 @@ The module's settings are part of its `core.module` resource, which you change l
 
 ## Who can do what
 
-The server's admins do everything. Resellers manage their own plans, customers, customer emails and brand, within their allocation, but don't change their allocation or addresses. An account's own people see their plan, limits and usage on the account's **Hosting** tab, and the emails they get, but can't change the plan, suspend or reinstate the account, or give it more.
+The server's admins do everything. Resellers manage their own plans, customers, customer emails and brand, within their allocation, but don't change their allocation or addresses. An account's own people see their plan, limits and usage on the account's **Hosting** tab, and the emails they get, but can't change the plan, suspend or reinstate the account, or give it more. An account's limits come from its plan: only the server's admins give an account limits other than its plan's, and an account of a reseller's never gets more than the reseller's allocation allows.
 
 ## Moving accounts
 
