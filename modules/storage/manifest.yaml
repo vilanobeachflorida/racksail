@@ -100,5 +100,21 @@ hooks:
     description: >-
       Patches a parity pool's SnapRAID settings before they are written: the patterns of files parity
       leaves out, its block size and how often a sync saves its state.
+  - point: system.smartd.config
+    description: >-
+      Patches how smartd watches the disks before smartd.conf is written: when the short and long
+      self-tests run and the temperatures that warn and are critical.
+  - point: system.mergerfs.config
+    description: >-
+      Patches how a parity pool joins its disks with mergerfs before its mount unit is written: the
+      policy that picks where new files go, and each directory's mode and free space.
+  - point: system.hdidle.config
+    description: >-
+      Patches how long each disk hd-idle watches stays idle before it spins down, before hd-idle's
+      unit is written.
+  - point: system.mover.config
+    description: >-
+      Patches when a cache's mover moves its files onto the pool's disks, before the mover's timer is
+      written.
 capabilities:
   provides: [storage.pools, storage.disks, storage.snapshots, monitoring.targets]

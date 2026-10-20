@@ -34,16 +34,11 @@ func auditEnroll(actor *auth.Actor) events.AuditRecord {
 
 // Hooks implements modules.HookProvider: a pool isn't removed while it
 // still has volumes or is another pool's cache, unless those go in the
-// same change; and SnapRAID's configuration can be patched.
+// same change; and the configuration the module generates can be patched.
 func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 	m.bind(svc)
 	if svc != nil && svc.Hooks != nil && svc.Hooks.Registry != nil {
-		if _, ok := svc.Hooks.Registry.ConfigService(snapraidPoint); !ok {
-			_ = svc.Hooks.Registry.DeclareConfig(hooks.ConfigService{
-				Point: snapraidPoint, Check: checkSnapraidDoc,
-				Description: "Patches a parity pool's SnapRAID settings before they are written: the patterns of files parity leaves out, its block size and how often a sync saves its state.",
-			})
-		}
+		declareConfigPoints(svc.Hooks.Registry)
 	}
 	return []hooks.Registration{{
 		Point: hooks.KindPoint(Pool.Name(), "delete", changeset.StagePlan), Kind: hooks.Modify, Owner: "module:storage",

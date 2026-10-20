@@ -6,8 +6,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -247,5 +249,54 @@ func TestSettingsWatchTheDisks(t *testing.T) {
 	resync(t, e, disk.ID)
 	if d := getDisk(t, e, disk.ID); d.Status.Health == HealthHealthy || !slices.Contains(d.Status.Problems, "temperature") {
 		t.Fatalf("a disk above the critical temperature: %+v", d.Status)
+	}
+}
+
+func TestHooksPatchTheGeneratedConfiguration(t *testing.T) {
+	e := newEnv(t, modulestest.Options{})
+	register := func(point string, patch func(doc map[string]any)) {
+		t.Helper()
+		err := e.Services.Hooks.Registry.Register(hooks.Registration{
+			Point: hooks.Point(point), Kind: hooks.System, Owner: "addon:test", Deadline: time.Second,
+			OnConfig: func(ctx context.Context, p *hooks.ConfigPatch) error {
+				patch(p.Config)
+				return nil
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	register("system.smartd.config", func(doc map[string]any) { doc["hour"] = 23 })
+	register("system.hdidle.config", func(doc map[string]any) {
+		for _, d := range doc["disks"].([]any) {
+			d.(map[string]any)["idleMinutes"] = 45
+		}
+	})
+	register("system.mergerfs.config", func(doc map[string]any) { doc["create"] = "mfs" })
+	register("system.mover.config", func(doc map[string]any) { doc["at"] = "05:15" })
+	// A patch that breaks the file is thrown away.
+	register("system.smartd.config", func(doc map[string]any) { doc["shortTest"] = "hourly" })
+
+	addDisks(t, e.Machine, hdd("sdc", "P0001", 8), system.Disk{Name: "nvme2n1", Model: "SIM SSD", Serial: "N0002", SizeBytes: 1e12, Transport: "nvme"})
+	disk := createDisk(t, DiskSpec{Serial: "H0001", SpinDownMinutes: 15})
+	cache := createPool(t, PoolSpec{Name: "fast", Type: TypeBtrfs, Disks: []PoolDisk{{Serial: "S0002"}, {Serial: "N0002"}}})
+	media := createPool(t, PoolSpec{Name: "media", Type: TypeParity, Cache: &PoolCache{Pool: cache.ID},
+		Disks: []PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}, {Serial: "P0001", Role: RoleParity}}})
+	e.MustApply(t, changeset.Request{Title: "Disks", Changes: []changeset.Change{disk, cache}})
+	e.MustApply(t, changeset.Request{Title: "Media", Changes: []changeset.Change{media}})
+	ctx := context.Background()
+	b := e.Machine.Backend()
+	if conf, err := b.Files.ReadFile(ctx, system.SmartdConfigFile, 0); err != nil || !strings.Contains(string(conf), "S/../../7/23") {
+		t.Errorf("smartd.conf: %s %v", conf, err)
+	}
+	if unit, err := b.Units.ReadUnit(ctx, system.SpinDownUnit); err != nil || !strings.Contains(string(unit), "-i 2700") {
+		t.Errorf("hd-idle: %s %v", unit, err)
+	}
+	if unit, err := b.Units.ReadUnit(ctx, system.UnitNameForPath("/mnt/racksail/media")+".mount"); err != nil || !strings.Contains(string(unit), "category.create=mfs") {
+		t.Errorf("the union: %s %v", unit, err)
+	}
+	if unit, err := b.Units.ReadUnit(ctx, system.MoverUnitName("media", "timer")); err != nil || !strings.Contains(string(unit), "05:15") {
+		t.Errorf("the mover's timer: %s %v", unit, err)
 	}
 }

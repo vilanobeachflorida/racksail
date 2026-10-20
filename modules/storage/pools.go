@@ -295,12 +295,20 @@ func (r *poolReconciler) planParity(ctx context.Context, rd store.Reader, obj *s
 			return nil, err
 		}
 		steps = append(steps, rsync...)
+		array := agent.UnionMountInput{
+			Name: arrayMountName(s.Name), Description: "The disks of the Racksail pool " + s.Name, Branches: branches, Create: "epmfs", ReadOnly: s.ReadOnly,
+		}
+		if err := r.m.patchUnion(ctx, &array); err != nil {
+			return nil, err
+		}
+		mover := agent.MoverInput{Pool: s.Name, From: dir, To: poolMount(arrayMountName(s.Name)), Schedule: c.Move}
+		if err := r.m.patchMover(ctx, &mover); err != nil {
+			return nil, err
+		}
 		steps = append(steps,
 			agent.EnsureDir.Titled("Make the cache's directory on "+cache.Spec.Name, agent.EnsureDirInput{Path: dir, Mode: 0o755, Parents: true}),
-			agent.EnsureUnionMount.Titled("Join the disks of "+s.Name+" without the cache", agent.UnionMountInput{
-				Name: arrayMountName(s.Name), Description: "The disks of the Racksail pool " + s.Name, Branches: branches, Create: "epmfs", ReadOnly: s.ReadOnly,
-			}),
-			agent.EnsureMover.Titled("Schedule the mover of "+s.Name, agent.MoverInput{Pool: s.Name, From: dir, To: poolMount(arrayMountName(s.Name)), Schedule: c.Move}))
+			agent.EnsureUnionMount.Titled("Join the disks of "+s.Name+" without the cache", array),
+			agent.EnsureMover.Titled("Schedule the mover of "+s.Name, mover))
 		branches = append([]system.UnionBranch{{Path: dir, MinFreeGB: c.MinFreeGB}}, branches...)
 		create = "ff"
 	} else {
@@ -311,9 +319,11 @@ func (r *poolReconciler) planParity(ctx context.Context, rd store.Reader, obj *s
 	if len(branches) == 0 {
 		return nil, ErrDiskMissing.New("serial", s.Disks[0].Serial)
 	}
-	steps = append(steps, agent.EnsureUnionMount.Titled("Join the disks of "+s.Name, agent.UnionMountInput{
-		Name: s.Name, Description: "Racksail pool " + s.Name, Branches: branches, Create: create, ReadOnly: s.ReadOnly,
-	}))
+	union := agent.UnionMountInput{Name: s.Name, Description: "Racksail pool " + s.Name, Branches: branches, Create: create, ReadOnly: s.ReadOnly}
+	if err := r.m.patchUnion(ctx, &union); err != nil {
+		return nil, err
+	}
+	steps = append(steps, agent.EnsureUnionMount.Titled("Join the disks of "+s.Name, union))
 	if hasParity && !s.ReadOnly {
 		in := agent.ParityInput{
 			Pool: s.Name, Parity: parityFiles, Content: content, Data: data, Exclude: s.Exclude, Sync: s.Sync, Scrub: s.Scrub,
@@ -1041,7 +1051,10 @@ func (r *poolReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRe
 }
 
 // snapraidPoint is where hooks patch a parity pool's SnapRAID configuration.
-const snapraidPoint = "system.snapraid.config"
+const (
+	snapraidPoint       = "system.snapraid.config"
+	snapraidDescription = "Patches a parity pool's SnapRAID settings before they are written: the patterns of files parity leaves out, its block size and how often a sync saves its state."
+)
 
 // snapraidDoc is the part of SnapRAID's configuration hooks may patch.
 func snapraidDoc(in agent.ParityInput) map[string]any {

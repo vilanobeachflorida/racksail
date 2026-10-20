@@ -27,6 +27,11 @@ func (r *settingsReconciler) Plan(ctx context.Context, obj *store.Object[Setting
 		return reconcile.Plan{}, err
 	}
 	in := agent.DiskMonitoringInput{Config: s.smartd(), Off: !s.Monitoring}
+	if !in.Off {
+		if err := r.m.patchSmartd(ctx, &in.Config); err != nil {
+			return reconcile.Plan{}, err
+		}
+	}
 	return reconcile.Plan{Steps: append(steps, agent.ConfigureDiskMonitoring.Titled("Watch the disks with smartd", in))}, nil
 }
 

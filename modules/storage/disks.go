@@ -43,6 +43,9 @@ func (r *diskReconciler) spinDownSteps(ctx context.Context, rd store.Reader, fac
 	sort.Slice(list, func(i, j int) bool { return list[i].Device < list[j].Device })
 	var steps []agent.Step
 	if len(list) > 0 {
+		if list, err = r.m.patchSpinDown(ctx, list); err != nil {
+			return nil, err
+		}
 		install, err := r.m.install(ctx, rd, "hd-idle")
 		if err != nil {
 			return nil, err
@@ -76,7 +79,11 @@ func (r *diskReconciler) Plan(ctx context.Context, obj *store.Object[DiskSpec, D
 		return reconcile.Plan{}, err
 	}
 	if set.Monitoring {
-		steps = append(steps, agent.ConfigureDiskMonitoring.Titled("Watch the disks with smartd", agent.DiskMonitoringInput{Config: set.smartd()}))
+		cfg := set.smartd()
+		if err := r.m.patchSmartd(ctx, &cfg); err != nil {
+			return reconcile.Plan{}, err
+		}
+		steps = append(steps, agent.ConfigureDiskMonitoring.Titled("Watch the disks with smartd", agent.DiskMonitoringInput{Config: cfg}))
 	} else {
 		steps = append(steps, agent.ConfigureDiskMonitoring.Titled("Stop smartd's watch", agent.DiskMonitoringInput{Off: true}))
 	}

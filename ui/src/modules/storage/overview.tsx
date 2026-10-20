@@ -161,12 +161,15 @@ function Overview() {
                   </Link>
                 </Button>
               ) : null}
-              <Button asChild>
-                <Link to={`${base}/pools/new`}>
-                  <Plus aria-hidden="true" />
-                  {intl.formatMessage(m("storage.pools.new"))}
-                </Link>
-              </Button>
+              {/* Without pools, the empty list below offers the first one. */}
+              {pools.items.length > 0 ? (
+                <Button asChild>
+                  <Link to={`${base}/pools/new`}>
+                    <Plus aria-hidden="true" />
+                    {intl.formatMessage(m("storage.pools.new"))}
+                  </Link>
+                </Button>
+              ) : null}
             </>
           }
         />
