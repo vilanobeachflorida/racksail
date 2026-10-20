@@ -555,6 +555,11 @@ func (a *appArchive) exportStack(ctx context.Context, obj *store.Object[StackSpe
 	if value := a.secretOf(ctx, s.SecretEnv); value != "" {
 		out.Secrets = append(out.Secrets, capabilities.ArchiveSecret{Item: key, Name: "spec.secretEnv", Value: value})
 	}
+	if s.Registry != nil {
+		if value := a.secretOf(ctx, s.Registry.Password); value != "" {
+			out.Secrets = append(out.Secrets, capabilities.ArchiveSecret{Item: key, Name: "spec.registry.password", Value: value})
+		}
+	}
 	out.Items = []capabilities.ArchiveItem{item}
 	return out, nil
 }
@@ -674,6 +679,11 @@ func (a *appArchive) importApp(ctx context.Context, rd store.Reader, req capabil
 	if spec.Registry != nil {
 		spec.Registry.Password = ""
 	}
+	if spec.Database != nil {
+		// The database is made anew where the app goes; its data travels
+		// with the databases module's part of the archive.
+		spec.Database.ID = ""
+	}
 	id := store.NewID(AppKind.Info().Prefix)
 	change := changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), ID: id, Scope: req.Scope, Secrets: map[string]string{}}
 	if v, ok := req.Secret(it.Key, "spec.secretEnv"); ok {
@@ -735,10 +745,19 @@ func (a *appArchive) importStack(ctx context.Context, rd store.Reader, req capab
 	for i := range spec.Web {
 		spec.Web[i].LocalPort = 0
 	}
+	if spec.Registry != nil {
+		spec.Registry.Password = ""
+	}
 	id := store.NewID(StackKind.Info().Prefix)
-	change := changeset.Change{Op: changeset.OpCreate, Kind: StackKind.Name(), ID: id, Scope: req.Scope}
+	change := changeset.Change{Op: changeset.OpCreate, Kind: StackKind.Name(), ID: id, Scope: req.Scope, Secrets: map[string]string{}}
 	if v, ok := req.Secret(it.Key, "spec.secretEnv"); ok {
-		change.Secrets = map[string]string{"secretEnv": v}
+		change.Secrets["secretEnv"] = v
+	}
+	if v, ok := req.Secret(it.Key, "spec.registry.password"); ok && spec.Registry != nil {
+		change.Secrets["registry.password"] = v
+	}
+	if len(change.Secrets) == 0 {
+		change.Secrets = nil
 	}
 	raw, err := json.Marshal(spec)
 	if err != nil {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -277,5 +278,52 @@ func TestRegistryLoginStaysWithItsRegistry(t *testing.T) {
 		if got := authFor(c.image, c.auth); (got != nil) != c.gets {
 			t.Errorf("%s with a login for %v: %v", c.image, c.auth, got)
 		}
+	}
+}
+
+// A stack's registry login travels in an account's archive as a secret,
+// and comes back as one where the stack is made again.
+func TestArchivesCarryAStacksRegistryLogin(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := context.Background()
+	id := create(t, e, StackKind.Name(), store.ServerScope(), StackSpec{
+		Name: "private", Compose: "services:\n  app:\n    image: ghcr.io/example/app:1\n",
+		Registry: &RegistryLogin{Server: "ghcr.io", Username: "me"},
+	}, map[string]string{"registry.password": "ghp_token"})
+	res, err := e.Store.Get(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := &appArchive{m: moduleOf(t, e)}
+	out, err := archive.Export(ctx, e.Store, res, "/srv/racksail/archive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(out.Secrets, func(s capabilities.ArchiveSecret) bool {
+		return s.Name == "spec.registry.password" && s.Value == "ghp_token"
+	}) {
+		t.Fatalf("the archive's secrets are %+v", out.Secrets)
+	}
+	var spec StackSpec
+	if err := json.Unmarshal(res.Spec, &spec); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := archive.Import(ctx, e.Store, capabilities.ArchiveImport{
+		Scope: store.ServerScope(), Items: out.Items, Secrets: out.Secrets,
+		Resources: map[store.ID]capabilities.ArchivedResource{id: {Kind: StackKind.Name(), ID: id, Spec: res.Spec}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.Changes) != 1 || plan.Changes[0].Secrets["registry.password"] != "ghp_token" {
+		t.Fatalf("the stack is made again with %+v", plan.Changes)
+	}
+	var made StackSpec
+	if err := json.Unmarshal(plan.Changes[0].Spec, &made); err != nil {
+		t.Fatal(err)
+	}
+	if made.Registry == nil || made.Registry.Password != "" || made.Registry.Username != "me" {
+		t.Errorf("the stack's login is made again as %+v", made.Registry)
 	}
 }
