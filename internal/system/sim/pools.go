@@ -1904,7 +1904,29 @@ func (m *Machine) RemoveDisk(name string) error {
 			}
 		}
 	}
-	m.mounts = slices.DeleteFunc(m.mounts, func(mt system.Mount) bool { return slices.Contains(paths, mt.Source) })
+	var gone []string
+	m.mounts = slices.DeleteFunc(m.mounts, func(mt system.Mount) bool {
+		if slices.Contains(paths, mt.Source) {
+			gone = append(gone, mt.Target)
+			return true
+		}
+		return false
+	})
+	// systemd stops a mount unit once its device goes, so starting the
+	// unit again mounts the disk that takes the device's place.
+	var units []string
+	for name, rt := range m.units {
+		if path.Ext(name) != ".mount" || rt.active != "active" {
+			continue
+		}
+		if content, _ := m.unitFile(name); slices.Contains(gone, unitDirective(content, "Where")) {
+			units = append(units, name)
+		}
+	}
+	slices.Sort(units)
+	for _, name := range units {
+		m.stopUnit(name)
+	}
 	m.disks = slices.Delete(m.disks, i, i+1)
 	m.changed()
 	return nil

@@ -166,6 +166,42 @@ func TestParityPoolWithCache(t *testing.T) {
 	}
 }
 
+func TestParityDataDiskReplacement(t *testing.T) {
+	e := newEnv(t, modulestest.Options{Machine: fastMachine()})
+	addDisks(t, e.Machine, hdd("sdc", "P0001", 8), hdd("sdd", "M0004", 4))
+	media := createPool(t, PoolSpec{Name: "media", Type: TypeParity, Disks: []PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}, {Serial: "P0001", Role: RoleParity}}})
+	e.MustApply(t, changeset.Request{Title: "Media", Changes: []changeset.Change{media}})
+	resync(t, e, media.ID)
+	if p := getPool(t, e, media.ID); !p.Status.ParityBuilt || p.Status.Health != HealthHealthy {
+		t.Fatalf("the pool's status: %+v", p.Status)
+	}
+	// A data disk goes; its files come back from parity onto the disk that
+	// takes its place, which mounts where the old one was.
+	if err := e.Machine.RemoveDisk("sdb"); err != nil {
+		t.Fatal(err)
+	}
+	resync(t, e, media.ID)
+	if p := getPool(t, e, media.ID); p.Status.Health == HealthHealthy {
+		t.Fatalf("without a data disk: %+v", p.Status)
+	}
+	cs := e.MustApply(t, changeset.Request{Title: "Replace", Changes: []changeset.Change{action(media.ID, Pool.Name(), "replace_disk", ReplaceDiskInput{Serial: "H0002", With: "M0004", Confirm: "M0004"})}})
+	var out ReplaceOutput
+	if err := json.Unmarshal(cs.Changes[0].Output, &out); err != nil || out.Job == "" {
+		t.Fatalf("output %s: %v", cs.Changes[0].Output, err)
+	}
+	if job := waitJob(t, e, out.Job); job.State != jobs.StateSucceeded {
+		t.Fatalf("the replacement job: %+v", job)
+	}
+	if _, ok := mounted(t, e.Machine, "/mnt/racksail/media.disk2"); !ok {
+		t.Fatal("the new disk isn't mounted in the old one's place")
+	}
+	resync(t, e, media.ID)
+	p := getPool(t, e, media.ID)
+	if p.Status.Health != HealthHealthy || slices.ContainsFunc(p.Spec.Disks, func(d PoolDisk) bool { return d.Serial == "H0002" }) {
+		t.Fatalf("after the replacement: %+v %+v", p.Spec.Disks, p.Status)
+	}
+}
+
 // unraidDisks puts an Unraid server's array disks in the server: two data
 // disks with XFS on their first partition, and a parity disk.
 func unraidDisks(t *testing.T, e *modulestest.Env) {
