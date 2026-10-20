@@ -90,7 +90,7 @@ A machine made from a backup keeps only what Racksail gives machines itself, sin
 
 ## Starting with the server
 
-Machines set to start with the server start in their order, lowest first, each after the delay you set after the one before, and stop in the opposite order when the server shuts down. Machines that don't start with the server stay stopped after it restarts, even those that ran before, until you start them; their page says why. A machine that stops by itself while the server runs is started again, and the inbox says so. Turning the module off stops every machine and keeps them; turning it on again starts those that should run.
+Machines set to start with the server start in their order, lowest first, each after the delay you set after the one before, and stop in the opposite order when the server shuts down. Machines that don't start with the server stay stopped after it restarts, even those that ran before, until you start them; their page says why. One that should start with the server and still hasn't ten minutes after it restarted, as when its network wasn't up yet, is started then. A machine that stops by itself while the server runs is started again, and the inbox says so. Turning the module off stops every machine and keeps them, and Incus no longer starts with the server, so none starts by itself; turning it on again starts those that should run.
 
 ## Moving machines between servers
 

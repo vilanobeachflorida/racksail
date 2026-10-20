@@ -71,3 +71,39 @@ func TestServerRestart(t *testing.T) {
 		t.Errorf("starting the machine after the restart = %s", in.State)
 	}
 }
+
+// While the module is off, Incus doesn't start with the server, so no
+// machine autostarts behind the panel's back; turning it on again starts
+// Incus at boot and the machines that should run.
+func TestOffKeepsIncusFromBoot(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	s := debian("auto")
+	s.Autostart = Autostart{Enabled: true, Order: 1}
+	te.create(t, s)
+	units := te.Machine.Backend().Units
+	enabled := func() map[string]string {
+		out := map[string]string{}
+		for _, n := range incusUnits {
+			st, err := units.Status(ctx, n)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out[n] = st.UnitFileState
+		}
+		return out
+	}
+	if got := enabled(); got["incus.service"] != "enabled" {
+		t.Fatalf("before = %v", got)
+	}
+	te.TurnOff(t, "vms")
+	if got := enabled(); got["incus.service"] == "enabled" || got["incus.socket"] == "enabled" {
+		t.Errorf("while off = %v", got)
+	}
+	if in := instance(t, te.Machine, "auto"); in.State != system.StateStopped {
+		t.Errorf("while off the machine is %s", in.State)
+	}
+	te.TurnOn(t, "vms")
+	if got := enabled(); got["incus.service"] != "enabled" {
+		t.Errorf("on again = %v", got)
+	}
+}

@@ -212,7 +212,15 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 				InstanceName: agent.InstanceName{Name: instanceName(obj.Scope, obj.Spec.Name), Owner: string(obj.ID)}, State: string(StateStopped), TimeoutSeconds: 60, IfPresent: true,
 			}))
 		}
+		// Incus starts the machines that autostart when it starts, so it
+		// doesn't start with the server while the module is off.
+		if len(machines) > 0 {
+			plan.Steps = append(plan.Steps, agent.DisableUnits.Titled("Keep Incus, and the machines that autostart, from starting with the server", agent.UnitsInput{Names: incusUnits}))
+		}
 	case req.To.IsOn():
+		if len(machines) > 0 {
+			plan.Steps = append(plan.Steps, agent.EnableUnits.Titled("Start Incus, and the machines that autostart, with the server again", agent.UnitsInput{Names: incusUnits}))
+		}
 		for _, obj := range machines {
 			if obj.Deleted() || obj.Spec.State == StateStopped {
 				continue
@@ -224,6 +232,9 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 	}
 	return plan, nil
 }
+
+// incusUnits are Incus's units, which start it at boot.
+var incusUnits = []string{"incus.socket", "incus.service"}
 
 // listMachines lists the machines, on one server when server isn't nil.
 func listMachines(ctx context.Context, rd store.Reader, server *store.ID) ([]*store.Object[MachineSpec, MachineStatus], error) {
