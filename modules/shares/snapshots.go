@@ -1,8 +1,11 @@
 package shares
 
 import (
+	"path"
 	"slices"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 )
 
 // snapshotLayout names a share's snapshots the way shadow_copy2's format
@@ -67,4 +70,24 @@ func snapshotsToPrune(s Snapshots, names []string) []string {
 		return nil
 	}
 	return ours[:len(ours)-keep]
+}
+
+// snapshotSteps take a share's next snapshot when it is due and remove
+// those past how many it keeps. existing are the names in its snapshot
+// directory. Snapshots are read-only, so nobody changes a previous version.
+func snapshotSteps(dataPath string, s Snapshots, existing []string, now time.Time) []agent.Step {
+	dir := snapshotDir(dataPath)
+	var steps []agent.Step
+	names := existing
+	if snapshotDue(s, existing, now) {
+		name := snapshotName(now)
+		steps = append(steps,
+			agent.EnsureDir.Step(agent.EnsureDirInput{Path: dir, Mode: 0o755}),
+			agent.CreateSnapshot.Step(agent.SnapshotInput{Source: dataPath, Dest: path.Join(dir, name), ReadOnly: true}))
+		names = append(slices.Clone(existing), name)
+	}
+	for _, name := range snapshotsToPrune(s, names) {
+		steps = append(steps, agent.DeleteSubvolume.Step(agent.SubvolumeInput{Path: path.Join(dir, name)}))
+	}
+	return steps
 }

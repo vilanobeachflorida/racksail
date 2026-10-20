@@ -4,6 +4,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 )
 
 func TestSnapshotNames(t *testing.T) {
@@ -63,5 +65,32 @@ func TestSnapshotsToPrune(t *testing.T) {
 	}
 	if got := snapshotsToPrune(Snapshots{}, names); len(got) != 5 {
 		t.Errorf("turning snapshots off prunes the module's, got %v", got)
+	}
+}
+
+func TestSnapshotSteps(t *testing.T) {
+	data := tankShares + "share_media/data"
+	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
+	var existing []string
+	for i := range 3 {
+		existing = append(existing, snapshotName(now.Add(-time.Duration(3-i)*24*time.Hour)))
+	}
+	steps := snapshotSteps(data, Snapshots{Enabled: true, Keep: 3}, existing, now)
+	var ops []string
+	for _, s := range steps {
+		ops = append(ops, s.Op)
+	}
+	want := []string{agent.EnsureDir.Name(), agent.CreateSnapshot.Name(), agent.DeleteSubvolume.Name()}
+	if !slices.Equal(ops, want) {
+		t.Fatalf("steps = %v, want %v", ops, want)
+	}
+	if in := steps[1].Input.(agent.SnapshotInput); in.Dest != tankShares+"share_media/snapshots/@GMT-2026.10.20-12.00.00" || !in.ReadOnly {
+		t.Errorf("snapshot = %+v", in)
+	}
+	if in := steps[2].Input.(agent.SubvolumeInput); in.Path != tankShares+"share_media/snapshots/"+existing[0] {
+		t.Errorf("pruned %s, want the oldest", in.Path)
+	}
+	if steps := snapshotSteps(data, Snapshots{Enabled: true, Keep: 3}, existing[1:], now.Add(-time.Hour)); len(steps) != 0 {
+		t.Errorf("nothing was due, but the steps were %v", steps)
 	}
 }
