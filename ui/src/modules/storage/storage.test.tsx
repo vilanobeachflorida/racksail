@@ -1,3 +1,4 @@
+import { parse } from "@formatjs/icu-messageformat-parser";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
@@ -8,6 +9,7 @@ import { changeSet } from "@/test/resources";
 import { redundancy, usableBytes } from "./data";
 import storage from "./index";
 import catalog from "./messages/en.json";
+import screenCatalog from "./screens/messages/en.json";
 
 const messages = { ...shellMessages, ...catalog };
 
@@ -398,5 +400,35 @@ describe("the new pool's sums", () => {
     expect(redundancy("zfs", "mirror", 3, 0)).toBe(2);
     expect(redundancy("btrfs", "single", 2, 0)).toBe(0);
     expect(redundancy("parity", "", 4, 2)).toBe(2);
+  });
+});
+
+describe("the storage module's catalogs", () => {
+  it("are valid messages, each in one catalog", () => {
+    const broken: string[] = [];
+    for (const [id, text] of Object.entries({ ...catalog, ...screenCatalog })) {
+      try {
+        parse(text, { requiresOtherClause: true });
+      } catch (e) {
+        broken.push(`${id}: ${(e as Error).message}`);
+      }
+    }
+    expect(broken).toEqual([]);
+    expect(Object.keys(screenCatalog).filter((id) => id in catalog)).toEqual([]);
+  });
+
+  it("keep in the shell's what the shell shows before a screen opens", () => {
+    const shown = [
+      storage.name,
+      storage.description,
+      ...(storage.nav ?? []).map((e) => e.label),
+      ...(storage.routes ?? []).map((r) => r.title),
+      ...(storage.homeCards ?? []).map((c) => c.title),
+      ...(storage.settings ?? []).flatMap((p) => [p.title, p.description]),
+      ...(storage.commands ?? []).map((c) => c.label),
+      ...(storage.tabs ?? []).map((t) => t.title),
+      ...(storage.assistantHints ?? []).flatMap((h) => [h.description, ...(h.examples ?? [])]),
+    ];
+    expect(shown.map((d) => d?.id).filter((id) => !id || !(id in catalog))).toEqual([]);
   });
 });

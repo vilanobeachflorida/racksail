@@ -1,16 +1,15 @@
-import {
-  Database,
-  Download,
-  FolderOpen,
-  Gauge,
-  HardDrive,
-  ListChecks,
-  Plus,
-  ScanSearch,
-  Zap,
-} from "lucide-react";
+import { Database, Download, FolderOpen, Gauge, HardDrive, Plus, Zap } from "lucide-react";
 import { defineModule } from "../types";
 import { m } from "./ids";
+
+type Routes = typeof import("./routes");
+
+const lazy = () => import("./lazy");
+
+const screen = (name: keyof Routes) => () =>
+  lazy()
+    .then((l) => l.routes())
+    .then((routes) => ({ default: routes[name] }));
 
 const go =
   (to: string) =>
@@ -57,27 +56,28 @@ export default defineModule({
       permission: "storage.volume.read",
     },
   ],
+  // Titles are the rail's and the kinds' words, which the shell has already.
   routes: [
-    { path: "/", title: m("storage.overview.title"), screen: () => import("./overview") },
-    { path: "/disks", title: m("storage.disks.title"), screen: () => import("./disks") },
-    { path: "/disks/$diskId", title: m("storage.disk.route"), screen: () => import("./disk") },
-    { path: "/pools", title: m("storage.pools.title"), screen: () => import("./pools") },
-    { path: "/pools/new", title: m("storage.newPool.title"), screen: () => import("./new-pool") },
-    { path: "/pools/$poolId", title: m("storage.pool.route"), screen: () => import("./pool") },
-    { path: "/import", title: m("storage.import.title"), screen: () => import("./import") },
-    { path: "/cache", title: m("storage.cache.title"), screen: () => import("./cache") },
-    { path: "/volumes", title: m("storage.volumes.title"), screen: () => import("./volumes") },
+    { path: "/", title: m("storage.name"), screen: screen("Overview") },
+    { path: "/disks", title: m("storage.nav.disks"), screen: screen("Disks") },
+    { path: "/disks/$diskId", title: m("storage.kinds.disk.title"), screen: screen("Disk") },
+    { path: "/pools", title: m("storage.nav.pools"), screen: screen("Pools") },
+    { path: "/pools/new", title: m("storage.command.newPool"), screen: screen("NewPool") },
+    { path: "/pools/$poolId", title: m("storage.kinds.pool.title"), screen: screen("Pool") },
+    { path: "/import", title: m("storage.command.import"), screen: screen("Import") },
+    { path: "/cache", title: m("storage.nav.cache"), screen: screen("Cache") },
+    { path: "/volumes", title: m("storage.nav.volumes"), screen: screen("Volumes") },
     {
       path: "/volumes/$volumeId",
-      title: m("storage.volume.route"),
-      screen: () => import("./volume"),
+      title: m("storage.kinds.volume.title"),
+      screen: screen("Volume"),
     },
   ],
   homeCards: [
     {
       id: "health",
-      title: m("storage.card.title"),
-      card: () => import("./card"),
+      title: m("storage.name"),
+      card: () => lazy().then((l) => l.card()),
       size: "medium",
       order: 20,
       permission: "storage.pool.read",
@@ -86,25 +86,18 @@ export default defineModule({
   settings: [
     {
       id: "disks",
-      title: m("storage.settings.title"),
+      title: m("storage.name"),
       description: m("storage.settings.description"),
-      page: () => import("./settings"),
+      page: screen("Settings"),
       permission: "storage.settings.read",
     },
   ],
   commands: [
     {
-      id: "open",
-      label: m("storage.command.open"),
-      icon: Gauge,
-      keywords: ["disks", "pools", "raid", "smart", "health"],
-      run: go("/storage"),
-    },
-    {
       id: "disks",
       label: m("storage.command.disks"),
       icon: HardDrive,
-      keywords: ["smart", "temperature", "burn-in", "hdd", "ssd"],
+      keywords: ["smart", "health", "temperature", "burn-in", "hdd", "ssd"],
       permission: "storage.disk.read",
       run: go("/storage/disks"),
     },
@@ -129,65 +122,17 @@ export default defineModule({
     {
       id: "volumes",
       kinds: ["shares.share", "containers.app", "vms.machine"],
-      title: m("storage.tab.title"),
-      tab: () => import("./owner-tab"),
+      title: m("storage.name"),
+      tab: () => lazy().then((l) => l.ownerTab()),
       order: 50,
       permission: "storage.volume.read",
-    },
-  ],
-  inbox: [
-    {
-      codes: ["disk_failing", "disk_warning", "disk_missing"],
-      actions: (item) =>
-        item.subject
-          ? [
-              {
-                id: "open-disk",
-                label: m("storage.inbox.openDisk"),
-                icon: HardDrive,
-                run: go(`/storage/disks/${item.subject}`),
-              },
-            ]
-          : [],
-    },
-    {
-      codes: ["pool_degraded", "pool_failing", "pool_full", "pool_filling", "pool_read_only"],
-      actions: (item) =>
-        item.subject
-          ? [
-              {
-                id: "open-pool",
-                label: m("storage.inbox.openPool"),
-                icon: Database,
-                run: go(`/storage/pools/${item.subject}`),
-              },
-            ]
-          : [],
-    },
-  ],
-  resourceCommands: [
-    {
-      id: "disk-health",
-      kinds: ["storage.disk"],
-      label: m("storage.command.diskHealth"),
-      icon: ListChecks,
-      permission: "storage.disk.read",
-      run: ({ navigate, resource }) => navigate(`/storage/disks/${resource.id}`),
-    },
-    {
-      id: "pool-open",
-      kinds: ["storage.pool"],
-      label: m("storage.command.poolOpen"),
-      icon: ScanSearch,
-      permission: "storage.pool.read",
-      run: ({ navigate, resource }) => navigate(`/storage/pools/${resource.id}`),
     },
   ],
   assistantHints: [
     {
       id: "health",
       description: m("storage.hint.health"),
-      examples: [m("storage.hint.health.example1"), m("storage.hint.health.example2")],
+      examples: [m("storage.hint.health.example1")],
       permission: "storage.disk.read",
     },
     {
@@ -202,16 +147,8 @@ export default defineModule({
       id: "new-pool",
       kind: "storage.pool",
       description: m("storage.hint.newPool"),
-      examples: [m("storage.hint.newPool.example1"), m("storage.hint.newPool.example2")],
+      examples: [m("storage.hint.newPool.example1")],
       permission: "storage.pool.create",
-    },
-    {
-      id: "burn-in",
-      kind: "storage.disk",
-      action: "burn_in",
-      description: m("storage.hint.burnIn"),
-      examples: [m("storage.hint.burnIn.example1")],
-      permission: "storage.disk.update",
     },
   ],
 });

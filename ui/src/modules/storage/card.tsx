@@ -3,23 +3,36 @@ import { useIntl } from "react-intl";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { StatusDot } from "@/design/components/ui/states";
 import { useFormat } from "@/lib/format";
+import { StorageMessages } from "./catalog";
 import { healthStatus, useDisks, usedShare, usePools } from "./data";
 import { m } from "./ids";
 import { base, HealthDot, UsageBar } from "./parts";
 
+function Loading() {
+  return (
+    <div className="flex flex-col gap-2" aria-busy="true">
+      <Skeleton className="h-4 w-2/3" />
+      <Skeleton className="h-4 w-1/2" />
+    </div>
+  );
+}
+
 /** The home screen's card: each pool's health and space, and disks that need attention. */
 export default function StorageCard() {
+  return (
+    <StorageMessages optional fallback={<Loading />}>
+      <Card />
+    </StorageMessages>
+  );
+}
+
+function Card() {
   const intl = useIntl();
   const f = useFormat();
   const pools = usePools();
   const disks = useDisks();
   if (pools.pending || disks.pending) {
-    return (
-      <div className="flex flex-col gap-2" aria-busy="true">
-        <Skeleton className="h-4 w-2/3" />
-        <Skeleton className="h-4 w-1/2" />
-      </div>
-    );
+    return <Loading />;
   }
   const troubled = disks.items.filter(
     (d) => d.status?.health === "failing" || d.status?.health === "warning",

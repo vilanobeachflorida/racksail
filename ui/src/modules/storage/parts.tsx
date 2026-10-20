@@ -10,15 +10,20 @@ import { ErrorState, StatusDot } from "@/design/components/ui/states";
 import { ApiError } from "@/lib/api/client";
 import { useFormat } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { StorageMessages } from "./catalog";
 import { type Health, healthStatus, type PoolType } from "./data";
 import { m } from "./ids";
 
 /** Where the module's screens are. */
 export const base = "/storage";
 
-/** A screen of the module, with the screens' words beside the module's. */
+/** A screen of the module, with the panel's screens' words and the module's own. */
 export function StorageScreen({ children }: { children: ReactNode }) {
-  return <ScreenMessages>{children}</ScreenMessages>;
+  return (
+    <ScreenMessages>
+      <StorageMessages>{children}</StorageMessages>
+    </ScreenMessages>
+  );
 }
 
 /** A screen's heading, what it is for, and what can be done from it. */
