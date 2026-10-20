@@ -2,8 +2,8 @@
 id: web
 name: Web hosting
 description: >-
-  Sites, domains on sites, runtimes, deploys, releases, staging, previews, per-site rules and
-  temporary URLs.
+  Sites with their domains, runtimes, deploys from Git or uploads, releases and rollbacks, staging,
+  previews of branches, scheduled jobs, per-site rules and temporary URLs.
 version: 0.1.0
 license: AGPL-3.0-or-later
 category: hosting
@@ -14,26 +14,21 @@ hardware:
   arch: [amd64, arm64]
 cost:
   idleMemoryMB: 10
-  activeMemoryMB: 80
+  activeMemoryMB: 60
   diskMB: 150
   notes: >-
-    Idle sites sleep and use no memory. Each PHP version adds about 30 MB on disk, each Node line
-    about 100 MB.
+    Idle sites sleep and use no memory until a request wakes them. Each PHP version adds about
+    40 MB on disk, each Node.js line about 190 MB, each Python version about 110 MB.
 ports:
   - {port: 80, protocol: tcp, description: HTTP}
   - {port: 443, protocol: tcp, description: HTTPS}
   - {port: 443, protocol: udp, description: HTTP/3}
 services:
-  - {unit: racksail-edge.service, description: Serves the sites.}
-  - {unit: "php*-fpm.service", description: Runs PHP for the sites that use it.}
+  - {unit: racksail-site-*.socket, description: "Listen for each site's visitors, and wake the site when one arrives."}
+  - {unit: racksail-site-*.service, description: "Run the sites' processes, each in its account's sandbox."}
+  - {unit: racksail-site-*.timer, description: Start the sites' scheduled jobs.}
+  - {unit: racksail-apache-*.service, description: Run Apache for the accounts whose sites read .htaccess files.}
 upstream:
-  - id: caddy
-    name: Caddy
-    license: Apache-2.0
-    homepage: https://caddyserver.com/
-    source:
-      type: embedded
-    install: "Built into the racksail binary as the edge, which starts when the first site gets a route."
   - id: php
     name: PHP
     license: PHP-3.01
@@ -42,8 +37,12 @@ upstream:
       type: apt-repository
       packages: ["php*-fpm", "php*-cli", "php*-*"]
       repository: https://packages.sury.org/php/
-      verification: Repository signing key pinned in the binary; the repository can only provide php packages.
+      verification: >-
+        The repository's signing key is pinned in the binary, and the repository may only provide
+        php packages.
     install: Each PHP version is installed when the first site uses it; versions run side by side.
+    downloadMB: 12
+    diskMB: 40
   - id: nodejs
     name: Node.js
     license: MIT
@@ -51,8 +50,15 @@ upstream:
     source:
       type: vendor-archive
       url: https://nodejs.org/dist/
-      verification: "SHA-256 checksums from SHASUMS256.txt, signed by the Node.js release keys."
-    install: "When the first Node site uses a release line, into a versioned runtime directory."
+      verification: >-
+        SHA-256 from SHASUMS256.txt, whose signature is checked against the Node.js release keys
+        pinned in the binary.
+    install: >-
+        When the first Node.js site uses a release line, into a versioned runtime directory. A line
+        moves to new patch releases from nodejs.org's list once they have been out three days, or at
+        once when they fix security problems.
+    downloadMB: 30
+    diskMB: 190
   - id: uv
     name: uv
     license: MIT OR Apache-2.0
@@ -60,8 +66,10 @@ upstream:
     source:
       type: vendor-archive
       url: https://github.com/astral-sh/uv/releases
-      verification: SHA-256 checksums published with each release.
+      verification: SHA-256 of each release archive, pinned in the binary.
     install: When the first Python site is created.
+    downloadMB: 20
+    diskMB: 50
   - id: python
     name: Python
     license: PSF-2.0
@@ -69,17 +77,18 @@ upstream:
     source:
       type: vendor-archive
       url: https://github.com/astral-sh/python-build-standalone/releases
-      verification: SHA-256 checksums published with each release.
-    install: "When a Python site first needs a version, through uv, into a versioned runtime directory."
+      verification: SHA-256 of each build, which uv carries for every version it installs.
+    install: When a Python site first needs a version, through uv, into a versioned runtime directory.
+    downloadMB: 30
+    diskMB: 110
   - id: ruby
     name: Ruby
     license: Ruby OR BSD-2-Clause
     homepage: https://www.ruby-lang.org/
     source:
-      type: racksail-build
-      url: https://github.com/vilanobeachflorida/racksail/pkgs/container/runtimes
-      verification: Built from the official sources by Racksail CI and signed with Sigstore.
-    install: When the first Ruby site uses a version.
+      type: debian
+      packages: [ruby3.3, ruby3.3-dev, ruby-bundler, build-essential]
+    install: When the first Ruby site is created. Other versions run from builder bundles.
   - id: bun
     name: Bun
     license: MIT
@@ -87,8 +96,10 @@ upstream:
     source:
       type: vendor-archive
       url: https://github.com/oven-sh/bun/releases
-      verification: SHA-256 checksums published with each release.
+      verification: SHA-256 of each release archive, pinned in the binary.
     install: When the first Bun site is created.
+    downloadMB: 42
+    diskMB: 100
   - id: deno
     name: Deno
     license: MIT
@@ -96,8 +107,32 @@ upstream:
     source:
       type: vendor-archive
       url: https://github.com/denoland/deno/releases
-      verification: SHA-256 checksums published with each release.
+      verification: SHA-256 of each release archive, pinned in the binary.
     install: When the first Deno site is created.
+    downloadMB: 45
+    diskMB: 120
+  - id: composer
+    name: Composer
+    license: MIT
+    homepage: https://getcomposer.org/
+    source:
+      type: vendor-archive
+      url: https://getcomposer.org/download/
+      verification: SHA-256 of each release, pinned in the binary.
+    install: When the first site whose framework uses Composer is deployed.
+    downloadMB: 4
+    diskMB: 4
+  - id: wp-cli
+    name: WP-CLI
+    license: MIT
+    homepage: https://wp-cli.org/
+    source:
+      type: vendor-archive
+      url: https://github.com/wp-cli/wp-cli/releases
+      verification: SHA-256 of each release, pinned in the binary.
+    install: When the first WordPress site is created, for its updates and for staging's search and replace.
+    downloadMB: 7
+    diskMB: 7
   - id: apache2
     name: Apache HTTP Server
     license: Apache-2.0
@@ -106,13 +141,35 @@ upstream:
       type: debian
       packages: [apache2]
     install: When the first site needs .htaccess support; it runs per account behind the edge.
+  - id: git
+    name: Git
+    license: GPL-2.0-only
+    homepage: https://git-scm.com/
+    source:
+      type: debian
+      packages: [git]
+    install: When the first site deploys from Git.
+  - id: hugo
+    name: Hugo
+    license: Apache-2.0
+    homepage: https://gohugo.io/
+    source:
+      type: debian
+      packages: [hugo]
+    install: When the first Hugo site is deployed.
+  - id: podman
+    name: Podman
+    license: Apache-2.0
+    homepage: https://podman.io/
+    source:
+      type: debian
+      packages: [podman, uidmap, passt, catatonit]
+    install: When the first site runs a container image.
 capabilities:
-  provides: [web.sites, web.runtimes, edge.routes, edge.certificates, monitoring.targets, hosting.usage, accounts.archive]
+  provides: [edge.routes, edge.certificates, monitoring.targets, hosting.usage, accounts.archive]
   needs: [network.firewall]
 hooks:
   - point: system.caddy.config
-    description: "Patches to a site's edge configuration, such as a CDN directive."
+    description: "Patches to the routes the edge serves a site with, such as a CDN's headers."
   - point: system.phpfpm.pool
-    description: "Patches to a site's PHP-FPM pool settings."
-  - point: system.apache.vhost
-    description: Patches to the Apache virtual host of a .htaccess site.
+    description: "Patches to a PHP site's PHP-FPM pool, as settings and their values."

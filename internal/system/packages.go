@@ -121,8 +121,12 @@ type Archive struct {
 	Signature *ArchiveSignature `json:"signature,omitempty"`
 	// Size is the expected size in bytes; larger downloads are refused.
 	Size int64 `json:"size"`
-	// Format is tar.gz, tar.xz, tar.zst or zip.
+	// Format is tar.gz, tar.xz, tar.zst or zip, or file for a download
+	// that is one file, such as a PHP archive, kept as it is in Dest.
 	Format string `json:"format"`
+	// File names a file download in Dest; the last element of the URL by
+	// default.
+	File string `json:"file,omitempty"`
 	// Dest is the directory to create, such as
 	// /opt/racksail/runtimes/node/22.11.0.
 	Dest            string `json:"dest"`
@@ -246,6 +250,13 @@ func (a Archive) Validate() error {
 	}
 	switch a.Format {
 	case "tar.gz", "tar.xz", "tar.zst", "zip":
+		if a.File != "" {
+			return fmt.Errorf("archive %s: only a file download has a file name: %w", a.URL, ErrInvalid)
+		}
+	case FormatFile:
+		if !fileNamePattern.MatchString(a.FileName()) {
+			return fmt.Errorf("archive %s: file name %q: %w", a.URL, a.FileName(), ErrInvalid)
+		}
 	default:
 		return fmt.Errorf("archive format %q: %w", a.Format, ErrInvalid)
 	}
@@ -256,6 +267,24 @@ func (a Archive) Validate() error {
 		return fmt.Errorf("archive strip components %d: %w", a.StripComponents, ErrInvalid)
 	}
 	return nil
+}
+
+// FormatFile is the format of a download that is one file.
+const FormatFile = "file"
+
+// fileNamePattern is what a file download may be called.
+var fileNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$`)
+
+// FileName is what a file download is called in Dest.
+func (a Archive) FileName() string {
+	if a.File != "" {
+		return a.File
+	}
+	u, err := url.Parse(a.URL)
+	if err != nil {
+		return ""
+	}
+	return path.Base(u.Path)
 }
 
 // Name is the archive's name in a checksums list.

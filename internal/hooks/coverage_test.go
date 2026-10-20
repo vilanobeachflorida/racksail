@@ -38,6 +38,11 @@ var outsidePipeline = map[string]string{
 	"putVmsUploadChunk":    "keeps one piece of an upload; the image joins the library when its vms.iso resource is created, through the pipeline",
 	"cancelVmsUpload":      "removes the pieces of an upload nobody finished; nothing Racksail manages changes",
 
+	// The web module: a site's files arrive before the deploy that uses
+	// them, and a Git host's push asks for changes the webhook submits.
+	"uploadWebSiteArchive":  "keeps an archive of a site's files; the site changes when its deploy action does, through the pipeline",
+	"receiveWebSiteWebhook": "submits the deploy or the preview a push asks for through the change pipeline, whose changes reach their hook points",
+
 	// How people sign in is kept apart from their users, in the identity
 	// service's own tables, and never goes through change sets; the audit
 	// log records every change of it.

@@ -34,6 +34,7 @@ var PublicOperations = map[string]string{
 	"lookUpSignInLink":       "the sign-in link is the credential",
 	"useSignInLink":          "the sign-in link is the credential",
 	"signOut":                "an expired session's cookie can always be cleared",
+	"receiveWebSiteWebhook":  "the signature made with the site's webhook secret is the credential",
 }
 
 // SignedInOperations need a signed-in caller and no permission of their own.
@@ -112,6 +113,8 @@ var SignedInOperations = map[string]string{
 	"uninstallInstallation":      "authorizes deleting the installation before reading anything, and the change pipeline every change",
 	"getNotificationPreferences": "the caller's own notification preferences",
 	"sendTestNotification":       "emails the caller's own address",
+	"listWebRuntimeLines":        "the runtime versions sites can choose, the same for everyone",
+	"listWebPresets":             "the framework presets sites can start from, the same for everyone",
 
 	// The kinds add-ons add come and go, so their operations authorize
 	// with the permissions of the kind each request names.

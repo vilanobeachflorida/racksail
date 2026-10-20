@@ -14,6 +14,7 @@ const (
 	enrollment = "a step of setting up a way to sign in, or changing your own password, which checks what only the first try has"
 	secretOnce = "its answer shows a secret once, which a retry mustn't show again"
 	noChange   = "it changes nothing"
+	delivery   = "a delivery from a repository's host, signed with the site's secret rather than sent with the panel's parameters; a redelivery deploys the same push again"
 )
 
 var keyless = map[string]string{
@@ -48,6 +49,8 @@ var keyless = map[string]string{
 	"resetUser":        secretOnce,
 
 	"testRule": noChange,
+
+	"receiveWebSiteWebhook": delivery,
 }
 
 // Every call that changes something takes dryRun, which checks it without

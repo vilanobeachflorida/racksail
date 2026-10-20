@@ -69,8 +69,16 @@ func (p *packages) InstallArchive(ctx context.Context, a system.Archive) error {
 
 // unpack unpacks the downloaded archive into the staging directory, both
 // named inside parent. xz has no decoder in the standard library, so tar
-// handles those archives; every other format goes through a Tree.
+// handles those archives; every other format goes through a Tree. A file
+// download is moved in as it is.
 func (p *packages) unpack(ctx context.Context, a system.Archive, parent, archive, staging string) error {
+	if a.Format == system.FormatFile {
+		to := p.h.path(path.Join(parent, staging, a.FileName()))
+		if err := os.Rename(p.h.path(path.Join(parent, archive)), to); err != nil {
+			return err
+		}
+		return os.Chmod(to, 0o644)
+	}
 	if a.Format == "tar.xz" {
 		_, err := p.h.exec(ctx, progTar, "--extract", "--xz", "--file", p.h.path(path.Join(parent, archive)),
 			"--directory", p.h.path(path.Join(parent, staging)),
