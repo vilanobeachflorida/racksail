@@ -445,8 +445,10 @@ func secondariesOf(ctx context.Context, rd store.Reader, zone store.ID) ([]*stor
 
 // built is a zone's file with what the status reports of it.
 type built struct {
-	zone        store.ID
-	file        ZoneFile
+	zone store.ID
+	file ZoneFile
+	// stamps are the records the file was built from, for the ledger.
+	stamps      map[store.ID]string
 	nameservers []string
 	glue        []GlueHost
 	records     int
@@ -485,8 +487,10 @@ func (m *Module) buildZone(ctx context.Context, rd store.Reader, z *store.Object
 		return nil, err
 	}
 	b := &built{zone: z.ID, file: ZoneFile{Name: spec.Name, TTL: ttl, SOA: soa, Nameservers: names}, nameservers: names, records: len(records)}
+	b.stamps = make(map[store.ID]string, len(records))
 	addressed := map[string]bool{}
 	for _, r := range records {
+		b.stamps[r.ID] = recordStamp(r)
 		value, err := NormalizeValue(r.Spec.Type, r.Spec.Value)
 		if err != nil || r.Scope != z.Scope {
 			continue

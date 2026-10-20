@@ -56,9 +56,13 @@ func TestZonesStayOutOfOtherOwnersNames(t *testing.T) {
 		Changes: []changeset.Change{zoneChange(t, a, ZoneSpec{Name: "www.example.com"})}})
 	refused(t, err, "a zone at a CNAME of the zone above", "has a CNAME record at")
 	e.MustApply(t, changeset.Request{Title: "Create shop", Actor: owner(a), Changes: []changeset.Change{zoneChange(t, a, ZoneSpec{Name: "shop.example.com"})}})
-	if file := readFile(t, e, zoneFilePath("example.com")); !strings.Contains(file, "shop\t3600\tIN\tNS\t") {
-		t.Errorf("example.com doesn't delegate to shop:\n%s", file)
-	}
+	// The zone above is published again in the background.
+	waitFor(t, func() bool {
+		return strings.Contains(readFile(t, e, zoneFilePath("example.com")), "shop\t3600\tIN\tNS\t")
+	})
+	_, err = e.Submit(t, changeset.Request{Title: "Point shop elsewhere", Actor: owner(a), DryRun: true,
+		Changes: []changeset.Change{recordChange(t, a, RecordSpec{Zone: zc.ID, Name: "shop", Type: TypeCNAME, Value: "example.net"})}})
+	refused(t, err, "a CNAME where a zone of its own is delegated", "has a CNAME record at")
 
 	// An administrator may nest zones of different accounts, and make
 	// reverse zones for them.

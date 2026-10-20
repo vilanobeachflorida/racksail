@@ -27,6 +27,8 @@ type Module struct {
 	net Resolver
 	// stop ends what Start started.
 	stop func()
+	// ledger knows which records the zone files published hold.
+	ledger ledger
 }
 
 // New returns the DNS module. The binary registers one; tests make their

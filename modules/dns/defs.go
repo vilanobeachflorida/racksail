@@ -92,7 +92,7 @@ var (
 		Title: "Record", Plural: "records",
 		Description: "A record in a zone, such as an address, a mail server or a text record. Records belong to whoever their zone belongs to; " +
 			"those other modules keep for their resources, such as a site's addresses, carry the label racksail.com/owner.",
-		Indexes: []store.Index{{Name: "zone", Path: "zone"}, {Name: "type", Path: "type"}},
+		Indexes: []store.Index{{Name: "zone", Path: "zone"}, {Name: "type", Path: "type"}, {Name: "name", Path: "name"}},
 		// A record is settings only, so deleting one is undone in full.
 		Risks: store.Risks{Create: store.RiskLow, Update: store.RiskLow, Delete: store.RiskMedium},
 		UI: store.UIHints{
@@ -508,11 +508,26 @@ func validateRecord(ctx context.Context, obj, old *store.Object[RecordSpec, Reco
 	if zone.Scope != obj.Scope {
 		return fieldErrors{i18n.Field("scope", ErrZoneScope, "zone", zone.Spec.Name)}.err()
 	}
-	others, err := zoneRecords(ctx, rd, zone.ID)
+	// A zone of its own at the name is delegated to with NS records,
+	// which a CNAME can't share the name with.
+	if s.Type == TypeCNAME && s.Name != Apex {
+		child, err := zoneByName(ctx, rd, absoluteName(s.Name, zone.Spec.Name))
+		if err != nil {
+			return err
+		}
+		if child != nil && !child.Deleted() && child.Spec.mode() == ModePrimary {
+			return fieldErrors{i18n.Field("spec.type", ErrDelegationCNAME, "name", child.Spec.Name, "zone", zone.Spec.Name)}.err()
+		}
+	}
+	// Every error the linter finds is about records that share a name, so
+	// only those at the record's name are read: validating each record of
+	// a large import against the whole zone would take time growing with
+	// the square of its size.
+	others, err := listTyped(ctx, rd, Record, store.Query{Index: map[string]string{"zone": string(zone.ID), "name": s.Name}})
 	if err != nil {
 		return err
 	}
-	// The zone is linted as it is and as the record would leave it. The
+	// The name is linted as it is and as the record would leave it. The
 	// record is refused for every error it brings, whichever record the
 	// linter finds it at: an address beside a CNAME makes the CNAME wrong.
 	before := make([]LintRecord, 0, len(others))

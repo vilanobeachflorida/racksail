@@ -107,7 +107,7 @@ func (m *Module) publishAll(ctx context.Context, rd store.Reader, server store.I
 		if err != nil {
 			return nil, nil, err
 		}
-		steps = append(steps, publishStep(b))
+		steps = append(steps, m.publishStep(b))
 		if b.patch != nil {
 			effects = append(effects, b.patch.Effects(zoneFilePath(z.Spec.Name))...)
 		}
@@ -115,8 +115,10 @@ func (m *Module) publishAll(ctx context.Context, rd store.Reader, server store.I
 	return steps, effects, nil
 }
 
-func publishStep(b *built) agent.Step {
-	return PublishZone.Titled("Publish "+b.file.Name, PublishZoneInput{Zone: b.file.Name, Content: string(b.file.Render()), Owner: b.zone})
+func (m *Module) publishStep(b *built) agent.Step {
+	in := PublishZoneInput{Zone: b.file.Name, Content: string(b.file.Render()), Owner: b.zone}
+	m.ledger.expect(in, b.stamps)
+	return PublishZone.Titled("Publish "+b.file.Name, in)
 }
 
 // zoneReconciler keeps a zone served: its file, Knot DNS's configuration
@@ -149,7 +151,7 @@ func (r zoneReconciler) Plan(ctx context.Context, req reconcile.Request) (reconc
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
-	plan, err := r.m.serverPlan(ctx, req, z.Server, env, []agent.Step{publishStep(b)}, nil)
+	plan, err := r.m.serverPlan(ctx, req, z.Server, env, []agent.Step{r.m.publishStep(b)}, nil)
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
@@ -165,7 +167,7 @@ func (r zoneReconciler) Apply(ctx context.Context, req reconcile.Request, plan r
 		return nil, err
 	}
 	st := z.Status
-	if err := reconcile.ApplySteps(ctx, z.Generation, plan, ex, &st.Status, time.Now()); err != nil {
+	if err := r.m.applySteps(ctx, z.Generation, plan, ex, &st.Status); err != nil {
 		return st, err
 	}
 	if z.Deleted() {
@@ -326,19 +328,41 @@ func (r recordReconciler) Plan(ctx context.Context, req reconcile.Request) (reco
 	case z.Spec.mode() == ModeExternal:
 		return reconcile.Plan{Effects: []system.Effect{syncEffect(z, absoluteName(rec.Spec.Name, z.Spec.Name)+" "+string(rec.Spec.Type))}}, nil
 	}
-	env, err := r.m.environment(ctx, req.Read, req.Facts)
+	// The zone's file is built when the record is applied: a change set of
+	// many records, as an import makes, plans each of them on top of the
+	// ones before, and building the whole file for each would take time
+	// growing with the square of their number.
+	return reconcile.Plan{Effects: []system.Effect{
+		{Type: system.EffectFile, Action: "write", Target: zoneFilePath(z.Spec.Name)},
+		{Type: system.EffectService, Action: "reload", Target: knotUnit, Detail: z.Spec.Name},
+	}}, nil
+}
+
+// publishFor publishes the file of a record's zone, unless the file last
+// published holds the record as it is, as when the first of many records
+// changed together published them all. It reports whether it published.
+func (m *Module) publishFor(ctx context.Context, req reconcile.Request, ex reconcile.Executor, z *store.Object[ZoneSpec, ZoneStatus], rec *store.Object[RecordSpec, RecordStatus]) (bool, error) {
+	if m.ledger.serves(z.Spec.Name, rec) {
+		return false, nil
+	}
+	env, err := m.environment(ctx, req.Read, req.Facts)
 	if err != nil {
-		return reconcile.Plan{}, err
+		return false, err
 	}
-	b, err := r.m.buildZone(ctx, req.Read, z, env)
+	b, err := m.buildZone(ctx, req.Read, z, env)
 	if err != nil {
-		return reconcile.Plan{}, err
+		return false, err
 	}
-	plan := reconcile.Plan{Steps: []agent.Step{publishStep(b)}}
-	if b.patch != nil {
-		plan.Effects = b.patch.Effects(zoneFilePath(z.Spec.Name))
+	step := m.publishStep(b)
+	_, err = ex.Run(ctx, []agent.Step{step})
+	if in, ok := publishInput(step); ok {
+		if err != nil {
+			m.ledger.forget(in.Zone)
+		} else {
+			m.ledger.published(in)
+		}
 	}
-	return plan, nil
+	return err == nil, err
 }
 
 func (r recordReconciler) Apply(ctx context.Context, req reconcile.Request, plan reconcile.Plan, ex reconcile.Executor) (any, error) {
@@ -347,7 +371,7 @@ func (r recordReconciler) Apply(ctx context.Context, req reconcile.Request, plan
 		return nil, err
 	}
 	st := rec.Status
-	if err := reconcile.ApplySteps(ctx, rec.Generation, plan, ex, &st.Status, time.Now()); err != nil {
+	if err := r.m.applySteps(ctx, rec.Generation, plan, ex, &st.Status); err != nil {
 		return st, err
 	}
 	z, err := Zone.Get(ctx, req.Read, rec.Spec.Zone)
@@ -366,10 +390,17 @@ func (r recordReconciler) Apply(ctx context.Context, req reconcile.Request, plan
 		st.Published = published
 		return st, nil
 	}
+	published, err := r.m.publishFor(ctx, req, ex, z, rec)
+	if err != nil {
+		return st, failWith(&st.Status, rec.Generation, err)
+	}
 	if rec.Spec.Type == TypeALIAS && !rec.Deleted() {
 		r.m.flatten(ctx, z, rec, &st)
 	}
-	r.m.recount(ctx, req.Read, ex, z)
+	// Only a reconcile that published the zone's file has news of it.
+	if published {
+		r.m.recount(ctx, req.Read, ex, z)
+	}
 	return st, nil
 }
 
@@ -435,7 +466,7 @@ func (r nameserversReconciler) Apply(ctx context.Context, req reconcile.Request,
 		return nil, err
 	}
 	st := obj.Status
-	if err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now()); err != nil || obj.Deleted() {
+	if err := r.m.applySteps(ctx, obj.Generation, plan, ex, &st.Status); err != nil || obj.Deleted() {
 		return st, err
 	}
 	env, err := r.m.environment(ctx, req.Read, req.Facts)
@@ -510,7 +541,7 @@ func (r secondaryReconciler) Apply(ctx context.Context, req reconcile.Request, p
 		return nil, err
 	}
 	st := obj.Status
-	if err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now()); err != nil {
+	if err := r.m.applySteps(ctx, obj.Generation, plan, ex, &st.Status); err != nil {
 		return st, err
 	}
 	zones, err := allZones(ctx, req.Read)
@@ -545,7 +576,7 @@ func (r connectionReconciler) Apply(ctx context.Context, req reconcile.Request, 
 		return nil, err
 	}
 	st := obj.Status
-	if err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now()); err != nil || obj.Deleted() {
+	if err := r.m.applySteps(ctx, obj.Generation, plan, ex, &st.Status); err != nil || obj.Deleted() {
 		return st, err
 	}
 	zones, err := r.m.providerZones(ctx, req.Read, obj)
@@ -604,7 +635,7 @@ func (r settingsReconciler) Apply(ctx context.Context, req reconcile.Request, pl
 		return nil, err
 	}
 	st := obj.Status
-	if err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now()); err != nil || obj.Deleted() {
+	if err := r.m.applySteps(ctx, obj.Generation, plan, ex, &st.Status); err != nil || obj.Deleted() {
 		return st, err
 	}
 	env, err := r.m.environment(ctx, req.Read, req.Facts)
