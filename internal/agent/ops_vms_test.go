@@ -541,3 +541,48 @@ func TestSetInstanceStateAfterRestart(t *testing.T) {
 		t.Errorf("the machine that autostarts is %s", in.State)
 	}
 }
+
+// A restore that can't bring the backup in leaves the machine as it was,
+// and one that can replaces it; the copy kept meanwhile goes either way.
+func TestImportInstanceReplace(t *testing.T) {
+	ctx := context.Background()
+	m, c := withIncus(t)
+	dir := system.VirtDir + "/imports"
+	if _, err := EnsureDir.Call(ctx, c, EnsureDirInput{Path: dir, Mode: 0o700, Parents: true}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	spec := testInstance("web")
+	spec.Volumes = []system.VolumeSpec{{Name: "web-data", Size: "4GiB", Block: true}}
+	spec.Devices["disk-data"] = system.Device{"type": "disk", "pool": system.DefaultVirtPool, "source": "web-data"}
+	if _, err := EnsureInstance.Call(ctx, c, InstanceInput{Spec: spec}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	broken := dir + "/broken.tar.gz"
+	if err := c.Upload(ctx, UploadInput{Path: broken, Mode: 0o644}, bytes.NewReader([]byte("not a backup"))); err != nil {
+		t.Fatal(err)
+	}
+	in := ImportInput{InstanceName: InstanceName{Name: "web", Owner: spec.Owner}, Pool: system.DefaultVirtPool, Path: broken, Replace: true}
+	if _, err := ImportInstance.Call(ctx, c, in, CallOptions{}); err == nil {
+		t.Fatal("a broken backup replaced the machine")
+	}
+	cur, err := m.Backend().Virt.Instance(ctx, "web")
+	if err != nil || cur.Owner != spec.Owner || len(cur.Volumes) != 1 {
+		t.Fatalf("after a failed restore = %+v, %v", cur, err)
+	}
+	good := dir + "/good.tar.gz"
+	if err := c.Upload(ctx, UploadInput{Path: good, Mode: 0o644}, bytes.NewReader(sim.SimBackup(testInstance("web"), nil, nil, 1<<30))); err != nil {
+		t.Fatal(err)
+	}
+	in.Path = good
+	if _, err := ImportInstance.Call(ctx, c, in, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if cur, err := m.Backend().Virt.Instance(ctx, "web"); err != nil || cur.Owner != spec.Owner || len(cur.Volumes) != 0 {
+		t.Errorf("after the restore = %+v, %v", cur, err)
+	}
+	for _, p := range []string{dir + "/web.previous.tar.gz", dir + "/web.previous.web-data.tar.gz"} {
+		if _, err := m.Backend().Files.Stat(ctx, p); !errors.Is(err, system.ErrNotFound) {
+			t.Errorf("%s stayed: %v", p, err)
+		}
+	}
+}

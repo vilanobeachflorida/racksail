@@ -20027,7 +20027,7 @@
     },
     "/v1/ops/vms.ImportInstance": {
       "post": {
-        "description": "Makes a stopped instance from a backup, with its disks in a storage pool, and its volumes from their backups. Before anything can start it, every config key and device Racksail wouldn't give an instance, its profiles and its snapshots are dropped, and a backup without a root disk, or of a container that would map the server's root user, is refused. An instance of the machine already there is left as it is, or replaced when asked, as a restore does; a backup that isn't there yet is answered as such when asked to wait for it.",
+        "description": "Makes a stopped instance from a backup, with its disks in a storage pool, and its volumes from their backups. Before anything can start it, every config key and device Racksail wouldn't give an instance, its profiles and its snapshots are dropped, and a backup without a root disk, or of a container that would map the server's root user, is refused. An instance of the machine already there is left as it is, or replaced when asked, as a restore does, and brought back as it was when the backup can't replace it; a backup that isn't there yet is answered as such when asked to wait for it.",
         "operationId": "vms.ImportInstance",
         "parameters": [
           {

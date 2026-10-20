@@ -872,7 +872,7 @@ var ImportInstance = Register(Def[ImportInput, ImportOutput]{
 	Description: "Makes a stopped instance from a backup, with its disks in a storage pool, and its volumes from their backups. " +
 		"Before anything can start it, every config key and device Racksail wouldn't give an instance, its profiles and its snapshots are dropped, " +
 		"and a backup without a root disk, or of a container that would map the server's root user, is refused. " +
-		"An instance of the machine already there is left as it is, or replaced when asked, as a restore does; " +
+		"An instance of the machine already there is left as it is, or replaced when asked, as a restore does, and brought back as it was when the backup can't replace it; " +
 		"a backup that isn't there yet is answered as such when asked to wait for it.",
 	Effects: func(in ImportInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectService, Action: "create", Target: in.Name, Detail: "from " + in.Path, Destructive: true}}
@@ -905,13 +905,39 @@ var ImportInstance = Register(Def[ImportInput, ImportOutput]{
 		if env.Check {
 			return ImportOutput{Result: Changed(effect)}, nil
 		}
+		var previous *system.ImportRequest
 		if err == nil {
+			// The instance there is kept in a backup of its own before it
+			// goes, and brought back from it when the restore fails, so a
+			// backup that is refused or broken doesn't lose the machine.
+			dir := path.Join(system.VirtDir, "imports")
+			if err := env.System.Files.Mkdir(ctx, dir, 0o700, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+				return ImportOutput{}, err
+			}
+			prev := system.ImportRequest{Name: in.Name, Pool: cur.Pool, Owner: in.Owner, Path: path.Join(dir, in.Name+".previous.tar.gz")}
+			for _, v := range cur.Volumes {
+				prev.Volumes = append(prev.Volumes, system.VolumeFile{Volume: v.Name, Path: strings.TrimSuffix(prev.Path, ".tar.gz") + "." + v.Name + ".tar.gz"})
+			}
+			if err := env.System.Virt.ExportInstance(ctx, system.ExportRequest{Name: in.Name, Path: prev.Path, Volumes: prev.Volumes}); err != nil {
+				return ImportOutput{}, fmt.Errorf("keeping %s before replacing it: %w", in.Name, err)
+			}
+			defer func() {
+				for _, p := range append([]string{prev.Path}, volumePaths(prev.Volumes)...) {
+					_ = env.System.Files.Remove(context.WithoutCancel(ctx), p)
+				}
+			}()
 			if err := env.System.Virt.DeleteInstance(ctx, in.Name); err != nil {
 				return ImportOutput{}, err
 			}
+			previous = &prev
 		}
 		res, err := env.System.Virt.ImportInstance(ctx, system.ImportRequest{Name: in.Name, Pool: in.Pool, Path: in.Path, Owner: in.Owner, Volumes: in.Volumes})
 		if err != nil {
+			if previous != nil {
+				if _, rerr := env.System.Virt.ImportInstance(context.WithoutCancel(ctx), *previous); rerr != nil {
+					return ImportOutput{}, errors.Join(err, fmt.Errorf("bringing %s back as it was: %w", in.Name, rerr))
+				}
+			}
 			return ImportOutput{}, err
 		}
 		if len(res.Dropped) > 0 {
