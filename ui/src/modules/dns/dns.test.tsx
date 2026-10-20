@@ -2,6 +2,7 @@ import { parse } from "@formatjs/icu-messageformat-parser";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import type { PanelSession } from "@/lib/api/session";
 import { shellMessages } from "@/lib/i18n";
 import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, json, renderShell } from "@/test/render";
@@ -661,6 +662,32 @@ describe("a zone's history", () => {
 });
 
 describe("reverse zones", () => {
+  it("are offered only to the server's administrators", async () => {
+    const who = (home: PanelSession["user"]["home"]): PanelSession => ({
+      user: { id: "user_ada", name: "Ada", username: "ada", home },
+      permissions: ["*"],
+      modules: {},
+    });
+    const shown = (session: PanelSession, path: string) =>
+      renderShell({
+        modules: [dns],
+        messages: { ...shellMessages, ...entry },
+        path,
+        api: panel().api,
+        states: { dns: "on" },
+        session,
+      });
+    const owner = shown(who({ level: "account", id: account }), "/dns/zones/reverse");
+    expect(await screen.findByRole("heading", { level: 1, name: "DNS zones" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add a zone" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add a reverse zone" })).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    owner.unmount();
+
+    shown(who({ level: "server" }), "/dns/zones");
+    expect(await screen.findByRole("button", { name: "Add a reverse zone" })).toBeInTheDocument();
+  });
+
   it("take a block smaller than a /24 with the name its provider gives", {
     timeout: axeTimeout(1),
   }, async () => {
