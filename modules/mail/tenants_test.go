@@ -38,6 +38,18 @@ func domainChange(t *testing.T, scope store.Scope, name string) changeset.Change
 		Spec: modulestest.JSON(t, DomainSpec{Name: name})}
 }
 
+// An admin's first domain brings the server's settings in the same
+// change set, so its preview shows them.
+func TestAdminsFirstDomain(t *testing.T) {
+	e := modulestest.New(t, modulestest.Options{}, append(standIns(capabilitiestest.NewDNS("example.com")), New())...)
+	e.TurnOn(t, "dns")
+	e.TurnOn(t, "mail")
+	cs := e.MustApply(t, changeset.Request{Title: "Add example.com", Changes: []changeset.Change{domainChange(t, e.Account(t), "example.com")}})
+	if !slices.ContainsFunc(cs.Changes, func(c changeset.ResourceChange) bool { return c.Kind == kindServer && c.Op == changeset.OpCreate }) {
+		t.Errorf("the change set doesn't add the server's settings: %+v", cs.Changes)
+	}
+}
+
 // A customer adds the server's first mail domain, which can't add the
 // server's settings itself: the module adds them once the domain is in.
 func TestCustomersFirstDomain(t *testing.T) {

@@ -549,6 +549,9 @@ function NewImport({ mailbox, onClose }: { mailbox: MailMailbox; onClose: () => 
   const [username, setUsername] = useState(mailbox.spec.address);
   const [password, setPassword] = useState("");
   const [insecure, setInsecure] = useState(false);
+  const [privateNetwork, setPrivateNetwork] = useState(false);
+  const allowed = usePermission();
+  const mayReachPrivate = allowed(`${kinds.server}.update`);
   const [path, setPath] = useState("");
   const [folders, setFolders] = useState<string[]>([]);
   const flow = useMailFlow({ onApplied: onClose });
@@ -570,6 +573,7 @@ function NewImport({ mailbox, onClose }: { mailbox: MailMailbox; onClose: () => 
               security,
               username: username.trim(),
               ...(insecure ? { insecure: true } : {}),
+              ...(privateNetwork && mayReachPrivate ? { privateNetwork: true } : {}),
             },
             ...(only.length > 0 ? { folders: only } : {}),
           }
@@ -683,6 +687,23 @@ function NewImport({ mailbox, onClose }: { mailbox: MailMailbox; onClose: () => 
                     </p>
                   </div>
                 </div>
+                {mayReachPrivate ? (
+                  <div className="flex items-start gap-2 sm:col-span-2">
+                    <Checkbox
+                      id="mail-import-private"
+                      checked={privateNetwork}
+                      onCheckedChange={(v) => setPrivateNetwork(v === true)}
+                    />
+                    <div className="flex flex-col gap-0.5">
+                      <Label htmlFor="mail-import-private">
+                        {intl.formatMessage(t("mail.imports.privateNetwork"))}
+                      </Label>
+                      <p className="text-muted-foreground text-xs">
+                        {intl.formatMessage(t("mail.imports.privateNetworkHelp"))}
+                      </p>
+                    </div>
+                  </div>
+                ) : null}
                 <TextField
                   label={intl.formatMessage(t("mail.imports.username"))}
                   value={username}

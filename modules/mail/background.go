@@ -129,6 +129,9 @@ func (m *Module) periodic(ctx context.Context) {
 	if err != nil || !domains {
 		return
 	}
+	// In case the panel stopped before a customer's first domain got the
+	// server's settings.
+	m.ensureServer(ctx, nil)
 	if svc.Jobs != nil {
 		if _, err := svc.Jobs.Enqueue(ctx, JobCollect, struct{}{}, jobs.Options{Title: "Collect DMARC and TLS reports", Actor: auth.System("mail")}); err != nil && svc.Log != nil {
 			svc.Log.Warn("queuing the collection of mail reports", "error", err)

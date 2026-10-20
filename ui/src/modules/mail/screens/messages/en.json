@@ -242,6 +242,8 @@
   "mail.imports.imapHelp": "Signs in there and copies each folder.",
   "mail.imports.insecure": "Accept a certificate nobody signed",
   "mail.imports.insecureHelp": "Old servers often have one. The password still goes encrypted.",
+  "mail.imports.privateNetwork": "The server is on a private network",
+  "mail.imports.privateNetworkHelp": "Such as an old server beside this one. Only admins may copy from a private network; otherwise the copy reaches servers on the internet alone.",
   "mail.imports.last": "Copied {copied} and skipped {skipped} already there, {time}",
   "mail.imports.loadFailed": "The imports couldn't be loaded",
   "mail.imports.maildir": "Maildir folders on this server",
