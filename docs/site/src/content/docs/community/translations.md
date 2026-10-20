@@ -18,6 +18,9 @@ The catalogs are JSON files, one per part of the panel. Those of the screens are
 | `ui/src/app/screens/kinds/messages/en.json` | The names and fields of the core's kinds of resources |
 | `ui/src/app/identity/messages/en.json` | Signing in, your account, people and access |
 | `ui/src/modules/<id>/messages/en.json` | Each module's screens, and its error codes |
+| `ui/src/modules/<id>/screens/messages/en.json` | The words of a module's screens, for modules that load them with their screens, as web hosting and the builder do |
+| `ui/src/modules/<id>/messages/errors/en.json` | A module's error codes, for modules that keep them apart, as the builder does; only other languages load them |
+| `ui/src/modules/builder/options/messages/en.json` | The builder's words for every PHP extension and build option, which its build form loads |
 | `internal/notify/messages/en.json` | What emails and channel messages add to what they tell: how urgent it is, when it happened and what it's about, the link back to the panel and the footer |
 | `internal/edge/publishing/messages/en.json` | The pages people see while the panel signs them in to an app's or a VM's web interface, such as a refusal or a sign-in that expired |
 

@@ -348,6 +348,250 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/builder/bundles/{hash}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find the build of a recipe hash
+         * @description Says what this server has of the build of a recipe hash: whether it is installed and where, whether it is being built, where it came from and which recipes ask for it. Builds are shared by every recipe with the same hash.
+         */
+        get: operations["getBuilderBundle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/builder/caches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List caches
+         * @description How the builder keeps builds: how long builds and build roots nothing uses stay, how large the cache may grow, where prebuilt bundles come from, and the limits of builds compiled here. Without it the builder keeps unused builds 14 days and build roots 30. Lists the caches you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listBuilderCaches"];
+        put?: never;
+        /**
+         * Create a build cache
+         * @description How the builder keeps builds: how long builds and build roots nothing uses stay, how large the cache may grow, where prebuilt bundles come from, and the limits of builds compiled here. Without it the builder keeps unused builds 14 days and build roots 30. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createBuilderCache"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/builder/caches/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a build cache
+         * @description Returns one build cache: its settings (spec), and what Racksail last saw of it (status). How the builder keeps builds: how long builds and build roots nothing uses stay, how large the cache may grow, where prebuilt bundles come from, and the limits of builds compiled here. Without it the builder keeps unused builds 14 days and build roots 30.
+         */
+        get: operations["getBuilderCache"];
+        /**
+         * Change a build cache
+         * @description Replaces the build cache's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateBuilderCache"];
+        post?: never;
+        /**
+         * Delete a build cache
+         * @description Deletes the build cache and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteBuilderCache"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/builder/caches/{id}/actions/clean": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove builds nothing uses
+         * @description Removes the builds no recipe uses and the build roots and downloaded sources no build used, whose days are up, or with all every one of them now, leaving alone what a running build uses and the builds services run from. They are downloaded or built again when a recipe needs them. The preview lists what the cache held when it was last read. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["cleanBuilderCache"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/builder/caches/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a build cache's history
+         * @description Returns every recorded version of the build cache's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getBuilderCacheHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/builder/offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what can be built
+         * @description Lists every runtime the builder builds, each version with the Debian release of its build root and whether upstream still fixes it, and what each version can be built with: for PHP the extensions it comes with and those a recipe can add, with their PECL releases, and the build options. Extensions and options that can't be built for a version say why, such as a library its build root lacks.
+         */
+        get: operations["listBuilderOffers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/builder/recipes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List recipes
+         * @description A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail. A recipe that names a line, such as 8.4, follows its newest release. Lists the recipes you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listBuilderRecipes"];
+        put?: never;
+        /**
+         * Create a build recipe
+         * @description A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail. A recipe that names a line, such as 8.4, follows its newest release. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createBuilderRecipe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/builder/recipes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a build recipe
+         * @description Returns one build recipe: its settings (spec), and what Racksail last saw of it (status). A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail. A recipe that names a line, such as 8.4, follows its newest release.
+         */
+        get: operations["getBuilderRecipe"];
+        /**
+         * Change a build recipe
+         * @description Replaces the build recipe's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateBuilderRecipe"];
+        post?: never;
+        /**
+         * Delete a build recipe
+         * @description Deletes the build recipe and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteBuilderRecipe"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/builder/recipes/{id}/actions/rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compile the recipe here again
+         * @description Compiles the recipe on this server again, even when a build of it is in the cache or Racksail's registry, and switches to the new build. Use it when a build seems broken, or to try again a build that failed. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["rebuildBuilderRecipe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/builder/recipes/{id}/actions/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Go back to the build in use before
+         * @description Puts the recipe's previous settings back, so its link switches back to the build in use before the last change. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["rollbackBuilderRecipe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/builder/recipes/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a build recipe's history
+         * @description Returns every recorded version of the build recipe's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getBuilderRecipeHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/catalog/install": {
         parameters: {
             query?: never;
@@ -5385,6 +5629,559 @@ export interface components {
              */
             version: string;
         };
+        BuilderBuildRef: {
+            /** @description The recipe hash of the build */
+            hash: string;
+            /** @description Where the build is installed */
+            path: string;
+            /** @description What the build is of */
+            recipe: components["schemas"]["BuilderRecipeContent"];
+            /**
+             * Format: date-time
+             * @description When it was switched to
+             */
+            since?: string;
+            /**
+             * Format: int64
+             * @description The build's size on disk, in bytes
+             */
+            size?: number;
+            /**
+             * @description Where the build came from: Racksail's registry, a build on this server, or the cache
+             * @enum {string}
+             */
+            source?: "prebuilt" | "local" | "cache";
+        };
+        BuilderBuildRun: {
+            /**
+             * Format: date-time
+             * @description When it was asked for
+             */
+            asked?: string;
+            /** @description The error code that translates the message */
+            code?: string;
+            /**
+             * Format: date-time
+             * @description When it ended
+             */
+            finished?: string;
+            /**
+             * Format: int64
+             * @description The generation of the recipe's settings it was built for
+             */
+            generation?: number;
+            /** @description The recipe hash being built */
+            hash: string;
+            /** @description The job that builds it, whose log is the build's log; a recipe whose hash another recipe's job builds names that job */
+            job?: string;
+            /** @description Why it failed, in English */
+            message?: string;
+            /** @description Whether it builds again a bundle that is installed, as the rebuild action does */
+            rebuild?: boolean;
+            /** @description The Debian release of the build root it was compiled in */
+            root?: string;
+            /**
+             * @description Whether it was downloaded or compiled here
+             * @enum {string}
+             */
+            source?: "prebuilt" | "local" | "cache";
+            /**
+             * Format: date-time
+             * @description When the build started
+             */
+            started?: string;
+            /**
+             * @description Where the build is: queued to start, waiting for the builds ahead of it to finish, running, or ended
+             * @enum {string}
+             */
+            state: "queued" | "waiting" | "running" | "succeeded" | "failed";
+        };
+        BuilderBundleInfo: {
+            /** @description Whether it is being built now */
+            building: boolean;
+            /** @description The recipe hash */
+            hash: string;
+            /** @description Where the build is installed */
+            path?: string;
+            /** @description Whether the build is installed */
+            ready: boolean;
+            /** @description The recipes that ask for it */
+            recipes?: string[] | null;
+            /** @description What the registry has of a build no recipe here makes */
+            registry?: components["schemas"]["BuilderRegistryBundle"];
+            /** @description The runtime */
+            runtime?: string;
+            /**
+             * Format: int64
+             * @description Its size on disk, in bytes
+             */
+            size?: number;
+            /** @description Where the build came from: prebuilt, local or cache */
+            source?: string;
+            /** @description The runtime version */
+            version?: string;
+        };
+        /** @description Build cache: How the builder keeps builds: how long builds and build roots nothing uses stay, how large the cache may grow, where prebuilt bundles come from, and the limits of builds compiled here. Without it the builder keeps unused builds 14 days and build roots 30. */
+        BuilderCache: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the build cache should be: its settings */
+            spec: components["schemas"]["BuilderCacheSpec"];
+            /** @description What Racksail last saw of the build cache, as its reconciler reports */
+            status?: components["schemas"]["BuilderCacheStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new build cache. */
+        BuilderCacheCreateRequest: {
+            /** @description An ID chosen up front, starting with bcch_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new build cache's settings */
+            spec: components["schemas"]["BuilderCacheSpec"];
+        };
+        /** @description One page of caches. */
+        BuilderCacheList: {
+            /** @description The caches on this page */
+            items: components["schemas"]["BuilderCache"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        BuilderCacheSpec: {
+            /**
+             * Format: int64
+             * @description How many compile jobs a build runs at once; 0 uses half the server's processors
+             */
+            buildJobs?: number;
+            /**
+             * Format: int64
+             * @description The most memory a build may use, in MB; 0 for 2048
+             */
+            buildMemoryMB?: number;
+            /**
+             * Format: int64
+             * @description How long a build may take before it is stopped, in minutes; 0 for 240
+             */
+            buildMinutes?: number;
+            /**
+             * Format: int64
+             * @description How many builds compile on this server at once; 0 for one. The others wait their turn, each account with builds waiting in turn
+             */
+            buildsAtOnce?: number;
+            /**
+             * Format: int64
+             * @description How many days a build root no build used stays
+             */
+            keepRootsDays: number;
+            /**
+             * Format: int64
+             * @description How many days a build no recipe uses stays in the cache; 0 removes it at the next cleanup
+             */
+            keepUnusedDays: number;
+            /** @description Compile every build on this server, never downloading prebuilt bundles */
+            localOnly?: boolean;
+            /**
+             * Format: int64
+             * @description The most the cache may hold, in GB; unused builds go first when it has more. 0 for no limit
+             */
+            maxSizeGB?: number;
+            /** @description The OCI repository prebuilt bundles come from, such as a mirror of Racksail's; their signatures are checked against Racksail's builds workflow wherever they come from */
+            registry?: string;
+        };
+        BuilderCacheStatus: {
+            /** @description The builds in the cache */
+            bundles?: components["schemas"]["BuilderCachedBundle"][] | null;
+            /**
+             * Format: int64
+             * @description What the builds, their packed copies and the sources take, in bytes
+             */
+            bytes?: number;
+            /**
+             * Format: date-time
+             * @description When what the cache holds was last read
+             */
+            checked?: string;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: int64
+             * @description What the last cleanup that removed something freed, in bytes
+             */
+            freed?: number;
+            /**
+             * Format: date-time
+             * @description When a cleanup last removed something
+             */
+            lastCleanup?: string;
+            /** @description What builds and downloads that stopped halfway left */
+            leftovers?: string[] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The build roots */
+            roots?: components["schemas"]["BuilderCachedRoot"][] | null;
+            /** @description The downloaded sources */
+            sources?: components["schemas"]["BuilderCachedSource"][] | null;
+        };
+        /** @description New settings for a build cache. */
+        BuilderCacheUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The build cache's new settings, which replace the old ones whole */
+            spec: components["schemas"]["BuilderCacheSpec"];
+        };
+        BuilderCachedBundle: {
+            /** @description The recipe hash */
+            hash: string;
+            /** @description Whether a recipe uses it */
+            inUse: boolean;
+            /**
+             * Format: date-time
+             * @description When a recipe last used it
+             */
+            lastUsed?: string;
+            /**
+             * Format: int64
+             * @description What its packed copy in the cache takes, in bytes
+             */
+            packed?: number;
+            /** @description Where it is installed */
+            path: string;
+            /** @description Whether a service on the server runs from it */
+            running?: boolean;
+            /** @description The runtime */
+            runtime: string;
+            /**
+             * Format: int64
+             * @description Its size on disk, in bytes
+             */
+            size: number;
+            /** @description prebuilt, local or cache */
+            source?: string;
+            /** @description The runtime version */
+            version: string;
+        };
+        BuilderCachedRoot: {
+            /** @description The architecture */
+            arch: string;
+            /** @description Whether a build runs in it now */
+            busy?: boolean;
+            /**
+             * Format: date-time
+             * @description When it was made
+             */
+            created: string;
+            /** @description The Debian release's codename */
+            debian: string;
+            /**
+             * Format: date-time
+             * @description When a build last used it
+             */
+            lastUsed?: string;
+            /** @description The root's directory name */
+            name: string;
+            /**
+             * Format: int64
+             * @description What it takes on disk, in bytes
+             */
+            size?: number;
+        };
+        BuilderCachedSource: {
+            /** @description Whether a build uses it now */
+            busy?: boolean;
+            /**
+             * Format: date-time
+             * @description When a build last used it
+             */
+            lastUsed?: string;
+            /** @description The checksum of the archive it was unpacked from, which names it */
+            sha256: string;
+            /**
+             * Format: int64
+             * @description What it takes unpacked, in bytes
+             */
+            size: number;
+            /** @description Where it was downloaded from */
+            url?: string;
+        };
+        BuilderCleanInput: {
+            /** @description Remove every build and build root nothing uses now, however recently they were used */
+            all?: boolean;
+        };
+        BuilderCleanOutput: {
+            /**
+             * Format: int64
+             * @description What was freed, in bytes
+             */
+            freed: number;
+            /** @description What was removed */
+            removed?: string[] | null;
+        };
+        BuilderRebuildInput: {
+            /** @description Why, for the timeline */
+            reason?: string;
+        };
+        BuilderRebuildOutput: {
+            /** @description The build job, whose log is the build's log; empty while the rebuild waits for the builds ahead of it */
+            job?: string;
+        };
+        /** @description Build recipe: A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail. A recipe that names a line, such as 8.4, follows its newest release. */
+        BuilderRecipe: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the build recipe should be: its settings */
+            spec: components["schemas"]["BuilderRecipeSpec"];
+            /** @description What Racksail last saw of the build recipe, as its reconciler reports */
+            status?: components["schemas"]["BuilderRecipeStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        BuilderRecipeContent: {
+            /** @description The extensions with their PECL releases */
+            extensions?: components["schemas"]["BuilderRecipeExtension"][] | null;
+            /** @description The build options */
+            flags?: string[] | null;
+            /** @description The php.ini defaults */
+            ini?: {
+                [key: string]: string;
+            };
+            /** @description The runtime */
+            runtime: string;
+            /** @description The exact version */
+            version: string;
+        };
+        /** @description A new build recipe. */
+        BuilderRecipeCreateRequest: {
+            /** @description An ID chosen up front, starting with brcp_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the account; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new build recipe's settings */
+            spec: components["schemas"]["BuilderRecipeSpec"];
+        };
+        BuilderRecipeExtension: {
+            /** @description The extension, such as intl or redis */
+            name: string;
+            /** @description The PECL release to build, such as 6.3.0; filled in with the release the builder picks for the runtime version when left out, and empty for extensions PHP comes with */
+            version?: string;
+        };
+        /** @description One page of recipes. */
+        BuilderRecipeList: {
+            /** @description The recipes on this page */
+            items: components["schemas"]["BuilderRecipe"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        BuilderRecipeSpec: {
+            /** @description Checks that confirm a switch to a new build worked, each waiting at most a minute; when one fails, the previous build is put back. On a recipe of an account, only an admin or the module the recipe is made for sets them */
+            checks?: components["schemas"]["HealthCheck"][] | null;
+            /** @description PHP extensions to build in besides those every build has, with their PECL release */
+            extensions?: components["schemas"]["BuilderRecipeExtension"][] | null;
+            /** @description Build options, such as zts for a thread-safe PHP */
+            flags?: string[] | null;
+            /** @description php.ini defaults the build carries in its own php.ini, such as memory_limit, for its commands; a site's PHP-FPM reads the site's php.ini instead. PHP only */
+            ini?: {
+                [key: string]: string;
+            };
+            /** @description Racksail services restarted when the build in use changes, so what runs on it moves to the new build; for a recipe of an account, the account's own services, which only an admin or the module the recipe is made for sets */
+            restart?: string[] | null;
+            /**
+             * @description The runtime to build
+             * @enum {string}
+             */
+            runtime: "php" | "node" | "python" | "ruby";
+            /** @description The upstream version, such as 8.4.26, or a line, such as 8.4, which follows the line's newest release: the build moves to each new release Racksail's updates bring, switching with the recipe's checks and rollback */
+            version: string;
+        };
+        BuilderRecipeStatus: {
+            /** @description The build in use */
+            active?: components["schemas"]["BuilderBuildRef"];
+            /** @description The processor architecture builds are made for */
+            arch?: string;
+            /** @description The latest build */
+            build?: components["schemas"]["BuilderBuildRun"];
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Whether upstream no longer fixes the runtime version */
+            endOfLife?: boolean;
+            /** @description The recipe hash: what is built, whoever asks for it */
+            hash?: string;
+            /** @description The path that leads to the build in use, which what runs on the recipe uses */
+            link?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description Where the recipe's build is installed */
+            path?: string;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The build in use before, kept to switch back to */
+            previous?: components["schemas"]["BuilderBuildRef"];
+            /** @description A switch that didn't pass its checks and was rolled back */
+            switchFailed?: components["schemas"]["BuilderSwitchFailure"];
+            /** @description The exact version the recipe builds now; for a line, its newest release */
+            version?: string;
+        };
+        /** @description New settings for a build recipe. */
+        BuilderRecipeUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The build recipe's new settings, which replace the old ones whole */
+            spec: components["schemas"]["BuilderRecipeSpec"];
+        };
+        BuilderRegistryBundle: {
+            /** @description Why the registry's build can't be had from its recipe here */
+            reason?: string;
+            /** @description The recipe the registry's build was made from, pinned to its releases; make it to install the build */
+            recipe?: components["schemas"]["BuilderRecipeSpec"];
+        };
+        BuilderSwitchFailure: {
+            /** @description The error code that translates the message */
+            code?: string;
+            /**
+             * Format: int64
+             * @description The generation of the settings it was tried for
+             */
+            generation: number;
+            /** @description The build that was switched back from */
+            hash: string;
+            /** @description Why its checks failed, in English */
+            message: string;
+            /**
+             * Format: date-time
+             * @description When it was switched back
+             */
+            time: string;
+        };
         Capabilities: {
             /** @description What it needs other modules to provide, such as network.firewall */
             needs?: string[] | null;
@@ -9122,6 +9919,10 @@ export interface components {
             /** @description The Debian release's number, such as 13 */
             version: string;
         };
+        OffersOutputBody: {
+            /** @description Every runtime, its versions and what each can be built with */
+            runtimes: components["schemas"]["RuntimeOffer"][] | null;
+        };
         OpenAccountInput: {
             /** @description What the account's processes may use together, enforced by the kernel; empty means no limit */
             limits?: components["schemas"]["AccountLimits"];
@@ -9984,6 +10785,57 @@ export interface components {
         RollbackInput: {
             /** @description Why the release is rolled back, for the timeline and the audit log */
             reason?: string;
+        };
+        RuntimeOffer: {
+            /** @description php, node, python or ruby */
+            runtime: string;
+            /** @description What the runtime is called */
+            title: string;
+            /** @description The versions, oldest first */
+            versions: components["schemas"]["RuntimeVersion"][] | null;
+        };
+        RuntimeOption: {
+            /** @description Whether it can be built for the version */
+            available: boolean;
+            /** @description Why it can't be built, in English */
+            message?: string;
+            /** @description The extension or option */
+            name: string;
+            /** @description What fills in the reason's message */
+            params?: {
+                [key: string]: string;
+            };
+            /** @description Why it can't be built, as a code */
+            reason?: string;
+            /** @description Extensions it needs built along */
+            requires?: string[] | null;
+            /** @description What it is for */
+            summary?: string;
+            /** @description Its PECL releases, the default first */
+            versions?: string[] | null;
+        };
+        RuntimeVersion: {
+            /** @description The Debian release its build root has */
+            debian: string;
+            /**
+             * Format: int64
+             * @description What building it downloads, without extensions, in bytes
+             */
+            downloadBytes?: number;
+            /** @description Whether upstream no longer fixes it */
+            endOfLife?: boolean;
+            /** @description Extensions a recipe can add, with those that can't be built and why */
+            extensions?: components["schemas"]["RuntimeOption"][] | null;
+            /** @description Build options, with those that can't be used and why */
+            flags?: components["schemas"]["RuntimeOption"][] | null;
+            /** @description Extensions every build has */
+            included?: string[] | null;
+            /** @description Whether it is the newest release of its line, which a recipe naming the line builds */
+            latest?: boolean;
+            /** @description Its major and minor version */
+            line: string;
+            /** @description The exact version */
+            version: string;
         };
         SSHKey: {
             /**
@@ -13469,6 +14321,753 @@ export interface operations {
                 content?: never;
             };
             /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBuilderBundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The recipe hash */
+                hash: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuilderBundleInfo"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBuilderCaches: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of caches */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuilderCacheList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createBuilderCache: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuilderCacheCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBuilderCache: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The build cache's ID, which starts with bcch_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The build cache */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuilderCache"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateBuilderCache: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The build cache's ID, which starts with bcch_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuilderCacheUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteBuilderCache: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the build cache since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The build cache's ID, which starts with bcch_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the build cache from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cleanBuilderCache: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The build cache's ID, which starts with bcch_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuilderCleanInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBuilderCacheHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The build cache's ID, which starts with bcch_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBuilderOffers: {
+        parameters: {
+            query?: {
+                /** @description The account the build would be for, when it is for one; the server's otherwise */
+                account?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OffersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBuilderRecipes: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, runtime, version, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose runtime is this value */
+                runtime?: string;
+                /** @description Only those whose version is this value */
+                version?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of recipes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuilderRecipeList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createBuilderRecipe: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuilderRecipeCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBuilderRecipe: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The build recipe's ID, which starts with brcp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The build recipe */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuilderRecipe"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateBuilderRecipe: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The build recipe's ID, which starts with brcp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuilderRecipeUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteBuilderRecipe: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the build recipe since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The build recipe's ID, which starts with brcp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the build recipe from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rebuildBuilderRecipe: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The build recipe's ID, which starts with brcp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuilderRebuildInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rollbackBuilderRecipe: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The build recipe's ID, which starts with brcp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBuilderRecipeHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The build recipe's ID, which starts with brcp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;

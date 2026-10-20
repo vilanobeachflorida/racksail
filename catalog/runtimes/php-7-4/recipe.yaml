@@ -1,0 +1,58 @@
+# Written from the builder's tables by go test ./modules/builder -update; edit those instead.
+format: 1
+kind: runtime
+id: php-7-4
+name: PHP 7.4
+version: "7.4.33"
+summary: PHP 7.4, at its end of life, with the extensions the applications that still need it use.
+description: >-
+  PHP 7.4.33 with apcu, bcmath, curl, exif, gd, imagick, intl, mbstring, mcrypt, mysqli, opcache, pdo_mysql,
+  pdo_pgsql, redis, soap, sodium, xmlrpc and zip, besides the extensions every build has. The builder
+  downloads it prebuilt and signed by Racksail's builds workflow, or compiles it on the server in a Debian 10
+  build root. PHP 7.4 is at its end of life: upstream no longer fixes it, even for security. It stays
+  available for the sites that can't leave it yet, which run in the strictest sandbox with a warning in the
+  panel.
+license: PHP-3.01
+licenseClass: open-source
+homepage: https://www.php.net/
+source: https://github.com/php/php-src
+icon: icon.svg
+categories: [php]
+maintainers: [{name: Racksail maintainers, github: vilanobeachflorida}]
+requires:
+  modules: [builder]
+resources:
+  - name: php
+    kind: builder.recipe
+    spec:
+      runtime: php
+      version: "7.4.33"
+      extensions:
+        - {name: apcu, version: "5.1.28"}
+        - {name: bcmath}
+        - {name: curl}
+        - {name: exif}
+        - {name: gd}
+        - {name: imagick, version: "3.8.1"}
+        - {name: intl}
+        - {name: mbstring}
+        - {name: mcrypt, version: "1.0.9"}
+        - {name: mysqli}
+        - {name: opcache}
+        - {name: pdo_mysql}
+        - {name: pdo_pgsql}
+        - {name: redis, version: "6.3.0"}
+        - {name: soap}
+        - {name: sodium}
+        - {name: xmlrpc}
+        - {name: zip}
+downloads:
+  - {url: "https://www.php.net/distributions/php-7.4.33.tar.xz", sha256: 924846abf93bc613815c55dd3f5809377813ac62a9ec4eb3778675b82a27b927, size: 10420144}
+  - {url: "https://pecl.php.net/get/apcu-5.1.28.tgz", sha256: ca9c1820810a168786f8048a4c3f8c9e3fd941407ad1553259fb2e30b5f057bf, size: 94004}
+  - {url: "https://pecl.php.net/get/imagick-3.8.1.tgz", sha256: 3a3587c0a524c17d0dad9673a160b90cd776e836838474e173b549ed864352ee, size: 364008}
+  - {url: "https://pecl.php.net/get/mcrypt-1.0.9.tgz", sha256: 2a9ef0817d3bf677f6d7baf8e325629a2758974735d8abad6566384788d424a5, size: 27142}
+  - {url: "https://pecl.php.net/get/redis-6.3.0.tgz", sha256: 0d5141f634bd1db6c1ddcda053d25ecf2c4fc1c395430d534fd3f8d51dd7f0b5, size: 399284}
+health:
+  - {type: resource, target: php}
+tests:
+  timeoutSeconds: 3600

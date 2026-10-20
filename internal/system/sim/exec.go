@@ -57,6 +57,11 @@ func (e simExec) Run(ctx context.Context, cmd system.Command) (system.Output, er
 		return system.Output{}, err
 	}
 	if !ok {
+		// A transient unit a module simulates runs as that module says,
+		// whichever simulated systemd-run was registered last.
+		p, ok = transientProgram(cmd)
+	}
+	if !ok {
 		programsMu.RLock()
 		p, ok = programs[cmd.Path]
 		programsMu.RUnlock()

@@ -311,6 +311,10 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"createWebSiteStaging":     {path: ids, body: map[string]any{}},
 		"listWebRuntimeLines":      {open: true},
 		"listWebPresets":           {open: true},
+
+		// The builder: what can be built, and the build of a recipe hash.
+		"listBuilderOffers": {},
+		"getBuilderBundle":  {path: map[string]string{"hash": strings.Repeat("a", 64)}},
 	}
 
 	do := func(who, method, path string, body any) *http.Response {
