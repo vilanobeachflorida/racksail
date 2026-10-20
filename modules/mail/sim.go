@@ -487,7 +487,10 @@ func simPostqueue(ctx context.Context, m *sim.Machine, cmd system.Command) (syst
 				keep = append(keep, msg)
 				continue
 			}
-			simDeliver(ctx, m, msg)
+			// What still can't go out waits for the next try.
+			if left := simDeliver(ctx, m, msg); left != nil {
+				keep = append(keep, *left)
+			}
 		}
 		return system.Output{}, simSaveQueue(ctx, files, keep)
 	}
@@ -535,7 +538,9 @@ func simPostsuper(ctx context.Context, m *sim.Machine, cmd system.Command) (syst
 			if msg.Queue == "hold" {
 				n++
 				m.Log(simPostfixUnit, 6, msg.ID+": released from hold")
-				simDeliver(ctx, m, msg)
+				if left := simDeliver(ctx, m, msg); left != nil {
+					keep = append(keep, *left)
+				}
 				continue
 			}
 		case "-r":
