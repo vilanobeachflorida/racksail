@@ -301,6 +301,95 @@ func TestAccountAppsRunInTheirOwnPodman(t *testing.T) {
 	if !has(err, ErrPathNotAllowed) {
 		t.Errorf("mounting another directory: %v", err)
 	}
+	// An account publishes only in the accounts' range: not a site's port,
+	// not a service's, and not one below 1024.
+	for _, p := range []AppPort{{Container: 80, Host: 30032, Address: "127.0.0.1"}, {Container: 80, Host: 30032}, {Container: 3306, Host: 3306}, {Container: 80, Host: 80}, {Container: 80, Host: 28100, Address: "127.0.0.1"}} {
+		err = refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: scope, Spec: spec(t, AppSpec{
+			Name: "grab", Image: "nginx", Ports: []AppPort{p},
+		})})
+		if !has(err, ErrAccountPort) {
+			t.Errorf("an account app on %s:%d: %v", p.Address, p.Host, err)
+		}
+	}
+	err = refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: StackKind.Name(), Scope: scope, Spec: spec(t, StackSpec{
+		Name: "grab", Compose: "services:\n  web:\n    image: nginx\n    ports: ['127.0.0.1:30032:80']\n",
+	})})
+	if !has(err, ErrAccountPort) {
+		t.Errorf("an account stack on a site's port: %v", err)
+	}
+	stack := create(t, e, StackKind.Name(), scope, StackSpec{
+		Name: "pad", Compose: "services:\n  web:\n    image: nginx\n    ports: ['23080:80']\n",
+	}, nil)
+	if st, _ := StackKind.Get(ctx, e.Store, stack); st.Status.Phase != store.PhaseReady {
+		t.Errorf("a stack in the accounts' range: %+v", st.Status)
+	}
+}
+
+func TestAccountEnginesPublishOnlyTheirPorts(t *testing.T) {
+	rootless := system.EngineRef{Runtime: system.RuntimePodman, User: "acme"}
+	for _, c := range []struct {
+		port system.PortBinding
+		ok   bool
+	}{
+		{system.PortBinding{HostPort: 23000, ContainerPort: 80, Protocol: "tcp"}, true},
+		{system.PortBinding{HostIP: "127.0.0.1", HostPort: 28100, ContainerPort: 80, Protocol: "tcp"}, true},
+		{system.PortBinding{HostIP: "::1", HostPort: 28999, ContainerPort: 80, Protocol: "tcp"}, true},
+		{system.PortBinding{HostPort: 28100, ContainerPort: 80, Protocol: "tcp"}, false},
+		{system.PortBinding{HostIP: "127.0.0.1", HostPort: 30032, ContainerPort: 80, Protocol: "tcp"}, false},
+		{system.PortBinding{HostPort: 5432, ContainerPort: 5432, Protocol: "tcp"}, false},
+		{system.PortBinding{HostPort: 0, ContainerPort: 80, Protocol: "tcp"}, false},
+	} {
+		in := EnsureContainerInput{Engine: rootless, Name: "app", Spec: system.ContainerSpec{Name: "app", Image: "nginx", Network: "bridge", Ports: []system.PortBinding{c.port}}}
+		if err := in.Validate(); (err == nil) != c.ok {
+			t.Errorf("%s:%d: %v", c.port.HostIP, c.port.HostPort, err)
+		}
+		// The server's engine publishes what the server's apps choose.
+		in.Engine = docker
+		if err := in.Validate(); err != nil {
+			t.Errorf("the server's engine, %s:%d: %v", c.port.HostIP, c.port.HostPort, err)
+		}
+	}
+}
+
+func TestSecretVariablesNeedValues(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	compose := "services:\n  db:\n    image: postgres:16\n    environment:\n      POSTGRES_PASSWORD: ${DB_PASSWORD}\n"
+	err := refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: StackKind.Name(), Scope: store.ServerScope(), Spec: spec(t, StackSpec{
+		Name: "db", Compose: compose, SecretEnvNames: []string{"DB_PASSWORD"},
+	})})
+	if !slices.ContainsFunc(i18n.From(err).Fields, func(f i18n.FieldError) bool { return f.Path == "spec.secretEnvNames" }) {
+		t.Errorf("a secret named and never set: %v", err)
+	}
+	err = refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: StackKind.Name(), Scope: store.ServerScope(), Spec: spec(t, StackSpec{
+		Name: "db", Compose: compose, SecretEnvNames: []string{"DB_PASSWORD"},
+	}), Secrets: map[string]string{"secretEnv": "OTHER=x"}})
+	if !has(err, ErrSecretUnset) {
+		t.Errorf("a stack's secret without a value: %v", err)
+	}
+	err = refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: store.ServerScope(), Spec: spec(t, AppSpec{
+		Name: "db", Image: "postgres:16", SecretEnvNames: []string{"POSTGRES_PASSWORD"},
+	}), Secrets: map[string]string{"secretEnv": "OTHER=x"}})
+	if !has(err, ErrSecretUnset) {
+		t.Errorf("an app's secret without a value: %v", err)
+	}
+	// A stack that needs its secret still counts in the checks of ports.
+	create(t, e, StackKind.Name(), store.ServerScope(), StackSpec{
+		Name: "web", Compose: "services:\n  web:\n    image: nginx\n    ports: ['8080:80']\n    environment:\n      KEY: ${KEY:?the key}\n",
+		SecretEnvNames: []string{"KEY"},
+	}, map[string]string{"secretEnv": "KEY=s3cret"})
+	err = refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: store.ServerScope(), Spec: spec(t, AppSpec{
+		Name: "other", Image: "nginx", Ports: []AppPort{{Container: 80, Host: 8080}},
+	})})
+	if !has(err, ErrPortTaken) {
+		t.Errorf("a port a stack with a required secret publishes: %v", err)
+	}
+	err = refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: store.ServerScope(), Spec: spec(t, AppSpec{
+		Name: "web-web", Image: "nginx",
+	})})
+	if !has(err, ErrNameClash) && !has(err, ErrNameTaken) {
+		t.Errorf("the name of a service of a stack with a required secret: %v", err)
+	}
 }
 
 func TestSettingsThatNeedCare(t *testing.T) {

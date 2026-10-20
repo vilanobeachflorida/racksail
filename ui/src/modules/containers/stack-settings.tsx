@@ -14,7 +14,14 @@ import { Textarea } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { useApi } from "@/lib/api/context";
 import { containersKey, parseCompose, usePublishing } from "./api";
-import { CheckField, ChoiceField, ProblemAlert, VarsField } from "./components";
+import {
+  CheckField,
+  ChoiceField,
+  ProblemAlert,
+  type RegistryDraft,
+  RegistryFields,
+  VarsField,
+} from "./components";
 import { messages as m } from "./messages";
 import { compact, type Owner, parseVars, type StackSpec, varLines } from "./model";
 import {
@@ -39,6 +46,7 @@ interface Draft {
   web: Record<string, WebChoice>;
   openings: Record<string, boolean>;
   policy: (typeof policies)[number];
+  registry: RegistryDraft;
 }
 
 function draftOf(spec: StackSpec): Draft {
@@ -51,6 +59,11 @@ function draftOf(spec: StackSpec): Draft {
     web: webChoicesOf(spec),
     openings: openingsOf(spec),
     policy: policy === "manual" || policy === "auto" ? policy : "notify",
+    registry: {
+      server: spec.registry?.server ?? "",
+      username: spec.registry?.username ?? "",
+      password: "",
+    },
   };
 }
 
@@ -105,6 +118,7 @@ export function StackSettings({
   const may = allowed(`${kind.name}.update`) && !resource.deletedAt;
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
   const refused = webRefused(draft.web, publishing.data);
+  const registryBad = draft.registry.server.trim() !== "" && draft.registry.username.trim() === "";
 
   const restart = () => {
     setDraft(draftOf(resource.spec as StackSpec));
@@ -116,7 +130,7 @@ export function StackSettings({
     e.preventDefault();
     setTried(true);
     setError(null);
-    if (vars.bad.length > 0 || secrets.bad.length > 0 || refused || !summary.data) {
+    if (vars.bad.length > 0 || secrets.bad.length > 0 || registryBad || refused || !summary.data) {
       return;
     }
     const next: StackSpec = {
@@ -132,6 +146,25 @@ export function StackSettings({
     } else {
       delete next.description;
     }
+    // The password saved stays with its registry until another is typed.
+    const server = draft.registry.server.trim();
+    if (server) {
+      const password = spec.registry?.server === server ? spec.registry.password : undefined;
+      next.registry = {
+        server,
+        username: draft.registry.username.trim(),
+        ...(password ? { password } : {}),
+      };
+    } else {
+      delete next.registry;
+    }
+    const values: Record<string, string> = {
+      ...(secretNames.length > 0 ? { secretEnv: draft.secretEnv } : {}),
+      ...(server && draft.registry.password !== ""
+        ? { "registry.password": draft.registry.password }
+        : {}),
+    };
+    const carriesSecrets = Object.keys(values).length > 0;
     if (secretNames.length > 0) {
       // The values go with the change; the pipeline keeps them as a new
       // secret and puts its reference in the settings.
@@ -144,7 +177,7 @@ export function StackSettings({
     setOpen(true);
     try {
       await flow.preview({
-        carriesSecrets: secretNames.length > 0,
+        carriesSecrets,
         send: (options) =>
           updateResource(
             api,
@@ -153,7 +186,7 @@ export function StackSettings({
             {
               spec: compact(next),
               revision,
-              ...(secretNames.length > 0 ? { secrets: { secretEnv: draft.secretEnv } } : {}),
+              ...(carriesSecrets ? { secrets: values } : {}),
             },
             options,
           ),
@@ -220,6 +253,14 @@ export function StackSettings({
           />
         ) : null}
       </div>
+      <RegistryFields
+        value={draft.registry}
+        onChange={(registry) => set({ registry })}
+        kept={Boolean(
+          spec.registry?.password && spec.registry.server === draft.registry.server.trim(),
+        )}
+        bad={tried && registryBad}
+      />
       {summary.isPending && vars.bad.length === 0 ? (
         <Skeleton className="h-24 w-full" />
       ) : summary.isError ? (

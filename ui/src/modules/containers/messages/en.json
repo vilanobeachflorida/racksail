@@ -5,7 +5,7 @@
   "containers.route.apps": "Apps and stacks",
   "containers.route.install": "Install an app",
   "containers.settings.engine": "Container engine",
-  "containers.settings.engine.description": "Docker Engine or Podman, where app data goes, logs, update checks and the images the engine keeps.",
+  "containers.settings.engine.description": "Docker Engine or Podman, app data, logs and update checks.",
   "containers.command.install": "Install a container app",
   "containers.command.compose": "Add a compose stack",
   "containers.command.template": "Import an Unraid template",

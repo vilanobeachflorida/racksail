@@ -29,11 +29,20 @@ import {
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
 import { usePublishing } from "./api";
-import { CheckField, ChoiceField, ProblemAlert, RiskWarnings, VarsField } from "./components";
+import {
+  CheckField,
+  ChoiceField,
+  ProblemAlert,
+  RegistryFields,
+  RiskWarnings,
+  VarsField,
+} from "./components";
 import { messages as m, selectKey } from "./messages";
 import {
   type AppDraft,
   type AppSpec,
+  accountPort,
+  accountPortRange,
   appRisks,
   checkDraft,
   databaseFamilies,
@@ -41,6 +50,7 @@ import {
   draftOK,
   type Owner,
   type PortRow,
+  portNumber,
   rowKey,
   scopeOf,
   specFromDraft,
@@ -98,8 +108,20 @@ function PortRows({
   const set = (i: number, patch: Partial<PortRow>) =>
     onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const label = (field: string, row: number) => intl.formatMessage(m.rowField, { field, row });
+  // An account's apps publish only in the accounts' range.
+  const outside = account
+    ? rows.flatMap((r, i) => {
+        const n = portNumber(r.host);
+        return n !== undefined && !accountPort(n) ? [i] : [];
+      })
+    : [];
   return (
     <div className="flex flex-col gap-2">
+      {account ? (
+        <p className="text-muted-foreground text-xs">
+          {intl.formatMessage(m.portsAccount, accountPortRange)}
+        </p>
+      ) : null}
       {rows.map((row, i) => (
         <div key={row.key} className="flex flex-wrap items-center gap-2">
           <Input
@@ -109,7 +131,7 @@ function PortRows({
             className="w-28"
             placeholder={intl.formatMessage(m.portHost)}
             aria-label={label(intl.formatMessage(m.portHost), i + 1)}
-            {...(bad.includes(i) ? { "aria-invalid": true } : {})}
+            {...(bad.includes(i) || outside.includes(i) ? { "aria-invalid": true } : {})}
           />
           <span aria-hidden="true">:</span>
           <Input
@@ -157,6 +179,11 @@ function PortRows({
       {bad.length > 0 ? (
         <p className="text-danger text-xs" role="alert">
           {intl.formatMessage(m.portsBad)}
+        </p>
+      ) : null}
+      {outside.length > 0 ? (
+        <p className="text-danger text-xs">
+          {intl.formatMessage(m.portsOutside, accountPortRange)}
         </p>
       ) : null}
       <Button
@@ -455,7 +482,7 @@ export function AppForm({
       draft.networkMode === "network" && !draft.network && owned[0]
         ? { ...draft, network: owned[0].id }
         : draft;
-    const { spec, secretEnv } = specFromDraft(chosen, account);
+    const { spec, secretEnv, registryPassword } = specFromDraft(chosen, account);
     // Secret variables nobody typed again stay as they are.
     if (secretEnv === undefined && !dropSecrets && was?.secretEnv) {
       spec.secretEnv = was.secretEnv;
@@ -463,11 +490,16 @@ export function AppForm({
         spec.secretEnvNames = was.secretEnvNames;
       }
     }
-    const secrets = secretEnv !== undefined ? { secrets: { secretEnv } } : {};
+    const values: Record<string, string> = {
+      ...(secretEnv !== undefined ? { secretEnv } : {}),
+      ...(registryPassword !== undefined ? { "registry.password": registryPassword } : {}),
+    };
+    const carriesSecrets = Object.keys(values).length > 0;
+    const secrets = carriesSecrets ? { secrets: values } : {};
     setOpen(true);
     try {
       await flow.preview({
-        carriesSecrets: secretEnv !== undefined,
+        carriesSecrets,
         send: (options) =>
           existing
             ? updateResource(api, kind, existing.id, { spec, revision, ...secrets }, options)
@@ -810,6 +842,14 @@ export function AppForm({
               </Field>
             </div>
           ) : null}
+          <RegistryFields
+            value={draft.registry}
+            onChange={(registry) => set({ registry })}
+            kept={Boolean(
+              was?.registry?.password && was.registry.server === draft.registry.server.trim(),
+            )}
+            bad={tried && Boolean(problems.registry)}
+          />
           <Group
             title={intl.formatMessage(m.database)}
             description={intl.formatMessage(m.databaseHelp)}

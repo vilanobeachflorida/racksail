@@ -241,6 +241,11 @@ export interface AppDraft {
   accepted: Risk[];
   /** A database on the server's database servers, made by the Databases module. */
   database: DatabaseDraft;
+  /**
+   * How to sign in to the registry of a private image. The password is
+   * only what was typed, which goes with the change as a secret.
+   */
+  registry: { server: string; username: string; password: string };
   /** Settings the form doesn't show, as a template set them, kept as they are. */
   base?: AppSpec;
 }
@@ -313,6 +318,7 @@ export function emptyDraft(): AppDraft {
     health: { mode: "image", shell: "", interval: "" },
     accepted: [],
     database: { family: "", name: "", env: "" },
+    registry: { server: "", username: "", password: "" },
   };
 }
 
@@ -389,6 +395,11 @@ export function draftFromSpec(spec: AppSpec, secrets: Record<string, string> = {
     memoryMB: spec.resources?.memoryMB ? String(spec.resources.memoryMB) : "",
     health: healthDraft(spec.healthCheck),
     accepted: (spec.acceptRisks ?? []).filter((r): r is Risk => risks.includes(r as Risk)),
+    registry: {
+      server: spec.registry?.server ?? "",
+      username: spec.registry?.username ?? "",
+      password: "",
+    },
     database: spec.database
       ? {
           family: familyOf(spec.database),
@@ -401,6 +412,20 @@ export function draftFromSpec(spec: AppSpec, secrets: Record<string, string> = {
 }
 
 /** A port number from what was typed, or undefined when it isn't one. */
+/** The ports an account's apps and stacks publish on the server. */
+export const accountPorts = { first: 20000, last: 27999 } as const;
+
+/** The range as messages show it: ports read without separators. */
+export const accountPortRange = {
+  first: String(accountPorts.first),
+  last: String(accountPorts.last),
+};
+
+/** Whether an account's app may publish a host port. */
+export function accountPort(port: number): boolean {
+  return port >= accountPorts.first && port <= accountPorts.last;
+}
+
 export function portNumber(text: string): number | undefined {
   const n = Number(text.trim());
   return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : undefined;
@@ -483,6 +508,8 @@ export interface DraftProblems {
   /** A database name that can't be one, or variables' lines that don't say what they hold. */
   database?: "name";
   databaseEnv: number[];
+  /** A registry named without who signs in to it. */
+  registry?: boolean;
   risks: Risk[];
 }
 
@@ -501,6 +528,7 @@ export function draftOK(p: DraftProblems): boolean {
     !p.health &&
     !p.database &&
     p.databaseEnv.length === 0 &&
+    !p.registry &&
     p.risks.length === 0
   );
 }
@@ -552,6 +580,9 @@ export function checkDraft(draft: AppDraft): DraftProblems {
     env: parseVars(draft.env).bad,
     secretEnv: parseVars(draft.secretEnv).bad,
     ...(draft.web.enabled && portNumber(draft.web.port) === undefined ? { webPort: true } : {}),
+    ...(draft.registry.server.trim() !== "" && draft.registry.username.trim() === ""
+      ? { registry: true }
+      : {}),
     ...(draft.cpus.trim() !== "" && cpuCount(draft.cpus) === undefined ? { cpus: true } : {}),
     ...(draft.memoryMB.trim() !== "" && wholeNumber(draft.memoryMB) === undefined
       ? { memoryMB: true }
@@ -587,7 +618,7 @@ function lines(text: string): string[] {
 export function specFromDraft(
   draft: AppDraft,
   forAccount = false,
-): { spec: AppSpec; secretEnv?: string } {
+): { spec: AppSpec; secretEnv?: string; registryPassword?: string } {
   const {
     secretEnv: _secret,
     secretEnvNames: _names,
@@ -694,6 +725,18 @@ export function specFromDraft(
   if (!draft.description.trim()) {
     delete spec.description;
   }
+  // The password saved stays with its registry until another is typed.
+  const server = draft.registry.server.trim();
+  if (server) {
+    const password = kept.registry?.server === server ? kept.registry.password : undefined;
+    spec.registry = {
+      server,
+      username: draft.registry.username.trim(),
+      ...(password ? { password } : {}),
+    };
+  } else {
+    delete spec.registry;
+  }
   const health = healthOf(draft.health, kept.healthCheck);
   if (health) {
     spec.healthCheck = health;
@@ -736,7 +779,13 @@ export function specFromDraft(
   out.ports = spec.ports?.map(compact);
   out.volumes = spec.volumes?.map(compact);
   const done = compact(out);
-  return secretNames.length > 0 ? { spec: done, secretEnv: draft.secretEnv } : { spec: done };
+  return {
+    spec: done,
+    ...(secretNames.length > 0 ? { secretEnv: draft.secretEnv } : {}),
+    ...(server && draft.registry.password !== ""
+      ? { registryPassword: draft.registry.password }
+      : {}),
+  };
 }
 
 /**

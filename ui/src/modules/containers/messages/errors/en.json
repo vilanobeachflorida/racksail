@@ -21,6 +21,8 @@
   "error.containers.not_running": "{name} isn't running. Start it first.",
   "error.containers.path_not_allowed": "{path} can't be used: {reason}.",
   "error.containers.port_taken": "Port {port}/{protocol} is already published by {owner}.",
+  "error.containers.secret_unset": "The secret variable {name} has no value. Set it with the other secret variables, or stop naming it.",
+  "error.containers.account_port": "An account's apps publish ports from {first} to {last}, which nothing else on the server uses. Choose a port in that range.",
   "error.containers.risk_not_accepted": "{setting} gives the containers {what}. Accept the risk by adding {risk} to acceptRisks to go ahead.",
   "error.containers.runtime_in_use": "The server's apps, stacks and networks run in {runtime}, and they can't move to another engine. Remove them first to change the engine.",
   "error.containers.server_only": "Only the server's own apps can {what}; an account's apps run in its own rootless Podman.",

@@ -15,6 +15,8 @@ var (
 	ErrRiskNotAccepted     = i18n.Define("containers.risk_not_accepted", http.StatusUnprocessableEntity, "{setting} gives the containers {what}. Accept the risk by adding {risk} to acceptRisks to go ahead.")
 	ErrServerOnly          = i18n.Define("containers.server_only", http.StatusUnprocessableEntity, "Only the server's own apps can {what}; an account's apps run in its own rootless Podman.")
 	ErrPortTaken           = i18n.Define("containers.port_taken", http.StatusConflict, "Port {port}/{protocol} is already published by {owner}.")
+	ErrSecretUnset         = i18n.Define("containers.secret_unset", http.StatusUnprocessableEntity, "The secret variable {name} has no value. Set it with the other secret variables, or stop naming it.")
+	ErrAccountPort         = i18n.Define("containers.account_port", http.StatusUnprocessableEntity, "An account's apps publish ports from {first} to {last}, which nothing else on the server uses. Choose a port in that range.")
 	ErrPathNotAllowed      = i18n.Define("containers.path_not_allowed", http.StatusUnprocessableEntity, "{path} can't be used: {reason}.")
 	ErrNetworkMissing      = i18n.Define("containers.network_missing", http.StatusUnprocessableEntity, "The network {network} isn't one of this owner's container networks. Create it first, or choose another.")
 	ErrNetworkInUse        = i18n.Define("containers.network_in_use", http.StatusConflict, "The network {network} is used by {users}. Move them to another network first.")

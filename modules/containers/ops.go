@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net/netip"
 	"path"
 	"regexp"
 	"slices"
@@ -914,6 +915,13 @@ func (in EnsureContainerInput) Validate() error {
 	if in.Engine.Rootless() && (in.Spec.Privileged || in.Spec.Network == "host") {
 		return errors.New("an account's containers run neither privileged nor on the server's network")
 	}
+	if in.Engine.Rootless() {
+		for _, p := range in.Spec.Ports {
+			if err := accountBinding(p); err != nil {
+				return err
+			}
+		}
+	}
 	for k := range in.Spec.Labels {
 		if !labelKeyPattern.MatchString(k) {
 			return fmt.Errorf("label %q", k)
@@ -947,6 +955,23 @@ func (in EnsureContainerInput) Validate() error {
 		}
 	}
 	return nil
+}
+
+// accountBinding holds a port an account's engine publishes to the
+// accounts' range, or to a web interface's port on the loopback address,
+// which the panel hands out. The account's user binds them, so this is
+// what keeps one account off ports the server forwards another's traffic
+// to.
+func accountBinding(p system.PortBinding) error {
+	if accountPort(p.HostPort) {
+		return nil
+	}
+	if p.HostPort >= firstLocalPort && p.HostPort <= lastLocalPort {
+		if a, err := netip.ParseAddr(p.HostIP); err == nil && a.IsLoopback() {
+			return nil
+		}
+	}
+	return fmt.Errorf("an account's containers publish ports from %d to %d, and web interfaces on the loopback address from %d to %d, not %s:%d", firstAccountPort, lastAccountPort, firstLocalPort, lastLocalPort, p.HostIP, p.HostPort)
 }
 
 // ContainerResult is what EnsureContainer did and found.

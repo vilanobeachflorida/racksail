@@ -403,7 +403,7 @@ type EngineSpec struct {
 	UpdateCheckHours int  `json:"updateCheckHours,omitempty" minimum:"0" maximum:"168" doc:"How often apps' images are checked for updates, in hours; 12 when left out, never with 0 and noUpdateChecks"`
 	NoUpdateChecks   bool `json:"noUpdateChecks,omitempty" doc:"Whether images are only checked when someone asks"`
 	// UpdateWindow is when apps with automatic updates are updated, in
-	// the server's time, as HH:MM-HH:MM.
+	// UTC, as HH:MM-HH:MM.
 	UpdateWindow string `json:"updateWindow,omitempty" pattern:"^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$" doc:"When apps with automatic updates are updated, in UTC, as HH:MM-HH:MM; 03:00-05:00 when left out" example:"03:00-05:00"`
 	// KeepUnusedImages leaves images nothing uses on the server, which
 	// updates otherwise remove beyond what apps keep to roll back to.

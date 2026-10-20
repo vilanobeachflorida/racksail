@@ -45,6 +45,51 @@ func TestComposeInterpolation(t *testing.T) {
 	}
 }
 
+func TestComposeNestedDefaults(t *testing.T) {
+	in := &interpolator{vars: map[string]string{"SET": "value"}, p: &Project{}}
+	for _, c := range []struct{ in, want string }{
+		{"${A:-${B:-${SET}}}", "value"},
+		{`${A:-{"a": ${B:-1}}}`, `{"a": 1}`},
+		{"${SET:-${MISSING:?not needed}}", "value"},
+		{"${SET:+${A:-on}}-${A:+off}", "on-"},
+		{"${A:-$$}{}", "${}"},
+		{"${A:-a}b}", "ab}"},
+	} {
+		got, err := in.expand(c.in, ".x")
+		if err != nil || got != c.want {
+			t.Errorf("%s = %q, %v; want %q", c.in, got, err, c.want)
+		}
+	}
+	for _, c := range []struct{ in, says string }{
+		{"${A:x}", "isn't a substitution"},
+		{"${A B}", "isn't a variable"},
+		{"${A:-${B}", "without its }"},
+		{"${A:?${B:-the key}}", "the key"},
+	} {
+		if _, err := in.expand(c.in, ".x"); err == nil || !strings.Contains(err.Error(), c.says) {
+			t.Errorf("%s: %v", c.in, err)
+		}
+	}
+	deep := strings.Repeat("${A:-", maxNesting) + "x" + strings.Repeat("}", maxNesting)
+	if got, err := in.expand(deep, ".x"); err != nil || got != "x" {
+		t.Errorf("%d levels: %q, %v", maxNesting, got, err)
+	}
+	// Defaults nested past what any file needs are refused, rather than
+	// read again at every level.
+	deeper := strings.Repeat("${A:-", 30000) + "x" + strings.Repeat("}", 30000)
+	if _, err := in.expand(deeper, ".x"); err == nil || !strings.Contains(err.Error(), "deep") {
+		t.Errorf("30000 levels: %v", err)
+	}
+	// Variables that aren't set are warned of once each.
+	in.p.Warnings = nil
+	if _, err := in.expand(strings.Repeat("$UNSET ${UNSET} ", 1000), ".x"); err != nil {
+		t.Fatal(err)
+	}
+	if len(in.p.Warnings) != 1 {
+		t.Errorf("warnings %d", len(in.p.Warnings))
+	}
+}
+
 func TestComposeRefusesWhatStacksCantRun(t *testing.T) {
 	for _, c := range []struct{ name, compose, says string }{
 		{"empty", "", "empty"},

@@ -29,12 +29,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/design/components/ui/table";
+import type { ResourceContext } from "../types";
 import { StateBadge } from "./components";
 import { ContainersScreen } from "./i18n";
 import { messages as m } from "./messages";
 import {
   type AppSpec,
   type AppStatus,
+  accountPortRange,
   appKind,
   networkKind,
   type StackSpec,
@@ -101,9 +103,15 @@ function Section({
   );
 }
 
-function AppsTable({ kind }: { kind: Kind }) {
+/** Whose apps a table lists: everyone's the person may see, or one account's. */
+interface TableProps {
+  kind: Kind;
+  account?: string;
+}
+
+function AppsTable({ kind, account }: TableProps) {
   const intl = useIntl();
-  const list = useResourceList(kind);
+  const list = useResourceList(kind, account ? { scope: `account:${account}` } : {});
   if (list.isPending) {
     return <Skeleton className="h-32 w-full" />;
   }
@@ -125,7 +133,7 @@ function AppsTable({ kind }: { kind: Kind }) {
         description={intl.formatMessage(m.appsNoAppsHelp)}
         action={
           <Button asChild variant="outline">
-            <Link to="/containers/install">
+            <Link to="/containers/install" search={account ? { owner: account } : {}}>
               <Plus aria-hidden="true" />
               {intl.formatMessage(m.appsInstall)}
             </Link>
@@ -142,7 +150,7 @@ function AppsTable({ kind }: { kind: Kind }) {
           <TableHead>{intl.formatMessage(m.colImage)}</TableHead>
           <TableHead>{intl.formatMessage(m.colState)}</TableHead>
           <TableHead>{intl.formatMessage(m.colWeb)}</TableHead>
-          <TableHead>{intl.formatMessage(m.colOwner)}</TableHead>
+          {account ? null : <TableHead>{intl.formatMessage(m.colOwner)}</TableHead>}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -178,9 +186,11 @@ function AppsTable({ kind }: { kind: Kind }) {
                 </span>
               </TableCell>
               <TableCell>{spec.web ? <WebLink url={status.web?.url} /> : null}</TableCell>
-              <TableCell>
-                <OwnerText resource={r} />
-              </TableCell>
+              {account ? null : (
+                <TableCell>
+                  <OwnerText resource={r} />
+                </TableCell>
+              )}
             </TableRow>
           );
         })}
@@ -189,9 +199,9 @@ function AppsTable({ kind }: { kind: Kind }) {
   );
 }
 
-function StacksTable({ kind }: { kind: Kind }) {
+function StacksTable({ kind, account }: TableProps) {
   const intl = useIntl();
-  const list = useResourceList(kind);
+  const list = useResourceList(kind, account ? { scope: `account:${account}` } : {});
   if (list.isPending) {
     return <Skeleton className="h-32 w-full" />;
   }
@@ -213,7 +223,10 @@ function StacksTable({ kind }: { kind: Kind }) {
         description={intl.formatMessage(m.appsNoStacksHelp)}
         action={
           <Button asChild variant="outline">
-            <Link to="/containers/install" search={{ source: "compose" }}>
+            <Link
+              to="/containers/install"
+              search={account ? { source: "compose", owner: account } : { source: "compose" }}
+            >
               <Plus aria-hidden="true" />
               {intl.formatMessage(m.appsAddStack)}
             </Link>
@@ -230,7 +243,7 @@ function StacksTable({ kind }: { kind: Kind }) {
           <TableHead>{intl.formatMessage(m.colServices)}</TableHead>
           <TableHead>{intl.formatMessage(m.colState)}</TableHead>
           <TableHead>{intl.formatMessage(m.colWeb)}</TableHead>
-          <TableHead>{intl.formatMessage(m.colOwner)}</TableHead>
+          {account ? null : <TableHead>{intl.formatMessage(m.colOwner)}</TableHead>}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -279,9 +292,11 @@ function StacksTable({ kind }: { kind: Kind }) {
                   </ul>
                 ) : null}
               </TableCell>
-              <TableCell>
-                <OwnerText resource={r} />
-              </TableCell>
+              {account ? null : (
+                <TableCell>
+                  <OwnerText resource={r} />
+                </TableCell>
+              )}
             </TableRow>
           );
         })}
@@ -357,6 +372,50 @@ function Apps() {
         </Button>
       </div>
     </div>
+  );
+}
+
+/** An account's apps and stacks, as a tab of the account's screen. */
+function AccountAppsTab({ resource }: ResourceContext) {
+  const intl = useIntl();
+  const kinds = useKinds();
+  if (kinds.isPending) {
+    return <Skeleton className="h-48 w-full" />;
+  }
+  if (kinds.isError) {
+    return (
+      <ErrorState
+        title={intl.formatMessage(m.appsFailed)}
+        error={kinds.error}
+        onRetry={() => void kinds.refetch()}
+      />
+    );
+  }
+  const app = kinds.data.find((k) => k.name === appKind);
+  const stack = kinds.data.find((k) => k.name === stackKind);
+  if (!app || !stack) {
+    return <ModuleOff module="containers" />;
+  }
+  return (
+    <div className="flex flex-col gap-6">
+      <p className="text-muted-foreground text-sm">
+        {intl.formatMessage(m.accountAppsDescription, accountPortRange)}
+      </p>
+      <Section title={intl.formatMessage(m.appsApps)} icon={Box}>
+        <AppsTable kind={app} account={resource.id} />
+      </Section>
+      <Section title={intl.formatMessage(m.appsStacks)} icon={Layers}>
+        <StacksTable kind={stack} account={resource.id} />
+      </Section>
+    </div>
+  );
+}
+
+export function AccountApps(props: ResourceContext) {
+  return (
+    <ContainersScreen>
+      <AccountAppsTab {...props} />
+    </ContainersScreen>
   );
 }
 

@@ -345,6 +345,8 @@ func (p *Project) Service(name string) (ComposeService, bool) {
 type interpolator struct {
 	vars map[string]string
 	p    *Project
+	// unset are the variables warned of already.
+	unset map[string]bool
 }
 
 func (in *interpolator) walk(v any, where string) (any, error) {
@@ -375,132 +377,166 @@ func (in *interpolator) walk(v any, where string) (any, error) {
 	return v, nil
 }
 
+// maxNesting bounds how deep substitutions nest in one another's
+// defaults; compose files need a few levels at most.
+const maxNesting = 32
+
 // expand replaces $NAME, ${NAME}, ${NAME:-default}, ${NAME-default},
 // ${NAME:?message}, ${NAME?message}, ${NAME:+other} and ${NAME+other},
-// and $$ with $.
+// and $$ with $. It reads the string once, nested defaults included, so a
+// file costs time in proportion to its length however its defaults nest.
 func (in *interpolator) expand(s, where string) (string, error) {
 	if !strings.Contains(s, "$") {
 		return s, nil
 	}
 	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c != '$' {
-			b.WriteByte(c)
-			continue
-		}
-		if i+1 >= len(s) {
-			b.WriteByte('$')
-			continue
-		}
-		switch next := s[i+1]; {
-		case next == '$':
-			b.WriteByte('$')
-			i++
-		case next == '{':
-			end := matchingBrace(s, i+1)
-			if end < 0 {
-				return "", composeErr("%s has a ${ without its }", strings.TrimPrefix(where, "."))
-			}
-			value, err := in.substitute(s[i+2:end], where)
-			if err != nil {
-				return "", err
-			}
-			b.WriteString(value)
-			i = end
-		case next == '_' || unicode.IsLetter(rune(next)):
-			j := i + 1
-			for j < len(s) && (s[j] == '_' || unicode.IsLetter(rune(s[j])) || unicode.IsDigit(rune(s[j]))) {
-				j++
-			}
-			b.WriteString(in.lookup(s[i+1 : j]))
-			i = j - 1
-		default:
-			b.WriteByte('$')
-		}
+	if _, err := in.scan(s, 0, 0, &b, where); err != nil {
+		return "", err
 	}
 	return b.String(), nil
 }
 
-// matchingBrace finds the brace that closes the one at open, allowing
-// nested ${...} in defaults.
-func matchingBrace(s string, open int) int {
-	depth := 0
-	for i := open; i < len(s); i++ {
-		switch s[i] {
-		case '{':
-			depth++
-		case '}':
-			depth--
-			if depth == 0 {
-				return i
-			}
+// scan expands s from i into b: to its end at depth 0, and in a default
+// up to the brace that closes its substitution, whose index it returns.
+// Braces in between count as compose counts them, so a default may hold
+// {...}. A nil b only finds the end, for defaults that aren't used.
+func (in *interpolator) scan(s string, i, depth int, b *strings.Builder, where string) (int, error) {
+	write := func(t string) {
+		if b != nil {
+			b.WriteString(t)
 		}
 	}
-	return -1
+	braces := 0
+	for i < len(s) {
+		c := s[i]
+		switch {
+		case c == '{' && depth > 0:
+			braces++
+			write("{")
+			i++
+		case c == '}' && depth > 0:
+			if braces == 0 {
+				return i, nil
+			}
+			braces--
+			write("}")
+			i++
+		case c != '$' || i+1 >= len(s):
+			write(s[i : i+1])
+			i++
+		case s[i+1] == '$':
+			write("$")
+			i += 2
+		case s[i+1] == '{':
+			end, err := in.braced(s, i+2, depth+1, b, where)
+			if err != nil {
+				return 0, err
+			}
+			i = end + 1
+		case s[i+1] == '_' || unicode.IsLetter(rune(s[i+1])):
+			j := i + 1
+			for j < len(s) && (s[j] == '_' || unicode.IsLetter(rune(s[j])) || unicode.IsDigit(rune(s[j]))) {
+				j++
+			}
+			if b != nil {
+				b.WriteString(in.lookup(s[i+1 : j]))
+			}
+			i = j
+		default:
+			write("$")
+			i++
+		}
+	}
+	if depth > 0 {
+		return 0, composeErr("%s has a ${ without its }", strings.TrimPrefix(where, "."))
+	}
+	return i, nil
+}
+
+// braced expands the substitution whose name starts at start into b, and
+// returns the index of the brace that closes it. Its default is read once:
+// expanded when it is used, as compose does, and only skipped over when
+// it isn't, as it is when b is nil.
+func (in *interpolator) braced(s string, start, depth int, b *strings.Builder, where string) (int, error) {
+	at := strings.TrimPrefix(where, ".")
+	if depth > maxNesting {
+		return 0, composeErr("%s nests substitutions more than %d deep", at, maxNesting)
+	}
+	i := start
+	for i < len(s) && !strings.ContainsRune(":-?+}", rune(s[i])) {
+		i++
+	}
+	if i >= len(s) {
+		return 0, composeErr("%s has a ${ without its }", at)
+	}
+	name, op := s[start:i], ""
+	if s[i] != '}' {
+		op = s[i : i+1]
+		if s[i] == ':' && i+1 < len(s) && strings.ContainsRune("-?+", rune(s[i+1])) {
+			op = s[i : i+2]
+		}
+		i += len(op)
+	}
+	end := func() (int, error) {
+		if op == "" {
+			return i, nil
+		}
+		return in.scan(s, i, depth, nil, where)
+	}
+	if b == nil {
+		return end()
+	}
+	known := op == "" || op == ":-" || op == "-" || op == ":?" || op == "?" || op == ":+" || op == "+"
+	if !envNamePattern.MatchString(name) || !known {
+		e, err := end()
+		if err != nil {
+			return 0, err
+		}
+		if !known {
+			return 0, composeErr("${%s} in %s isn't a substitution compose knows", s[start:e], at)
+		}
+		return 0, composeErr("${%s} in %s isn't a variable", s[start:e], at)
+	}
+	value, set := in.vars[name]
+	useArg := false
+	switch op {
+	case "":
+		b.WriteString(in.lookup(name))
+		return i, nil
+	case ":-":
+		useArg = value == ""
+	case "-":
+		useArg = !set
+	case ":?", "?":
+		if value == "" && (op == ":?" || !set) {
+			e, err := end()
+			if err != nil {
+				return 0, err
+			}
+			return 0, composeErr("%s needs the variable %s: %s", at, name, s[i:e])
+		}
+	case ":+":
+		useArg, value = value != "", ""
+	case "+":
+		useArg, value = set, ""
+	}
+	if useArg {
+		return in.scan(s, i, depth, b, where)
+	}
+	b.WriteString(value)
+	return end()
 }
 
 func (in *interpolator) lookup(name string) string {
 	v, ok := in.vars[name]
-	if !ok {
+	if !ok && !in.unset[name] {
+		if in.unset == nil {
+			in.unset = map[string]bool{}
+		}
+		in.unset[name] = true
 		in.p.Warnings = append(in.p.Warnings, fmt.Sprintf("the variable %s isn't set, so it is empty", name))
 	}
 	return v
-}
-
-func (in *interpolator) substitute(expr, where string) (string, error) {
-	name := expr
-	op, arg := "", ""
-	for i, c := range expr {
-		if c == ':' || c == '-' || c == '?' || c == '+' {
-			name = expr[:i]
-			rest := expr[i:]
-			if strings.HasPrefix(rest, ":") && len(rest) > 1 {
-				op, arg = rest[:2], rest[2:]
-			} else {
-				op, arg = rest[:1], rest[1:]
-			}
-			break
-		}
-	}
-	if !envNamePattern.MatchString(name) {
-		return "", composeErr("${%s} in %s isn't a variable", expr, strings.TrimPrefix(where, "."))
-	}
-	value, set := in.vars[name]
-	expandArg := func() (string, error) { return in.expand(arg, where) }
-	switch op {
-	case "":
-		return in.lookup(name), nil
-	case ":-":
-		if value == "" {
-			return expandArg()
-		}
-	case "-":
-		if !set {
-			return expandArg()
-		}
-	case ":?":
-		if value == "" {
-			return "", composeErr("%s needs the variable %s: %s", strings.TrimPrefix(where, "."), name, arg)
-		}
-	case "?":
-		if !set {
-			return "", composeErr("%s needs the variable %s: %s", strings.TrimPrefix(where, "."), name, arg)
-		}
-	case ":+":
-		if value != "" {
-			return expandArg()
-		}
-		return "", nil
-	case "+":
-		if set {
-			return expandArg()
-		}
-		return "", nil
-	default:
-		return "", composeErr("${%s} in %s isn't a substitution compose knows", expr, strings.TrimPrefix(where, "."))
-	}
-	return value, nil
 }
 
 // Service keys a stack honours, and those it does without.

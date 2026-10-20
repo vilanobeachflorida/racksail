@@ -75,6 +75,9 @@ type simContainer struct {
 	// Downed says the container was running when its engine or the
 	// server went down, which on-failure policies start again.
 	Downed bool `json:"downed,omitempty"`
+	// Unhealthy makes the health check fail until the container starts
+	// again.
+	Unhealthy bool `json:"unhealthy,omitempty"`
 }
 
 type simEngineNetwork struct {
@@ -132,6 +135,44 @@ func (m *Machine) ContainerState(e system.EngineRef, name string) (system.Contai
 		return system.ContainerInfo{}, false
 	}
 	return m.containerInfo(e, eng, c), true
+}
+
+// CrashContainer stops a running container as though its program died
+// with code, without its engine starting it again, so tests can exercise
+// what notices crashes. It reports whether the container was running.
+func (m *Machine) CrashContainer(e system.EngineRef, name string, code int) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	eng := m.engines[e.String()]
+	if eng == nil {
+		return false
+	}
+	c, ok := eng.Containers[name]
+	if !ok || c.State != "running" {
+		return false
+	}
+	c.State, c.FinishedAt, c.ExitCode = "exited", m.now(), code
+	c.write(c.FinishedAt, "stderr", fmt.Sprintf("exited with code %d", code))
+	m.changed()
+	return true
+}
+
+// FailHealthCheck makes a running container's health check fail until it
+// starts again. It reports whether the container runs with a check.
+func (m *Machine) FailHealthCheck(e system.EngineRef, name string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	eng := m.engines[e.String()]
+	if eng == nil {
+		return false
+	}
+	c, ok := eng.Containers[name]
+	if !ok || c.State != "running" || c.Spec.Health == nil {
+		return false
+	}
+	c.Unhealthy = true
+	m.changed()
+	return true
 }
 
 // ContainerSpecOf returns what a simulated container was created with, for
@@ -767,6 +808,9 @@ func (m *Machine) containerInfo(e system.EngineRef, eng *simEngine, c *simContai
 		if m.now().Sub(c.StartedAt) < c.Spec.Health.StartPeriod {
 			info.Health = "starting"
 		}
+		if c.Unhealthy {
+			info.Health = "unhealthy"
+		}
 	}
 	if c.State == "running" || c.State == "paused" {
 		info.Ports = slices.Clone(c.Spec.Ports)
@@ -902,7 +946,7 @@ func (eng *simEngine) portTaken(c *simContainer) (string, bool) {
 
 // startContainer runs a container. The caller holds m.mu.
 func (m *Machine) startContainer(eng *simEngine, c *simContainer) {
-	c.State, c.StartedAt, c.ExitCode, c.Downed = "running", m.now(), 0, false
+	c.State, c.StartedAt, c.ExitCode, c.Downed, c.Unhealthy = "running", m.now(), 0, false, false
 	c.Logged = c.StartedAt
 	c.write(c.StartedAt, "stdout", fmt.Sprintf("Starting %s", c.Spec.Image))
 	for _, p := range c.Spec.Ports {

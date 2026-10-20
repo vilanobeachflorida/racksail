@@ -448,6 +448,9 @@ func (r *appReconciler) Plan(ctx context.Context, obj *store.Object[AppSpec, App
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
+	if name := unsetSecret(req, obj.Spec.SecretEnvNames, parseSecretEnv(secretText)); name != "" {
+		return reconcile.Plan{}, ErrSecretUnset.New("name", name)
+	}
 	auth, err := registryAuth(ctx, req, obj.Spec.Registry)
 	if err != nil {
 		return reconcile.Plan{}, err
@@ -676,20 +679,37 @@ func (m *Module) webState(ctx context.Context, owner store.ID, w *AppWeb, mode s
 // stackReconciler runs the services of a stack.
 type stackReconciler struct{ m *Module }
 
-// stackVarsWithSecrets are a stack's variables with its secret ones.
-func stackVarsWithSecrets(ctx context.Context, req reconcile.Request, s StackSpec) (map[string]string, error) {
+// stackVarsWithSecrets are a stack's variables with its secret ones, and
+// the name of a secret one the secret holds no value for.
+func stackVarsWithSecrets(ctx context.Context, req reconcile.Request, s StackSpec) (map[string]string, string, error) {
 	vars := map[string]string{}
 	for k, v := range s.Env {
 		vars[k] = v
 	}
 	text, err := secretOf(ctx, req, s.SecretEnv)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	for k, v := range parseSecretEnv(text) {
+	secret := parseSecretEnv(text)
+	for k, v := range secret {
 		vars[k] = v
 	}
-	return vars, nil
+	return vars, unsetSecret(req, s.SecretEnvNames, secret), nil
+}
+
+// unsetSecret names a secret variable the secret holds no value for, so
+// a change that names one without setting it is refused rather than run
+// with the variable empty. Without the secrets nothing can be told.
+func unsetSecret(req reconcile.Request, names []string, values map[string]string) string {
+	if req.Secrets == nil {
+		return ""
+	}
+	for _, n := range names {
+		if _, ok := values[n]; !ok {
+			return n
+		}
+	}
+	return ""
 }
 
 func (r *stackReconciler) Plan(ctx context.Context, obj *store.Object[StackSpec, StackStatus], req reconcile.Request) (reconcile.Plan, error) {
@@ -698,13 +718,16 @@ func (r *stackReconciler) Plan(ctx context.Context, obj *store.Object[StackSpec,
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
-	vars, err := stackVarsWithSecrets(ctx, req, obj.Spec)
+	vars, unset, err := stackVarsWithSecrets(ctx, req, obj.Spec)
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
 	p, perr := ParseCompose([]byte(obj.Spec.Compose), vars)
 	if obj.Deleted() {
 		return r.planDelete(ctx, obj, rd, ranIn(obj.Status.Engine, eng), p), nil
+	}
+	if unset != "" {
+		return reconcile.Plan{}, ErrSecretUnset.New("name", unset)
 	}
 	if perr != nil {
 		return reconcile.Plan{}, ErrComposeInvalid.New("reason", perr.Error())

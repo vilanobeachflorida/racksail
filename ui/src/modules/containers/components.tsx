@@ -6,7 +6,7 @@ import { useResourceList } from "@/app/screens/resources/queries";
 import { Checkbox, Switch } from "@/design/components/ui/choice";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
-import { Textarea } from "@/design/components/ui/input";
+import { Input, Textarea } from "@/design/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -36,6 +36,76 @@ export function StateBadge({ container }: { container: ContainerState | undefine
 }
 
 /** A checkbox with its label beside it, and help under it. */
+/** How to sign in to a private registry, as a form edits it. */
+export interface RegistryDraft {
+  server: string;
+  username: string;
+  password: string;
+}
+
+/**
+ * The registry an app's or a stack's private images come from, who signs
+ * in and the password or token, which is never shown again: kept says one
+ * is saved for the registry typed, which an empty password keeps.
+ */
+export function RegistryFields({
+  value,
+  onChange,
+  kept,
+  bad,
+}: {
+  value: RegistryDraft;
+  onChange: (value: RegistryDraft) => void;
+  kept: boolean;
+  bad: boolean;
+}) {
+  const intl = useIntl();
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="font-medium text-sm">{intl.formatMessage(m.registry)}</legend>
+      <p className="text-muted-foreground text-sm">{intl.formatMessage(m.registryHelp)}</p>
+      <div className="flex flex-wrap gap-4">
+        <Field
+          label={intl.formatMessage(m.registryServer)}
+          error={bad ? intl.formatMessage(m.registryBad) : undefined}
+        >
+          <Input
+            value={value.server}
+            onChange={(e) => onChange({ ...value, server: e.target.value })}
+            spellCheck={false}
+            autoComplete="off"
+            translate="no"
+            className="w-56 font-mono"
+            placeholder="ghcr.io"
+          />
+        </Field>
+        <Field label={intl.formatMessage(m.registryUser)}>
+          <Input
+            value={value.username}
+            onChange={(e) => onChange({ ...value, username: e.target.value })}
+            spellCheck={false}
+            autoComplete="off"
+            translate="no"
+            className="w-48"
+          />
+        </Field>
+        <Field
+          label={intl.formatMessage(m.registryPassword)}
+          description={kept ? intl.formatMessage(m.registryKept) : undefined}
+        >
+          <Input
+            type="password"
+            value={value.password}
+            onChange={(e) => onChange({ ...value, password: e.target.value })}
+            autoComplete="new-password"
+            className="w-56"
+          />
+        </Field>
+      </div>
+    </fieldset>
+  );
+}
+
 export function CheckField({
   checked,
   onChange,

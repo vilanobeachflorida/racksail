@@ -605,11 +605,14 @@ func (m *Module) watch(ctx context.Context) error {
 	}
 	m.health.mu.Lock()
 	defer m.health.mu.Unlock()
+	inUse, inspected, current := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, e := range engines {
+		inUse[e.String()] = true
 		out, err := InspectContainers.Call(ctx, svc.agent, InspectInput{Engine: e}, agent.CallOptions{})
 		if err != nil || !out.Running {
 			continue
 		}
+		inspected[e.String()] = true
 		for _, c := range out.Containers {
 			ownerID := c.Labels[system.LabelOwner]
 			o, known := owners[ownerID]
@@ -624,6 +627,7 @@ func (m *Module) watch(ctx context.Context) error {
 				continue
 			}
 			key := e.String() + "/" + c.Name
+			current[key] = true
 			before, had := m.health.seen[key]
 			m.health.seen[key] = watched{state: c.State, health: c.Health, finished: c.FinishedAt}
 			if !had || o.stopped {
@@ -647,6 +651,15 @@ func (m *Module) watch(ctx context.Context) error {
 					Message: fmt.Sprintf("The health check of %s fails.", c.Name),
 				}, notice)
 			}
+		}
+	}
+	// Containers that are gone, and engines no longer used, are forgotten,
+	// so what the watch keeps doesn't grow as apps come and go. Engines
+	// that couldn't be asked keep theirs until they can.
+	for key := range m.health.seen {
+		engine := key[:strings.LastIndex(key, "/")]
+		if !inUse[engine] || (inspected[engine] && !current[key]) {
+			delete(m.health.seen, key)
 		}
 	}
 	return nil

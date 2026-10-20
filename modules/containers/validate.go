@@ -10,6 +10,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
@@ -33,6 +34,24 @@ const (
 	firstLocalPort = 28100
 	lastLocalPort  = 28999
 )
+
+// The ports accounts' apps and stacks publish on the server. An account's
+// engine binds them as the account's user, outside the sandbox that holds
+// sites to their own ports, so accounts get a range nothing else on the
+// server hands out: they can't take over a site's port or a service's.
+const (
+	firstAccountPort = 20000
+	lastAccountPort  = 27999
+)
+
+// accountPort reports whether an account's apps may publish a port.
+func accountPort(port uint16) bool {
+	return port >= firstAccountPort && port <= lastAccountPort
+}
+
+func accountPortError(at string) i18n.FieldError {
+	return ErrAccountPort.New("first", strconv.Itoa(firstAccountPort), "last", strconv.Itoa(lastAccountPort)).At(at)
+}
 
 // Where apps keep their data when the server's engine has no pool for it,
 // and below an account's directory.
@@ -331,7 +350,7 @@ func validateApp(ctx context.Context, obj, old *store.Object[AppSpec, AppStatus]
 	if s.SecretEnv == "" && len(s.SecretEnvNames) > 0 {
 		fields = append(fields, badValue("spec.secretEnvNames", "secret variables are named without their values being set"))
 	}
-	fields = append(fields, checkPorts(s.Ports, s.Network.Mode)...)
+	fields = append(fields, checkPorts(s.Ports, s.Network.Mode, server)...)
 	fields = append(fields, checkContainerLabels("spec.containerLabels", s.ContainerLabels)...)
 	if s.DataDir == "" {
 		fields = append(fields, i18n.Field("spec.dataDir", i18n.ErrRequired))
@@ -504,8 +523,9 @@ func checkContainerLabels(at string, labels map[string]string) []i18n.FieldError
 	return fields
 }
 
-// checkPorts checks an app's ports on their own.
-func checkPorts(ports []AppPort, mode string) []i18n.FieldError {
+// checkPorts checks an app's ports on their own, and holds an account's to
+// the accounts' range.
+func checkPorts(ports []AppPort, mode string, server bool) []i18n.FieldError {
 	var fields []i18n.FieldError
 	seen := map[string]bool{}
 	for i, p := range ports {
@@ -525,6 +545,9 @@ func checkPorts(ports []AppPort, mode string) []i18n.FieldError {
 					fields = append(fields, badValue(fmt.Sprintf("%s.from[%d]", at, j), "%q isn't a network such as 192.168.1.0/24", n))
 				}
 			}
+		}
+		if !server && !accountPort(p.Host) {
+			fields = append(fields, accountPortError(at+".host"))
 		}
 		key := fmt.Sprintf("%s %d/%s", p.Address, p.Host, p.Protocol)
 		if seen[key] {
@@ -686,7 +709,7 @@ func allUsedPorts(ctx context.Context, rd store.Reader, except store.ID) ([]used
 		if st.ID == except || st.Deleted() {
 			continue
 		}
-		p, _ := ParseCompose([]byte(st.Spec.Compose), st.Spec.Env)
+		p, _ := ParseCompose([]byte(st.Spec.Compose), stackVars(st.Spec))
 		out = append(out, usedPortsOfStack(st.ID, st.Spec, p)...)
 	}
 	return out, nil
@@ -770,7 +793,7 @@ func checkNamesAndPorts(ctx context.Context, rd store.Reader, self store.ID, sco
 		if containers[st.Spec.Name] {
 			return ErrNameClash.New("name", name, "other", "the stack "+st.Spec.Name)
 		}
-		if p, err := ParseCompose([]byte(st.Spec.Compose), st.Spec.Env); err == nil {
+		if p, err := ParseCompose([]byte(st.Spec.Compose), stackVars(st.Spec)); err == nil {
 			for _, svc := range p.Services {
 				if containers[st.Spec.Name+"-"+svc.Name] {
 					return ErrNameClash.New("name", name, "other", "the "+svc.Name+" service of the stack "+st.Spec.Name)
@@ -880,6 +903,9 @@ func validateStack(ctx context.Context, obj, old *store.Object[StackSpec, StackS
 		fields = append(fields, badValue("spec.dataDir", "where a stack keeps its data can't change"))
 	}
 	fields = append(fields, checkEnv("spec.env", s.Env, s.SecretEnvNames)...)
+	if s.SecretEnv == "" && len(s.SecretEnvNames) > 0 {
+		fields = append(fields, badValue("spec.secretEnvNames", "secret variables are named without their values being set"))
+	}
 	fields = append(fields, checkRegistry(s.Registry)...)
 	if s.DataDir == "" {
 		fields = append(fields, i18n.Field("spec.dataDir", i18n.ErrRequired))
@@ -1000,6 +1026,12 @@ func checkProject(ctx context.Context, rd store.Reader, scope store.Scope, s Sta
 			}
 		}
 		fields = append(fields, checkCapabilities(at, svc.CapAdd, s.AcceptRisks, server)...)
+		for _, pt := range svc.Ports {
+			if !server && !accountPort(pt.Host) {
+				fields = append(fields, accountPortError(at))
+				break
+			}
+		}
 		for _, d := range svc.Devices {
 			switch {
 			case !server:

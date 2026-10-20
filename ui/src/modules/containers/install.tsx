@@ -32,7 +32,7 @@ function askedSource(pathname: string, search: { source?: unknown }): Source {
 function Install() {
   const intl = useIntl();
   const navigate = useNavigate();
-  const search = useSearch({ strict: false }) as { source?: unknown };
+  const search = useSearch({ strict: false }) as { source?: unknown; owner?: unknown };
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [source, setSource] = useState<Source>(() => askedSource(pathname, search));
   const states = useModuleStates();
@@ -48,8 +48,10 @@ function Install() {
   if (!isOn(states, "containers") || !app || !stack) {
     return <ModuleOff module="containers" />;
   }
-  // The server's when the person may see it, else the first account they can.
-  const owner = chosen ?? ownerOf(owners[0]?.value ?? "server");
+  // The account a link asks for, else the server's when the person may see
+  // it, else the first account they can.
+  const asked = typeof search.owner === "string" && search.owner !== "" ? search.owner : undefined;
+  const owner = chosen ?? ownerOf(asked ?? owners[0]?.value ?? "server");
   const back = () => void navigate({ to: "/containers" });
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">

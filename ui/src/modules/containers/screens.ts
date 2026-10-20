@@ -9,3 +9,6 @@ export const InstallScreen = lazy(() => import("./install"));
 export const AppScreen = lazy(() => import("./app"));
 export const StackScreen = lazy(() => import("./stack"));
 export const EngineSettings = lazy(() => import("./engine"));
+// Tabs make their screens lazy themselves, so the account tab gets the
+// loader rather than a lazy component.
+export const accountApps = () => import("./apps").then((s) => ({ default: s.AccountApps }));

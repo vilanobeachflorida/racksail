@@ -536,7 +536,9 @@ func (a *appArchive) exportApp(ctx context.Context, obj *store.Object[AppSpec, A
 func (a *appArchive) exportStack(ctx context.Context, obj *store.Object[StackSpec, StackStatus], dir string) (capabilities.ArchiveExport, error) {
 	s := obj.Spec
 	key := "app:" + s.Name
-	image := "docker.io/library/busybox:latest"
+	// The item names the image of the stack's first service, for those
+	// who list the archive; a compose file that doesn't parse names none.
+	var image string
 	if p, err := ParseCompose([]byte(s.Compose), stackVars(s)); err == nil && len(p.Services) > 0 {
 		image = p.Services[0].Image
 	}
@@ -614,6 +616,12 @@ func (a *appArchive) Import(ctx context.Context, rd store.Reader, req capabiliti
 	return plan, nil
 }
 
+// accountPortReason says why an account's import leaves out an app that
+// publishes a port accounts can't.
+func accountPortReason(port uint16) string {
+	return fmt.Sprintf("it publishes port %d, and an account's apps publish ports from %d to %d", port, firstAccountPort, lastAccountPort)
+}
+
 // errSkip marks an item an import leaves out, with why in the plan.
 var errSkip = errors.New("skipped")
 
@@ -662,6 +670,14 @@ func (a *appArchive) importApp(ctx context.Context, rd store.Reader, req capabil
 	if req.Scope.Level == store.ScopeAccount && (spec.Network.Mode == NetworkHost || spec.Privileged || spec.DockerSocket || spec.GPU || len(spec.Devices) > 0) {
 		plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: "it needs privileges only the server's own apps have"})
 		return errSkip
+	}
+	if req.Scope.Level == store.ScopeAccount {
+		for _, p := range spec.Ports {
+			if !accountPort(p.Host) {
+				plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: accountPortReason(p.Host)})
+				return errSkip
+			}
+		}
 	}
 	if spec.Network.Mode == NetworkCustom {
 		// Networks don't travel with apps; the app joins the default one.
@@ -736,6 +752,16 @@ func (a *appArchive) importStack(ctx context.Context, rd store.Reader, req capab
 	var spec StackSpec
 	if err := json.Unmarshal(res.Spec, &spec); err != nil {
 		return err
+	}
+	if p, err := ParseCompose([]byte(spec.Compose), stackVars(spec)); err == nil && req.Scope.Level == store.ScopeAccount {
+		for _, svc := range p.Services {
+			for _, pt := range svc.Ports {
+				if !accountPort(pt.Host) {
+					plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: it.Key, Reason: accountPortReason(pt.Host)})
+					return errSkip
+				}
+			}
+		}
 	}
 	dir, err := defaultDataDir(ctx, rd, req.Scope, spec.Name)
 	if err != nil {

@@ -7,7 +7,7 @@ import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
 import { axeTimeout, axeViolations } from "@/test/axe";
 import { fakeApi, fakeLive, json, renderShell, renderWithProviders } from "@/test/render";
-import { changeSet } from "@/test/resources";
+import { accountKind, changeSet } from "@/test/resources";
 import ConsoleTab from "./console-tab";
 import { ContainersScreen } from "./i18n";
 import containers from "./index";
@@ -391,6 +391,50 @@ describe("installing an app from an image", () => {
         healthCheck: { shell: "curl -f http://localhost/" },
       },
     });
+  });
+
+  it("signs in to a private registry, its password sent as a secret", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel({
+      "POST /api/v1/containers/apps": () => preview("chg_install"),
+    });
+    render("/containers/install", api);
+    await user.type(await screen.findByRole("textbox", { name: /^Image/ }), "ghcr.io/acme/app:1");
+    await user.click(screen.getByRole("button", { name: "More settings" }));
+    await user.type(screen.getByRole("textbox", { name: /^Registry/ }), "ghcr.io");
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    expect(screen.getByText("Say who signs in to the registry.")).toBeInTheDocument();
+    expect(bodies(sent, "POST", "/api/v1/containers/apps")).toEqual([]);
+    await user.type(screen.getByRole("textbox", { name: /^Username/ }), "acme");
+    await user.type(screen.getByLabelText(/^Password or token/), "ghp_token");
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    await waitFor(() => expect(bodies(sent, "POST", "/api/v1/containers/apps")).toHaveLength(1));
+    const body = bodies(sent, "POST", "/api/v1/containers/apps")[0]?.body as {
+      spec: { registry?: unknown };
+      secrets?: Record<string, string>;
+    };
+    expect(body.spec.registry).toEqual({ server: "ghcr.io", username: "acme" });
+    expect(body.secrets).toEqual({ "registry.password": "ghp_token" });
+  });
+
+  it("holds an account's ports to the accounts' range", async () => {
+    const user = userEvent.setup();
+    render("/containers/install?owner=acct_01jq0000000000000000000001");
+    await user.type(await screen.findByRole("textbox", { name: /^Image/ }), "nginx:1.27");
+    expect(
+      screen.getByText("An account's apps publish ports on the server from 20000 to 27999."),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add a port" }));
+    await user.type(screen.getByRole("textbox", { name: "In the container, row 1" }), "80");
+    const host = screen.getByRole("textbox", { name: "On the server, row 1" });
+    await user.type(host, "8080");
+    expect(host).toHaveAttribute("aria-invalid", "true");
+    expect(
+      screen.getByText("Choose host ports from 20000 to 27999 for the rows marked."),
+    ).toBeInTheDocument();
+    await user.clear(host);
+    await user.type(host, "23080");
+    expect(host).not.toHaveAttribute("aria-invalid");
   });
 
   it("gives it a database the Databases module makes", async () => {
@@ -1176,6 +1220,49 @@ describe("the home card", () => {
       "href",
       "/containers",
     );
+  });
+});
+
+describe("an account's apps", () => {
+  it("lists the account's apps and stacks on its screen", async () => {
+    const account = "acct_01jq0000000000000000000001";
+    const { api, sent } = panel({
+      "GET /api/v1/kinds": () =>
+        json({ kinds: [appKind, stackKind, networkKind, engineKind, accountKind] }),
+      "GET /api/v1/kinds/core.account": () => json(accountKind),
+      [`GET /api/v1/core/accounts/${account}`]: () =>
+        json({
+          id: account,
+          kind: "core.account",
+          scope: { level: "account", id: account },
+          revision: 1,
+          generation: 1,
+          createdAt: "2026-10-01T10:00:00Z",
+          spec: { name: "Acme" },
+          status: { phase: "ready" },
+        }),
+      [`GET /api/v1/core/accounts/${account}/history`]: () => json({ versions: [] }),
+      "GET /api/v1/operations": () => json({ operations: [] }),
+    });
+    render(`/core/accounts/${account}`, api);
+    await userEvent.click(await screen.findByRole("tab", { name: "Apps" }));
+    const apps = await screen.findByRole("table", { name: "Apps" });
+    expect(within(apps).getByRole("link", { name: "jellyfin" })).toBeInTheDocument();
+    expect(within(apps).queryByRole("columnheader", { name: "Owner" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("table", { name: "Compose stacks" })).toBeInTheDocument();
+    expect(screen.getByText(/They publish ports from 20000 to 27999\./)).toBeInTheDocument();
+    const lists = sent.filter(
+      (s) =>
+        s.method === "GET" &&
+        (s.path === "/api/v1/containers/apps" || s.path === "/api/v1/containers/stacks") &&
+        s.search.includes("scope="),
+    );
+    expect(new Set(lists.map((s) => s.path))).toEqual(
+      new Set(["/api/v1/containers/apps", "/api/v1/containers/stacks"]),
+    );
+    for (const s of lists) {
+      expect(new URLSearchParams(s.search).get("scope")).toBe(`account:${account}`);
+    }
   });
 });
 

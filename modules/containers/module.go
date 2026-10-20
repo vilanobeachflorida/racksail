@@ -129,7 +129,7 @@ func (m *Module) Hints() []modules.Hint {
 		{Kind: NetworkKind.Name(), Description: "A container network: a bridge of its own, or macvlan or ipvlan addresses on the LAN for apps other devices must find.",
 			Examples: []string{"Make a LAN network for 192.168.1.0/24 with addresses from 192.168.1.192/27"}},
 		{Kind: EngineKind.Name(), Description: "The server's engine settings: Docker Engine or Podman, logs, the default network, where app data goes and when updates happen.",
-			Examples: []string{"Keep app data on the tank pool", "Update apps between 2 and 4 in the morning"}},
+			Examples: []string{"Keep app data on the tank pool", "Update apps between 02:00 and 04:00 UTC"}},
 	}
 }
 

@@ -22,7 +22,15 @@ import {
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
 import { parseCompose, usePublishing } from "./api";
-import { CheckField, ChoiceField, ProblemAlert, RiskWarnings, VarsField } from "./components";
+import {
+  CheckField,
+  ChoiceField,
+  ProblemAlert,
+  type RegistryDraft,
+  RegistryFields,
+  RiskWarnings,
+  VarsField,
+} from "./components";
 import { messages as m } from "./messages";
 import {
   type ComposeSummary,
@@ -297,6 +305,11 @@ export function StackForm({
   const [compose, setCompose] = useState("");
   const [env, setEnv] = useState("");
   const [secretEnv, setSecretEnv] = useState("");
+  const [registry, setRegistry] = useState<RegistryDraft>({
+    server: "",
+    username: "",
+    password: "",
+  });
   const [policy, setPolicy] = useState<(typeof policies)[number]>("notify");
   const [checked, setChecked] = useState<Checked | null>(null);
   const [checking, setChecking] = useState(false);
@@ -318,6 +331,7 @@ export function StackForm({
   });
   const vars = parseVars(env);
   const secrets = parseVars(secretEnv);
+  const registryBad = registry.server.trim() !== "" && registry.username.trim() === "";
   const secretNames = Object.keys(secrets.values).sort();
   // What the panel read is only good for the file and variables it read.
   const of = JSON.stringify([compose, vars.values, secretNames, owner]);
@@ -352,7 +366,8 @@ export function StackForm({
       !validName(name.trim()) ||
       compose.trim() === "" ||
       vars.bad.length > 0 ||
-      secrets.bad.length > 0
+      secrets.bad.length > 0 ||
+      registryBad
     ) {
       return;
     }
@@ -374,11 +389,21 @@ export function StackForm({
       openings: owner.level === "server" ? stackOpenings(read, openings) : [],
       updates: { policy },
       ...(risks.length > 0 ? { acceptRisks: risks } : {}),
+      ...(registry.server.trim()
+        ? { registry: { server: registry.server.trim(), username: registry.username.trim() } }
+        : {}),
     };
+    const values: Record<string, string> = {
+      ...(secretNames.length > 0 ? { secretEnv } : {}),
+      ...(registry.server.trim() && registry.password !== ""
+        ? { "registry.password": registry.password }
+        : {}),
+    };
+    const carriesSecrets = Object.keys(values).length > 0;
     setOpen(true);
     try {
       await flow.preview({
-        carriesSecrets: secretNames.length > 0,
+        carriesSecrets,
         send: (options) =>
           createResource(
             api,
@@ -386,7 +411,7 @@ export function StackForm({
             {
               spec,
               scope: scopeOf(owner),
-              ...(secretNames.length > 0 ? { secrets: { secretEnv } } : {}),
+              ...(carriesSecrets ? { secrets: values } : {}),
             },
             options,
           ),
@@ -464,6 +489,12 @@ export function StackForm({
           secret
         />
       </div>
+      <RegistryFields
+        value={registry}
+        onChange={setRegistry}
+        kept={false}
+        bad={tried && registryBad}
+      />
       <div className="flex flex-col gap-3">
         <Button
           type="button"

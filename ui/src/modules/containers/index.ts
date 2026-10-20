@@ -15,6 +15,7 @@ const apps = () => import("./screens").then((s) => ({ default: s.AppsScreen }));
 const install = () => import("./screens").then((s) => ({ default: s.InstallScreen }));
 const appScreen = () => import("./screens").then((s) => ({ default: s.AppScreen }));
 const stackScreen = () => import("./screens").then((s) => ({ default: s.StackScreen }));
+const accountApps = () => import("./screens").then((s) => s.accountApps());
 
 export default defineModule({
   id: "containers",
@@ -52,6 +53,17 @@ export default defineModule({
       path: "/stacks/$stackId/edit",
       title: m("containers.route.stack"),
       screen: stackScreen,
+    },
+  ],
+  // Accounts run their own apps and stacks, which their screen lists.
+  tabs: [
+    {
+      id: "apps",
+      kinds: ["core.account"],
+      title: m("containers.kinds.app.plural"),
+      tab: accountApps,
+      order: 30,
+      permission: `${app}.read`,
     },
   ],
   homeCards: [
