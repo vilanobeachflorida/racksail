@@ -79,6 +79,10 @@ A volume is a place on a pool for one share, app, VM or backup: a Btrfs subvolum
 
 **Settings → Storage** sets whether smartd watches every disk, how often the short and long self-tests run and at what hour, the temperatures that count as a warning and as critical, how full a pool may get, and how many days before a pool fills you want to know.
 
+## Alerts, charts and automations
+
+What the overview and the inbox show also goes out as events, which notification channels, webhooks and automations can follow: `storage.disk.health_failed`, `storage.disk.health_warned`, `storage.disk.health_recovered` and `storage.disk.disappeared` for disks, `storage.disk.burn_in_passed` and `storage.disk.burn_in_failed` for burn-ins, `storage.pool.degraded`, `storage.pool.faulted` and `storage.pool.recovered` for pools, and `storage.pool.rebuilt` and `storage.pool.rebuild_failed` for replacements. Every action has its own event as well, such as `storage.pool.scrubbed`. With the [monitoring module](../monitoring/) on, each pool's space, health and days until it fills, and each disk's health, temperature and hours of use, are charted, and the services that keep the pools are watched.
+
 ## From the command line and the API
 
 Every screen works through the panel's API, so the same is done with `racksail storage` commands, such as `racksail storage pool list`, and through `/api/v1/storage/...`, where `GET /api/v1/storage/inventory` lists every disk with what can be taken in. Each change goes through the [change pipeline](../../architecture/change-pipeline/), with its preview and undo.
