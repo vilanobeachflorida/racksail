@@ -148,7 +148,7 @@
   "builder.site.extensionsHere": "The site's own settings choose its extensions; changing them there builds the new recipe and switches the site to it once it is ready.",
   "builder.site.open": "Open the recipe",
   "builder.site.orphan": "No recipe makes this site's build",
-  "builder.site.orphanHelp": "The site runs on build {hash}. A build no recipe uses is removed once the build cache's days for unused builds are up, so keep a recipe that makes it.",
+  "builder.site.orphanHelp": "The site runs on build {hash}. It stays while the site runs it; to change it, or to build it again on another server, keep a recipe that makes it.",
   "builder.site.named": "This recipe makes the build the site names. Change the recipe to build something new, then choose the new build in the site's runtime settings.",
   "builder.site.newer": "The recipe has changed since: its build is now {hash}. Choose it in the site's runtime settings to move the site to it."
 }

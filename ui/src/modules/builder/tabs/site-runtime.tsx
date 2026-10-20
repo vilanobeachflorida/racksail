@@ -48,7 +48,11 @@ function SiteRuntimeTab({ resource }: ResourceContext) {
   const own = recipesFor(recipes.data, resource.id);
   const named = build
     ? recipes.data.filter(
-        (r) => !own.includes(r) && (r.status?.hash === build || r.status?.active?.hash === build),
+        (r) =>
+          !own.includes(r) &&
+          (r.status?.hash === build ||
+            r.status?.active?.hash === build ||
+            r.status?.previous?.hash === build),
       )
     : [];
   const shown = [...own, ...named];
@@ -93,7 +97,10 @@ function SiteRuntimeTab({ resource }: ResourceContext) {
             <p>
               {(r.spec.extensions ?? []).length > 0
                 ? intl.formatMessage(m("builder.site.extensions"), {
-                    names: (r.spec.extensions ?? []).map((e) => e.name).join(", "),
+                    names: intl.formatList(
+                      (r.spec.extensions ?? []).map((e) => e.name),
+                      { type: "conjunction" },
+                    ),
                   })
                 : intl.formatMessage(m("builder.builds.noExtensions"))}
             </p>

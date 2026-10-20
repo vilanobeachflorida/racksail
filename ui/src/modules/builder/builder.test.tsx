@@ -588,6 +588,27 @@ describe("a site's Runtime build tab", () => {
     ).toBeInTheDocument();
   });
 
+  it("finds the recipe whose previous build the site names", async () => {
+    const previous = "cc".repeat(32);
+    const { api } = panel({
+      "GET /api/v1/builder/recipes": () =>
+        json({
+          items: [
+            {
+              ...recipe,
+              status: { ...recipe.status, previous: { ...recipe.status?.active, hash: previous } },
+            },
+          ],
+        }),
+    });
+    renderAlone(
+      <SiteRuntimeTab kind="web.site" resource={site({ runtime: { build: previous } })} />,
+      api,
+    );
+    expect(await screen.findByText("PHP 8.5.11")).toBeInTheDocument();
+    expect(screen.queryByText("No recipe makes this site's build")).not.toBeInTheDocument();
+  });
+
   it("warns when no recipe makes the site's build", async () => {
     const { api } = panel();
     renderAlone(
