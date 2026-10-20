@@ -283,6 +283,50 @@ describe("the storage screens", () => {
     expect(apply).toBeEnabled();
   });
 
+  it("take a disk out of a pool only once the pool's name is typed", async () => {
+    let body: unknown;
+    const user = userEvent.setup();
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage/pools/pool_1",
+      api: api({
+        "POST /api/v1/storage/pools/pool_1/actions/remove_disk": async (request) => {
+          body = await request.json();
+          return json(
+            changeSet({
+              id: "chg_remove",
+              title: "Take H0002 out of media",
+              risk: "high",
+              changes: [
+                {
+                  op: "action",
+                  action: "remove_disk",
+                  kind: "storage.pool",
+                  id: "pool_1",
+                  scope: { level: "server" },
+                  source: { type: "request" },
+                },
+              ],
+            }),
+          );
+        },
+      }),
+    });
+    expect(await screen.findByText("This pool is degraded")).toBeInTheDocument();
+    const row = screen.getByText("H0002").closest("tr") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "Take out" }));
+    await waitFor(() => expect(body).toEqual({ serial: "H0002", confirm: "media" }));
+    await user.click(
+      await within(await screen.findByRole("dialog")).findByRole("button", { name: "Apply" }),
+    );
+    const confirm = await screen.findByRole("alertdialog");
+    const apply = within(confirm).getByRole("button", { name: "Apply" });
+    expect(apply).toBeDisabled();
+    await user.type(within(confirm).getByRole("textbox"), "media");
+    expect(apply).toBeEnabled();
+  });
+
   it("make a parity pool only once its name is typed after the preview", async () => {
     let body: unknown;
     const user = userEvent.setup();

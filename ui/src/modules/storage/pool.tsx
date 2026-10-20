@@ -447,8 +447,8 @@ function PoolDetail() {
     change.launch({
       title: intl.formatMessage(m("storage.pool.removeTitle"), { serial, pool: name }),
       description: intl.formatMessage(m("storage.pool.removeHelp")),
-      send: act("remove_disk", { serial, confirm: serial }),
-      confirmText: serial,
+      send: act("remove_disk", { serial, confirm: name }),
+      confirmText: name,
     });
   const replaceDisk = (serial: string) =>
     change.launch({
