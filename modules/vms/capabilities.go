@@ -94,9 +94,10 @@ func (m *Module) Backups() []modules.Backup {
 				if err != nil {
 					return nil, err
 				}
+				inst := instanceName(obj.Scope, obj.Spec.Name)
 				return []agent.Step{agent.ExportInstance.Titled("Back up "+obj.Spec.Name, agent.ExportInput{
-					InstanceName: agent.InstanceName{Name: obj.Spec.Name, Owner: string(obj.ID)}, Path: path.Join(dir, obj.Spec.Name+".tar.gz"),
-					Volumes: volumeFiles(obj.Spec, dir),
+					InstanceName: agent.InstanceName{Name: inst, Owner: string(obj.ID)}, Path: path.Join(dir, obj.Spec.Name+".tar.gz"),
+					Volumes: volumeFiles(obj.Spec, inst, dir),
 				})}, nil
 			},
 			Restore: func(ctx context.Context, r *store.Resource, dir string) ([]agent.Step, error) {
@@ -104,11 +105,12 @@ func (m *Module) Backups() []modules.Backup {
 				if err != nil {
 					return nil, err
 				}
-				id := agent.InstanceName{Name: obj.Spec.Name, Owner: string(obj.ID)}
+				inst := instanceName(obj.Scope, obj.Spec.Name)
+				id := agent.InstanceName{Name: inst, Owner: string(obj.ID)}
 				return []agent.Step{
 					agent.ImportInstance.Titled("Restore "+obj.Spec.Name+" from its backup", agent.ImportInput{
 						InstanceName: id, Pool: poolFor(obj.Spec, obj.Spec.Name), Path: path.Join(dir, obj.Spec.Name+".tar.gz"), Replace: true,
-						Volumes: volumeFiles(obj.Spec, dir),
+						Volumes: volumeFiles(obj.Spec, inst, dir),
 					}),
 					agent.SetInstanceState.Titled("Bring "+obj.Spec.Name+" back to how it should be", agent.InstanceStateInput{InstanceName: id, State: string(obj.Spec.State)}),
 				}, nil
@@ -124,11 +126,12 @@ func (m *Module) Backups() []modules.Backup {
 }
 
 // volumeFiles are where the backups of a machine's disks besides its root
-// disk go in dir, one file each beside the machine's.
-func volumeFiles(s MachineSpec, dir string) []system.VolumeFile {
+// disk go in dir, one file each beside the machine's; inst is its name in
+// Incus, which its volumes' names start with.
+func volumeFiles(s MachineSpec, inst, dir string) []system.VolumeFile {
 	var out []system.VolumeFile
 	for _, d := range s.Disks[min(1, len(s.Disks)):] {
-		vol := s.Name + "-" + d.Name
+		vol := inst + "-" + d.Name
 		out = append(out, system.VolumeFile{Volume: vol, Path: path.Join(dir, vol+".tar.gz")})
 	}
 	return out
@@ -147,12 +150,12 @@ func (a accountArchive) Types() []capabilities.ItemType {
 }
 
 // archiveDisks are a virtual machine's disks in an archive: their data
-// names, Incus's names and sizes.
-func archiveDisks(s MachineSpec) (names, disks []string, sizes []int64) {
+// names, Incus's names and sizes; inst is the machine's name in Incus.
+func archiveDisks(s MachineSpec, inst string) (names, disks []string, sizes []int64) {
 	for i, d := range s.Disks {
 		disk := "root"
 		if i > 0 {
-			disk = s.Name + "-" + d.Name
+			disk = inst + "-" + d.Name
 		}
 		names = append(names, "disk"+strconv.Itoa(i))
 		disks = append(disks, disk)
@@ -175,7 +178,8 @@ func (a accountArchive) Export(ctx context.Context, rd store.Reader, r *store.Re
 		return capabilities.ArchiveExport{}, err
 	}
 	s := obj.Spec
-	id := agent.InstanceName{Name: s.Name, Owner: string(obj.ID)}
+	inst := instanceName(obj.Scope, s.Name)
+	id := agent.InstanceName{Name: inst, Owner: string(obj.ID)}
 	base := path.Join("data", "vms", s.Name)
 	mkdir := agent.EnsureDir.Titled("Make the archive's directory for "+s.Name, agent.EnsureDirInput{Path: path.Join(dir, base), Mode: 0o700, Parents: true})
 	if s.Type == TypeContainer {
@@ -188,7 +192,7 @@ func (a accountArchive) Export(ctx context.Context, rd store.Reader, r *store.Re
 		}, nil
 	}
 	key := machineKey(s.Name)
-	names, disks, sizes := archiveDisks(s)
+	names, disks, sizes := archiveDisks(s, inst)
 	vm := &capabilities.VMItem{
 		Name: s.Name, CPUs: s.CPUs, MemoryMB: s.MemoryMB, Firmware: s.Firmware.Type, SecureBoot: s.Firmware.SecureBoot, TPM: s.Firmware.TPM,
 	}
@@ -210,7 +214,7 @@ func (a accountArchive) Export(ctx context.Context, rd store.Reader, r *store.Re
 		file := path.Join(base, name+".img")
 		contents = append(contents, capabilities.ArchiveContent{Type: capabilities.ContentVMDisk, Resource: obj.ID, Item: key, Name: name, Path: file, Format: capabilities.FormatRaw})
 		steps = append(steps, agent.ReadInstanceDisk.Titled(fmt.Sprintf("Write %s's disk %s into the archive", s.Name, s.Disks[i].Name), agent.DiskReadInput{
-			InstanceName: id, Disk: system.DiskRead{Instance: s.Name, Disk: disks[i], Snapshot: archiveSnapshot, Path: path.Join(dir, file), Format: "raw"},
+			InstanceName: id, Disk: system.DiskRead{Instance: inst, Disk: disks[i], Snapshot: archiveSnapshot, Path: path.Join(dir, file), Format: "raw"},
 		}))
 	}
 	for _, n := range s.Networks {
@@ -234,9 +238,12 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 	if err != nil {
 		return plan, err
 	}
+	// Names are the scope's own.
 	taken := map[string]bool{}
 	for _, mc := range existing {
-		taken[mc.Spec.Name] = true
+		if mc.Scope == req.Scope {
+			taken[mc.Spec.Name] = true
+		}
 	}
 	for _, it := range req.Items {
 		if it.Type != capabilities.ItemVM || it.VM == nil {
@@ -258,13 +265,14 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 				missing = d.Data
 				break
 			}
+			inst := instanceName(req.Scope, s.Name)
 			disk := "root"
 			if i > 0 {
-				disk = s.Name + "-" + s.Disks[i].Name
+				disk = inst + "-" + s.Disks[i].Name
 			}
 			steps = append(steps, agent.WriteInstanceDisk.Titled(fmt.Sprintf("Write the disk %s of %s", d.Data, s.Name), agent.DiskWriteInput{
-				InstanceName: agent.InstanceName{Name: s.Name, Owner: string(id)},
-				Disk:         system.DiskWrite{Instance: s.Name, Disk: disk, Image: data.Path, Format: formatOf(data.Path, formats, i)},
+				InstanceName: agent.InstanceName{Name: inst, Owner: string(id)},
+				Disk:         system.DiskWrite{Instance: inst, Disk: disk, Image: data.Path, Format: formatOf(data.Path, formats, i)},
 			}))
 		}
 		if missing != "" {
@@ -323,7 +331,7 @@ func (a accountArchive) containers(req capabilities.ArchiveImport, taken map[str
 			agent.EnsureDir.Titled("Make the imports directory", agent.EnsureDirInput{Path: importsDirOf(req.Scope), Mode: 0o700, Parents: true}),
 			agent.KeepBackup.Titled("Keep the backup of "+name, agent.KeepBackupInput{From: d.Path, To: dest}),
 			agent.ImportInstance.Titled("Make "+name+" from its backup", agent.ImportInput{
-				InstanceName: agent.InstanceName{Name: name, Owner: string(id)}, Pool: poolFor(s, name), Path: dest,
+				InstanceName: agent.InstanceName{Name: instanceName(req.Scope, name), Owner: string(id)}, Pool: poolFor(s, name), Path: dest,
 			}),
 		)
 		plan.IDs[machineKey(name)] = id

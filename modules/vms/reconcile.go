@@ -118,9 +118,9 @@ func (r machineReconciler) render(ctx context.Context, obj *store.Object[Machine
 		if err != nil {
 			return p, ErrMachineMissing.Wrap(err, "machine", string(s.Source.Machine))
 		}
-		clone = from.Spec.Name
+		clone = instanceName(from.Scope, from.Spec.Name)
 	}
-	spec, err := renderInstance(renderInput{ID: obj.ID, Spec: s, Pool: pool, Bridges: bridges, Media: media, Clone: clone})
+	spec, err := renderInstance(renderInput{ID: obj.ID, Name: instanceName(obj.Scope, s.Name), Spec: s, Pool: pool, Bridges: bridges, Media: media, Clone: clone})
 	if err != nil {
 		return p, err
 	}
@@ -194,7 +194,8 @@ func isoVisible(iso, scope store.Scope) bool {
 
 func (r machineReconciler) Plan(ctx context.Context, obj *store.Object[MachineSpec, MachineStatus], req reconcile.Request) (reconcile.Plan, error) {
 	s := obj.Spec
-	id := agent.InstanceName{Name: s.Name, Owner: string(obj.ID)}
+	inst := instanceName(obj.Scope, s.Name)
+	id := agent.InstanceName{Name: inst, Owner: string(obj.ID)}
 	server := obj.Server
 	others, err := listMachines(ctx, req.Read, &server)
 	if err != nil {
@@ -241,11 +242,11 @@ func (r machineReconciler) Plan(ctx context.Context, obj *store.Object[MachineSp
 		for i, d := range s.Source.Disks {
 			disk := "root"
 			if i > 0 && i < len(s.Disks) {
-				disk = s.Name + "-" + s.Disks[i].Name
+				disk = inst + "-" + s.Disks[i].Name
 			}
 			steps = append(steps, agent.WriteInstanceDisk.Titled(fmt.Sprintf("Write the imported disk image %s into %s", d.Path, s.Name), agent.DiskWriteInput{
 				InstanceName: id, SHA256: d.SHA256,
-				Disk: system.DiskWrite{Instance: s.Name, Disk: disk, Image: d.Path, Format: d.Format},
+				Disk: system.DiskWrite{Instance: inst, Disk: disk, Image: d.Path, Format: d.Format},
 			}))
 		}
 	}
@@ -260,7 +261,7 @@ func (r machineReconciler) Plan(ctx context.Context, obj *store.Object[MachineSp
 	}
 	steps = append(steps,
 		agent.SetInstanceState.Titled(stateTitle(s), state),
-		agent.InstanceStatus.Titled("Read "+s.Name+"'s state", agent.InstanceStatusInput{Name: s.Name}),
+		agent.InstanceStatus.Titled("Read "+s.Name+"'s state", agent.InstanceStatusInput{Name: inst}),
 	)
 	return reconcile.Plan{Steps: steps}, nil
 }
@@ -297,7 +298,7 @@ func (r machineReconciler) Apply(ctx context.Context, obj *store.Object[MachineS
 	results, err := ex.Run(ctx, plan.Steps)
 	now := time.Now()
 	st.ObservedGeneration = obj.Generation
-	st.Instance, st.Pool = obj.Spec.Name, ""
+	st.Instance, st.Pool = instanceName(obj.Scope, obj.Spec.Name), ""
 	st.Hugepages = obj.Spec.Hugepages && !obj.Deleted()
 	recovered, rebooted, waitingFor, waitingBackup := false, false, "", false
 	// The machine has its disks once every import step ran: one that
@@ -500,7 +501,7 @@ func (r machineReconciler) PlanAction(ctx context.Context, req reconcile.ActionR
 		return reconcile.ActionPlan{}, err
 	}
 	s := obj.Spec
-	id := agent.InstanceName{Name: s.Name, Owner: string(obj.ID)}
+	id := agent.InstanceName{Name: instanceName(obj.Scope, s.Name), Owner: string(obj.ID)}
 	withState := func(state PowerState, steps ...agent.Step) (reconcile.ActionPlan, error) {
 		next := s
 		next.State = state

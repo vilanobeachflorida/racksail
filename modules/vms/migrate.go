@@ -205,7 +205,7 @@ func (m *Module) migrate(ctx context.Context, rd store.Reader, obj *store.Object
 	if _, err := agent.Execute(ctx, to, prepare, opts, nil); err != nil {
 		return MigrateOutput{}, err
 	}
-	id := agent.InstanceName{Name: s.Name, Owner: string(obj.ID)}
+	id := agent.InstanceName{Name: instanceName(obj.Scope, s.Name), Owner: string(obj.ID)}
 	running := obj.Status.State == "running" || obj.Status.State == "paused"
 	if !in.Live && running {
 		if _, err := agent.SetInstanceState.Call(ctx, from, agent.InstanceStateInput{InstanceName: id, State: string(StateStopped), TimeoutSeconds: 120}, opts); err != nil {

@@ -157,7 +157,7 @@ func (m *Module) serveConsole(w http.ResponseWriter, r *http.Request, svc *modul
 	defer ws.Close()
 	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 	defer cancel()
-	con, err := consoles.Console(ctx, agent.ConsoleInput{Instance: obj.Spec.Name, Owner: string(obj.ID), Kind: kind})
+	con, err := consoles.Console(ctx, agent.ConsoleInput{Instance: instanceName(obj.Scope, obj.Spec.Name), Owner: string(obj.ID), Kind: kind})
 	if err != nil {
 		_ = ws.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseTryAgainLater, closeReason(err)))
 		return

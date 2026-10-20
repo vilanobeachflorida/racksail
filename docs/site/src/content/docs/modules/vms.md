@@ -26,7 +26,7 @@ Anything the panel refuses takes you back to the step with the setting it is abo
 
 The templates Racksail comes with are Debian 13 and 12, Ubuntu 24.04 and 26.04, AlmaLinux 10, Rocky Linux 10 and Alpine as cloud images, Windows 11 and Windows Server 2025 from your installation media, an empty machine that boots from an ISO image, and Debian and Ubuntu system containers, one of them ready to run Docker inside. Cloud images come from [images.linuxcontainers.org](https://images.linuxcontainers.org/), which Incus checks against the image server's checksums; each is downloaded once and kept for the next machine. Save a machine's settings as a template of your own with **Save as a template** in its **More actions** menu, or when you review a new machine; **Virtual machines → Templates** lists them, and the wizard offers them after the popular templates.
 
-A machine's name is its host name and its name in Incus: lowercase letters, digits and dashes.
+A machine's name is its host name: lowercase letters, digits and single dashes. Names are the server's or each account's own, so two accounts can each have a machine called `web`; the server's machines have their names in Incus too, and an account's have the account's mark added, such as `web--3f9a0c12e4b7`.
 
 A machine is the server's own or an account's. An account's machine runs beside other people's, so the server's PCI and USB devices, pinned CPUs, huge pages and storage pools go to the server's own machines only.
 

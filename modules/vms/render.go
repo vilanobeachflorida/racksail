@@ -2,6 +2,8 @@ package vms
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -65,6 +67,23 @@ func importsOr(scope store.Scope) string {
 	return ""
 }
 
+// instanceName is a machine's name in Incus: its own for the server's
+// machines, and for an account's, whose names are the account's alone,
+// with its account's mark, so that two accounts' machines of one name
+// don't meet in Incus. No machine name holds two dashes in a row, so no
+// name of the server's is an account's.
+func instanceName(scope store.Scope, name string) string {
+	if scope.Level == store.ScopeServer {
+		return name
+	}
+	sum := sha256.Sum256([]byte(scope.ID))
+	return name + "--" + hex.EncodeToString(sum[:6])
+}
+
+// maxAccountName is how long an account's machine's name may be, so that
+// its name in Incus, with the account's mark, is a name Incus takes.
+const maxAccountName = 63 - len("--") - 12
+
 // poolFor is the Incus storage pool a machine's disks are in: its own, on
 // a volume of the storage module, or the default one on the system disk.
 func poolFor(spec MachineSpec, name string) string {
@@ -75,10 +94,12 @@ func poolFor(spec MachineSpec, name string) string {
 }
 
 // renderInput is what rendering a machine needs besides its spec: its ID,
-// the Incus pool of its disks, the bridges its network cards are on, the
-// files of its media in order, and the instance a clone copies.
+// its name in Incus, the machine's own when empty, the Incus pool of its
+// disks, the bridges its network cards are on, the files of its media in
+// order, and the instance a clone copies.
 type renderInput struct {
 	ID      store.ID
+	Name    string
 	Spec    MachineSpec
 	Pool    string
 	Bridges map[string]string
@@ -93,8 +114,12 @@ var imageServer = system.ImageServers[0]
 func renderInstance(in renderInput) (system.InstanceSpec, error) {
 	s := in.Spec
 	vm := s.Type == TypeVM
+	name := in.Name
+	if name == "" {
+		name = s.Name
+	}
 	out := system.InstanceSpec{
-		Name: s.Name, Type: system.InstanceContainer, Description: s.Description, Owner: string(in.ID), Pool: in.Pool,
+		Name: name, Type: system.InstanceContainer, Description: s.Description, Owner: string(in.ID), Pool: in.Pool,
 		Config: map[string]string{}, Devices: map[string]system.Device{},
 	}
 	if vm {
@@ -172,7 +197,7 @@ func renderInstance(in renderInput) (system.InstanceSpec, error) {
 			out.Devices["root"] = root
 			continue
 		}
-		vol := s.Name + "-" + d.Name
+		vol := name + "-" + d.Name
 		out.Volumes = append(out.Volumes, system.VolumeSpec{Name: vol, Size: size, Block: vm})
 		dev := system.Device{"type": "disk", "pool": in.Pool, "source": vol}
 		if vm {

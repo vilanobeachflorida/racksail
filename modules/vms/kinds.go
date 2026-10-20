@@ -375,7 +375,7 @@ var Machine = store.Define[MachineSpec, MachineStatus](store.KindInfo{
 		"its CPUs, memory, disks and network cards, the server's devices passed through to it, its CD drives, snapshots and console. " +
 		"It is made from an image, an ISO image of the library, a copy of another machine or disk images from another hypervisor.",
 	Indexes: []store.Index{
-		{Name: "name", Path: "name", Unique: true, Fold: true, Conflict: ErrNameTaken},
+		{Name: "name", Path: "name", Unique: true, PerScope: true, Fold: true, Conflict: ErrNameTaken},
 		{Name: "type", Path: "type"},
 		{Name: "storagePool", Path: "storagePool"},
 	},
@@ -446,8 +446,11 @@ func validateMachine(ctx context.Context, obj, old *store.Object[MachineSpec, Ma
 		fields = append(fields, i18n.Field(path, i18n.ErrBadValue, "reason", reason))
 	}
 	vm := s.Type == TypeVM
-	if !namePattern.MatchString(s.Name) {
-		bad("spec.name", "use lowercase letters, digits and dashes, starting with a letter")
+	switch {
+	case !namePattern.MatchString(s.Name) || strings.Contains(s.Name, "--"):
+		bad("spec.name", "use lowercase letters, digits and single dashes, starting with a letter")
+	case obj.Scope.Level != store.ScopeServer && len(s.Name) > maxAccountName:
+		bad("spec.name", fmt.Sprintf("an account's machine's name is at most %d characters", maxAccountName))
 	}
 	if old != nil {
 		if old.Spec.Name != s.Name {

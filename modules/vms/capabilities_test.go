@@ -118,7 +118,8 @@ func TestArchiveContainer(t *testing.T) {
 		t.Fatalf("plan = %+v, %v", plan, err)
 	}
 	te.MustApply(t, changeset.Request{Changes: plan.Changes})
-	id := plan.IDs[machineKey("box-2")]
+	// The name is the account's own, beside the server's box.
+	id := plan.IDs[machineKey("box")]
 	if got := te.machine(t, id); got.Status.Phase != store.PhasePending || got.Status.Imported {
 		t.Errorf("before its backup is in place = %+v", got.Status)
 	}
@@ -128,7 +129,7 @@ func TestArchiveContainer(t *testing.T) {
 	if got.Status.Phase != store.PhaseReady || !got.Status.Imported || got.Spec.State != StateStopped || got.Scope != acct || !importAllowed(got.Spec.Source.Backup, acct) {
 		t.Errorf("imported = %+v %+v", got.Spec, got.Status)
 	}
-	in := instance(t, te.Machine, "box-2")
+	in := instance(t, te.Machine, instanceName(acct, "box"))
 	if in.Type != system.InstanceContainer || in.Owner != string(id) || in.Config["security.nesting"] != "true" || in.State != system.StateStopped {
 		t.Errorf("instance = %+v", in)
 	}

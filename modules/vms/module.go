@@ -209,7 +209,7 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 	case req.To == modules.StateOff:
 		for _, obj := range machines {
 			plan.Steps = append(plan.Steps, agent.SetInstanceState.Titled("Stop "+obj.Spec.Name, agent.InstanceStateInput{
-				InstanceName: agent.InstanceName{Name: obj.Spec.Name, Owner: string(obj.ID)}, State: string(StateStopped), TimeoutSeconds: 60, IfPresent: true,
+				InstanceName: agent.InstanceName{Name: instanceName(obj.Scope, obj.Spec.Name), Owner: string(obj.ID)}, State: string(StateStopped), TimeoutSeconds: 60, IfPresent: true,
 			}))
 		}
 	case req.To.IsOn():
@@ -218,7 +218,7 @@ func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionReque
 				continue
 			}
 			plan.Steps = append(plan.Steps, agent.SetInstanceState.Titled("Start "+obj.Spec.Name, agent.InstanceStateInput{
-				InstanceName: agent.InstanceName{Name: obj.Spec.Name, Owner: string(obj.ID)}, State: string(obj.Spec.State), IfPresent: true,
+				InstanceName: agent.InstanceName{Name: instanceName(obj.Scope, obj.Spec.Name), Owner: string(obj.ID)}, State: string(obj.Spec.State), IfPresent: true,
 			}))
 		}
 	}

@@ -416,3 +416,33 @@ func TestDroppedBridge(t *testing.T) {
 		t.Errorf("after dropping every card: nat %v, isolated %v", users("nat"), users("isolated"))
 	}
 }
+
+// Machine names are each owner's own: two accounts and the server each
+// have a machine called web, which are three instances in Incus, and an
+// account learns nothing of the others' names.
+func TestNamesPerAccount(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	a, b := te.Account(t), te.Account(t)
+	te.create(t, debian("web"))
+	for _, scope := range []store.Scope{a, b} {
+		te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: scope, Spec: spec(t, debian("web"))}}})
+		in := instance(t, te.Machine, instanceName(scope, "web"))
+		if in.State != system.StateRunning || !strings.HasPrefix(in.Name, "web--") {
+			t.Errorf("the machine of %s = %+v", scope.ID, in)
+		}
+	}
+	if instanceName(a, "web") == instanceName(b, "web") || instanceName(store.ServerScope(), "web") != "web" {
+		t.Error("two owners' machines meet in Incus")
+	}
+	if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: a, Spec: spec(t, debian("web"))}}}); !ErrNameTaken.Is(err) {
+		t.Errorf("an account's second web: %v", err)
+	}
+	for _, name := range []string{"web--1", strings.Repeat("a", maxAccountName+1)} {
+		if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: a, Spec: spec(t, debian(name))}}}); !hasField(err, "spec.name") {
+			t.Errorf("the name %s: %v", name, err)
+		}
+	}
+	if len(instanceName(a, strings.Repeat("a", maxAccountName))) > 63 {
+		t.Error("an account's longest name is too long for Incus")
+	}
+}
