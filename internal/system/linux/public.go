@@ -18,15 +18,38 @@ import (
 // with.
 var errNotPublic = errors.New("not a public address")
 
-// publicOnly refuses connections to addresses that aren't public. It runs
-// on the address actually dialled, after the name resolved, so a name that
-// resolves to the server's own network is caught too.
+// publicOnly refuses connections to addresses that aren't public, and to
+// the server's own public addresses, whose services the firewall may keep
+// from everyone else. It runs on the address actually dialled, after the
+// name resolved, so a name that resolves to the server's own network is
+// caught too.
 func publicOnly(_, address string, _ syscall.RawConn) error {
 	ap, err := netip.ParseAddrPort(address)
-	if err != nil || !system.PublicAddress(ap.Addr()) {
+	if err != nil || !system.PublicAddress(ap.Addr()) || ownAddress(ap.Addr(), interfaceAddrs) {
 		return fmt.Errorf("%s: %w", address, errNotPublic)
 	}
 	return nil
+}
+
+// interfaceAddrs lists the addresses on the server's interfaces.
+var interfaceAddrs = net.InterfaceAddrs
+
+// ownAddress reports whether an address is on one of the server's
+// interfaces; when they can't be listed, every address counts as its own.
+func ownAddress(addr netip.Addr, list func() ([]net.Addr, error)) bool {
+	addrs, err := list()
+	if err != nil {
+		return true
+	}
+	addr = addr.Unmap()
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok {
+			if ip, ok := netip.AddrFromSlice(n.IP); ok && ip.Unmap() == addr {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // publicClient downloads from public addresses only: through no proxy, so
@@ -64,7 +87,7 @@ func (p *packages) FetchPublic(ctx context.Context, url string) (io.ReadCloser, 
 	}
 	if resp.StatusCode != http.StatusOK {
 		resp.Body.Close()
-		return nil, fmt.Errorf("downloading %s: %s", url, resp.Status)
+		return nil, fmt.Errorf("downloading %s: the server answered %d", url, resp.StatusCode)
 	}
 	return resp.Body, nil
 }
@@ -84,7 +107,7 @@ func (p *packages) FetchPublicSize(ctx context.Context, url string) (int64, erro
 	}
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || resp.ContentLength < 0 {
-		return 0, fmt.Errorf("%s doesn't say how large it is (%s): %w", url, resp.Status, system.ErrNotFound)
+		return 0, fmt.Errorf("%s doesn't say how large it is (the server answered %d): %w", url, resp.StatusCode, system.ErrNotFound)
 	}
 	return resp.ContentLength, nil
 }
