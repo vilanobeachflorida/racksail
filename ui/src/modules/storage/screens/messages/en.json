@@ -16,7 +16,7 @@
   "storage.burnIn.running": "Burn-in {percent} done",
   "storage.burnIn.runningDetail": "{percent} done: pattern {pattern} of pass {pass}.",
   "storage.burnIn.section": "Burn-in test",
-  "storage.burnIn.sectionHelp": "Before a new disk holds data, test all of it: a short self-test, test patterns written and read back across the whole disk, then a long self-test. Disks that fail early usually fail here.",
+  "storage.burnIn.sectionHelp": "Before a new disk holds data, test all of it: test patterns written and read back across the whole disk, then a long self-test. Disks that fail early usually fail here.",
   "storage.burnIn.start": "Start burn-in",
   "storage.burnIn.stop": "Stop burn-in",
   "storage.burnIn.stopHelp": "The test stops where it is; what it wrote stays on the disk.",

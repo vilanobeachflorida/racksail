@@ -4111,7 +4111,7 @@ export interface paths {
         put?: never;
         /**
          * Test a new disk across its whole surface
-         * @description Runs a short self-test, writes and reads back test patterns across the whole disk, then runs a long self-test, and compares what SMART reports before and after. It destroys everything on the disk, so it only runs on a disk nothing uses, and takes hours to days. A job follows it. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         * @description Writes and reads back test patterns across the whole disk, then runs a long self-test, and compares what SMART reports before and after. It destroys everything on the disk, so it only runs on a disk nothing uses, and takes hours to days. A job follows it. It runs as a job: the answer is 202 with the change set, whose job reports progress.
          */
         post: operations["burnInStorageDisk"];
         delete?: never;

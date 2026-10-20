@@ -138,7 +138,7 @@ var Disk = store.Define[DiskSpec, DiskStatus](store.KindInfo{
 		},
 		{
 			Name: "burn_in", Title: "Burn in", Summary: "Test a new disk across its whole surface",
-			Description: "Runs a short self-test, writes and reads back test patterns across the whole disk, then runs a long self-test, and compares what SMART " +
+			Description: "Writes and reads back test patterns across the whole disk, then runs a long self-test, and compares what SMART " +
 				"reports before and after. It destroys everything on the disk, so it only runs on a disk nothing uses, and takes hours to days. A job follows it.",
 			Risk: store.RiskHigh, Input: BurnInInput{}, Output: BurnInOutput{}, Destructive: true, Long: true, Past: "burned_in",
 		},

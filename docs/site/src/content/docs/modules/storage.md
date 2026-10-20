@@ -21,7 +21,7 @@ A disk's page shows its temperature, how long it has run, its sector counts, its
 
 ### Burning in a new disk
 
-Disks that fail early usually fail in their first hours. **Start burn-in** on a new disk's page runs a short self-test, writes four test patterns across the whole disk and reads each back, then runs a long self-test, and compares the disk's SMART counters before and after. It destroys everything on the disk, so it only runs on a disk nothing uses, and asks for the serial number. One pass over a 4 TB disk takes two to three days; a job follows the test and tells you whether the disk passed. **Stop burn-in** ends it early.
+Disks that fail early usually fail in their first hours. **Start burn-in** on a new disk's page writes four test patterns across the whole disk and reads each back, then runs a long self-test, and compares the disk's SMART counters before and after. It destroys everything on the disk, so it only runs on a disk nothing uses, and asks for the serial number. One pass over a 4 TB disk takes two to three days; a job follows the test and tells you whether the disk passed. **Stop burn-in** ends it early.
 
 **Wipe** removes a disk's partition table and every filesystem, RAID and ZFS signature, so a disk that held something else can join a pool.
 
