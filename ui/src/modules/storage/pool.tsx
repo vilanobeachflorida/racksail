@@ -447,16 +447,21 @@ function PoolDetail() {
   // server plans it: a parity pool's data disks and a ZFS pool's disks are
   // only replaced, and a parity pool only gives up its highest parity level.
   const lastParity = (spec.disks ?? []).filter((d) => d.role === "parity").at(-1)?.serial;
+  const dataDisks = (spec.disks ?? []).filter((d) => (d.role ?? "data") === "data").length;
   const takeOut = (d: PoolDevice): string | undefined => {
     switch (spec.type) {
       case "btrfs":
         return "btrfs";
       case "mdadm":
-        // The array gives up only a disk it has: a spare, or one of a mirror.
+        // The array gives up only a disk it has: a spare, or one of a mirror
+        // that keeps two disks without it.
         if (!d.present) {
           return undefined;
         }
-        return d.role === "spare" ? "spare" : spec.layout === "raid1" ? "mirror" : undefined;
+        if (d.role === "spare") {
+          return "spare";
+        }
+        return spec.layout === "raid1" && dataDisks > 2 ? "mirror" : undefined;
       case "parity":
         return d.role === "parity" && d.serial === lastParity ? "parity" : undefined;
       default:

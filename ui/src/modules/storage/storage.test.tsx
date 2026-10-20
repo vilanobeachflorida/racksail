@@ -283,14 +283,42 @@ describe("the storage screens", () => {
     expect(apply).toBeEnabled();
   });
 
+  it("offer no disk of a two-disk mirror to take out", async () => {
+    renderShell({ modules: [storage], messages, path: "/storage/pools/pool_1", api: api() });
+    expect(await screen.findByText("This pool is degraded")).toBeInTheDocument();
+    const row = screen.getByRole("link", { name: "Bay 1" }).closest("tr") as HTMLElement;
+    expect(within(row).getByRole("button", { name: "Replace" })).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: "Take out" })).toBeNull();
+  });
+
   it("take a disk out of a pool only once the pool's name is typed", async () => {
     let body: unknown;
     const user = userEvent.setup();
+    // A three-way mirror keeps two disks without one of them.
+    const { spec, status } = pool as unknown as {
+      spec: { disks: object[] };
+      status: { devices: object[] };
+    };
+    const third = {
+      serial: "M0003",
+      role: "data",
+      present: true,
+      state: "online",
+      sizeBytes: 4e12,
+    };
+    const threeWay = resource(
+      "pool_1",
+      "storage.pool",
+      { ...spec, disks: [...spec.disks, { serial: "M0003", role: "data" }] },
+      { ...status, devices: [...status.devices, third] },
+    );
     renderShell({
       modules: [storage],
       messages,
       path: "/storage/pools/pool_1",
       api: api({
+        "GET /api/v1/storage/pools": () => json({ items: [threeWay] }),
+        "GET /api/v1/storage/pools/pool_1": () => json(threeWay),
         "POST /api/v1/storage/pools/pool_1/actions/remove_disk": async (request) => {
           body = await request.json();
           return json(
