@@ -35,8 +35,8 @@ type Resolver interface {
 	// Transfer copies a zone from a server with AXFR, signed with key
 	// when there is one.
 	Transfer(ctx context.Context, zone, server string, key *TSIGKey) ([]mdns.RR, error)
-	// LookupAddrs returns the addresses a name has, as the server's own
-	// resolver answers.
+	// LookupAddrs returns the addresses a name has, as the server's
+	// resolvers answer, without the hosts only /etc/hosts names.
 	LookupAddrs(ctx context.Context, name string) ([]netip.Addr, error)
 }
 
@@ -118,8 +118,70 @@ func (netResolver) Transfer(ctx context.Context, zone, server string, key *TSIGK
 	}
 }
 
-func (netResolver) LookupAddrs(ctx context.Context, name string) ([]netip.Addr, error) {
-	return net.DefaultResolver.LookupNetIP(ctx, "ip", name)
+// LookupAddrs asks the resolvers /etc/resolv.conf names, the local one
+// first while it runs. The system's own lookups read /etc/hosts before
+// them, whose names only this server knows, and an ALIAS record would
+// publish what it says to the world.
+func (r netResolver) LookupAddrs(ctx context.Context, name string) ([]netip.Addr, error) {
+	conf, err := mdns.ClientConfigFromFile(ResolvConf)
+	if err != nil {
+		return nil, err
+	}
+	servers := make([]string, len(conf.Servers))
+	for i, s := range conf.Servers {
+		servers[i] = net.JoinHostPort(s, conf.Port)
+	}
+	return lookupAddrs(ctx, r, servers, name)
+}
+
+// lookupAddrs asks resolvers, in turn until one answers, for a name's
+// IPv4 and IPv6 addresses.
+func lookupAddrs(ctx context.Context, r Resolver, servers []string, name string) ([]netip.Addr, error) {
+	if len(servers) == 0 {
+		return nil, errors.New("the server has no resolver to ask")
+	}
+	var out []netip.Addr
+	var lastErr error
+	missing := 0
+	for _, qtype := range []uint16{mdns.TypeA, mdns.TypeAAAA} {
+		q := new(mdns.Msg)
+		q.SetQuestion(mdns.Fqdn(name), qtype)
+		for _, server := range servers {
+			qctx, cancel := context.WithTimeout(ctx, queryTimeout)
+			resp, err := r.Exchange(qctx, q, server)
+			cancel()
+			switch {
+			case err != nil:
+				lastErr = err
+				continue
+			case resp.Rcode == mdns.RcodeNameError:
+				missing++
+			case resp.Rcode != mdns.RcodeSuccess:
+				lastErr = fmt.Errorf("%s answered %s", server, mdns.RcodeToString[resp.Rcode])
+				continue
+			}
+			for _, rr := range resp.Answer {
+				switch v := rr.(type) {
+				case *mdns.A:
+					if a, ok := netip.AddrFromSlice(v.A); ok {
+						out = append(out, a.Unmap())
+					}
+				case *mdns.AAAA:
+					if a, ok := netip.AddrFromSlice(v.AAAA); ok {
+						out = append(out, a)
+					}
+				}
+			}
+			break
+		}
+	}
+	switch {
+	case len(out) > 0:
+		return out, nil
+	case missing > 0 || lastErr == nil:
+		return nil, &net.DNSError{Err: "no such host", Name: name, IsNotFound: true}
+	}
+	return nil, lastErr
 }
 
 // ask sends one question to a server on port 53.

@@ -192,3 +192,21 @@ func (f *fakeNet) setAddrs(name string, addrs ...string) {
 	}
 	f.addrs[name] = out
 }
+
+func TestAddressLookupsAskResolvers(t *testing.T) {
+	f := newFakeNet()
+	f.add(t, "example.org", map[string]string{"ns1.example.org": "192.0.2.53"},
+		"lb.example.org. 3600 IN A 198.51.100.7", "lb.example.org. 3600 IN AAAA 2001:db8::7")
+	ctx := context.Background()
+	got, err := lookupAddrs(ctx, f, []string{"9.9.9.9:53"}, "lb.example.org")
+	if err != nil || len(got) != 2 || got[0].String() != "198.51.100.7" || got[1].String() != "2001:db8::7" {
+		t.Errorf("lb.example.org = %v, %v", got, err)
+	}
+	var dnsErr *net.DNSError
+	if _, err := lookupAddrs(ctx, f, []string{"9.9.9.9:53"}, "missing.example.net"); !errors.As(err, &dnsErr) || !dnsErr.IsNotFound {
+		t.Errorf("a name nobody serves: %v", err)
+	}
+	if _, err := lookupAddrs(ctx, f, nil, "lb.example.org"); err == nil {
+		t.Error("a server without resolvers found addresses")
+	}
+}

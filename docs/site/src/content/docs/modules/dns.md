@@ -72,7 +72,7 @@ The editor checks the records as you type, the way Knot DNS and resolvers would 
 
 ### ALIAS records
 
-A CNAME can't be at a zone's own name, since that name has the zone's SOA and NS records. To point `example.com` at a name elsewhere, such as a load balancer, use an ALIAS record. The panel looks its target up every few minutes and the zone serves the target's addresses in its place, so it works with every resolver. Only addresses the internet reaches are served: private, loopback and link-local addresses the target has are left out, since they mean nothing elsewhere.
+A CNAME can't be at a zone's own name, since that name has the zone's SOA and NS records. To point `example.com` at a name elsewhere, such as a load balancer, use an ALIAS record. The panel looks its target up every few minutes, through the server's resolvers rather than `/etc/hosts`, and the zone serves the target's addresses in its place, so it works with every resolver. Only addresses the internet reaches are served: private, loopback and link-local addresses the target has are left out, since they mean nothing elsewhere.
 
 ## Templates
 
