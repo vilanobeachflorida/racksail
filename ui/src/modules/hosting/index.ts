@@ -1,12 +1,14 @@
+// Icons the shell or other modules load already cost the first screen
+// nothing, so the module's actions use those where one fits.
 import {
+  Bell,
   BriefcaseBusiness,
-  CirclePause,
+  CreditCard,
   Gauge,
   Handshake,
-  Megaphone,
   Package,
-  Receipt,
-  UserPlus,
+  Pause,
+  Plus,
   Users,
 } from "lucide-react";
 import type { ComponentType } from "react";
@@ -16,10 +18,18 @@ import type messages from "./messages/en.json";
 
 const m = messageIds<typeof messages>();
 
+type Screens = typeof import("./parts").screens;
+
+/** Loads one of the module's screens or settings pages, which load together. */
+function screen<K extends keyof Screens>(name: K): () => Promise<{ default: Screens[K] }> {
+  return async () => ({ default: (await import("./parts")).screens[name] });
+}
+
 /**
- * Loads a part of the module with the words of its screens, which load
- * apart from the shell's, and, unless panel is false, the words of the
- * panel's screens, for the change dialogs and values it shows.
+ * Loads a part of the module that shows outside its screens, such as its
+ * home card or its tab on accounts, on its own, with the words of its
+ * screens and, unless panel is false, the words of the panel's screens,
+ * for the change dialogs and values it shows.
  */
 function worded<P extends object>(
   load: () => Promise<{ default: ComponentType<P> }>,
@@ -66,72 +76,72 @@ export default defineModule({
     {
       path: "/",
       title: m("hosting.customers.title"),
-      screen: worded(() => import("./screens/customers")),
+      screen: screen("customers"),
     },
     {
       path: "/customers",
       title: m("hosting.customers.title"),
-      screen: worded(() => import("./screens/customers")),
+      screen: screen("customers"),
     },
     {
       path: "/open",
       title: m("hosting.open.title"),
-      screen: worded(() => import("./screens/open")),
+      screen: screen("open"),
     },
     {
       path: "/customers/$customerId",
       title: m("hosting.routes.customer"),
-      screen: worded(() => import("./screens/customer")),
+      screen: screen("customer"),
     },
     {
       path: "/customers/$customerId/edit",
       title: m("hosting.routes.customerEdit"),
-      screen: worded(() => import("./screens/customer-edit")),
+      screen: screen("customerEdit"),
     },
     {
       path: "/plans",
       title: m("hosting.plans.title"),
-      screen: worded(() => import("./screens/plans")),
+      screen: screen("plans"),
     },
     {
       path: "/plans/new",
       title: m("hosting.plans.new"),
-      screen: worded(() => import("./screens/plan")),
+      screen: screen("plan"),
     },
     {
       path: "/plans/$planId",
       title: m("hosting.routes.plan"),
-      screen: worded(() => import("./screens/plan")),
+      screen: screen("plan"),
     },
     {
       path: "/resellers",
       title: m("hosting.resellers.title"),
-      screen: worded(() => import("./screens/resellers")),
+      screen: screen("resellers"),
     },
     {
       path: "/resellers/new",
       title: m("hosting.resellers.new"),
-      screen: worded(() => import("./screens/reseller-edit")),
+      screen: screen("resellerEdit"),
     },
     {
       path: "/resellers/$resellerId",
       title: m("hosting.routes.reseller"),
-      screen: worded(() => import("./screens/reseller")),
+      screen: screen("reseller"),
     },
     {
       path: "/resellers/$resellerId/edit",
       title: m("hosting.routes.resellerEdit"),
-      screen: worded(() => import("./screens/reseller-edit")),
+      screen: screen("resellerEdit"),
     },
     {
       path: "/usage",
       title: m("hosting.usage.title"),
-      screen: worded(() => import("./screens/usage")),
+      screen: screen("usage"),
     },
     {
       path: "/suspensions",
       title: m("hosting.suspensions.title"),
-      screen: worded(() => import("./screens/suspensions")),
+      screen: screen("suspensions"),
     },
   ],
   homeCards: [
@@ -149,14 +159,14 @@ export default defineModule({
       id: "emails",
       title: m("hosting.settings.emails"),
       description: m("hosting.settings.emailsHelp"),
-      page: worded(() => import("./settings/emails")),
+      page: screen("emails"),
       permission: "hosting.email_template.read",
     },
     {
       id: "billing",
       title: m("hosting.settings.billing"),
       description: m("hosting.settings.billingHelp"),
-      page: worded(() => import("./settings/billing")),
+      page: screen("billing"),
       permission: "hosting.billing.read",
     },
   ],
@@ -164,7 +174,7 @@ export default defineModule({
     {
       id: "open-account",
       label: m("hosting.commands.open"),
-      icon: UserPlus,
+      icon: Plus,
       keywords: ["new customer", "provision", "sign up", "hosting account"],
       permission: "core.account.create",
       run: ({ navigate }) => navigate("/hosting/open"),
@@ -196,7 +206,7 @@ export default defineModule({
     {
       id: "suspensions",
       label: m("hosting.commands.suspensions"),
-      icon: CirclePause,
+      icon: Pause,
       keywords: ["suspended", "terminated", "throttled", "unsuspend"],
       permission: "hosting.customer.read",
       run: ({ navigate }) => navigate("/hosting/suspensions"),
@@ -204,7 +214,7 @@ export default defineModule({
     {
       id: "notice",
       label: m("hosting.commands.notice"),
-      icon: Megaphone,
+      icon: Bell,
       keywords: ["maintenance", "incident", "announcement", "email customers"],
       permission: "hosting.notice.create",
       run: ({ navigate }) => navigate("/hosting/notices/new"),
@@ -238,7 +248,7 @@ export default defineModule({
         {
           id: "suspensions",
           label: m("hosting.inbox.actions.suspensions"),
-          icon: CirclePause,
+          icon: Pause,
           run: ({ navigate }) => navigate("/hosting/suspensions"),
         },
       ],
@@ -249,7 +259,7 @@ export default defineModule({
         {
           id: "billing",
           label: m("hosting.inbox.actions.billing"),
-          icon: Receipt,
+          icon: CreditCard,
           permission: "hosting.billing.read",
           run: ({ navigate }) => navigate("/settings/hosting/billing"),
         },
