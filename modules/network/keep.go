@@ -74,14 +74,20 @@ func (m *Module) keepStatus(ctx context.Context, id store.ID, key string, change
 
 // reassert writes the kept changes of a resource again when its status
 // lacks them. Writing them changes nothing once they are there, so the
-// write it makes ends the round.
+// write it makes ends the round. The changes are read within the write: a
+// change is kept before it is written, so any change written before this
+// write is among them, and an older change of the same is never written
+// over a newer one.
 func (m *Module) reassert(ctx context.Context, id store.ID) {
-	changes := m.keeper.current(id)
 	svc := m.services()
-	if len(changes) == 0 || svc == nil {
+	if svc == nil || len(m.keeper.current(id)) == 0 {
 		return
 	}
 	err := svc.Store.Write(ctx, store.WriteMeta{Actor: "system:network"}, func(tx store.Tx) error {
+		changes := m.keeper.current(id)
+		if len(changes) == 0 {
+			return nil
+		}
 		r, err := tx.Get(ctx, id)
 		if err != nil {
 			return err
