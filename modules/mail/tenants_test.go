@@ -2,8 +2,10 @@ package mail
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -144,5 +146,35 @@ func TestCustomersFirstDomain(t *testing.T) {
 	}
 	if _, err := e.Machine.Backend().Files.Stat(ctx, render.DKIMKeyPath("example.co", defaultSelector)); err == nil {
 		t.Error("example.co's key stayed")
+	}
+}
+
+// Rspamd knows every account's Linux user, whether or not the account has
+// mail domains, so mail its sites send is tagged and checked.
+func TestAccountUIDs(t *testing.T) {
+	e := newMailEnv(t)
+	ctx := context.Background()
+	plain := e.Account(t)
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		return tx.UpdateStatus(ctx, plain.ID, modulestest.JSON(t, map[string]any{"uid": 20042}))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := e.Store.Get(ctx, plain.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Slug string `json:"slug"`
+	}
+	_ = json.Unmarshal(res.Spec, &spec)
+	// The server's periodic reconcile writes the map for accounts made
+	// since the last change to mail.
+	e.MustApply(t, changeset.Request{Title: "Touch the mail server", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: kindServer, ID: e.server(t).ID, Spec: modulestest.JSON(t, ServerSpec{ReportDays: 90}),
+	}}})
+	uids := string(readFile(t, e.Env, render.AccountUIDs))
+	if !strings.Contains(uids, "20042 "+spec.Slug+"\n") {
+		t.Errorf("the map of accounts' users is\n%s", uids)
 	}
 }
