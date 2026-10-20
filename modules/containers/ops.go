@@ -852,7 +852,8 @@ func envFromFiles(ctx context.Context, env *agent.Env, in EnsureContainerInput) 
 
 // parseEnvFile reads KEY=value lines as compose does: blank lines and
 // comments are skipped, export in front is allowed, and a value may be
-// quoted, double quotes with escapes; a name alone sets nothing.
+// quoted on its line, double quotes with escapes; a name alone sets
+// nothing.
 func parseEnvFile(raw []byte) (map[string]string, error) {
 	out := map[string]string{}
 	for n, line := range strings.Split(string(raw), "\n") {
@@ -879,6 +880,8 @@ func parseEnvFile(raw []byte) (map[string]string, error) {
 			v = unquoted
 		case len(v) >= 2 && v[0] == '\'' && v[len(v)-1] == '\'':
 			v = v[1 : len(v)-1]
+		case strings.HasPrefix(v, "\"") || strings.HasPrefix(v, "'"):
+			return nil, fmt.Errorf("line %d has a quote that isn't closed on it", n+1)
 		default:
 			if i := strings.Index(v, " #"); i >= 0 {
 				v = strings.TrimSpace(v[:i])

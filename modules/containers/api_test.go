@@ -405,6 +405,19 @@ func TestAPIOpensAShell(t *testing.T) {
 	if execs() != before {
 		t.Error("a refused request started a command in the container")
 	}
+	// A container that stopped on its own has no shell to run, which the
+	// WebSocket says as it closes.
+	if err := e.Machine.Backend().Containers.StopContainer(context.Background(), docker, "web", time.Second); err != nil {
+		t.Fatal(err)
+	}
+	stopped, resp := dialWebSocket(t, base+"/apps/"+string(id)+"/exec?shell=sh")
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("handshake with a stopped container: %s", resp.Status)
+	}
+	op, payload := stopped.read(t)
+	if op != opClose || binary.BigEndian.Uint16(payload) != 1011 || !strings.Contains(string(payload[2:]), "running") {
+		t.Errorf("the shell of a stopped container ended with %d %q", op, payload)
+	}
 }
 
 func TestAPIFollowsWhatAnAppUses(t *testing.T) {

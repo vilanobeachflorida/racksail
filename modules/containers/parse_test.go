@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 func TestComposeInterpolation(t *testing.T) {
@@ -342,5 +344,50 @@ configs:
 	}
 	if slices.Index(order, "vpn") > slices.Index(order, "torrent") {
 		t.Errorf("torrent starts before vpn: %v", order)
+	}
+}
+
+// Env files read as compose reads them: comments and blank lines left
+// out, export allowed, quotes taken off, and a name alone sets nothing.
+func TestEnvFiles(t *testing.T) {
+	got, err := parseEnvFile([]byte("# settings\n\nexport TZ=Europe/Lisbon\nNAME=\"two words\\n\"\nQUOTED='as $it is'\nTRAILING=value # a comment\nEMPTY=\nALONE\r\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"TZ": "Europe/Lisbon", "NAME": "two words\n", "QUOTED": "as $it is", "TRAILING": "value", "EMPTY": ""}
+	if len(got) != len(want) {
+		t.Errorf("read %v, want %v", got, want)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %q, want %q", k, got[k], v)
+		}
+	}
+	for _, bad := range []string{"1ABC=x\n", "=x\n", "A B=x\n", "Q=\"open\n"} {
+		if _, err := parseEnvFile([]byte(bad)); err == nil {
+			t.Errorf("%q was read", bad)
+		}
+	}
+}
+
+// What a container reads from env files must lie in the directory it is
+// given, which must be one apps may use.
+func TestEnvFilesStayInTheirDirectory(t *testing.T) {
+	spec := system.ContainerSpec{Name: "s-app", Image: "docker.io/library/nginx:1.27", Network: "bridge"}
+	ok := EnsureContainerInput{Engine: docker, Name: "s-app", Spec: spec, EnvRoot: "/srv/racksail/apps/s", EnvFiles: []EnvFile{{Path: "/srv/racksail/apps/s/app.env"}, {Vars: map[string]string{"A": "b"}}}}
+	if err := ok.Validate(); err != nil {
+		t.Fatalf("a stack's env file was refused: %v", err)
+	}
+	for name, in := range map[string]EnsureContainerInput{
+		"outside":  {Engine: docker, Name: "s-app", Spec: spec, EnvRoot: "/srv/racksail/apps/s", EnvFiles: []EnvFile{{Path: "/etc/shadow"}}},
+		"climbing": {Engine: docker, Name: "s-app", Spec: spec, EnvRoot: "/srv/racksail/apps/s", EnvFiles: []EnvFile{{Path: "/srv/racksail/apps/s/../t/app.env"}}},
+		"no root":  {Engine: docker, Name: "s-app", Spec: spec, EnvFiles: []EnvFile{{Path: "/srv/racksail/apps/s/app.env"}}},
+		"bad root": {Engine: docker, Name: "s-app", Spec: spec, EnvRoot: "/etc", EnvFiles: []EnvFile{{Path: "/etc/app.env"}}},
+		"bad name": {Engine: docker, Name: "s-app", Spec: spec, EnvFiles: []EnvFile{{Vars: map[string]string{"A B": "c"}}}},
+		"relative": {Engine: docker, Name: "s-app", Spec: spec, EnvRoot: "/srv/racksail/apps/s", EnvFiles: []EnvFile{{Path: "app.env"}}},
+	} {
+		if err := in.Validate(); err == nil {
+			t.Errorf("%s: the env file was accepted", name)
+		}
 	}
 }
