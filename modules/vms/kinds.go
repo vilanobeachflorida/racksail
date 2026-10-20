@@ -453,6 +453,14 @@ func validateMachine(ctx context.Context, obj, old *store.Object[MachineSpec, Ma
 		bad("spec.name", "use lowercase letters, digits and single dashes, starting with a letter")
 	case obj.Scope.Level != store.ScopeServer && len(s.Name) > maxAccountName:
 		bad("spec.name", fmt.Sprintf("an account's machine's name is at most %d characters", maxAccountName))
+	default:
+		// A disk past the root is a volume named after the instance and
+		// the disk, which Incus takes up to 63 characters long.
+		for i, d := range s.Disks {
+			if long := len(instanceName(obj.Scope, s.Name)) + 1 + len(d.Name); i > 0 && long > 63 {
+				bad(fmt.Sprintf("spec.disks[%d].name", i), fmt.Sprintf("the machine's name and the disk's are %d characters too long together; shorten either", long-63))
+			}
+		}
 	}
 	if old != nil {
 		if old.Spec.Name != s.Name {

@@ -221,6 +221,12 @@ func TestPassthrough(t *testing.T) {
 	if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: store.ServerScope(), Spec: spec(t, other)}}}); !ErrDeviceTaken.Is(err) {
 		t.Errorf("a device another machine has: %v", err)
 	}
+	// gamer has the stick without a serial, which is any of its kind.
+	stick := debian("stick")
+	stick.USB = []USBDevice{{VendorID: "10c4", ProductID: "ea60", Serial: "a2d1f4c63e10ed11b4a5d1d6c1b2c3d4"}}
+	if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: store.ServerScope(), Spec: spec(t, stick)}}}); !ErrDeviceTaken.Is(err) {
+		t.Errorf("a USB stick another machine has without its serial: %v", err)
+	}
 	console := debian("console")
 	console.PCI = []PCIDevice{{Address: "0000:00:02.0", GPU: true}}
 	if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: store.ServerScope(), Spec: spec(t, console)}}}); !ErrDeviceHost.Is(err) {
@@ -459,6 +465,12 @@ func TestNamesPerAccount(t *testing.T) {
 	}
 	if len(instanceName(a, strings.Repeat("a", maxAccountName))) > 63 {
 		t.Error("an account's longest name is too long for Incus")
+	}
+	// A disk's volume is named after the machine and the disk.
+	long := debian(strings.Repeat("a", maxAccountName-2))
+	long.Disks = append(long.Disks, Disk{Name: "data", SizeGB: 10})
+	if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: a, Spec: spec(t, long)}}}); !hasField(err, "spec.disks[1].name") {
+		t.Errorf("a disk whose volume's name is too long: %v", err)
 	}
 }
 

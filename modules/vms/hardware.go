@@ -290,7 +290,9 @@ func checkHardware(f system.MachineFacts, id store.ID, s MachineSpec, others []*
 		}
 		for _, u := range o.Spec.USB {
 			for _, w := range s.USB {
-				if u.VendorID == w.VendorID && u.ProductID == w.ProductID && u.Serial == w.Serial {
+				// A device given without a serial is any device of its
+				// vendor and product, so it meets one given with a serial.
+				if u.VendorID == w.VendorID && u.ProductID == w.ProductID && (u.Serial == w.Serial || u.Serial == "" || w.Serial == "") {
 					return ErrDeviceTaken.New("device", w.VendorID+":"+w.ProductID, "machine", o.Spec.Name)
 				}
 			}
