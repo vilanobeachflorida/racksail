@@ -40,7 +40,6 @@
   "storage.name": "Storage",
   "storage.nav.cache": "Cache",
   "storage.nav.disks": "Disks",
-  "storage.nav.overview": "Overview",
   "storage.nav.pools": "Pools",
   "storage.nav.volumes": "Volumes",
   "storage.settings.description": "Disk health checks, alerts and setting up ZFS."

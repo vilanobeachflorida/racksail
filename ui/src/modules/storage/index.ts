@@ -22,7 +22,9 @@ export default defineModule({
   description: m("storage.description"),
   icon: HardDrive,
   nav: [
-    { id: "overview", label: m("storage.nav.overview"), icon: Gauge, to: "/", order: 1 },
+    // The rail keeps an entry lit while any screen below it shows, so the
+    // first one is named for the whole module.
+    { id: "overview", label: m("storage.name"), icon: Gauge, to: "/", order: 1 },
     {
       id: "disks",
       label: m("storage.nav.disks"),

@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { useIntl } from "react-intl";
+import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { StatusDot } from "@/design/components/ui/states";
 import { useFormat } from "@/lib/format";
@@ -17,16 +18,32 @@ function Loading() {
   );
 }
 
-/** The home screen's card: each pool's health and space, and disks that need attention. */
+/**
+ * The home screen's card: each pool's health and space, and disks that need
+ * attention. The home screen shows a module's card as it is, so the card
+ * has the frame and title of the screen's own.
+ */
 export default function StorageCard() {
+  const intl = useIntl();
   return (
-    <StorageMessages optional fallback={<Loading />}>
-      <Card />
-    </StorageMessages>
+    <Card aria-labelledby="storage-card-title">
+      <CardHeader>
+        <CardTitle id="storage-card-title">
+          <Link to={base} className="hover:underline focus-visible:focus-ring">
+            {intl.formatMessage(m("storage.name"))}
+          </Link>
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <StorageMessages optional fallback={<Loading />}>
+          <Summary />
+        </StorageMessages>
+      </CardContent>
+    </Card>
   );
 }
 
-function Card() {
+function Summary() {
   const intl = useIntl();
   const f = useFormat();
   const pools = usePools();

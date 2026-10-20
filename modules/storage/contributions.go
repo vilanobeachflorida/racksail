@@ -181,8 +181,9 @@ func (m *Module) Hints() []modules.Hint {
 	}
 }
 
-// InboxSources implements modules.InboxProvider: disks that fail or need
-// attention, pools that are degraded or fill up, and disks nothing watches.
+// InboxSources implements modules.InboxProvider: disks that fail, need
+// attention or are gone, and pools that are degraded, fill up or wait to be
+// made writable.
 func (m *Module) InboxSources(svc *modules.Services) []inbox.Registration {
 	m.bind(svc)
 	return []inbox.Registration{{

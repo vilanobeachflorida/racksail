@@ -111,7 +111,9 @@ function Disks() {
       onApplied: () => void inventory.refetch(),
     });
   };
-  const unwatched = list.filter((d) => d.serial && !d.system && !d.removable && !d.disk);
+  // The system's own disk is watched too: it is the one the server can
+  // least do without. Removable disks come and go, so they aren't.
+  const unwatched = list.filter((d) => d.serial && !d.removable && !d.disk);
   const canWatch = allowed("storage.disk.create");
   return (
     <Gate
@@ -161,7 +163,7 @@ function Disks() {
                       <span className="flex items-center gap-2">
                         <span className="flex flex-col">
                           <span className="font-medium">
-                            {watched ? diskName(watched.spec) : (d.model ?? d.name)}
+                            {watched?.spec.label || d.model || d.name}
                           </span>
                           <span className="text-muted-foreground text-xs">
                             {intl.formatMessage(m("storage.disks.device"), { name: d.name })}
@@ -204,7 +206,7 @@ function Disks() {
                             {intl.formatMessage(m("storage.disks.open"))}
                           </Link>
                         </Button>
-                      ) : d.serial && !d.system && canWatch ? (
+                      ) : d.serial && canWatch ? (
                         <Button size="sm" variant="outline" onClick={() => watch(d)}>
                           {intl.formatMessage(m("storage.disks.watch"))}
                         </Button>

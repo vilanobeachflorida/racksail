@@ -133,7 +133,7 @@ function Overview() {
   const inventory = useInventory();
   const serverDisks = (inventory.data?.disks ?? []).filter((d) => !d.removable);
   const watched = new Set(disks.items.map((d) => d.spec.serial));
-  const unwatched = serverDisks.filter((d) => d.serial && !d.system && !watched.has(d.serial));
+  const unwatched = serverDisks.filter((d) => d.serial && !watched.has(d.serial));
   const attention = useAttention(pools.items, disks.items, unwatched.length);
   const size = pools.items.reduce((sum, p) => sum + (p.status?.sizeBytes ?? 0), 0);
   const used = pools.items.reduce((sum, p) => sum + (p.status?.usedBytes ?? 0), 0);
