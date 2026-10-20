@@ -240,3 +240,26 @@ func diskOf(t *testing.T, te *testEnv, instance, disk string) []byte {
 	}
 	return data
 }
+
+// An imported machine gets a name its owner's machines may have, with
+// room for its disks' volumes and a number when the name is taken.
+func TestFreeName(t *testing.T) {
+	acct := store.AccountScope(store.NewID("acct"))
+	disks := []Disk{{Name: "root"}, {Name: "disk1"}}
+	long := strings.Repeat("windows-", 10)
+	taken := map[string]bool{}
+	first := freeName(long, acct, disks, taken)
+	taken[first] = true
+	second := freeName(long, acct, disks, taken)
+	for _, n := range []string{first, second} {
+		if !namePattern.MatchString(n) || len(instanceName(acct, n))+1+len("disk1") > 63 {
+			t.Errorf("%q is too long for an account's machine with a disk", n)
+		}
+	}
+	if first == second || !strings.HasSuffix(second, "-2") {
+		t.Errorf("names = %q, %q", first, second)
+	}
+	if got := freeName("Windows 11", store.ServerScope(), disks, map[string]bool{"windows-11": true}); got != "windows-11-2" {
+		t.Errorf("a taken server name = %q", got)
+	}
+}

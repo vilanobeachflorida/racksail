@@ -250,12 +250,8 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 			continue
 		}
 		s, formats := a.specOf(req, it)
-		name := s.Name
-		for i := 2; taken[name]; i++ {
-			name = machineName(s.Name + "-" + strconv.Itoa(i))
-		}
-		s.Name = name
-		taken[name] = true
+		s.Name = freeName(s.Name, req.Scope, s.Disks, taken)
+		taken[s.Name] = true
 		id := store.NewID(Machine.Info().Prefix)
 		var steps []agent.Step
 		missing := ""
@@ -309,10 +305,7 @@ func (a accountArchive) containers(req capabilities.ArchiveImport, taken map[str
 			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: machineKey(s.Name), Reason: "the archive doesn't hold its backup as a file"})
 			continue
 		}
-		name := machineName(s.Name)
-		for i := 2; taken[name]; i++ {
-			name = machineName(s.Name + "-" + strconv.Itoa(i))
-		}
+		name := freeName(s.Name, req.Scope, s.Disks, taken)
 		taken[name] = true
 		id := store.NewID(Machine.Info().Prefix)
 		dest := path.Join(importsDirOf(req.Scope), string(id)+".tar.gz")
@@ -413,4 +406,26 @@ func formatOf(p string, formats []string, i int) string {
 		return "vhdx"
 	}
 	return "raw"
+}
+
+// freeName is the name of a machine an import makes from what the archive
+// or definition calls it: one the owner's machines may have, with room
+// for its disks' volume names, numbered when the owner has it already.
+func freeName(base string, scope store.Scope, disks []Disk, taken map[string]bool) string {
+	limit := 63 - len(instanceName(scope, "")) // the account's mark
+	for _, d := range disks[min(1, len(disks)):] {
+		limit = min(limit, 63-len(instanceName(scope, ""))-1-len(d.Name))
+	}
+	cut := func(n string, room int) string {
+		if len(n) > limit-room {
+			n = strings.TrimRight(n[:max(limit-room, 1)], "-")
+		}
+		return n
+	}
+	name := cut(machineName(base), 0)
+	for i := 2; taken[name]; i++ {
+		suffix := "-" + strconv.Itoa(i)
+		name = cut(machineName(base), len(suffix)) + suffix
+	}
+	return name
 }
