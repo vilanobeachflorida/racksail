@@ -1,9 +1,9 @@
 import { lazy, Suspense } from "react";
 import { usePendingWatch } from "./hooks";
 
-// The dialog loads once a change waits, so what every screen loads for the
-// countdown is only the watch.
-const Countdown = lazy(async () => ({ default: (await import("./pending")).PendingDialog }));
+// The dialog and its words load once a change waits, so what every screen
+// loads for the countdown is only the watch.
+const Countdown = lazy(async () => ({ default: (await import("./countdown")).CountdownDialog }));
 
 /**
  * The countdown of a network change waiting to be kept, in front of every

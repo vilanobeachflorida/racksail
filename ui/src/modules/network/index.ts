@@ -1,4 +1,4 @@
-import { Ban, BrickWallFire, ClockAlert, MapPin, Network, Route, Settings2 } from "lucide-react";
+import { ClockAlert, Network, Settings } from "lucide-react";
 import { messageIds } from "@/lib/messages";
 import { defineModule } from "../types";
 import type messages from "./messages/en.json";
@@ -65,7 +65,7 @@ export default defineModule({
     {
       id: "addresses",
       label: m("network.command.addresses"),
-      icon: MapPin,
+      icon: Network,
       keywords: ["ip", "address", "dedicated", "reverse dns", "ptr", "blocklist", "nat"],
       permission: "network.address.read",
       run: ({ navigate }) => navigate("/network/addresses"),
@@ -73,7 +73,7 @@ export default defineModule({
     {
       id: "firewall",
       label: m("network.command.firewall"),
-      icon: BrickWallFire,
+      icon: Network,
       keywords: ["firewall", "port", "open", "nftables", "country", "block"],
       permission: "network.firewall.read",
       run: ({ navigate }) => navigate("/network/firewall"),
@@ -81,7 +81,7 @@ export default defineModule({
     {
       id: "bans",
       label: m("network.command.bans"),
-      icon: Ban,
+      icon: Network,
       keywords: ["ban", "unban", "brute force", "blocked address", "fail2ban"],
       permission: "network.firewall.read",
       run: ({ navigate }) => navigate("/network/bans"),
@@ -89,7 +89,7 @@ export default defineModule({
     {
       id: "routing",
       label: m("network.command.routing"),
-      icon: Route,
+      icon: Network,
       keywords: ["route", "gateway", "policy routing", "default route"],
       permission: "network.route.read",
       run: ({ navigate }) => navigate("/network/routing"),
@@ -132,7 +132,7 @@ export default defineModule({
         {
           id: "settings",
           label: m("network.inbox.open_settings"),
-          icon: Settings2,
+          icon: Settings,
           permission: "network.settings.update",
           run: ({ navigate }) => navigate("/settings/network/general"),
         },
@@ -144,7 +144,7 @@ export default defineModule({
         {
           id: "addresses",
           label: m("network.inbox.open_addresses"),
-          icon: MapPin,
+          icon: Network,
           permission: "network.address.read",
           run: ({ navigate }) => navigate("/network/addresses"),
         },

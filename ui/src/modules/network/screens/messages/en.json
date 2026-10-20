@@ -214,5 +214,19 @@
   "network.account.none_description": "The account uses the server's shared addresses. Dedicate one to it from the network's IP addresses.",
   "network.account.traffic": "What it sends",
   "network.account.shared_out": "Leaves from the shared address",
-  "network.account.manage": "Manage IP addresses"
+  "network.account.manage": "Manage IP addresses",
+  "network.pending.title": "A network change waits to be kept",
+  "network.pending.left": "{seconds, plural, one {# second is} other {# seconds are}} left to keep it. Unless it's kept, the server goes back to the configuration before it.",
+  "network.pending.over": "Its time ran out, so the server is going back to the configuration before it.",
+  "network.pending.over_short": "Going back",
+  "network.pending.countdown": "{seconds, plural, one {# second} other {# seconds}}",
+  "network.pending.dialog_title": "Keep this network change?",
+  "network.pending.dialog_description": "The network change was applied on probation. Keeping it from here shows the panel can still be reached through the new configuration.",
+  "network.pending.unreachable": "If the panel stopped answering, wait: when the time runs out, the server goes back to the configuration before by itself.",
+  "network.pending.keep": "Keep the change",
+  "network.pending.undo": "Go back now",
+  "network.pending.kept": "The network change was kept.",
+  "network.pending.undone": "The server went back to the configuration before the change.",
+  "network.pending.gone": "That network change is no longer waiting to be kept.",
+  "network.pending.not_allowed": "Someone who may change the network settings has to keep it."
 }

@@ -37,7 +37,13 @@ export async function networkMessages(locale: string): Promise<Messages> {
 }
 
 /** Adds the network screens' messages to the panel's for what it wraps, once they've loaded. */
-function NetworkMessages({ children }: { children: ReactNode }) {
+function NetworkMessages({
+  children,
+  fallback = <Skeleton className="h-64 w-full" />,
+}: {
+  children: ReactNode;
+  fallback?: ReactNode;
+}) {
   const intl = useIntl();
   const locale = useShownLocale();
   const [ready, setReady] = useState<{ locale: string; messages: Messages } | null>(() => {
@@ -61,7 +67,7 @@ function NetworkMessages({ children }: { children: ReactNode }) {
   const outer = intl.messages as Messages;
   const merged = useMemo(() => ({ ...outer, ...(ready?.messages ?? {}) }), [outer, ready]);
   if (ready?.locale !== locale) {
-    return <Skeleton className="h-64 w-full" />;
+    return fallback;
   }
   return (
     <I18nProvider locale={locale} messages={merged} onError={intl.onError}>
@@ -87,4 +93,13 @@ export function withNetworkMessages<P extends object>(Part: ComponentType<P>): C
   }
   WithMessages.displayName = `WithNetworkMessages(${Part.displayName ?? Part.name})`;
   return WithMessages;
+}
+
+/**
+ * Part of the module that shows outside its screens, such as the countdown
+ * in front of every screen, with the network screens' words, showing
+ * nothing until they've loaded.
+ */
+export function NetworkWords({ children }: { children: ReactNode }) {
+  return <NetworkMessages fallback={null}>{children}</NetworkMessages>;
 }

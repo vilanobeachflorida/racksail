@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { lazy, Suspense } from "react";
 import { useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
 import {
@@ -11,9 +12,11 @@ import {
 } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { StatusDot } from "@/design/components/ui/states";
-import { useBans, useInventory, useNetworkUpdates } from "./hooks";
-import { PendingChange } from "./pending";
+import { useBans, useInventory, useNetworkUpdates, usePendingChange } from "./hooks";
 import { m } from "./text";
+
+// The banner and its words load only while a change waits to be kept.
+const Banner = lazy(async () => ({ default: (await import("./countdown")).CountdownBanner }));
 
 /** How many bans are in force, for people who may see them. */
 function Bans() {
@@ -35,6 +38,7 @@ export default function NetworkCard() {
   const allowed = usePermission();
   useNetworkUpdates();
   const inventory = useInventory();
+  const pending = usePendingChange();
   const interfaces = (inventory.data?.interfaces ?? []).filter(
     (i) => i.type !== "loopback" && i.name !== "lo",
   );
@@ -54,7 +58,11 @@ export default function NetworkCard() {
         ) : null}
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <PendingChange />
+        {pending.data ? (
+          <Suspense fallback={null}>
+            <Banner />
+          </Suspense>
+        ) : null}
         {inventory.isPending ? (
           <Skeleton className="h-12 w-full" />
         ) : inventory.isError ? (
