@@ -338,6 +338,15 @@ func TestImportInstanceIncus(t *testing.T) {
 	if _, ok := f.instances["rooted"]; ok {
 		t.Error("the refused import left its instance")
 	}
+	// A refused import takes what it made with it, volumes included.
+	rootless := write("rootless.tar.gz", fakeBackup{Type: "virtual-machine", Devices: map[string]map[string]string{"hostfs": {"type": "disk", "source": "/", "path": "/"}}})
+	data := write("rootless-data.tar.gz", fakeBackup{Volume: &api.StorageVolume{ContentType: "block", StorageVolumePut: api.StorageVolumePut{Config: map[string]string{"size": "1GiB"}}}})
+	if _, err := v.ImportInstance(ctx, system.ImportRequest{Name: "rootless", Pool: "racksail", Path: rootless, Owner: "vm_01rootless", Volumes: []system.VolumeFile{{Volume: "rootless-data", Path: data}}}); err == nil {
+		t.Error("a backup without a root disk was imported")
+	}
+	if len(f.instances) != 1 || f.volumes["rootless-data"] != nil {
+		t.Errorf("a refused import left %d instances and %v", len(f.instances), f.volumes["rootless-data"])
+	}
 }
 
 // A copy has exactly the config and devices asked for, none of those of

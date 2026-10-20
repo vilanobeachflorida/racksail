@@ -874,23 +874,26 @@ func (v *virt) ImportInstance(ctx context.Context, req system.ImportRequest) (sy
 		return system.ImportResult{}, fmt.Errorf("instance %s: %w", req.Name, system.ErrExists)
 	}
 	var volumes []string
-	made, tmp := false, importName()
+	tmp := importName()
 	undo := func() {
-		if made {
-			if op, err := c.DeleteInstance(tmp); err == nil {
-				_ = op.WaitContext(context.WithoutCancel(ctx))
-			}
+		// What a failed step made goes too, even when Incus made it
+		// before it failed.
+		if op, err := c.DeleteInstance(tmp); err == nil {
+			_ = op.WaitContext(context.WithoutCancel(ctx))
 		}
 		for _, name := range volumes {
 			_ = c.DeleteStoragePoolVolume(req.Pool, "custom", name)
 		}
 	}
 	for _, vf := range req.Volumes {
-		if err := v.importVolume(ctx, c, req, vf); err != nil {
+		made, err := v.importVolume(ctx, c, req, vf)
+		if made {
+			volumes = append(volumes, vf.Volume)
+		}
+		if err != nil {
 			undo()
 			return system.ImportResult{}, err
 		}
-		volumes = append(volumes, vf.Volume)
 	}
 	f, err := os.OpenFile(v.h.path(req.Path), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
@@ -900,12 +903,10 @@ func (v *virt) ImportInstance(ctx context.Context, req system.ImportRequest) (sy
 	op, err := c.CreateInstanceFromBackup(incus.InstanceBackupArgs{BackupFile: f, PoolName: req.Pool, Name: tmp})
 	err = wait(ctx, "importing "+req.Name, op, err)
 	f.Close()
-	if err != nil {
-		undo()
-		return system.ImportResult{}, err
+	var out system.ImportResult
+	if err == nil {
+		out, err = v.claimImported(ctx, c, req, tmp, volumes)
 	}
-	made = true
-	out, err := v.claimImported(ctx, c, req, tmp, volumes)
 	if err == nil {
 		var op incus.Operation
 		op, err = c.RenameInstance(tmp, api.InstancePost{Name: req.Name})
@@ -926,23 +927,25 @@ func importName() string {
 }
 
 // importVolume makes one of an imported instance's volumes from its backup
-// and makes it the instance's, keeping only its size of its config.
-func (v *virt) importVolume(ctx context.Context, c incus.InstanceServer, req system.ImportRequest, vf system.VolumeFile) error {
+// and makes it the instance's, keeping only its size of its config. It
+// reports whether it made the volume, which a failed import removes.
+func (v *virt) importVolume(ctx context.Context, c incus.InstanceServer, req system.ImportRequest, vf system.VolumeFile) (bool, error) {
 	if _, _, err := c.GetStoragePoolVolume(req.Pool, "custom", vf.Volume); err == nil {
-		return fmt.Errorf("volume %s: %w", vf.Volume, system.ErrExists)
+		return false, fmt.Errorf("volume %s: %w", vf.Volume, system.ErrExists)
 	}
 	f, err := os.OpenFile(v.h.path(vf.Path), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
-		return fmt.Errorf("opening %s: %w", vf.Path, system.ErrNotFound)
+		return false, fmt.Errorf("opening %s: %w", vf.Path, system.ErrNotFound)
 	}
 	defer f.Close()
 	op, err := c.CreateStoragePoolVolumeFromBackup(req.Pool, incus.StorageVolumeBackupArgs{BackupFile: f, Name: vf.Volume})
 	if err := wait(ctx, "importing "+vf.Volume, op, err); err != nil {
-		return err
+		_, _, there := c.GetStoragePoolVolume(req.Pool, "custom", vf.Volume)
+		return there == nil, err
 	}
 	vol, etag, err := c.GetStoragePoolVolume(req.Pool, "custom", vf.Volume)
 	if err != nil {
-		return incusErr("volume "+vf.Volume, err)
+		return true, incusErr("volume "+vf.Volume, err)
 	}
 	put := vol.Writable()
 	put.Config = api.ConfigMap{system.InstanceOwnerKey: req.Owner, incusVolumeInstanceKey: req.Name}
@@ -952,7 +955,7 @@ func (v *virt) importVolume(ctx context.Context, c incus.InstanceServer, req sys
 	if fs := vol.Config["block.filesystem"]; fs != "" {
 		put.Config["block.filesystem"] = fs
 	}
-	return incusErr("claiming "+vf.Volume, c.UpdateStoragePoolVolume(req.Pool, "custom", vf.Volume, put, etag))
+	return true, incusErr("claiming "+vf.Volume, c.UpdateStoragePoolVolume(req.Pool, "custom", vf.Volume, put, etag))
 }
 
 // claimImported drops from an instance made from a backup, called tmp
