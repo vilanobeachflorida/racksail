@@ -168,13 +168,11 @@ describe("the record editor's rows", () => {
   });
 
   it("take the zone's TTL, or the server's default it reports", () => {
-    expect(
-      zoneTTL({ spec: { ...zone.spec, ttl: 300 }, status: { ...zone.status, ttl: 7200 } }),
-    ).toBe(300);
-    expect(
-      zoneTTL({ spec: { ...zone.spec, ttl: undefined }, status: { ...zone.status, ttl: 7200 } }),
-    ).toBe(7200);
-    expect(zoneTTL({ spec: { ...zone.spec, ttl: undefined }, status: undefined })).toBe(3600);
+    const spec = { name: "example.com" } as Zone["spec"];
+    const status = { records: 0 } as NonNullable<Zone["status"]>;
+    expect(zoneTTL({ spec: { ...spec, ttl: 300 }, status: { ...status, ttl: 7200 } })).toBe(300);
+    expect(zoneTTL({ spec, status: { ...status, ttl: 7200 } })).toBe(7200);
+    expect(zoneTTL({ spec })).toBe(3600);
   });
 
   it("are linted by their keys, the deleted ones left out", () => {
