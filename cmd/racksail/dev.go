@@ -17,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
@@ -199,6 +200,27 @@ func (r devRouter) Traffic(context.Context) (edge.Traffic, error) {
 // Certificates lists the certificates the edge serves.
 func (r devRouter) Certificates(ctx context.Context) ([]edge.Certificate, error) {
 	return r.edge.Certificates(ctx), nil
+}
+
+// ExportCertificate returns a certificate the edge obtained, and its key.
+func (r devRouter) ExportCertificate(ctx context.Context, subject string) (edge.ExportedCertificate, error) {
+	cert, key, err := r.edge.ExportCertificate(ctx, subject)
+	return edge.ExportedCertificate{Certificate: string(cert), Key: string(key)}, err
+}
+
+// Activity says how much each route was used.
+func (r devRouter) Activity(context.Context) ([]edge.RouteActivity, error) {
+	return r.edge.Activity(), nil
+}
+
+// PurgeCache drops an owner's cached answers.
+func (r devRouter) PurgeCache(_ context.Context, owner store.ID, paths []string) (int, error) {
+	return r.edge.PurgeCache(owner, paths), nil
+}
+
+// AccessLog reads an owner's access log.
+func (r devRouter) AccessLog(_ context.Context, owner store.ID, q edge.AccessQuery) ([]edge.AccessEntry, error) {
+	return r.edge.AccessLog(owner, q)
 }
 
 // close stops the edge and the sockets, then the panel's modules, and

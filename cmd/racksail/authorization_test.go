@@ -292,6 +292,26 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"setNotificationPreferences": {open: true, body: map[string]any{"email": false}},
 		"sendTestNotification":       {open: true},
 
+		// The web module: everything about a site is for who may see or
+		// change it; the runtime versions and presets to choose from are
+		// the same for everyone.
+		"getWebSiteDns":            {path: ids},
+		"getWebSiteLogs":           {path: ids},
+		"streamWebSiteLogs":        {path: ids},
+		"getWebSiteUsage":          {path: ids},
+		"streamWebSiteUsage":       {path: ids},
+		"getWebAccountUsage":       {query: url.Values{"account": {string(store.NewID("acct"))}}},
+		"detectWebSite":            {path: ids},
+		"uploadWebSiteArchive":     {path: ids, body: map[string]any{}},
+		"makeWebSiteDeployKey":     {path: ids},
+		"makeWebSiteWebhookSecret": {path: ids},
+		"setWebSiteSecret":         {path: map[string]string{"id": ids["id"], "name": "API_KEY"}, body: map[string]any{"value": "s3cret"}},
+		"deleteWebSiteSecret":      {path: map[string]string{"id": ids["id"], "name": "API_KEY"}},
+		"setWebSitePassword":       {path: ids, body: map[string]any{"path": "/admin", "username": "ann", "password": "correct horse"}},
+		"createWebSiteStaging":     {path: ids, body: map[string]any{}},
+		"listWebRuntimeLines":      {open: true},
+		"listWebPresets":           {open: true},
+
 		// The hosting module's.
 		"listHostingMeters":               {},
 		"getHostingAccountUsage":          {path: map[string]string{"account": string(account.ID)}},

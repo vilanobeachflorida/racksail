@@ -1,0 +1,388 @@
+=== file /etc/racksail/generated/web/site_01k70000000000000000000001/env (600, group "")
+# Managed by Racksail. Changes made here are overwritten.
+HOME="/srv/racksail/accounts/acme/sites/shop/.home"
+NODE_ENV="production"
+PATH="/opt/racksail/runtimes/node/24/bin:/usr/local/bin:/usr/bin:/bin"
+RACKSAIL_ACCOUNT="acme"
+RACKSAIL_SITE="shop"
+STRIPE_KEY="sk_test_123"
+TMPDIR="/srv/racksail/accounts/acme/sites/shop/tmp"
+
+=== unit racksail-site-acme-shop-job-report.service
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Scheduled job report of site shop of acme
+
+[Service]
+Type=oneshot
+Slice=racksail-accounts-acme.slice
+ExecStart=/opt/racksail/runtimes/node/24/bin/node report.js
+WorkingDirectory=/srv/racksail/accounts/acme/sites/shop/current
+EnvironmentFile=/etc/racksail/generated/web/site_01k70000000000000000000001/env
+LogNamespace=acme
+SyslogIdentifier=acme-shop-report
+User=acme
+Group=acme
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/run/racksail
+BindPaths=/srv/racksail/accounts/acme/sites/shop
+BindReadOnlyPaths=/opt/racksail/runtimes/node/24
+SocketBindDeny=any
+TimeoutStartSec=3600s
+
+=== unit racksail-site-acme-shop-job-report.timer
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Runs report of site shop
+
+[Timer]
+OnCalendar=Mon *-*-* 06:00:00
+RandomizedDelaySec=10s
+Persistent=yes
+Unit=racksail-site-acme-shop-job-report.service
+
+[Install]
+WantedBy=timers.target
+
+=== unit racksail-site-acme-shop-proxy.service
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Site shop of acme (wake proxy)
+Requires=racksail-site-acme-shop.service racksail-site-acme-shop.socket
+After=racksail-site-acme-shop.service racksail-site-acme-shop.socket
+
+[Service]
+Type=exec
+Slice=racksail-accounts-acme.slice
+ExecStart=/usr/bin/racksail wake-proxy --upstream 127.0.0.1:30000 --idle-timeout 900s --start-timeout 90s
+User=acme
+Group=acme
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/run/racksail
+MemoryDenyWriteExecute=yes
+SocketBindDeny=any
+
+=== unit racksail-site-acme-shop-worker-queue-1.service
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Worker queue of site shop of acme
+
+[Service]
+Type=exec
+Slice=racksail-accounts-acme.slice
+ExecStart=/opt/racksail/runtimes/node/24/bin/node worker.js
+WorkingDirectory=/srv/racksail/accounts/acme/sites/shop/current
+EnvironmentFile=/etc/racksail/generated/web/site_01k70000000000000000000001/env
+Restart=always
+RestartSec=5s
+TimeoutStopSec=60s
+LogNamespace=acme
+SyslogIdentifier=acme-shop-queue
+User=acme
+Group=acme
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/run/racksail
+BindPaths=/srv/racksail/accounts/acme/sites/shop
+BindReadOnlyPaths=/opt/racksail/runtimes/node/24
+SocketBindDeny=any
+
+[Install]
+WantedBy=multi-user.target
+
+=== unit racksail-site-acme-shop-worker-queue-2.service
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Worker queue of site shop of acme
+
+[Service]
+Type=exec
+Slice=racksail-accounts-acme.slice
+ExecStart=/opt/racksail/runtimes/node/24/bin/node worker.js
+WorkingDirectory=/srv/racksail/accounts/acme/sites/shop/current
+EnvironmentFile=/etc/racksail/generated/web/site_01k70000000000000000000001/env
+Restart=always
+RestartSec=5s
+TimeoutStopSec=60s
+LogNamespace=acme
+SyslogIdentifier=acme-shop-queue
+User=acme
+Group=acme
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/run/racksail
+BindPaths=/srv/racksail/accounts/acme/sites/shop
+BindReadOnlyPaths=/opt/racksail/runtimes/node/24
+SocketBindDeny=any
+
+[Install]
+WantedBy=multi-user.target
+
+=== unit racksail-site-acme-shop.service
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Site shop of acme
+StopWhenUnneeded=yes
+
+[Service]
+Type=exec
+Slice=racksail-accounts-acme.slice
+ExecStart=/opt/racksail/runtimes/node/24/bin/node server.js
+RuntimeDirectory=racksail-sites/acme-shop
+RuntimeDirectoryMode=0750
+WorkingDirectory=/srv/racksail/accounts/acme/sites/shop/current
+Environment="PORT=30000"
+EnvironmentFile=/etc/racksail/generated/web/site_01k70000000000000000000001/env
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=30s
+LogNamespace=acme
+SyslogIdentifier=acme-shop
+User=acme
+Group=acme
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/run/racksail
+BindPaths=/srv/racksail/accounts/acme/sites/shop
+BindReadOnlyPaths=/opt/racksail/runtimes/node/24
+SocketBindDeny=any
+SocketBindAllow=tcp:30000
+
+=== unit racksail-site-acme-shop.socket
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Site shop of acme (socket)
+
+[Socket]
+ListenStream=/run/racksail/sites/acme-shop.sock
+SocketUser=root
+SocketGroup=racksail-edge
+SocketMode=0660
+Service=racksail-site-acme-shop-proxy.service
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
+
+=== enable racksail-site-acme-shop.socket racksail-site-acme-shop-worker-queue-1.service racksail-site-acme-shop-worker-queue-2.service racksail-site-acme-shop-job-report.timer
+=== start racksail-site-acme-shop.socket racksail-site-acme-shop-worker-queue-1.service racksail-site-acme-shop-worker-queue-2.service racksail-site-acme-shop-job-report.timer
+=== routes
+[
+  {
+    "id": "main",
+    "owner": "site_01k70000000000000000000001",
+    "hosts": [
+      "shop.example.com"
+    ],
+    "handler": {
+      "type": "proxy",
+      "upstreams": [
+        {
+          "network": "unix",
+          "address": "/run/racksail/sites/acme-shop.sock"
+        }
+      ],
+      "wakeTimeout": 90000000000
+    },
+    "tls": {
+      "mode": "auto"
+    },
+    "headers": [
+      {
+        "name": "X-Content-Type-Options",
+        "value": "nosniff"
+      },
+      {
+        "name": "X-Frame-Options",
+        "value": "SAMEORIGIN"
+      },
+      {
+        "name": "Referrer-Policy",
+        "value": "strict-origin-when-cross-origin"
+      },
+      {
+        "name": "Strict-Transport-Security",
+        "value": "max-age=31536000"
+      }
+    ],
+    "rules": {
+      "answers": [
+        {
+          "path": "/.well-known/racksail-verification/13611348948d40887576e802f0e210d3",
+          "body": "racksail-verification=13611348948d40887576e802f0e210d3"
+        },
+        {
+          "path": "/.well-known/racksail-verification/f5ec504fc5231077689404fd2581076a",
+          "body": "racksail-verification=f5ec504fc5231077689404fd2581076a"
+        }
+      ],
+      "redirects": [
+        {
+          "from": "/blog/*",
+          "to": "https://blog.example.com{uri}"
+        }
+      ]
+    }
+  },
+  {
+    "id": "main-ask",
+    "owner": "site_01k70000000000000000000001",
+    "hosts": [
+      "shop-acme.web1.racksail.com"
+    ],
+    "handler": {
+      "type": "proxy",
+      "upstreams": [
+        {
+          "network": "unix",
+          "address": "/run/racksail/sites/acme-shop.sock"
+        }
+      ],
+      "wakeTimeout": 90000000000
+    },
+    "tls": {
+      "mode": "on-demand",
+      "ask": true
+    },
+    "headers": [
+      {
+        "name": "X-Content-Type-Options",
+        "value": "nosniff"
+      },
+      {
+        "name": "X-Frame-Options",
+        "value": "SAMEORIGIN"
+      },
+      {
+        "name": "Referrer-Policy",
+        "value": "strict-origin-when-cross-origin"
+      },
+      {
+        "name": "Strict-Transport-Security",
+        "value": "max-age=31536000"
+      }
+    ],
+    "rules": {
+      "answers": [
+        {
+          "path": "/.well-known/racksail-verification/13611348948d40887576e802f0e210d3",
+          "body": "racksail-verification=13611348948d40887576e802f0e210d3"
+        },
+        {
+          "path": "/.well-known/racksail-verification/f5ec504fc5231077689404fd2581076a",
+          "body": "racksail-verification=f5ec504fc5231077689404fd2581076a"
+        }
+      ],
+      "redirects": [
+        {
+          "from": "/blog/*",
+          "to": "https://blog.example.com{uri}"
+        }
+      ]
+    }
+  },
+  {
+    "id": "redirect",
+    "owner": "site_01k70000000000000000000001",
+    "hosts": [
+      "old-shop.example.com"
+    ],
+    "handler": {
+      "type": "redirect",
+      "to": "https://shop.example.com{uri}",
+      "code": 301
+    },
+    "tls": {
+      "mode": "auto"
+    }
+  }
+]

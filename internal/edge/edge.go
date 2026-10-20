@@ -122,7 +122,12 @@ type Options struct {
 	// nobody has used its admin API for this long. systemd starts the edge
 	// again on the next request to its socket. Zero keeps it running.
 	IdleExit time.Duration
-	Log      *slog.Logger
+	// AccessLogDays is how many days of access logs are kept; two weeks
+	// when zero. The logs are kept under the state directory.
+	AccessLogDays int
+	// CacheBytes is the memory the page cache may take; 64 MiB when zero.
+	CacheBytes int64
+	Log        *slog.Logger
 }
 
 // Edge serves the routing table with an embedded Caddy. Caddy starts with
@@ -138,6 +143,8 @@ type Edge struct {
 	certs     *cachedCerts
 	activity  *activity
 	keeper    *certKeeper
+	access    *accessLog
+	pages     *pageCache
 
 	mu        sync.Mutex
 	settings  Settings
@@ -208,6 +215,8 @@ func New(opts Options) (*Edge, error) {
 		opts: opts, table: opts.Table, log: opts.Log, id: hex.EncodeToString(id[:]),
 		questions: newBroker(), asked: newAskLimiter(), certs: newCachedCerts(opts.Certs), activity: newActivity(),
 		settings: opts.Settings, settingsC: make(chan struct{}, 1),
+		access: newAccessLog(filepath.Join(opts.StateDir, accessDir), opts.AccessLogDays, opts.Log),
+		pages:  newPageCache(opts.CacheBytes),
 	}
 	e.keeper = newKeeper(e)
 	e.purgeDelay = 2 * time.Minute
@@ -336,6 +345,7 @@ const (
 	settingsFile = "settings.json"
 	routesFile   = "routes.json"
 	caddyDir     = "caddy"
+	accessDir    = "access"
 )
 
 func (e *Edge) saveJSON(name string, v any) error {
@@ -432,6 +442,7 @@ func (e *Edge) Run(ctx context.Context, admin net.Listener) error {
 	}
 	instances.Store(e.id, e)
 	defer instances.Delete(e.id)
+	defer e.access.close()
 
 	errs := make(chan error, 1)
 	var adminSrv *http.Server

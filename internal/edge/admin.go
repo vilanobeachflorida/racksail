@@ -29,6 +29,8 @@ import (
 //	GET    /certificates/{subject}/export  an issued certificate and key
 //	POST   /certificates/{subject}/renew   renew a certificate now
 //	GET    /activity                       requests per route
+//	POST   /cache/{owner}/purge            drop an owner's cached answers
+//	POST   /access/{owner}                 entries of an owner's access log
 //	GET    /questions?wait=25s             questions for the panel
 //	POST   /answers                        the panel's answers
 
@@ -124,6 +126,25 @@ func (e *Edge) adminMux() *http.ServeMux {
 	mux.HandleFunc("GET /activity", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, e.Activity())
 	})
+	mux.HandleFunc("POST /cache/{owner}/purge", func(w http.ResponseWriter, r *http.Request) {
+		var req PurgeRequest
+		if !decodeJSON(w, r, &req) {
+			return
+		}
+		writeJSON(w, http.StatusOK, PurgeResult{Purged: e.PurgeCache(store.ID(r.PathValue("owner")), req.Paths)})
+	})
+	mux.HandleFunc("POST /access/{owner}", func(w http.ResponseWriter, r *http.Request) {
+		var q AccessQuery
+		if !decodeJSON(w, r, &q) {
+			return
+		}
+		entries, err := e.AccessLog(store.ID(r.PathValue("owner")), q)
+		if err != nil {
+			writeError(w, http.StatusUnprocessableEntity, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, entries)
+	})
 	mux.HandleFunc("GET /questions", func(w http.ResponseWriter, r *http.Request) {
 		wait := 25 * time.Second
 		if v := r.URL.Query().Get("wait"); v != "" {
@@ -149,6 +170,17 @@ func (e *Edge) adminMux() *http.ServeMux {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	return mux
+}
+
+// PurgeRequest names the path prefixes whose cached answers go; every
+// answer of the owner when empty.
+type PurgeRequest struct {
+	Paths []string `json:"paths,omitempty"`
+}
+
+// PurgeResult says how many cached answers went.
+type PurgeResult struct {
+	Purged int `json:"purged"`
 }
 
 // ExportedCertificate is an issued certificate and its key.
@@ -319,6 +351,21 @@ func (c *AdminClient) RenewCertificate(ctx context.Context, subject string) erro
 func (c *AdminClient) Activity(ctx context.Context) ([]RouteActivity, error) {
 	var out []RouteActivity
 	err := c.do(ctx, http.MethodGet, "/activity", nil, &out)
+	return out, err
+}
+
+// PurgeCache drops an owner's cached answers under the path prefixes, or
+// all of them.
+func (c *AdminClient) PurgeCache(ctx context.Context, owner store.ID, paths []string) (int, error) {
+	var out PurgeResult
+	err := c.do(ctx, http.MethodPost, "/cache/"+url.PathEscape(string(owner))+"/purge", PurgeRequest{Paths: paths}, &out)
+	return out.Purged, err
+}
+
+// AccessLog returns entries of an owner's access log, newest first.
+func (c *AdminClient) AccessLog(ctx context.Context, owner store.ID, q AccessQuery) ([]AccessEntry, error) {
+	var out []AccessEntry
+	err := c.do(ctx, http.MethodPost, "/access/"+url.PathEscape(string(owner)), q, &out)
 	return out, err
 }
 

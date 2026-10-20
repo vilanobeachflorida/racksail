@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"io"
 	"net"
 	"net/http"
 	"sort"
@@ -235,7 +236,9 @@ func (h *caddyRouter) ServeHTTP(w http.ResponseWriter, r *http.Request, next cad
 		return nil
 	}
 	e.activity.seen(route)
+	start := time.Now()
 	tw := &trackingWriter{ResponseWriterWrapper: &caddyhttp.ResponseWriterWrapper{ResponseWriter: w}}
+	defer func() { e.logAccess(route, r, tw, start) }()
 	err = c.handler.ServeHTTP(tw, r)
 	if err == nil || tw.wrote {
 		return err
@@ -248,17 +251,46 @@ func (h *caddyRouter) ServeHTTP(w http.ResponseWriter, r *http.Request, next cad
 	if status >= 500 {
 		h.logger.Warn("route failed", zap.String("route", route.key()), zap.Int("status", status), zap.Error(err))
 	}
+	if body, ok := route.Rules.errorPage(status); ok {
+		tw.Header().Set("Content-Type", "text/html; charset=utf-8")
+		tw.Header().Set("Cache-Control", "no-store")
+		tw.WriteHeader(status)
+		io.WriteString(tw, body)
+		return nil
+	}
 	switch {
 	case status == http.StatusNotFound:
-		page(w, status, "Not found", "There's nothing at this address.")
+		page(tw, status, "Not found", "There's nothing at this address.")
 	case status == http.StatusForbidden:
-		page(w, status, "Not allowed", "This address can't be shown.")
+		page(tw, status, "Not allowed", "This address can't be shown.")
 	case status == http.StatusBadGateway, status == http.StatusServiceUnavailable, status == http.StatusGatewayTimeout:
-		page(w, status, "The site isn't answering", "The site's application didn't respond. Try again in a moment.")
+		page(tw, status, "The site isn't answering", "The site's application didn't respond. Try again in a moment.")
 	default:
-		page(w, status, http.StatusText(status), "The request couldn't be completed.")
+		page(tw, status, http.StatusText(status), "The request couldn't be completed.")
 	}
 	return nil
+}
+
+// logAccess writes a request a route answered to its owner's access log.
+func (e *Edge) logAccess(route Route, r *http.Request, tw *trackingWriter, start time.Time) {
+	str := func(name string) string {
+		s, _ := caddyhttp.GetVar(r.Context(), name).(string)
+		return s
+	}
+	status := tw.status
+	if status == 0 {
+		status = http.StatusOK
+	}
+	bot := str(varBot)
+	if bot == "" {
+		bot = string(ClassifyBot(r.UserAgent()))
+	}
+	e.access.write(route.Owner, AccessEntry{
+		Time: start.UTC(), Route: route.ID, Host: NormalizeHost(r.Host), Method: r.Method, Path: r.URL.Path,
+		Status: status, Bytes: tw.bytes, DurationMS: float64(time.Since(start).Microseconds()) / 1000,
+		IP: clientIP(r), Referer: r.Referer(), UserAgent: r.UserAgent(),
+		Bot: bot, Cache: str(varCache), WAF: str(varWAF),
+	})
 }
 
 // redirect sends a request to the other server: HTTPS for routes with
@@ -284,18 +316,29 @@ func (h *caddyRouter) redirect(w http.ResponseWriter, r *http.Request, toHTTPS b
 type trackingWriter struct {
 	*caddyhttp.ResponseWriterWrapper
 	wrote bool
+	// status and bytes are what the access log records.
+	status int
+	bytes  int64
 }
 
 func (t *trackingWriter) WriteHeader(code int) {
 	if code >= 200 || code == http.StatusSwitchingProtocols {
 		t.wrote = true
+		if t.status == 0 {
+			t.status = code
+		}
 	}
 	t.ResponseWriterWrapper.WriteHeader(code)
 }
 
 func (t *trackingWriter) Write(b []byte) (int, error) {
 	t.wrote = true
-	return t.ResponseWriterWrapper.Write(b)
+	if t.status == 0 {
+		t.status = http.StatusOK
+	}
+	n, err := t.ResponseWriterWrapper.Write(b)
+	t.bytes += int64(n)
+	return n, err
 }
 
 func page(w http.ResponseWriter, code int, title, message string) {
