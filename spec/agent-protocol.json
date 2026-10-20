@@ -18075,7 +18075,7 @@
     },
     "/v1/ops/builder.CleanCache": {
       "post": {
-        "description": "Removes builds in /opt/racksail/runtimes/builds that no recipe uses once their days are up, with their cached downloads, and build roots and sources no build used for theirs; with purge, everything the builder put on the server.",
+        "description": "Removes builds in /opt/racksail/runtimes/builds that no recipe uses, no Racksail unit names and no process runs from, once their days are up, with their cached downloads, and build roots and sources no build used for theirs; with purge, everything the builder put on the server.",
         "operationId": "builder.CleanCache",
         "parameters": [
           {

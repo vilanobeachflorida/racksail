@@ -20570,7 +20570,7 @@
     },
     "/api/v1/builder/caches/{id}/actions/clean": {
       "post": {
-        "description": "Removes the builds no recipe uses and the build roots and downloaded sources no build used, whose days are up, or with all every one of them now, leaving alone what a running build uses. They are downloaded or built again when a recipe needs them. The preview lists what the cache held when it was last read. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
+        "description": "Removes the builds no recipe uses and the build roots and downloaded sources no build used, whose days are up, or with all every one of them now, leaving alone what a running build uses and the builds services run from. They are downloaded or built again when a recipe needs them. The preview lists what the cache held when it was last read. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
         "operationId": "cleanBuilderCache",
         "parameters": [
           {

@@ -93,7 +93,8 @@ var Cache = store.Define[CacheSpec, CacheStatus](store.KindInfo{
 	Actions: []store.Action{{
 		Name: "clean", Title: "Clean up", Summary: "Remove builds nothing uses",
 		Description: "Removes the builds no recipe uses and the build roots and downloaded sources no build used, whose days are up, or with all every one of them now, " +
-			"leaving alone what a running build uses. They are downloaded or built again when a recipe needs them. The preview lists what the cache held when it was last read.",
+			"leaving alone what a running build uses and the builds services run from. They are downloaded or built again when a recipe needs them. " +
+			"The preview lists what the cache held when it was last read.",
 		Risk: store.RiskMedium, Input: CleanInput{}, Output: CleanOutput{}, Past: "cleaned",
 	}},
 	Risks: store.Risks{Delete: store.RiskLow},

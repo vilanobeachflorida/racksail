@@ -122,8 +122,9 @@ var CacheInventory = agent.Register(agent.Def[CacheInput, CacheOutput]{
 var CleanCache = agent.Register(agent.Def[CacheInput, CacheOutput]{
 	Name:    "builder.CleanCache",
 	Summary: "Clean up the build cache",
-	Description: "Removes builds in /opt/racksail/runtimes/builds that no recipe uses once their days are up, with their cached " +
-		"downloads, and build roots and sources no build used for theirs; with purge, everything the builder put on the server.",
+	Description: "Removes builds in /opt/racksail/runtimes/builds that no recipe uses, no Racksail unit names and no process runs from, " +
+		"once their days are up, with their cached downloads, and build roots and sources no build used for theirs; with purge, " +
+		"everything the builder put on the server.",
 	Effects: func(in CacheInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "delete", Target: cacheDir, Detail: "builds, build roots and sources nothing uses"}}
 	},
