@@ -14,7 +14,10 @@ cost:
   idleMemoryMB: 5
   activeMemoryMB: 60
   diskMB: 80
-  notes: Samba uses most of it; WebDAV is served by the edge.
+  notes: >-
+    Samba takes about 20 MB of memory, and about 15 MB more for each computer connected; the NFS
+    server runs in the kernel. WebDAV is served by the edge. Snapshots take space only for what
+    changed since they were taken.
 ports:
   - {port: 445, protocol: tcp, description: SMB file sharing}
   - {port: 2049, protocol: tcp, description: NFS file sharing}
@@ -29,7 +32,9 @@ upstream:
     source:
       type: debian
       packages: [samba]
-    install: When the first SMB share is created.
+    install: When the first share reached over SMB is created; removed with the last one.
+    downloadMB: 4
+    diskMB: 20
   - id: nfs-kernel-server
     name: NFS server
     license: GPL-2.0-only
@@ -37,9 +42,11 @@ upstream:
     source:
       type: debian
       packages: [nfs-kernel-server]
-    install: When the first NFS share is created.
+    install: When the first share reached over NFS is created; removed with the last one.
+    downloadMB: 1
+    diskMB: 1
 capabilities:
-  provides: [shares.smb, shares.nfs, shares.webdav, monitoring.targets, accounts.archive]
+  provides: [shares.smb, shares.nfs, shares.webdav]
   needs: [storage.pools]
 hooks:
   - point: system.samba.global
