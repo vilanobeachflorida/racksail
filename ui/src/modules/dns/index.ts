@@ -1,4 +1,4 @@
-import { FileInput, Globe, Plus, Radar, ShieldCheck, Signpost } from "lucide-react";
+import { Globe, Plus, ShieldCheck, Signpost } from "lucide-react";
 import { messageIds } from "@/lib/messages";
 import { defineModule, type ResourceCommandContext } from "../types";
 import type messages from "./messages/en.json";
@@ -9,7 +9,18 @@ const m = messageIds<typeof messages>();
 
 const zones = () => import("./screens/zones");
 const zone = () => import("./screens/zone");
-const importScreen = () => import("./screens/import");
+const importScreen = () => zone().then((s) => ({ default: s.ImportScreen }));
+
+// The commands that open a zone at one of its tabs: the tab, the label
+// and the permission it needs.
+const zoneTabs = [
+  ["records", "dns.command.records", "dns.record.read"],
+  ["templates", "dns.command.template", "dns.record.create"],
+  ["dnssec", "dns.command.dnssec", "dns.zone.read"],
+  ["nameservers", "dns.command.nameservers", "dns.zone.read"],
+  ["propagation", "dns.command.propagation", "dns.zone.read"],
+  ["import", "dns.command.importRecords", "dns.record.create"],
+] as const;
 
 /** Opens a zone's screen at one of its tabs. */
 const openZone =
@@ -25,7 +36,7 @@ export default defineModule({
   nav: [
     {
       id: "zones",
-      label: m("dns.nav.zones"),
+      label: m("dns.name"),
       icon: Signpost,
       to: "/",
       order: 40,
@@ -37,12 +48,12 @@ export default defineModule({
     { path: "/zones", title: m("dns.route.zones"), screen: zones },
     {
       path: "/zones/new",
-      title: m("dns.route.newZone"),
+      title: m("dns.command.newZone"),
       screen: () => zones().then((s) => ({ default: s.NewZoneScreen })),
     },
     {
       path: "/zones/reverse",
-      title: m("dns.route.reverseZone"),
+      title: m("dns.command.reverse"),
       screen: () => zones().then((s) => ({ default: s.ReverseZoneScreen })),
     },
     // One route for a zone and each of its tabs, so moving between tabs
@@ -53,13 +64,13 @@ export default defineModule({
       title: m("dns.route.zone"),
       screen: () => zone().then((s) => ({ default: s.ZoneEditScreen })),
     },
-    { path: "/zones/$zoneId/import", title: m("dns.route.import"), screen: importScreen },
-    { path: "/import", title: m("dns.route.import"), screen: importScreen },
+    { path: "/zones/$zoneId/import", title: m("dns.command.import"), screen: importScreen },
+    { path: "/import", title: m("dns.command.import"), screen: importScreen },
   ],
   homeCards: [
     {
       id: "zones",
-      title: m("dns.card.title"),
+      title: m("dns.name"),
       card: () => import("./cards/zones"),
       order: 40,
       permission: "dns.zone.read",
@@ -68,9 +79,9 @@ export default defineModule({
   settings: [
     {
       id: "server",
-      title: m("dns.settingsPage.title"),
+      title: m("dns.name"),
       description: m("dns.settingsPage.description"),
-      page: () => import("./settings/dns"),
+      page: () => zones().then((s) => ({ default: s.DnsSettingsPage })),
       permission: "dns.settings.read",
     },
   ],
@@ -79,15 +90,12 @@ export default defineModule({
       id: "new-zone",
       label: m("dns.command.newZone"),
       icon: Plus,
-      keywords: ["dns", "domain", "zone", "add"],
       permission: "dns.zone.create",
       run: ({ navigate }) => navigate("/dns/zones/new"),
     },
     {
       id: "import-zone",
       label: m("dns.command.import"),
-      icon: FileInput,
-      keywords: ["dns", "zone file", "axfr", "transfer", "migrate"],
       permission: "dns.zone.create",
       run: ({ navigate }) => navigate("/dns/import"),
     },
@@ -95,7 +103,6 @@ export default defineModule({
       id: "reverse-zone",
       label: m("dns.command.reverse"),
       icon: Globe,
-      keywords: ["dns", "ptr", "reverse", "in-addr.arpa", "ip6.arpa"],
       permission: "dns.zone.create",
       run: ({ navigate }) => navigate("/dns/zones/reverse"),
     },
@@ -104,8 +111,8 @@ export default defineModule({
     {
       id: "account-zones",
       kinds: ["core.account"],
-      title: m("dns.tab.accountZones"),
-      tab: () => import("./tabs/account-zones"),
+      title: m("dns.route.zones"),
+      tab: () => zones().then((s) => ({ default: s.AccountZonesTab })),
       order: 40,
       permission: "dns.zone.read",
     },
@@ -128,109 +135,28 @@ export default defineModule({
     },
   ],
   resourceCommands: [
-    {
-      id: "records",
+    ...zoneTabs.map(([tab, label, permission]) => ({
+      id: tab,
       kinds: ["dns.zone"],
-      label: m("dns.command.records"),
-      keywords: ["dns", "records", "edit"],
-      permission: "dns.record.read",
-      run: openZone("records"),
-    },
-    {
-      id: "template",
-      kinds: ["dns.zone"],
-      label: m("dns.command.template"),
-      keywords: ["dns", "mail", "google", "microsoft", "fastmail", "proton", "zoho", "icloud"],
-      permission: "dns.record.create",
-      run: openZone("templates"),
-    },
-    {
-      id: "dnssec",
-      kinds: ["dns.zone"],
-      label: m("dns.command.dnssec"),
-      icon: ShieldCheck,
-      keywords: ["dnssec", "ds", "registrar", "keys"],
-      permission: "dns.zone.read",
-      run: openZone("dnssec"),
-    },
-    {
-      id: "nameservers",
-      kinds: ["dns.zone"],
-      label: m("dns.command.nameservers"),
-      keywords: ["nameservers", "glue", "registrar", "delegation"],
-      permission: "dns.zone.read",
-      run: openZone("nameservers"),
-    },
-    {
-      id: "propagation",
-      kinds: ["dns.zone"],
-      label: m("dns.command.propagation"),
-      icon: Radar,
-      keywords: ["propagation", "resolvers", "check"],
-      permission: "dns.zone.read",
-      run: openZone("propagation"),
-    },
-    {
-      id: "import-records",
-      kinds: ["dns.zone"],
-      label: m("dns.command.importRecords"),
-      icon: FileInput,
-      keywords: ["import", "zone file", "axfr"],
-      permission: "dns.record.create",
-      run: openZone("import"),
-    },
-    {
-      id: "zone-of-record",
-      kinds: ["dns.record"],
-      label: m("dns.command.recordZone"),
-      keywords: ["zone", "records"],
-      permission: "dns.zone.read",
-      run: ({ navigate, resource }) => {
-        const spec = resource.spec as { zone?: string } | undefined;
-        navigate(spec?.zone ? `/dns/zones/${spec.zone}` : "/dns/zones");
-      },
-    },
+      label: m(label),
+      permission,
+      run: openZone(tab),
+    })),
   ],
   assistantHints: [
     {
       id: "zones",
       kind: "dns.zone",
       description: m("dns.hint.zone"),
-      examples: [
-        m("dns.hint.zoneExample1"),
-        m("dns.hint.zoneExample2"),
-        m("dns.hint.zoneExample3"),
-      ],
+      examples: [m("dns.hint.zoneExample1")],
       permission: "dns.zone.read",
     },
     {
       id: "records",
       kind: "dns.record",
       description: m("dns.hint.record"),
-      examples: [m("dns.hint.recordExample1"), m("dns.hint.recordExample2")],
+      examples: [m("dns.hint.recordExample1")],
       permission: "dns.record.read",
-    },
-    {
-      id: "rollover",
-      kind: "dns.zone",
-      action: "roll_ksk",
-      description: m("dns.hint.rollover"),
-      examples: [m("dns.hint.rolloverExample")],
-      permission: "dns.zone.roll_ksk",
-    },
-    {
-      id: "delegation",
-      kind: "dns.zone",
-      description: m("dns.hint.delegation"),
-      examples: [m("dns.hint.delegationExample1"), m("dns.hint.delegationExample2")],
-      permission: "dns.zone.read",
-    },
-    {
-      id: "templates",
-      kind: "dns.zone",
-      description: m("dns.hint.templates"),
-      examples: [m("dns.hint.templatesExample")],
-      permission: "dns.record.create",
     },
   ],
 });

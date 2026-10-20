@@ -4,7 +4,8 @@ import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/design/c
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState, StatusDot } from "@/design/components/ui/states";
 import { useZones } from "../api";
-import { first as m } from "../ids";
+import { DnsMessages } from "../i18n";
+import { m } from "../ids";
 import { zoneHealth } from "../model";
 
 /** How many zones needing a look the card lists. */
@@ -13,9 +14,29 @@ const shown = 4;
 /**
  * The home screen's view of DNS: how many zones there are, how many are
  * signed, and those that need a look, such as one whose new DS record
- * waits at the registrar. Its words load with the shell.
+ * waits at the registrar. Its words load with the module's screens', so
+ * they stay out of what the shell loads first.
  */
 export default function ZonesCard() {
+  return (
+    <DnsMessages fallback={<CardSkeleton />}>
+      <Zones />
+    </DnsMessages>
+  );
+}
+
+function CardSkeleton() {
+  return (
+    <Card aria-busy className="h-full">
+      <CardContent className="flex flex-col gap-3 pt-6">
+        <Skeleton className="h-5 w-2/3" />
+        <Skeleton className="h-5 w-1/2" />
+      </CardContent>
+    </Card>
+  );
+}
+
+function Zones() {
   const intl = useIntl();
   const zones = useZones();
   const list = (zones.data ?? []).filter((z) => !z.deletedAt);
@@ -27,7 +48,7 @@ export default function ZonesCard() {
   return (
     <Card aria-labelledby="dns-card-title" aria-busy={zones.isPending} className="h-full">
       <CardHeader>
-        <CardTitle id="dns-card-title">{intl.formatMessage(m("dns.card.title"))}</CardTitle>
+        <CardTitle id="dns-card-title">{intl.formatMessage(m("dns.name"))}</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {zones.isPending ? (

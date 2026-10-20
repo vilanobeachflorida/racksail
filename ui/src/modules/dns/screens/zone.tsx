@@ -384,3 +384,7 @@ export function ZoneEditScreen() {
     </DnsScreen>
   );
 }
+
+// The import screen comes with a zone's, which it is so often opened from,
+// so the shell names one chunk less for both.
+export { default as ImportScreen } from "./import";

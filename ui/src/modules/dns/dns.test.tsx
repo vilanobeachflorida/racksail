@@ -148,7 +148,7 @@ describe("the DNS module's catalogs", () => {
   it("keep the screens' words apart from what loads with the shell, all valid", () => {
     const broken: string[] = [];
     for (const [id, text] of Object.entries(screens)) {
-      expect(id.startsWith("dns."), id).toBe(true);
+      expect(id.startsWith("dns.") || id.startsWith("error.dns."), id).toBe(true);
       expect(Object.hasOwn(entry, id), id).toBe(false);
       try {
         parse(text, { requiresOtherClause: true });
@@ -239,7 +239,7 @@ describe("the zones list", () => {
 
   it("shows what the module does while it's off", async () => {
     render("/dns", panel().api, { dns: "off" });
-    expect(await screen.findByText(/Zones, records, DNSSEC/)).toBeInTheDocument();
+    expect(await screen.findByText(/Zones and records, DNSSEC/)).toBeInTheDocument();
   });
 });
 

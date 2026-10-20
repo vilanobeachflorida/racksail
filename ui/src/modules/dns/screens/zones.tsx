@@ -530,3 +530,8 @@ export function ReverseZoneScreen() {
     </DnsScreen>
   );
 }
+
+// The settings page and the account tab come with the zones list, so the
+// shell names fewer chunks for the module before its first screen.
+export { default as DnsSettingsPage } from "../settings/dns";
+export { default as AccountZonesTab } from "../tabs/account-zones";
