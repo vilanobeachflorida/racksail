@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"slices"
 	"strconv"
@@ -88,6 +89,9 @@ type IMAPSource struct {
 	// Insecure accepts a certificate nobody signed, as many old servers
 	// have.
 	Insecure bool `json:"insecure,omitempty"`
+	// Private lets the server be on a private network, as the server's
+	// admins allow.
+	Private bool `json:"private,omitempty"`
 }
 
 // ToolResponse is what the tool answers, as JSON on its stdout.
@@ -148,6 +152,21 @@ type Tool struct {
 	// Password is the administrator's; read from AdminSecretFile when
 	// empty.
 	Password string
+	// Source finds the address a server mail is copied from is reached
+	// at, checked; SourceAddress against the server's own addresses when
+	// nil.
+	Source func(ctx context.Context, host string, private bool) (netip.Addr, error)
+}
+
+func (t *Tool) source(ctx context.Context, host string, private bool) (netip.Addr, error) {
+	if t.Source != nil {
+		return t.Source(ctx, host, private)
+	}
+	own, err := OwnAddresses()
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	return SourceAddress(ctx, host, private, own, nil)
 }
 
 func (t *Tool) password() (string, error) {
@@ -584,7 +603,11 @@ func (t *Tool) remote(ctx context.Context, src *IMAPSource) (*IMAPClient, error)
 	if security == "" {
 		security = SecurityTLS
 	}
-	c, err := DialIMAP(ctx, net.JoinHostPort(src.Host, strconv.Itoa(src.Port)), security, src.Host, src.Insecure)
+	addr, err := t.source(ctx, src.Host, src.Private)
+	if err != nil {
+		return nil, fmt.Errorf("connecting to %s: %w", src.Host, err)
+	}
+	c, err := DialIMAP(ctx, net.JoinHostPort(addr.String(), strconv.Itoa(src.Port)), security, src.Host, src.Insecure)
 	if err != nil {
 		return nil, fmt.Errorf("connecting to %s: %w", src.Host, err)
 	}

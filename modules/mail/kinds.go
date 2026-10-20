@@ -320,6 +320,9 @@ type IMAPSourceSettings struct {
 	Username string `json:"username,omitempty" maxLength:"254" doc:"Who to sign in as there"`
 	Password string `json:"password,omitempty" doc:"The password there; send its value in the change's secrets, as imap.password"`
 	Insecure bool   `json:"insecure,omitempty" doc:"Accepts a certificate nobody signed, as old servers have"`
+	// PrivateNetwork lets the copy reach a server on a private network;
+	// otherwise accounts could reach what is behind this server.
+	PrivateNetwork bool `json:"privateNetwork,omitempty" doc:"The other server is on a private network, such as one beside this server; only the server's admins may copy from one"`
 }
 
 // ImportSpec copies mail into a mailbox from another server or from

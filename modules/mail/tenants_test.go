@@ -89,6 +89,24 @@ func TestCustomersFirstDomain(t *testing.T) {
 		}
 	}
 
+	// A customer copies mail from servers on the internet alone.
+	box := store.NewID(Mailbox.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "Add jo", Actor: owner(acme), Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: kindMailbox, ID: box, Scope: acme, Spec: modulestest.JSON(t, MailboxSpec{Address: "jo@example.co"}),
+		Secrets: map[string]string{"password": "correct horse battery staple"},
+	}}})
+	for path, src := range map[string]IMAPSourceSettings{
+		"spec.imap.host":           {Host: "10.0.0.5", Username: "jo"},
+		"spec.imap.privateNetwork": {Host: "mail.lan.example", Username: "jo", PrivateNetwork: true},
+	} {
+		_, err := e.Submit(t, changeset.Request{Title: "Copy from " + src.Host, Actor: owner(acme), Changes: []changeset.Change{{
+			Op: changeset.OpCreate, Kind: kindImport, Scope: acme, Spec: modulestest.JSON(t, ImportSpec{Mailbox: box, Source: "imap", IMAP: src}),
+		}}})
+		if !refusedField(err, path) {
+			t.Errorf("a customer copied from %s: %v", src.Host, err)
+		}
+	}
+
 	// Keeping example.co's keys leaves example.co.uk's, another
 	// account's, alone.
 	second := domainChange(t, beta, "example.co.uk")
@@ -106,7 +124,9 @@ func TestCustomersFirstDomain(t *testing.T) {
 	e.MustApply(t, changeset.Request{Title: "Catch example.co's mail", Actor: owner(acme), Changes: []changeset.Change{{
 		Op: changeset.OpUpdate, Kind: kindDomain, ID: d.ID, Spec: modulestest.JSON(t, spec),
 	}}})
-	e.MustApply(t, changeset.Request{Title: "Remove example.co", Actor: owner(acme), Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: kindDomain, ID: d.ID}}})
+	e.MustApply(t, changeset.Request{Title: "Remove example.co", Actor: owner(acme), Changes: []changeset.Change{
+		{Op: changeset.OpDelete, Kind: kindMailbox, ID: box}, {Op: changeset.OpDelete, Kind: kindDomain, ID: d.ID},
+	}})
 	if _, err := e.Machine.Backend().Files.Stat(ctx, uk); err != nil {
 		t.Errorf("changing and removing example.co took example.co.uk's key: %v", err)
 	}

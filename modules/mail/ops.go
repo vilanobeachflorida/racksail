@@ -828,7 +828,7 @@ func (in CopyIMAPInput) Validate() error {
 	if in.Address != "" && !mailauth.ValidAddress(in.Address) {
 		return fmt.Errorf("%q isn't a mailbox's address", in.Address)
 	}
-	if err := checkSourceHost(in.Source.Host); err != nil {
+	if err := checkSourceHost(in.Source.Host, in.Source.Private); err != nil {
 		return err
 	}
 	if in.Source.Port <= 0 || in.Source.Port > 65535 || in.Source.Username == "" || len(in.Folders) > 1000 {

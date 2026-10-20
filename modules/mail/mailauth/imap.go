@@ -79,7 +79,7 @@ func DialIMAP(ctx context.Context, addr, security, serverName string, insecure b
 	}
 	if !strings.HasPrefix(string(greeting), "* OK") && !strings.HasPrefix(string(greeting), "* PREAUTH") {
 		conn.Close()
-		return nil, fmt.Errorf("the IMAP server greeted with %q", clip(string(greeting)))
+		return nil, errors.New("the server didn't greet as an IMAP server does")
 	}
 	if err := c.capabilities(); err != nil {
 		c.Close()

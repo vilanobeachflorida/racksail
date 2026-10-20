@@ -530,7 +530,7 @@ func validateImport(ctx context.Context, obj, _ *store.Object[ImportSpec, Import
 	var fields []i18n.FieldError
 	switch s.Source {
 	case "imap":
-		if err := checkSourceHost(s.IMAP.Host); err != nil {
+		if err := checkSourceHost(s.IMAP.Host, s.IMAP.PrivateNetwork); err != nil {
 			fields = append(fields, field("spec.imap.host", err.Error()))
 		}
 		if s.IMAP.Username == "" {
@@ -555,15 +555,19 @@ func validateImport(ctx context.Context, obj, _ *store.Object[ImportSpec, Import
 	return mailboxIn(ctx, s.Mailbox, obj.Scope)
 }
 
-// checkSourceHost refuses hosts that are this server or nobody's: what a
-// copy over IMAP may connect to.
-func checkSourceHost(host string) error {
+// checkSourceHost refuses hosts written as this server or nobody's, and
+// private addresses unless private allows them: what a copy over IMAP may
+// connect to. Names are resolved and their addresses checked the same way
+// when the copy connects.
+func checkSourceHost(host string, private bool) error {
 	if addr, err := netip.ParseAddr(host); err == nil {
-		if addr.IsLoopback() || addr.IsUnspecified() || addr.IsLinkLocalUnicast() || addr.IsMulticast() {
+		if _, err := mailauth.SourceAddress(context.Background(), host, private, nil, nil); err != nil || addr.Zone() != "" {
 			return fmt.Errorf("use the other server's public name or address")
 		}
 		return nil
 	}
+	// A name ending in a number is an address in shorthand, such as 127.1,
+	// which ValidDomain refuses with localhost's.
 	if host == "localhost" || strings.HasSuffix(host, ".localhost") || !mailauth.ValidDomain(host) {
 		return fmt.Errorf("use the other server's name, such as mail.old-host.example")
 	}

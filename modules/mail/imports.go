@@ -25,13 +25,23 @@ import (
 // importPath keeps an account's imports of Maildir folders to the
 // account's own files: a Maildir anywhere else, on a data disk or in
 // another account's directory, takes someone who may change the server's
-// mail.
+// mail, as does a copy from a server on a private network.
 func (m *Module) importPath(ctx context.Context, c *hooks.Context) error {
 	if c.Change == nil || c.Change.Scope.Level != store.ScopeAccount {
 		return nil
 	}
 	var spec ImportSpec
-	if err := json.Unmarshal(c.Change.After, &spec); err != nil || spec.Source != "maildir" {
+	if err := json.Unmarshal(c.Change.After, &spec); err != nil {
+		return nil
+	}
+	if spec.Source == "imap" {
+		// What is behind this server is the admins' to reach.
+		if spec.IMAP.PrivateNetwork && !mayServer(ctx, c.Actor, "update") {
+			return invalid([]i18n.FieldError{field("spec.imap.privateNetwork", "only the server's admins may copy from a private network")})
+		}
+		return nil
+	}
+	if spec.Source != "maildir" {
 		return nil
 	}
 	rd := m.reader(ctx)
@@ -163,7 +173,7 @@ func (m *Module) handleImport(ctx context.Context, job *jobs.Job, args json.RawM
 	case "imap":
 		src := mailauth.IMAPSource{
 			Host: imp.Spec.IMAP.Host, Port: imp.Spec.IMAP.Port, Security: orDefault(imp.Spec.IMAP.Security, "tls"),
-			Username: imp.Spec.IMAP.Username, Insecure: imp.Spec.IMAP.Insecure,
+			Username: imp.Spec.IMAP.Username, Insecure: imp.Spec.IMAP.Insecure, Private: imp.Spec.IMAP.PrivateNetwork,
 		}
 		if src.Port == 0 {
 			src.Port = 993

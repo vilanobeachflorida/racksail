@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -308,9 +309,20 @@ func TestToolCopiesFromAnotherServer(t *testing.T) {
 	if _, err := tool.Run(ctx, VerbEnsureMailbox, ToolRequest{Address: "jo@example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	host, port, _ := net.SplitHostPort(old.addr())
+	_, port, _ := net.SplitHostPort(old.addr())
 	p, _ := strconv.Atoi(port)
-	src := &IMAPSource{Host: host, Port: p, Security: SecurityNone, Username: "jo", Password: "old pass"}
+	src := &IMAPSource{Host: "imap.old-host.example", Port: p, Security: SecurityNone, Username: "jo", Password: "old pass"}
+	// The copy connects to what the name resolved to and was checked,
+	// here the fake server on loopback, which a real copy refuses.
+	if _, err := tool.Run(ctx, VerbListIMAP, ToolRequest{Source: &IMAPSource{Host: "127.0.0.1", Port: p, Security: SecurityNone, Username: "jo", Password: "old pass"}}); err == nil {
+		t.Fatal("a copy connected to loopback")
+	}
+	tool.Source = func(_ context.Context, host string, private bool) (netip.Addr, error) {
+		if host != src.Host || private {
+			t.Errorf("checked %s, private %v", host, private)
+		}
+		return netip.MustParseAddr("127.0.0.1"), nil
+	}
 	list, err := tool.Run(ctx, VerbListIMAP, ToolRequest{Source: src})
 	if err != nil || len(list.Folders) != 2 {
 		t.Fatalf("list: %+v %v", list, err)
@@ -330,5 +342,43 @@ func TestToolCopiesFromAnotherServer(t *testing.T) {
 	src.Password = "wrong"
 	if _, err := tool.Run(ctx, VerbCopyIMAP, ToolRequest{Address: "jo@example.com", Source: src}); err == nil {
 		t.Error("a wrong password copied")
+	}
+}
+
+func TestSourceAddress(t *testing.T) {
+	ctx := context.Background()
+	own := []netip.Addr{netip.MustParseAddr("203.0.113.10")}
+	resolver := func(addrs ...string) Resolver {
+		return func(context.Context, string) ([]netip.Addr, error) {
+			var out []netip.Addr
+			for _, a := range addrs {
+				out = append(out, netip.MustParseAddr(a))
+			}
+			return out, nil
+		}
+	}
+	for _, tc := range []struct {
+		host    string
+		private bool
+		lookup  Resolver
+		want    string
+	}{
+		{"imap.old-host.example", false, resolver("198.51.100.7"), "198.51.100.7"},
+		{"imap.old-host.example", false, resolver("::ffff:198.51.100.7"), "198.51.100.7"},
+		{"198.51.100.7", false, nil, "198.51.100.7"},
+		{"inside.example", false, resolver("127.0.0.1"), ""},
+		{"inside.example", false, resolver("169.254.169.254"), ""},
+		{"inside.example", false, resolver("203.0.113.10"), ""},
+		{"inside.example", false, resolver("198.51.100.7", "10.0.0.5"), ""},
+		{"inside.example", false, resolver("100.64.1.1"), ""},
+		{"lan.example", false, resolver("192.168.1.20"), ""},
+		{"lan.example", true, resolver("192.168.1.20"), "192.168.1.20"},
+		{"lan.example", true, resolver("127.0.0.1"), ""},
+		{"::1", true, nil, ""},
+	} {
+		got, err := SourceAddress(ctx, tc.host, tc.private, own, tc.lookup)
+		if tc.want == "" && err == nil || tc.want != "" && (err != nil || got.String() != tc.want) {
+			t.Errorf("SourceAddress(%s, %v) = %v, %v; want %q", tc.host, tc.private, got, err, tc.want)
+		}
 	}
 }
