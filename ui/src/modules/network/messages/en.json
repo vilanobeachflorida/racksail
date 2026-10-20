@@ -111,5 +111,8 @@
   "error.network.subnet_taken": "{subnet} overlaps the network of the bridge {bridge}.",
   "error.network.uplink_missing": "The server has no interface called {interface} to build on.",
   "error.network.change_waits": "Another network change is waiting to be kept. This one is applied, with a countdown of its own, once that one is kept or undone.",
+  "error.network.owner_forward": "The opening {opening} forwards a port on addresses that aren't dedicated to its account. Name addresses dedicated to it, or ask a server admin to make the forward.",
+  "error.network.owner_forward_target": "The opening {opening} forwards to {address}, which isn't on a bridge it is attached to. Forward to its own address, or ask a server admin to make the forward.",
+  "error.network.owner_port_taken": "The opening {opening} would open port {port} on the server's shared addresses, which {by} uses. Open it on an address dedicated to its account, or ask a server admin.",
   "error.network.went_back": "The network change was undone from the panel, so the server is back on its previous configuration. Undo the change, or apply it again from the network settings."
 }

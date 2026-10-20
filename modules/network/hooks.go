@@ -86,8 +86,13 @@ func (m *Module) hooks(svc *modules.Services) []hooks.Registration {
 	} {
 		out = append(out, hooks.Registration{
 			Point: point, Kind: hooks.Validate, Owner: hookOwner, Security: true, Failure: hooks.Block,
-			Label:      "Keep SSH and the panel reachable, and every forward its own port",
-			OnValidate: func(ctx context.Context, c *hooks.Context) error { return m.checkForwards(ctx, c.Change) },
+			Label: "Keep SSH and the panel reachable, every forward its own port, and what owners open to what is theirs",
+			OnValidate: func(ctx context.Context, c *hooks.Context) error {
+				if err := m.checkForwards(ctx, c.Change); err != nil {
+					return err
+				}
+				return m.checkOwnersOpening(ctx, c)
+			},
 		})
 	}
 	for _, op := range []string{"create", "update", "delete"} {

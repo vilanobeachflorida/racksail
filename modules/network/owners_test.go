@@ -1,11 +1,20 @@
 package network
 
 import (
+	"context"
+	"fmt"
+	"net/netip"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -85,5 +94,63 @@ func TestChangesMadeForOthers(t *testing.T) {
 	}
 	if _, ok := Opening.ChangeOwners(opening("app_2"), opening("app_1")); ok {
 		t.Error("openings handed to another resource were made for it")
+	}
+}
+
+// An opening that stands only as made for its owner reaches only what is
+// the owner's: a forward on its own addresses to its own bridge, and an
+// opening on the shared addresses on a port nothing else uses.
+func TestOwnersOpeningsReachOnlyWhatIsTheirs(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	ctx := context.Background()
+	acct, other := e.Account(t), e.Account(t)
+	app := acct.ID
+	e.MustApply(t, changeset.Request{Title: "Dedicate an address and a bridge", Changes: []changeset.Change{
+		{Op: changeset.OpCreate, Kind: Address.Name(), Scope: store.ServerScope(), Spec: spec(t, AddressSpec{
+			Address: "192.0.2.30", Prefix: 24, Interface: "enp9s0", External: true, Role: capabilities.AddressDedicated, Owner: acct.ID,
+		})},
+		{Op: changeset.OpCreate, Kind: Bridge.Name(), Scope: store.ServerScope(), Spec: spec(t, BridgeSpec{
+			Name: "rsbr7", Mode: capabilities.BridgeNAT, Subnets: []string{"10.77.0.0/24"}, Users: []store.ID{app},
+		})},
+		{Op: changeset.OpCreate, Kind: Opening.Name(), Scope: store.ServerScope(), Spec: spec(t, OpeningSpec{
+			Owner: other.ID, OwnerKind: "accounts.account", Openings: []capabilities.FirewallOpening{{Name: "game", Protocol: "udp", Port: 27015, Description: "Game"}},
+		})},
+	}})
+	owner := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: acct}}}
+	check := func(actor *auth.Actor, op capabilities.FirewallOpening) error {
+		return m.checkOwnersOpening(ctx, &hooks.Context{Actor: actor, Change: &changeset.ResourceChange{
+			Op: changeset.OpCreate, Kind: Opening.Name(), ID: "netopen_x", Scope: store.ServerScope(),
+			After: spec(t, OpeningSpec{Owner: app, OwnerKind: "accounts.account", Openings: []capabilities.FirewallOpening{op}}),
+		}})
+	}
+	own, shared := netip.MustParseAddr("192.0.2.30"), netip.MustParseAddr("203.0.113.10")
+	forward := func(to []netip.Addr, behind string) capabilities.FirewallOpening {
+		return capabilities.FirewallOpening{Name: "https", Protocol: "tcp", Port: 443, To: to, Description: "HTTPS",
+			Forward: &capabilities.PortForward{Address: netip.MustParseAddr(behind)}}
+	}
+	cases := []struct {
+		name string
+		op   capabilities.FirewallOpening
+		want *i18n.Def
+	}{
+		{"a forward on every address", forward(nil, "10.77.0.50"), ErrOwnerForward},
+		{"a forward on a shared address", forward([]netip.Addr{shared}, "10.77.0.50"), ErrOwnerForward},
+		{"a forward on its own address to someone else's network", forward([]netip.Addr{own}, "10.64.0.50"), ErrOwnerForwardTarget},
+		{"a forward on its own address to its bridge", forward([]netip.Addr{own}, "10.77.0.50"), nil},
+		{"SSH on the shared addresses", capabilities.FirewallOpening{Name: "ssh", Protocol: "tcp", Port: 20, ToPort: 30, Description: "SSH"}, ErrOwnerPortTaken},
+		{"the panel's port", capabilities.FirewallOpening{Name: "panel", Protocol: "tcp", Port: 8443, Description: "Panel"}, ErrOwnerPortTaken},
+		{"another owner's port", capabilities.FirewallOpening{Name: "game", Protocol: "udp", Port: 27015, To: []netip.Addr{shared}, Description: "Game"}, ErrOwnerPortTaken},
+		{"a port nothing uses", capabilities.FirewallOpening{Name: "minecraft", Protocol: "tcp", Port: 25565, Description: "Minecraft"}, nil},
+		{"any port on its own address", capabilities.FirewallOpening{Name: "game", Protocol: "udp", Port: 27015, To: []netip.Addr{own}, Description: "Game"}, nil},
+	}
+	for _, c := range cases {
+		err := check(owner, c.op)
+		if (c.want == nil) != (err == nil) || (c.want != nil && !strings.Contains(fmt.Sprint(i18n.From(err).Fields), string(c.want.Code))) {
+			t.Errorf("%s: %v, want %v", c.name, err, c.want)
+		}
+	}
+	// A server admin makes any of them.
+	if err := check(e.Admin, forward(nil, "10.64.0.50")); err != nil {
+		t.Errorf("an admin's forward: %v", err)
 	}
 }
