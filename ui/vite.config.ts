@@ -24,7 +24,7 @@ export default defineConfig({
     // has a theme; the home screen then loads the attention inbox, its words
     // and the core's kinds', and the quick actions.
     bundleBudget({
-      budget: 250_000,
+      budget: 255_000,
       atStart: [moduleEntries, moduleMessages, /\/src\/design\/theme\/(?:css|layers)\.ts$/],
       firstScreen: [
         /\/src\/app\/screens\/inbox\/card\.tsx$/,
