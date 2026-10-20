@@ -11,13 +11,9 @@ import {
   CardTitle,
 } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
-import {
-  EmptyState,
-  ErrorState,
-  StatusDot,
-} from "@/design/components/ui/states";
-import type { ResourceContext } from "@/modules/types";
+import { EmptyState, ErrorState, StatusDot } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
+import type { ResourceContext } from "@/modules/types";
 import {
   builderKey,
   building,
@@ -89,9 +85,7 @@ function OrphanBuild({ hash }: { hash: string }) {
 }
 
 /** The recipe hash of the build a site's runtime names, if any. */
-export function siteBuild(
-  resource: ResourceContext["resource"],
-): string | undefined {
+export function siteBuild(resource: ResourceContext["resource"]): string | undefined {
   const spec = resource.spec as { runtime?: { build?: unknown } } | undefined;
   const build = spec?.runtime?.build;
   return typeof build === "string" && build !== "" ? build : undefined;
@@ -112,10 +106,7 @@ function SiteRuntimeTab({ resource }: ResourceContext) {
   }
   if (recipes.isError) {
     return (
-      <ErrorState
-        title={intl.formatMessage(m("builder.builds.failed"))}
-        error={recipes.error}
-      />
+      <ErrorState title={intl.formatMessage(m("builder.builds.failed"))} error={recipes.error} />
     );
   }
   const build = siteBuild(resource);
@@ -148,9 +139,7 @@ function SiteRuntimeTab({ resource }: ResourceContext) {
           <CardHeader>
             <CardTitle>
               {intl.formatMessage(m("builder.recipe.name"), {
-                runtime: intl.formatMessage(
-                  m(`builder.runtime.${r.spec.runtime}`),
-                ),
+                runtime: intl.formatMessage(m(`builder.runtime.${r.spec.runtime}`)),
                 version: r.spec.version,
               })}
             </CardTitle>
