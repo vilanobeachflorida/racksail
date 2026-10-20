@@ -101,5 +101,7 @@
   "error.vms.upload_mismatch": "The image doesn't match its upload: {reason}.",
   "error.vms.clone_type": "{machine} is a {type}, and a clone is the same kind of machine as what it copies.",
   "error.vms.import_definition": "The definition can't be read: {reason}.",
-  "error.vms.console": "{machine} has no {console} console now: {reason}."
+  "error.vms.console": "{machine} has no {console} console now: {reason}.",
+  "error.vms.port_taken": "Port {port} of the server can't be forwarded to {machine}: {reason}.",
+  "error.vms.address_taken": "{address} can't be the address of the card {card}: {reason}."
 }

@@ -42,7 +42,11 @@ Change a machine later on its **Settings** tab, which has every setting, or on i
   - **NAT**: a private address behind the server's. Give it a fixed address to forward the server's ports to it, such as port 2222 to the machine's SSH.
   - **Isolated**: reaches only the other machines on the isolated network.
 
-  The [Network](../network/) module makes the bridges. A card keeps the MAC address it is given, or one that stays the same for the machine and card, so the guest keeps its leases after a restore or a move.
+  The [Network](../network/) module makes the bridges. A card keeps the MAC address it is given, or one that stays the same for the machine and card, so the guest keeps its leases after a restore or a move. A fixed address has to be in the bridge's network and not another machine's.
+
+  A forward takes a port nothing else has: not one the server serves itself, such as SSH's, the websites', the panel's or a module's, and not one another machine forwards.
+
+  An account's machine reaches the network through NAT, with a fixed address. Its card sends only from its own MAC and address and can't reach other accounts' machines, and it forwards ports only on an address dedicated to its account.
 - **Firmware**: UEFI, with Secure Boot on or off, or BIOS for systems that can't boot with UEFI, and a virtual TPM 2.0.
 
 Changes that a running virtual machine only takes when it boots, such as its firmware, pinned CPUs, a TPM or a passed-through device, restart it, and the preview says so first.

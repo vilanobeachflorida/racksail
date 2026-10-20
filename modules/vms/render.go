@@ -105,6 +105,9 @@ type renderInput struct {
 	Bridges map[string]string
 	Media   []string
 	Clone   string
+	// Account says the machine is an account's, whose cards are kept from
+	// other machines and from claiming what isn't theirs.
+	Account bool
 }
 
 // imageServer is the image server machines are made from.
@@ -219,6 +222,19 @@ func renderInstance(in renderInput) (system.InstanceSpec, error) {
 		dev := system.Device{"type": "nic", "nictype": "bridged", "parent": bridge, "hwaddr": macFor(in.ID, n), "name": n.Name}
 		if n.VLAN > 0 {
 			dev["vlan"] = strconv.Itoa(n.VLAN)
+		}
+		if in.Account {
+			// Bridges are shared by everyone's machines, so an account's
+			// card sends only from its own MAC and fixed address and
+			// reaches no other isolated card, which keeps it from
+			// answering for another machine's address and taking its
+			// traffic, forwards included.
+			dev["security.mac_filtering"] = "true"
+			dev["security.port_isolation"] = "true"
+			if pfx, err := netip.ParsePrefix(n.Address); err == nil {
+				dev["ipv4.address"] = pfx.Addr().String()
+				dev["security.ipv4_filtering"] = "true"
+			}
 		}
 		out.Devices["nic-"+n.Name] = dev
 	}

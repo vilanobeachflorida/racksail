@@ -2,6 +2,8 @@ package vms
 
 import (
 	"errors"
+	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -457,5 +459,86 @@ func TestNamesPerAccount(t *testing.T) {
 	}
 	if len(instanceName(a, strings.Repeat("a", maxAccountName))) > 63 {
 		t.Error("an account's longest name is too long for Incus")
+	}
+}
+
+// A machine forwards only ports nothing else has: not the server's own,
+// such as SSH's, nor one another machine forwards, and an account's
+// machine only on an address dedicated to its account.
+func TestForwards(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	te.bridge(t, "rsbr0")
+	host := 20
+	forward := func(name string, port int) MachineSpec {
+		s := debian(name)
+		host++
+		s.Networks = []NIC{{Name: "eth0", Mode: "nat", Address: fmt.Sprintf("10.64.0.%d/24", host), Forwards: []Forward{{Protocol: "tcp", Port: port, ToPort: 22}}}}
+		return s
+	}
+	web := te.create(t, forward("web1", 2222))
+	submit := func(scope store.Scope, s MachineSpec) error {
+		_, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: scope, Spec: spec(t, s)}}})
+		return err
+	}
+	// Nor an address another machine's card has.
+	same := forward("web2", 2300)
+	same.Networks[0].Address = web.Spec.Networks[0].Address
+	if err := submit(store.ServerScope(), same); !ErrAddressTaken.Is(err) {
+		t.Errorf("web1's address: %v", err)
+	}
+	if err := submit(store.ServerScope(), forward("web2", 2222)); !ErrPortTaken.Is(err) || !strings.Contains(err.Error(), "web1") {
+		t.Errorf("a port web1 forwards: %v", err)
+	}
+	for _, port := range []int{22, 443, 8443} {
+		if err := submit(store.ServerScope(), forward("web2", port)); !ErrPortTaken.Is(err) {
+			t.Errorf("the server's port %d: %v", port, err)
+		}
+	}
+	acct := te.Account(t)
+	if err := submit(acct, forward("shop", 2223)); !ErrPortTaken.Is(err) || !strings.Contains(err.Error(), "dedicated") {
+		t.Errorf("an account without an address of its own: %v", err)
+	}
+	if _, err := te.addresses.Assign(ctx, nil, capabilities.AddressRequest{Owner: capabilities.Owner{ID: acct.ID, Kind: "core.account", Scope: acct}, Address: dedicatedAddress}); err != nil {
+		t.Fatal(err)
+	}
+	// web1 forwards 2222 on every address, the account's too.
+	if err := submit(acct, forward("shop", 2222)); !ErrPortTaken.Is(err) {
+		t.Errorf("a port web1 forwards on the account's address: %v", err)
+	}
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: acct, Spec: spec(t, forward("shop", 2223))}}})
+	all, err := listMachines(ctx, te.Store, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(all, func(o *store.Object[MachineSpec, MachineStatus]) bool {
+		return o.Scope == acct && o.Spec.Name == "shop"
+	})
+	if i < 0 {
+		t.Fatal("the account's machine wasn't made")
+	}
+	openings, _ := te.firewall.Openings(ctx, nil, all[i].ID)
+	if len(openings) != 1 || !slices.Equal(openings[0].To, []netip.Addr{dedicatedAddress}) {
+		t.Errorf("the account's openings = %+v", openings)
+	}
+	// Its card sends only from its own MAC and address, and reaches no
+	// other account's machine.
+	nic := instance(t, te.Machine, instanceName(acct, "shop")).Devices["nic-eth0"]
+	if nic["security.mac_filtering"] != "true" || nic["security.ipv4_filtering"] != "true" || nic["security.port_isolation"] != "true" || nic["ipv4.address"] != "10.64.0.29" {
+		t.Errorf("the account's card = %v", nic)
+	}
+	if nic := instance(t, te.Machine, "web1").Devices["nic-eth0"]; nic["security.port_isolation"] != "" {
+		t.Errorf("the server's machine's card = %v", nic)
+	}
+	lan := debian("lan")
+	lan.Networks = []NIC{{Name: "eth0", Mode: "lan"}}
+	if err := submit(acct, lan); !hasField(err, "spec.networks[0].mode") {
+		t.Errorf("an account's lan card: %v", err)
+	}
+	lan.Networks = []NIC{{Name: "eth0", Mode: "nat"}}
+	if err := submit(acct, lan); !hasField(err, "spec.networks[0].address") {
+		t.Errorf("an account's card without a fixed address: %v", err)
+	}
+	if openings, _ := te.firewall.Openings(ctx, nil, web.ID); len(openings) != 1 || len(openings[0].To) != 0 {
+		t.Errorf("the server's machine's openings = %+v", openings)
 	}
 }

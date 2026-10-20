@@ -120,7 +120,7 @@ func (r machineReconciler) render(ctx context.Context, obj *store.Object[Machine
 		}
 		clone = instanceName(from.Scope, from.Spec.Name)
 	}
-	spec, err := renderInstance(renderInput{ID: obj.ID, Name: instanceName(obj.Scope, s.Name), Spec: s, Pool: pool, Bridges: bridges, Media: media, Clone: clone})
+	spec, err := renderInstance(renderInput{ID: obj.ID, Name: instanceName(obj.Scope, s.Name), Spec: s, Pool: pool, Bridges: bridges, Media: media, Clone: clone, Account: obj.Scope.Level != store.ScopeServer})
 	if err != nil {
 		return p, err
 	}

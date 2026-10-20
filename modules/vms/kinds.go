@@ -354,6 +354,8 @@ var (
 	ErrCloneType        = i18n.Define("vms.clone_type", http.StatusUnprocessableEntity, "{machine} is a {type}, and a clone is the same kind of machine as what it copies.")
 	ErrImportDefinition = i18n.Define("vms.import_definition", http.StatusUnprocessableEntity, "The definition can't be read: {reason}.")
 	ErrConsole          = i18n.Define("vms.console", http.StatusConflict, "{machine} has no {console} console now: {reason}.")
+	ErrPortTaken        = i18n.Define("vms.port_taken", http.StatusConflict, "Port {port} of the server can't be forwarded to {machine}: {reason}.")
+	ErrAddressTaken     = i18n.Define("vms.address_taken", http.StatusConflict, "{address} can't be the address of the card {card}: {reason}.")
 )
 
 var (
@@ -489,6 +491,18 @@ func validateMachine(ctx context.Context, obj, old *store.Object[MachineSpec, Ma
 		}
 		if s.StoragePool != "" {
 			bad("spec.storagePool", "only the server's own machines keep their disks on its storage pools")
+		}
+		// Bridges are shared by every owner's machines: a lan card would
+		// put the account's machine on the server's own network, and the
+		// isolated network is everyone's. A NAT card needs a fixed
+		// address, the only one it may send from.
+		for i, n := range s.Networks {
+			switch {
+			case n.Mode != "nat":
+				bad(fmt.Sprintf("spec.networks[%d].mode", i), "an account's machine reaches the network through NAT")
+			case n.Address == "":
+				bad(fmt.Sprintf("spec.networks[%d].address", i), "give an account's network card a fixed address, the only one it may use")
+			}
 		}
 	}
 	fields = append(fields, validateSource(s, old == nil, obj.Scope)...)

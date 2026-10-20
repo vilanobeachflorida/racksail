@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -174,7 +175,11 @@ func (m *Module) contribute(ctx context.Context, c *hooks.Context, op string) er
 				changes = append(changes, plan.Changes...)
 			}
 		}
-		if openings := forwardsOf(s); len(openings) > 0 || op == "update" {
+		to, err := forwardAddresses(ctx, caps, rd, o, s)
+		if err != nil {
+			return err
+		}
+		if openings := forwardsOf(s, to); len(openings) > 0 || op == "update" {
 			if fw, err := capabilities.Firewall.Get(caps); err == nil {
 				more, err := fw.Open(ctx, rd, capabilities.OpeningsRequest{Owner: o, Openings: openings})
 				if err != nil {
@@ -232,8 +237,9 @@ func releaseAll(ctx context.Context, caps *capabilities.Registry, rd store.Reade
 }
 
 // forwardsOf is the firewall's forwards of the server's ports to a
-// machine's NAT cards.
-func forwardsOf(s MachineSpec) []capabilities.FirewallOpening {
+// machine's NAT cards, on the server's addresses in to, or on every one
+// when to is empty.
+func forwardsOf(s MachineSpec, to []netip.Addr) []capabilities.FirewallOpening {
 	var out []capabilities.FirewallOpening
 	for _, n := range s.Networks {
 		if n.Mode != "nat" || n.Address == "" {
@@ -244,14 +250,15 @@ func forwardsOf(s MachineSpec) []capabilities.FirewallOpening {
 			continue
 		}
 		for _, f := range n.Forwards {
-			to := f.ToPort
-			if to == 0 {
-				to = f.Port
+			port := f.ToPort
+			if port == 0 {
+				port = f.Port
 			}
 			o := capabilities.FirewallOpening{
 				Name: fmt.Sprintf("%s-%s-%d", n.Name, f.Protocol, f.Port), Protocol: f.Protocol, Port: uint16(f.Port),
-				Forward:     &capabilities.PortForward{Address: pfx.Addr(), Port: uint16(to)},
-				Description: fmt.Sprintf("%s/%d to %s's port %d", strings.ToUpper(f.Protocol), f.Port, s.Name, to),
+				Forward:     &capabilities.PortForward{Address: pfx.Addr(), Port: uint16(port)},
+				Description: fmt.Sprintf("%s/%d to %s's port %d", strings.ToUpper(f.Protocol), f.Port, s.Name, port),
+				To:          slices.Clone(to),
 			}
 			for _, from := range f.From {
 				if p, err := netip.ParsePrefix(from); err == nil {
@@ -262,6 +269,114 @@ func forwardsOf(s MachineSpec) []capabilities.FirewallOpening {
 		}
 	}
 	return out
+}
+
+// forwardAddresses are the server's addresses a machine's forwards apply
+// to: every one for the server's own machines, and only those dedicated
+// to an account's machine or to its account otherwise, so an account
+// can't take a port of the shared addresses from the server or from
+// other accounts.
+func forwardAddresses(ctx context.Context, caps *capabilities.Registry, rd store.Reader, o capabilities.Owner, s MachineSpec) ([]netip.Addr, error) {
+	if o.Scope.Level == store.ScopeServer || !slices.ContainsFunc(s.Networks, func(n NIC) bool { return len(n.Forwards) > 0 }) {
+		return nil, nil
+	}
+	refuse := func(why string) error {
+		i := slices.IndexFunc(s.Networks, func(n NIC) bool { return len(n.Forwards) > 0 })
+		f := s.Networks[i].Forwards[0]
+		return ErrPortTaken.New("port", f.Protocol+"/"+strconv.Itoa(f.Port), "machine", s.Name, "reason", why)
+	}
+	alloc, err := capabilities.Addresses.Get(caps)
+	if err != nil {
+		return nil, refuse("an account's machine forwards ports only on an address dedicated to its account, which needs the network module: " + reasonOf(err))
+	}
+	addrs, err := alloc.For(ctx, rd, o)
+	if err != nil {
+		return nil, err
+	}
+	var out []netip.Addr
+	for _, a := range addrs {
+		if a.Role == capabilities.AddressDedicated && (a.Owner == o.ID || a.Owner == o.Scope.ID) {
+			out = append(out, a.IP)
+		}
+	}
+	if len(out) == 0 {
+		return nil, refuse("an account's machine forwards ports only on an address dedicated to its account, and it has none")
+	}
+	return out, nil
+}
+
+// serverPorts are the ports the server serves itself, by protocol and
+// port, with what for: SSH, websites, the panel and every module's.
+func serverPorts() map[string]string {
+	out := map[string]string{"tcp/22": "SSH", "tcp/80": "websites", "tcp/443": "websites", "udp/443": "websites", "tcp/8443": "the panel"}
+	for _, mod := range modules.Default().All() {
+		man := mod.Manifest()
+		for _, p := range man.Ports {
+			if key := p.Protocol + "/" + strconv.Itoa(p.Port); out[key] == "" {
+				out[key] = man.Name
+			}
+		}
+	}
+	return out
+}
+
+// checkForwards refuses forwards of ports that aren't the machine's to
+// take: one the server serves itself, and one another machine on the
+// same server forwards already on the same addresses.
+func checkForwards(ctx context.Context, caps *capabilities.Registry, rd store.Reader, ch *changeset.ResourceChange, s MachineSpec) error {
+	if !slices.ContainsFunc(s.Networks, func(n NIC) bool { return len(n.Forwards) > 0 }) {
+		return nil
+	}
+	server := ch.Server
+	mine, err := forwardAddresses(ctx, caps, rd, capabilities.Owner{ID: ch.ID, Kind: ch.Kind, Scope: ch.Scope}, s)
+	if err != nil {
+		return err
+	}
+	others, err := listMachines(ctx, rd, nil)
+	if err != nil {
+		return err
+	}
+	type taken struct {
+		machine string
+		to      []netip.Addr
+	}
+	held := map[string][]taken{}
+	for _, o := range others {
+		if o.ID == ch.ID || o.Deleted() || o.Server != server || !slices.ContainsFunc(o.Spec.Networks, func(n NIC) bool { return len(n.Forwards) > 0 }) {
+			continue
+		}
+		// What another machine took is checked against the addresses it
+		// has now; an account that lost its address keeps nothing.
+		to, err := forwardAddresses(ctx, caps, rd, capabilities.Owner{ID: o.ID, Kind: Machine.Name(), Scope: o.Scope}, o.Spec)
+		if err != nil && o.Scope.Level == store.ScopeServer {
+			return err
+		}
+		if err != nil {
+			continue
+		}
+		for _, op := range forwardsOf(o.Spec, to) {
+			key := op.Protocol + "/" + strconv.Itoa(int(op.Port))
+			held[key] = append(held[key], taken{machine: o.Spec.Name, to: op.To})
+		}
+	}
+	overlap := func(a, b []netip.Addr) bool {
+		return len(a) == 0 || len(b) == 0 || slices.ContainsFunc(a, func(x netip.Addr) bool { return slices.Contains(b, x) })
+	}
+	reserved := serverPorts()
+	for _, n := range s.Networks {
+		for _, f := range n.Forwards {
+			key := f.Protocol + "/" + strconv.Itoa(f.Port)
+			if by := reserved[key]; by != "" {
+				return ErrPortTaken.New("port", key, "machine", s.Name, "reason", "the server serves "+by+" on it")
+			}
+			for _, t := range held[key] {
+				if overlap(mine, t.to) {
+					return ErrPortTaken.New("port", key, "machine", s.Name, "reason", t.machine+" has it already")
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // validateMachine refuses a machine that names what isn't there or isn't
@@ -308,6 +423,56 @@ func (m *Module) validateMachine(ctx context.Context, c *hooks.Context) error {
 	if len(s.Networks) > 0 {
 		if _, err := capabilities.Bridges.Get(caps); err != nil {
 			return ErrNoBridges.New("reason", reasonOf(err))
+		}
+	}
+	if err := checkAddresses(ctx, caps, rd, ch, s); err != nil {
+		return err
+	}
+	return checkForwards(ctx, caps, rd, ch, s)
+}
+
+// checkAddresses refuses a card's fixed address outside its bridge's
+// networks, and one another machine's card on the same kind of bridge
+// has, which would take that machine's traffic.
+func checkAddresses(ctx context.Context, caps *capabilities.Registry, rd store.Reader, ch *changeset.ResourceChange, s MachineSpec) error {
+	if !slices.ContainsFunc(s.Networks, func(n NIC) bool { return n.Address != "" }) {
+		return nil
+	}
+	var bridges []capabilities.NetworkBridge
+	if b, err := capabilities.Bridges.Get(caps); err == nil {
+		if bridges, err = b.Bridges(ctx, rd); err != nil {
+			return err
+		}
+	}
+	others, err := listMachines(ctx, rd, nil)
+	if err != nil {
+		return err
+	}
+	for _, n := range s.Networks {
+		pfx, err := netip.ParsePrefix(n.Address)
+		if err != nil {
+			continue
+		}
+		refuse := func(why string) error {
+			return ErrAddressTaken.New("address", pfx.Addr().String(), "card", n.Name, "reason", why)
+		}
+		for _, b := range bridges {
+			if string(b.Mode) != n.Mode || len(b.Subnets) == 0 {
+				continue
+			}
+			if !slices.ContainsFunc(b.Subnets, func(sub netip.Prefix) bool { return sub.Contains(pfx.Addr()) && sub.Addr() != pfx.Addr() }) {
+				return refuse(fmt.Sprintf("the %s network is %s", n.Mode, b.Subnets[0]))
+			}
+		}
+		for _, o := range others {
+			if o.ID == ch.ID || o.Deleted() || o.Server != ch.Server {
+				continue
+			}
+			for _, on := range o.Spec.Networks {
+				if op, err := netip.ParsePrefix(on.Address); err == nil && on.Mode == n.Mode && op.Addr() == pfx.Addr() {
+					return refuse("another machine's card has it")
+				}
+			}
 		}
 	}
 	return nil

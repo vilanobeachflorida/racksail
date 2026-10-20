@@ -3,6 +3,7 @@ package vms
 import (
 	"context"
 	"encoding/json"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -22,16 +23,31 @@ var ctx = context.Background()
 // provide it.
 type testEnv struct {
 	*modulestest.Env
-	mod      *Module
-	bridges  *capabilitiestest.Bridges
-	firewall *capabilitiestest.Firewall
-	storage  *capabilitiestest.Storage
+	mod       *Module
+	bridges   *capabilitiestest.Bridges
+	firewall  *capabilitiestest.Firewall
+	storage   *capabilitiestest.Storage
+	addresses *capabilitiestest.Addresses
 }
+
+// The server's addresses in tests: a shared one, and one free to dedicate.
+var (
+	sharedAddress    = netip.MustParseAddr("203.0.113.10")
+	dedicatedAddress = netip.MustParseAddr("203.0.113.20")
+)
 
 // stand-ins of the modules the module requires and uses.
 func standIns(bridges *capabilitiestest.Bridges, firewall *capabilitiestest.Firewall, storage *capabilitiestest.Storage, cluster ...capabilities.Provision) []modules.Module {
+	return standInsWith(bridges, firewall, storage, nil, cluster...)
+}
+
+func standInsWith(bridges *capabilitiestest.Bridges, firewall *capabilitiestest.Firewall, storage *capabilitiestest.Storage, addresses *capabilitiestest.Addresses, cluster ...capabilities.Provision) []modules.Module {
+	network := []capabilities.Provision{capabilities.Bridges.Provide(bridges), capabilities.Firewall.Provide(firewall)}
+	if addresses != nil {
+		network = append(network, capabilities.Addresses.Provide(addresses))
+	}
 	return []modules.Module{
-		modulestest.StandIn("network", capabilities.Bridges.Provide(bridges), capabilities.Firewall.Provide(firewall)),
+		modulestest.StandIn("network", network...),
 		modulestest.StandIn("storage", capabilities.Storage.Provide(storage)),
 		modulestest.StandIn("cluster", cluster...),
 	}
@@ -39,8 +55,12 @@ func standIns(bridges *capabilitiestest.Bridges, firewall *capabilitiestest.Fire
 
 func newEnv(t *testing.T, opts modulestest.Options, cluster ...capabilities.Provision) *testEnv {
 	t.Helper()
-	te := &testEnv{mod: New(), bridges: capabilitiestest.NewBridges(), firewall: capabilitiestest.NewFirewall(), storage: capabilitiestest.NewStorage()}
-	mods := append(standIns(te.bridges, te.firewall, te.storage, cluster...), te.mod)
+	te := &testEnv{mod: New(), bridges: capabilitiestest.NewBridges(), firewall: capabilitiestest.NewFirewall(), storage: capabilitiestest.NewStorage(),
+		addresses: capabilitiestest.NewAddresses(
+			capabilities.NetworkAddress{ID: "addr_shared", IP: sharedAddress, Prefix: 24, Interface: "eth0", Role: capabilities.AddressShared},
+			capabilities.NetworkAddress{ID: "addr_dedicated", IP: dedicatedAddress, Prefix: 24, Interface: "eth0", Role: capabilities.AddressDedicated},
+		)}
+	mods := append(standInsWith(te.bridges, te.firewall, te.storage, te.addresses, cluster...), te.mod)
 	te.Env = modulestest.New(t, opts, mods...)
 	te.TurnOn(t, "vms")
 	return te
