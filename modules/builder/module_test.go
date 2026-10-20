@@ -3,6 +3,7 @@ package builder
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -339,12 +340,25 @@ func TestCacheCleanup(t *testing.T) {
 	if !found {
 		t.Errorf("the preview doesn't say the build goes: %+v", preview.Effects)
 	}
-	e.MustApply(t, changeset.Request{Title: "Clean", Changes: []changeset.Change{{
+	cs := e.MustApply(t, changeset.Request{Title: "Clean", Changes: []changeset.Change{{
 		Op: changeset.OpAction, Kind: Cache.Name(), ID: cacheID, Action: "clean", Input: modulestest.JSON(t, CleanInput{All: true}),
 	}}})
 	e.Settle(t)
 	if _, err := e.Machine.Backend().Files.Stat(context.Background(), bundle); err == nil {
 		t.Error("the clean action kept a build nothing uses")
+	}
+	// The action says what it removed, and the cache's status and the
+	// timeline say so too.
+	var out CleanOutput
+	if err := json.Unmarshal(cs.Changes[0].Output, &out); err != nil || out.Freed == 0 || !slices.Contains(out.Removed, bundle) {
+		t.Errorf("the clean action's output: %s, %v", cs.Changes[0].Output, err)
+	}
+	c, err = Cache.Get(context.Background(), e.Store, cacheID)
+	if err != nil || c.Status.Freed != out.Freed || c.Status.LastCleanup.IsZero() || len(c.Status.Bundles) != 0 {
+		t.Errorf("cache status after the cleanup: %+v, %v", c.Status, err)
+	}
+	if !hasEvent(t, e, "builder.cache.pruned") {
+		t.Error("no builder.cache.pruned event")
 	}
 	if _, err := m.Clean(context.Background(), false); err != nil {
 		t.Error(err)

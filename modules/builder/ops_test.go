@@ -4,13 +4,17 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"path"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -163,7 +167,7 @@ func TestRecipesTheRegistryLacksAreBuiltHere(t *testing.T) {
 		targets = append(targets, string(e.Type)+" "+e.Target)
 	}
 	got := strings.Join(targets, ", ")
-	for _, want := range []string{"download the Debian 10 build root", "download php", "download pecl-redis", "process racksail-build-", "file /opt/racksail/runtimes/php/7.4.33-"} {
+	for _, want := range []string{"package mmdebstrap", "user racksail-builder", "download the Debian 10 build root", "download php", "download pecl-redis", "process racksail-build-", "file /opt/racksail/runtimes/php/7.4.33-"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the preview lacks %q: %s", want, got)
 		}
@@ -301,6 +305,9 @@ func TestSwitchingBuilds(t *testing.T) {
 	for _, bad := range []SwitchBuildInput{
 		{Link: "/etc/passwd", Runtime: PHP, Version: "8.4.26", Hash: first.Hash()},
 		{Link: link, Runtime: PHP, Version: "8.4.26", Hash: first.Hash(), Restart: []string{"ssh.service"}},
+		{Link: link, Runtime: PHP, Version: "8.4.26", Hash: first.Hash(), Restart: []string{"racksail-edge.service"}},
+		{Link: link, Runtime: PHP, Version: "8.4.26", Hash: first.Hash(), Restart: []string{"racksail-build-0123456789ab.service"}},
+		{Link: link, Runtime: PHP, Version: "8.4.26", Hash: first.Hash(), Slice: "system.slice"},
 		{Link: link, Runtime: PHP, Version: "../8", Hash: first.Hash()},
 	} {
 		if _, err := SwitchBuild.Call(ctx, client, bad, agent.CallOptions{}); !agent.ErrInvalidInput.Is(err) {
@@ -337,5 +344,241 @@ func TestSwitchingBuilds(t *testing.T) {
 		if _, err := files.Stat(ctx, p); err == nil {
 			t.Errorf("%s is left after a purge", p)
 		}
+	}
+}
+
+// installCached puts a recipe's bundle in the cache and installs it from
+// there, as a pulled bundle would be.
+func installCached(t *testing.T, m *sim.Machine, client agent.Client, c RecipeContent) {
+	t.Helper()
+	files := m.Backend().Files
+	layer, _ := PackBundle(fstest.MapFS{bundleBinary(c.Runtime): {Data: []byte("ELF"), Mode: 0o755}})
+	if err := mkdirAll(ctx, files, blobsDir, 0o755, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.WriteFile(ctx, blobPath(oci.Digest(layer)), layer, 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mkdirAll(ctx, files, refsDir, 0o755, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	ref := []byte(`{"registry":"x","manifest":"x","layer":{"mediaType":"` + MediaTypeBundle + `","digest":"` + oci.Digest(layer) + `","size":` + strconv.Itoa(len(layer)) + `}}`)
+	if err := files.WriteFile(ctx, refPath(c.Hash(), AMD64), ref, 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := InstallBundle.Call(ctx, client, InstallBundleInput{Recipe: c, Arch: AMD64}, agent.CallOptions{}); err != nil || out.State != BundleInstalled {
+		t.Fatalf("install: %+v, %v", out, err)
+	}
+}
+
+func startUnit(t *testing.T, m *sim.Machine, name, slice string) {
+	t.Helper()
+	units := m.Backend().Units
+	content := "[Service]\nExecStart=/bin/true\n"
+	if slice != "" {
+		content = "[Service]\nSlice=" + slice + "\nExecStart=/bin/true\n"
+	}
+	if err := units.WriteUnit(ctx, name, []byte(content)); err != nil {
+		t.Fatal(err)
+	}
+	if err := units.DaemonReload(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := units.Start(ctx, name); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func restarted(m *sim.Machine, unit string) bool {
+	for _, c := range m.Calls() {
+		if c.Area == "units" && c.Op == "restart" && c.Target == unit {
+			return true
+		}
+	}
+	return false
+}
+
+// For a recipe of an account, the agent restarts only the account's own
+// services, whatever the recipe lists: a service of another account, or
+// of the platform, fails the switch before the link moves.
+func TestSwitchesRestartOnlyTheAccountsServices(t *testing.T) {
+	m, client := newMachine(t)
+	files := m.Backend().Files
+	first := content(RecipeSpec{Runtime: PHP, Version: "8.4", Extensions: []RecipeExtension{{Name: "intl"}}})
+	second := content(RecipeSpec{Runtime: PHP, Version: "8.4", Extensions: []RecipeExtension{{Name: "gd"}}})
+	installCached(t, m, client, first)
+	installCached(t, m, client, second)
+	own, theirs := "racksail-site-blog-www.service", "racksail-site-shop-www.service"
+	startUnit(t, m, own, "racksail-accounts-blog.slice")
+	startUnit(t, m, theirs, "racksail-accounts-shop.slice")
+	link := LinkPath("brcp_01jz0000000000000000000001")
+
+	in := SwitchBuildInput{Link: link, Runtime: PHP, Version: first.Version, Hash: first.Hash(), Restart: []string{own, theirs}, Slice: "racksail-accounts-blog.slice"}
+	if _, err := SwitchBuild.Call(ctx, client, in, agent.CallOptions{Check: true}); !ErrForeignUnit.Is(err) {
+		t.Fatalf("a preview restarting another account's service: %v", err)
+	}
+	m.ResetCalls()
+	if _, err := SwitchBuild.Call(ctx, client, in, agent.CallOptions{}); !ErrForeignUnit.Is(err) {
+		t.Fatalf("restarting another account's service: %v", err)
+	}
+	if _, err := files.Stat(ctx, link); err == nil || restarted(m, own) || restarted(m, theirs) {
+		t.Fatal("a refused switch moved the link or restarted something")
+	}
+
+	in.Restart = []string{own, "racksail-site-blog-gone.service"}
+	if out, err := SwitchBuild.Call(ctx, client, in, agent.CallOptions{}); err != nil || !out.Changed {
+		t.Fatalf("restarting the account's own service: %+v, %v", out, err)
+	}
+	if !restarted(m, own) {
+		t.Error("the account's service wasn't restarted")
+	}
+	// A rebuild replaced the bundle in place: the services restart though
+	// the link stays.
+	m.ResetCalls()
+	in.Replaced = true
+	if out, err := SwitchBuild.Call(ctx, client, in, agent.CallOptions{}); err != nil || !out.Changed || len(out.Effects) != 1 || out.Effects[0].Type != system.EffectService {
+		t.Fatalf("a rebuild's switch: %+v, %v", out, err)
+	}
+	if !restarted(m, own) {
+		t.Error("the service didn't restart on the rebuilt bundle")
+	}
+	// Without a slice, as for the server's own recipes, any Racksail
+	// service may restart.
+	in = SwitchBuildInput{Link: link, Runtime: PHP, Version: second.Version, Hash: second.Hash(), Restart: []string{theirs}}
+	if _, err := SwitchBuild.Call(ctx, client, in, agent.CallOptions{}); err != nil || !restarted(m, theirs) {
+		t.Errorf("a server recipe's switch: %v", err)
+	}
+}
+
+// Two calls that make the same build root at once both succeed, and one
+// root is left, without the other's staging directory.
+func TestRootsMadeAtOnce(t *testing.T) {
+	m, client := newMachine(t)
+	files := m.Backend().Files
+	release := make(chan struct{})
+	var started sync.WaitGroup
+	started.Add(2)
+	m.SetProgram(programMmdebstrap, func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+		started.Done()
+		<-release
+		return simMmdebstrap(ctx, m, cmd)
+	})
+	errs := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, err := EnsureRoot.Call(ctx, client, EnsureRootInput{Debian: "stretch", Arch: AMD64}, agent.CallOptions{})
+			errs <- err
+		}()
+	}
+	started.Wait()
+	close(release)
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	deb, _ := Debian("stretch")
+	name := rootName(deb, AMD64)
+	entries, err := files.ReadDir(ctx, rootsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, path.Base(e.Path))
+	}
+	if strings.Join(names, " ") != name+" "+name+".json" {
+		t.Errorf("the roots directory holds %v", names)
+	}
+	if _, err := files.Stat(ctx, rootDir(name)+"/etc/debian_version"); err != nil {
+		t.Error("the root isn't complete")
+	}
+}
+
+// The cleanup removes downloaded sources with everything in them, counts
+// them in the cache's size, and leaves alone what a running build uses.
+func TestCleanupRemovesSourcesButNotWhatABuildUses(t *testing.T) {
+	// The machine's clock runs behind while the build's work directory is
+	// made, so it is old enough to be a leftover once the build is gone.
+	var behind atomic.Int64
+	m := sim.New(sim.Options{Clock: func() time.Time { return time.Now().Add(-time.Duration(behind.Load())) }})
+	client := agent.NewLocal(m.Backend(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	files := m.Backend().Files
+	c := content(RecipeSpec{Runtime: PHP, Version: "7.4", Extensions: []RecipeExtension{{Name: "redis"}}})
+	if _, err := agent.EnsureUser.Call(ctx, client, agent.EnsureUserInput{Name: builderUser, System: true, Locked: true, Home: "/nonexistent"}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	root, err := EnsureRoot.Call(ctx, client, EnsureRootInput{Debian: "buster", Arch: AMD64}, agent.CallOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Build.Call(ctx, client, BuildInput{Recipe: c, Arch: AMD64, Jobs: 2, MemoryMB: 1024, Minutes: 30}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	p, _ := planBuild(c, AMD64)
+	inv, err := CacheInventory.Call(ctx, client, CacheInput{Keep: []string{c.Hash()}}, agent.CallOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(inv.Sources) != 2 || inv.Sources[0].Size == 0 || inv.Sources[0].URL == "" || len(inv.Roots) != 1 || inv.Roots[0].Size == 0 {
+		t.Fatalf("inventory: %+v", inv)
+	}
+	var want int64
+	for _, s := range inv.Sources {
+		want += s.Size
+	}
+	for _, b := range inv.Bundles {
+		want += b.Size + b.Packed
+	}
+	if inv.Bytes != want {
+		t.Errorf("the cache's size %d leaves out what it holds, %d", inv.Bytes, want)
+	}
+
+	// A build that runs now uses the root and the PHP sources.
+	work := workPath(p.Hash)
+	behind.Store(int64(2 * staleWork))
+	if err := mkdirAll(ctx, files, work, 0o755, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	busy := p
+	busy.Sources = busy.Sources[:1]
+	plan, _ := json.Marshal(busy)
+	if err := files.WriteFile(ctx, work+"/build.json", plan, 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	behind.Store(0)
+	startUnit(t, m, buildUnit(p.Hash), buildSlice)
+	cleaned, err := CleanCache.Call(ctx, client, CacheInput{Keep: []string{c.Hash()}, All: true}, agent.CallOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := files.Stat(ctx, rootDir(root.Name)); err != nil {
+		t.Error("the cleanup removed the root a build runs in")
+	}
+	if _, err := files.Stat(ctx, sourcePath(p.Sources[0].SHA256)); err != nil {
+		t.Error("the cleanup removed the source a build uses")
+	}
+	if _, err := files.Stat(ctx, sourcePath(p.Sources[1].SHA256)); err == nil {
+		t.Error("the cleanup kept a source no build uses")
+	}
+	if cleaned.Freed < inv.Sources[0].Size && cleaned.Freed < inv.Sources[1].Size {
+		t.Errorf("freed %d", cleaned.Freed)
+	}
+
+	// Once the build is gone, its work directory is a leftover, and the
+	// rest goes too.
+	if err := m.Backend().Units.Stop(ctx, buildUnit(p.Hash)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CleanCache.Call(ctx, client, CacheInput{Keep: []string{c.Hash()}, All: true}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, gone := range []string{work, rootDir(root.Name), sourcePath(p.Sources[0].SHA256), sourceStamp(p.Sources[0].SHA256)} {
+		if _, err := files.Stat(ctx, gone); err == nil {
+			t.Errorf("%s is left", gone)
+		}
+	}
+	if _, err := files.Stat(ctx, p.Prefix); err != nil {
+		t.Error("the build in use was removed")
 	}
 }

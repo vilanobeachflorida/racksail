@@ -42,6 +42,22 @@ type Module struct {
 	// trustedRoot names the Sigstore trusted root prebuilt bundles are
 	// checked against; the one the binary pins when empty.
 	trustedRoot string
+	// kickEvery is how often builds that wait are looked at, besides when
+	// a build ends; half a minute when zero.
+	kickEvery time.Duration
+
+	// buildMu guards deciding which builds start, so one hash is never
+	// built twice at once and builds stay within their slots; lastScope
+	// is the owner whose build started last, for taking turns.
+	buildMu   sync.Mutex
+	lastScope string
+	// prepMu lets one build at a time install mmdebstrap and add the build
+	// user; rootLocks let one make a build root while the others that need
+	// it wait; recipeLocks keep a recipe's reconcile and the build job
+	// switching it from working on it at once.
+	prepMu      sync.Mutex
+	rootLocks   keyedLocks
+	recipeLocks keyedLocks
 
 	counters struct {
 		started, succeeded, failed, cleanups atomic.Int64
@@ -82,7 +98,8 @@ func (m *Module) services() *modules.Services {
 }
 
 // Start keeps the services, registers the build job on the queue and
-// starts cleaning up the cache in the background.
+// starts the background work: cleaning up the cache, and starting the
+// builds that wait.
 func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -97,7 +114,7 @@ func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	if m.cancel == nil && svc.Agent != nil && svc.Store != nil {
 		loop, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		m.cancel, m.done = cancel, make(chan struct{})
-		go m.cleanLoop(loop, m.done)
+		go m.loop(loop, m.done)
 	}
 	return nil
 }
@@ -130,21 +147,30 @@ func (m *Module) Stop(ctx context.Context) error {
 	return nil
 }
 
-// cleanLoop cleans the cache up as its settings say, whether or not they
-// are kept as a resource, which reconciles on its own as well.
-func (m *Module) cleanLoop(ctx context.Context, done chan struct{}) {
+// loop cleans the cache up as its settings say, whether or not they are
+// kept as a resource, which reconciles on its own as well, and starts the
+// builds that wait when slots are free, which a build that ends does too.
+func (m *Module) loop(ctx context.Context, done chan struct{}) {
 	defer close(done)
-	every := m.cleanEvery
+	every, kickEvery := m.cleanEvery, m.kickEvery
 	if every <= 0 {
 		every = time.Hour
 	}
-	t := time.NewTicker(every)
-	defer t.Stop()
+	if kickEvery <= 0 {
+		kickEvery = 30 * time.Second
+	}
+	clean := time.NewTicker(every)
+	defer clean.Stop()
+	kick := time.NewTicker(kickEvery)
+	defer kick.Stop()
+	m.kick(ctx)
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-kick.C:
+			m.kick(ctx)
+		case <-clean.C:
 			if _, err := m.Clean(ctx, false); err != nil {
 				if svc := m.services(); svc != nil && svc.Log != nil {
 					svc.Log.Warn("cleaning up the build cache", "error", err)
@@ -350,14 +376,16 @@ var (
 func (m *Module) Hints() []modules.Hint {
 	return []modules.Hint{
 		{Kind: Recipe.Name(), Description: "A build recipe is a runtime with its version, extensions with their versions, build options and php.ini defaults. " +
-			"Its hash names the build: the same recipe is built once. Old PHP versions, from 5.4, and extensions no package offers are built here " +
-			"in a build root of their years; popular recipes download prebuilt and signed.",
+			"Its hash names the build: the same recipe is built once. A version that names a line, such as 8.4, follows the line's newest release. " +
+			"Old PHP versions, from 5.4, and extensions no package offers are built here in a build root of their years, one build at a time; " +
+			"popular recipes download prebuilt and signed. On a recipe of an account, the services that restart and the checks come from the " +
+			"module it was made for, such as a site's, or from an admin.",
 			Examples: []string{"Build PHP 7.4 with intl, gd and redis", "Which PHP extensions can I add to PHP 5.6?", "Why can't imap be built for PHP 8.5?"}},
-		{Kind: Recipe.Name(), Action: "rebuild", Description: "Compiles the recipe on this server again and swaps the new build in; for a build that seems broken.",
+		{Kind: Recipe.Name(), Action: "rebuild", Description: "Compiles the recipe on this server again and swaps the new build in; for a build that seems broken, or to try again one that failed.",
 			Examples: []string{"Rebuild the PHP 8.2 recipe"}},
 		{Kind: Recipe.Name(), Action: "rollback", Description: "Puts back the settings the recipe had before its last change, which switches back to that build at once.",
 			Examples: []string{"Go back to the PHP build we had before adding imagick"}},
-		{Kind: Cache.Name(), Description: "The build cache's settings: how long builds nothing uses stay, how large it may grow, where prebuilt bundles come from and the limits of builds.",
+		{Kind: Cache.Name(), Description: "The build cache's settings: how long builds, roots and sources nothing uses stay, how large it may grow, where prebuilt bundles come from, the limits of builds and how many compile at once.",
 			Examples: []string{"Keep unused builds for 30 days", "Compile every build here instead of downloading them"}},
 		{Kind: Cache.Name(), Action: "clean", Description: "Removes the builds and build roots nothing uses, whose days are up, or all of them now.",
 			Examples: []string{"Free the disk space of old builds"}},

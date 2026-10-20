@@ -14,13 +14,15 @@ import (
 )
 
 // The simulated server knows the builder's software: mmdebstrap makes a
-// root with the files builds look for, and systemd-run runs a build the
-// way its script would, writing the bundle a real build installs and
-// logging its steps to the journal under the build's unit.
+// root with the files builds look for, and a build's transient unit runs
+// the way its script would, writing the bundle a real build installs and
+// logging its steps to the journal under the build's unit. The simulated
+// systemd-run, which other parts of Racksail run too, hands the builder
+// only the units whose names its builds have.
 func init() {
 	sim.RegisterPackage("mmdebstrap", sim.PackageInfo{Version: "1.5.7-1+deb13u1", DownloadBytes: 160 << 10, InstalledBytes: 620 << 10})
 	sim.RegisterProgram(programMmdebstrap, simMmdebstrap)
-	sim.RegisterProgram(programSystemdRun, simSystemdRun)
+	sim.RegisterTransient("racksail-build-", simBuild)
 }
 
 func simExit(code int, format string, args ...any) (system.Output, error) {
@@ -69,21 +71,19 @@ func simMmdebstrap(ctx context.Context, m *sim.Machine, cmd system.Command) (sys
 	return system.Output{Stdout: []byte("I: Debian " + deb.Version + " (" + suite + ") is ready in " + target + "\n")}, nil
 }
 
-// simSystemdRun runs a build as its script would: it reads the build's
-// plan from the work directory, logs the script's steps and writes what
-// the build installs into the writable prefix.
-func simSystemdRun(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
-	var unit, prefixBind string
-	for _, a := range cmd.Args {
-		switch {
-		case strings.HasPrefix(a, "--unit="):
-			unit = strings.TrimPrefix(a, "--unit=")
-		case strings.HasPrefix(a, "--property=BindPaths=") && strings.Contains(a, "/prefix:"):
-			prefixBind = strings.TrimPrefix(a, "--property=BindPaths=")
+// simBuild runs a build as its script would: it reads the build's plan
+// from the work directory, logs the script's steps and writes what the
+// build installs into the writable prefix.
+func simBuild(ctx context.Context, m *sim.Machine, u sim.TransientUnit) (system.Output, error) {
+	unit := u.Unit
+	var prefixBind string
+	for _, b := range u.Properties["BindPaths"] {
+		if strings.Contains(b, "/prefix:") {
+			prefixBind = b
 		}
 	}
-	if !slices.Contains(cmd.Args, "--wait") || unit == "" || prefixBind == "" {
-		return simExit(1, "the simulated systemd-run only runs builds")
+	if !u.Wait || prefixBind == "" || !slices.Equal(u.Command, []string{"/bin/sh", "/build/build.sh"}) {
+		return simExit(1, "Failed to start transient service unit: %s isn't a build", unit)
 	}
 	out, _, _ := strings.Cut(prefixBind, ":")
 	work := path.Dir(out)
@@ -127,12 +127,13 @@ func simSystemdRun(ctx context.Context, m *sim.Machine, cmd system.Command) (sys
 			if e.Module == "" {
 				continue
 			}
-			_ = write("lib/php/extensions/no-debug-non-zts/"+e.Module+".so", "ELF "+e.Module, 0o755)
-			kind := "extension"
+			extdir := "lib/php/extensions/no-debug-non-zts"
+			_ = write(extdir+"/"+e.Module+".so", "ELF "+e.Module, 0o755)
 			if e.Zend {
-				kind = "zend_extension"
+				load = append(load, "zend_extension="+path.Join(p.Prefix, extdir, e.Module+".so"))
+			} else {
+				load = append(load, "extension="+e.Module+".so")
 			}
-			load = append(load, kind+"="+e.Module+".so")
 		}
 		_ = write("etc/conf.d/10-extensions.ini", strings.Join(append([]string{"; The extensions this build loads."}, load...), "\n")+"\n", 0o644)
 		if len(c.Ini) > 0 {

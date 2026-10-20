@@ -124,7 +124,7 @@ func renderPHPItem(t *testing.T, rel Release) string {
 }
 
 func TestTheCatalogHasThePopularBuildOfEveryPHPLine(t *testing.T) {
-	for _, rel := range Releases(PHP) {
+	for _, rel := range LatestReleases(PHP) {
 		id := "php-" + strings.ReplaceAll(rel.Line(), ".", "-")
 		dir := filepath.Join(catalogRuntimes, id)
 		want := renderPHPItem(t, rel)

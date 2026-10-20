@@ -35,6 +35,10 @@ type CacheSpec struct {
 	BuildJobs     int `json:"buildJobs,omitempty" minimum:"0" maximum:"64" doc:"How many compile jobs a build runs at once; 0 uses half the server's processors"`
 	BuildMemoryMB int `json:"buildMemoryMB,omitempty" minimum:"0" maximum:"262144" doc:"The most memory a build may use, in MB; 0 for 2048"`
 	BuildMinutes  int `json:"buildMinutes,omitempty" minimum:"0" maximum:"1440" doc:"How long a build may take before it is stopped, in minutes; 0 for 240"`
+	// BuildsAtOnce bounds the builds compiling here at once, which leaves
+	// the panel's job queue room for everything else; the rest wait, the
+	// accounts that have builds waiting taking turns.
+	BuildsAtOnce int `json:"buildsAtOnce,omitempty" minimum:"0" maximum:"2" doc:"How many builds compile on this server at once; 0 for one. The others wait their turn, each account with builds waiting in turn"`
 }
 
 // CacheStatus is what the build cache holds.
@@ -42,9 +46,12 @@ type CacheStatus struct {
 	store.Status
 	Bundles     []CachedBundle `json:"bundles,omitempty" doc:"The builds in the cache"`
 	Roots       []CachedRoot   `json:"roots,omitempty" doc:"The build roots"`
-	Bytes       int64          `json:"bytes,omitempty" doc:"What the cache takes, in bytes"`
-	LastCleanup time.Time      `json:"lastCleanup,omitzero" doc:"When the cache was last cleaned up"`
-	Freed       int64          `json:"freed,omitempty" doc:"What the last cleanup freed, in bytes"`
+	Sources     []CachedSource `json:"sources,omitempty" doc:"The downloaded sources"`
+	Leftovers   []string       `json:"leftovers,omitempty" doc:"What builds and downloads that stopped halfway left"`
+	Bytes       int64          `json:"bytes,omitempty" doc:"What the builds, their packed copies and the sources take, in bytes"`
+	Checked     time.Time      `json:"checked,omitzero" doc:"When what the cache holds was last read"`
+	LastCleanup time.Time      `json:"lastCleanup,omitzero" doc:"When a cleanup last removed something"`
+	Freed       int64          `json:"freed,omitempty" doc:"What the last cleanup that removed something freed, in bytes"`
 }
 
 // CleanInput asks for a cleanup now.
@@ -67,13 +74,15 @@ var Cache = store.Define[CacheSpec, CacheStatus](store.KindInfo{
 		"build roots 30.",
 	Actions: []store.Action{{
 		Name: "clean", Title: "Clean up", Summary: "Remove builds nothing uses",
-		Description: "Removes the builds no recipe uses and the build roots no build used, whose days are up, or with all every one of them now. They are downloaded or built again when a recipe needs them.",
-		Risk:        store.RiskMedium, Input: CleanInput{}, Output: CleanOutput{}, Past: "cleaned",
+		Description: "Removes the builds no recipe uses and the build roots and downloaded sources no build used, whose days are up, or with all every one of them now, " +
+			"leaving alone what a running build uses. They are downloaded or built again when a recipe needs them. The preview lists what the cache held when it was last read.",
+		Risk: store.RiskMedium, Input: CleanInput{}, Output: CleanOutput{}, Past: "cleaned",
 	}},
 	Risks: store.Risks{Delete: store.RiskLow},
 	UI: store.UIHints{
-		Icon:   "database",
-		Fields: map[string]store.FieldHint{"registry": {Advanced: true, Placeholder: DefaultRegistry}, "buildJobs": {Advanced: true}, "buildMemoryMB": {Advanced: true}, "buildMinutes": {Advanced: true}},
+		Icon: "database",
+		Fields: map[string]store.FieldHint{"registry": {Advanced: true, Placeholder: DefaultRegistry}, "buildJobs": {Advanced: true}, "buildMemoryMB": {Advanced: true},
+			"buildMinutes": {Advanced: true}, "buildsAtOnce": {Advanced: true}},
 		Hidden: true,
 	},
 	Backup: store.Backup{Exclude: true, Reason: "The cache holds builds, which are made again from their recipes; its settings are in the store."},
@@ -105,6 +114,14 @@ func (s CacheSpec) registry() string {
 		return s.Registry
 	}
 	return DefaultRegistry
+}
+
+// slots is how many builds compile at once.
+func (s CacheSpec) slots() int {
+	if s.BuildsAtOnce <= 0 {
+		return 1
+	}
+	return min(s.BuildsAtOnce, 2)
 }
 
 // buildLimits returns the limits of a local build on a server with cpus
@@ -182,8 +199,10 @@ func cleanupInput(spec CacheSpec, keep []string, all bool) CacheInput {
 	return CacheInput{Keep: keep, KeepUnusedDays: spec.KeepUnusedDays, KeepRootsDays: spec.KeepRootsDays, MaxBytes: int64(spec.MaxSizeGB) << 30, All: all}
 }
 
-// cacheReconciler cleans the cache up as its settings say, which it does
-// on every resync too, and keeps what the cache holds in its status.
+// cacheReconciler cleans the cache up as new settings say when they are
+// applied, and otherwise reads what the cache holds into its status, as
+// every resync and every action of the cache does: the module cleans up on
+// its own every hour, and the clean action when asked.
 type cacheReconciler struct{ m *Module }
 
 func (r cacheReconciler) Plan(ctx context.Context, obj *store.Object[CacheSpec, CacheStatus], req reconcile.Request) (reconcile.Plan, error) {
@@ -194,7 +213,10 @@ func (r cacheReconciler) Plan(ctx context.Context, obj *store.Object[CacheSpec, 
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
-	return reconcile.Plan{Steps: []agent.Step{CleanCache.Titled("Clean up the build cache", cleanupInput(obj.Spec, keep, false))}}, nil
+	if obj.Status.ObservedGeneration < obj.Generation {
+		return reconcile.Plan{Steps: []agent.Step{CleanCache.Titled("Clean up the build cache", cleanupInput(obj.Spec, keep, false))}}, nil
+	}
+	return reconcile.Plan{Steps: []agent.Step{CacheInventory.Titled("Read what the build cache holds", CacheInput{Keep: keep})}}, nil
 }
 
 func (r cacheReconciler) Apply(ctx context.Context, obj *store.Object[CacheSpec, CacheStatus], plan reconcile.Plan, ex reconcile.Executor) (CacheStatus, error) {
@@ -210,7 +232,7 @@ func (r cacheReconciler) Apply(ctx context.Context, obj *store.Object[CacheSpec,
 	}
 	for _, res := range results {
 		var out CacheOutput
-		if json.Unmarshal(res.Output, &out) == nil && res.Step.Op == CleanCache.Name() {
+		if (res.Step.Op == CleanCache.Name() || res.Step.Op == CacheInventory.Name()) && json.Unmarshal(res.Output, &out) == nil {
 			r.record(ctx, &st, out, now)
 		}
 	}
@@ -226,7 +248,7 @@ func (r cacheReconciler) record(ctx context.Context, st *CacheStatus, out CacheO
 	for _, p := range out.Removed {
 		removed[p] = true
 	}
-	st.Bundles, st.Roots = nil, nil
+	st.Bundles, st.Roots, st.Sources, st.Leftovers = nil, nil, nil, nil
 	for _, b := range out.Bundles {
 		if !removed[b.Path] {
 			st.Bundles = append(st.Bundles, b)
@@ -237,22 +259,34 @@ func (r cacheReconciler) record(ctx context.Context, st *CacheStatus, out CacheO
 			st.Roots = append(st.Roots, root)
 		}
 	}
-	st.Bytes = out.Bytes - out.Freed
+	for _, s := range out.Sources {
+		if !removed[sourcePath(s.SHA256)] {
+			st.Sources = append(st.Sources, s)
+		}
+	}
+	for _, l := range out.Leftovers {
+		if !removed[l] {
+			st.Leftovers = append(st.Leftovers, l)
+		}
+	}
+	st.Bytes = max(0, out.Bytes-out.Freed)
+	st.Checked = now
 	if len(out.Removed) > 0 {
 		st.LastCleanup, st.Freed = now, out.Freed
 		r.m.cleaned(ctx, out)
 	}
 }
 
+// PlanAction says what cleaning up removes, from what the cache held when
+// its status last read it; the cleanup itself runs once the change set is
+// applied, and its output says what it removed.
 func (r cacheReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
 	if req.Action != "clean" {
 		return reconcile.ActionPlan{}, fmt.Errorf("builder: there is no action called %q", req.Action)
 	}
-	var in CleanInput
-	if len(req.Input) > 0 {
-		if err := json.Unmarshal(req.Input, &in); err != nil {
-			return reconcile.ActionPlan{}, err
-		}
+	in, err := cleanInput(req.Input)
+	if err != nil {
+		return reconcile.ActionPlan{}, err
 	}
 	obj, err := Cache.Decode(req.Resource)
 	if err != nil {
@@ -262,35 +296,38 @@ func (r cacheReconciler) PlanAction(ctx context.Context, req reconcile.ActionReq
 	if err != nil {
 		return reconcile.ActionPlan{}, err
 	}
-	return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: []agent.Step{CleanCache.Titled("Clean up the build cache", cleanupInput(obj.Spec, keep, in.All))}}}, nil
+	held := CacheOutput{Bundles: obj.Status.Bundles, Roots: obj.Status.Roots, Sources: obj.Status.Sources, Leftovers: obj.Status.Leftovers, Bytes: obj.Status.Bytes}
+	now := obj.Status.Checked
+	if now.IsZero() {
+		now = time.Now()
+	}
+	_, _, effects := planCleanup(held, cleanupInput(obj.Spec, keep, in.All), now).effects()
+	return reconcile.ActionPlan{Plan: reconcile.Plan{Effects: effects}}, nil
 }
 
-// ApplyAction reports what the cleanup removed and keeps the cache's
-// status current.
+func cleanInput(raw json.RawMessage) (CleanInput, error) {
+	var in CleanInput
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &in); err != nil {
+			return in, i18n.ErrBadRequest.Wrap(err, "reason", err.Error())
+		}
+	}
+	return in, nil
+}
+
+// ApplyAction cleans the cache up, records what it holds now in its
+// status, tells the timeline, and returns what it removed.
 func (r cacheReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
-	svc := r.m.services()
-	if svc == nil {
-		return CleanOutput{}, nil
+	if req.Action != "clean" {
+		return nil, fmt.Errorf("builder: there is no action called %q", req.Action)
 	}
-	out, err := CacheInventory.Call(ctx, svc.Agent, CacheInput{Keep: nil}, agent.CallOptions{Owner: req.Resource.ID})
+	in, err := cleanInput(req.Input)
 	if err != nil {
 		return nil, err
 	}
-	var st CacheStatus
-	if len(req.Resource.Status) > 0 {
-		_ = json.Unmarshal(req.Resource.Status, &st)
-	}
-	keep, err := inUse(ctx, svc.Store)
+	out, err := r.m.Clean(ctx, in.All)
 	if err != nil {
 		return nil, err
 	}
-	for i := range out.Bundles {
-		out.Bundles[i].InUse = slices.Contains(keep, out.Bundles[i].Hash)
-	}
-	st.Bundles, st.Roots, st.Bytes = out.Bundles, out.Roots, out.Bytes
-	st.LastCleanup = time.Now().UTC()
-	if err := r.m.writeStatus(ctx, Cache.Name(), req.Resource.ID, st); err != nil {
-		return nil, err
-	}
-	return CleanOutput{}, nil
+	return CleanOutput{Removed: out.Removed, Freed: out.Freed}, nil
 }

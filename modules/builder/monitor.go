@@ -23,6 +23,8 @@ var _ capabilities.MonitoringTargets = monitor{}
 // Targets implements capabilities.MonitoringTargets.
 func (mo monitor) Targets(ctx context.Context, rd store.Reader) ([]capabilities.MonitoringTarget, error) {
 	var out []capabilities.MonitoringTarget
+	// Recipes that share a build share its unit, which is watched once.
+	seen := map[string]bool{}
 	q := store.Query{Kind: Recipe.Name(), Limit: store.MaxLimit}
 	for {
 		page, err := rd.List(ctx, q)
@@ -35,9 +37,10 @@ func (mo monitor) Targets(ctx context.Context, rd store.Reader) ([]capabilities.
 				return nil, err
 			}
 			b := obj.Status.Build
-			if b == nil || b.State != "running" || !ValidHash(b.Hash) {
+			if b == nil || b.State != BuildRunning || !ValidHash(b.Hash) || seen[b.Hash] {
 				continue
 			}
+			seen[b.Hash] = true
 			out = append(out, capabilities.MonitoringTarget{
 				Name: "Build of " + recipeTitle(obj.Spec.Content()), Resource: obj.ID, Kind: Recipe.Name(), Scope: obj.Scope,
 				Units: []string{buildUnit(b.Hash)},

@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds Ruby 3.4.11 for linux/amd64; recipe 04a7c7b10e57039b6fb6cee5d2c10bf241395430dc5d077281d967859a5136e5.
+# Builds Ruby 3.4.11 for linux/amd64; recipe 1ee51326306071b26a9747d2d6f63d1892c866227af1ec1903bee2888a5685fc.
 # Written by Racksail's builder; it runs in a Debian trixie build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/ruby/3.4.11-04a7c7b10e57
+PREFIX=/opt/racksail/runtimes/ruby/3.4.11-1ee513263060
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
@@ -21,6 +21,14 @@ step 'Compiling Ruby 3.4.11'
 make -j"$JOBS"
 step 'Installing Ruby 3.4.11'
 make install
+step 'Making the links in the bundle relative'
+find "$PREFIX" -type l > "$WORK/links"
+while read -r l; do
+	t="$(readlink "$l")"
+	case "$t" in
+	"$PREFIX"/*) ln -sfn "$(realpath -m --relative-to="$(dirname "$l")" "$t")" "$l" ;;
+	esac
+done < "$WORK/links"
 step 'Bundling the libraries'
 LIBS="$PREFIX/lib/racksail"
 mkdir -p "$LIBS"

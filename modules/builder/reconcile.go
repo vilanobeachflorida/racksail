@@ -3,10 +3,12 @@ package builder
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/jobs"
@@ -19,6 +21,8 @@ import (
 var (
 	ErrSwitchFailed  = i18n.Define("builder.switch_failed", 503, "The new build of {what} didn't pass its checks, so the build in use before is back: {reason}.")
 	ErrNothingBefore = i18n.Define("builder.nothing_before", 409, "There is no build before this one to go back to.")
+	ErrNotBuildable  = i18n.Define("builder.not_buildable", 409, "This version of Racksail has no {runtime} {version} in its tables, so the build in use stays, and nothing builds it again.")
+	ErrBuildStopped  = i18n.Define("builder.build_stopped", 409, "The build of {what} failed, so the recipe stays as it is. Rebuild it to try again, or change the recipe.")
 )
 
 // recipeReconciler installs a recipe's build, from the cache or the
@@ -37,18 +41,44 @@ func archOf(f system.MachineFacts) string {
 
 func recipeTitle(c RecipeContent) string { return runtimeTitles[c.Runtime] + " " + c.Version }
 
+// sliceOf is the slice what runs on a recipe of the scope runs in: an
+// account's own, whose services alone the agent restarts for it, and none
+// for the server's recipes, which only admins make.
+func sliceOf(ctx context.Context, rd store.Reader, scope store.Scope) (string, error) {
+	if scope.Level != store.ScopeAccount {
+		return "", nil
+	}
+	acct, err := account.Kind.Get(ctx, rd, scope.ID)
+	if err != nil {
+		return "", fmt.Errorf("builder: finding the account %s a recipe belongs to: %w", scope.ID, err)
+	}
+	return system.AccountSlice(acct.Spec.Slug), nil
+}
+
 // recipeSteps are the steps that put a recipe's build in place: install it
-// and point the link at it. A switch whose checks failed isn't tried again
-// for the same settings.
-func (m *Module) recipeSteps(obj *store.Object[RecipeSpec, RecipeStatus], arch string, cache CacheSpec) []agent.Step {
+// and point the link at it, restarting what runs on it, which for a recipe
+// of an account must run in slice. A switch whose checks failed isn't tried
+// again for the same settings. replaced restarts what runs on the recipe
+// although the link stays, as after a rebuild.
+func (m *Module) recipeSteps(obj *store.Object[RecipeSpec, RecipeStatus], arch string, cache CacheSpec, slice string, replaced bool) []agent.Step {
 	c := obj.Spec.Content()
 	hash := c.Hash()
+	if _, ok := LookupRelease(c.Runtime, c.Version); !ok {
+		// The tables don't have the version, as after going back to an
+		// older Racksail: the build in use stays where it is.
+		if a := obj.Status.Active; a != nil {
+			return []agent.Step{SwitchBuild.Titled("Keep "+recipeTitle(a.Recipe)+" in use", SwitchBuildInput{
+				Link: LinkPath(obj.ID), Runtime: a.Recipe.Runtime, Version: a.Recipe.Version, Hash: a.Hash,
+			})}
+		}
+		return nil
+	}
 	steps := []agent.Step{InstallBundle.Titled("Install the build of "+recipeTitle(c), InstallBundleInput{Recipe: c, Arch: arch, Registry: cache.registry(), TrustedRoot: m.trustedRoot})}
 	if f := obj.Status.Failed; f != nil && f.Hash == hash && f.Generation == obj.Generation {
 		return steps
 	}
 	return append(steps, SwitchBuild.Titled("Switch "+recipeTitle(c)+" to its build", SwitchBuildInput{
-		Link: LinkPath(obj.ID), Runtime: c.Runtime, Version: c.Version, Hash: hash, Restart: obj.Spec.Restart,
+		Link: LinkPath(obj.ID), Runtime: c.Runtime, Version: c.Version, Hash: hash, Restart: obj.Spec.Restart, Slice: slice, Replaced: replaced,
 	}))
 }
 
@@ -62,7 +92,11 @@ func (r recipeReconciler) Plan(ctx context.Context, obj *store.Object[RecipeSpec
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
-	plan := reconcile.Plan{Steps: r.m.recipeSteps(obj, archOf(req.Facts), cache)}
+	slice, err := sliceOf(ctx, req.Read, obj.Scope)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	plan := reconcile.Plan{Steps: r.m.recipeSteps(obj, archOf(req.Facts), cache, slice, false)}
 	if a := obj.Status.Active; a == nil || a.Hash != obj.Spec.Hash() {
 		for _, u := range obj.Spec.Restart {
 			plan.Effects = append(plan.Effects, system.Effect{Type: system.EffectService, Action: "restart", Target: u, Detail: "on the new build, once it is ready"})
@@ -77,6 +111,18 @@ func (r recipeReconciler) Apply(ctx context.Context, obj *store.Object[RecipeSpe
 		err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now())
 		return st, err
 	}
+	// A build job switching the recipe works under the same lock, and
+	// what it recorded meanwhile is the status to go on from.
+	unlock, err := r.m.recipeLocks.lock(ctx, string(obj.ID))
+	if err != nil {
+		return obj.Status, err
+	}
+	defer unlock()
+	if svc := r.m.services(); svc != nil {
+		if cur, err := Recipe.Get(ctx, svc.Store, obj.ID); err == nil && cur.Generation == obj.Generation {
+			obj.Status = cur.Status
+		}
+	}
 	return r.m.applyRecipe(ctx, obj, plan.Steps, ex.Run, true)
 }
 
@@ -88,19 +134,40 @@ func (r recipeReconciler) Concurrency() int { return 2 }
 // directly for a build job.
 type stepRunner func(ctx context.Context, steps []agent.Step) ([]agent.StepResult, error)
 
+// jobPending reports whether a job is queued or running.
+func (m *Module) jobPending(ctx context.Context, id store.ID) bool {
+	svc := m.services()
+	if svc == nil || svc.Jobs == nil || id == "" {
+		return false
+	}
+	job, err := svc.Jobs.Get(ctx, id)
+	return err == nil && (job.State == jobs.StateQueued || job.State == jobs.StateRunning)
+}
+
+// building reports whether the recipe's build of hash is still to come:
+// waiting for a slot, or a job that is queued or running.
+func (m *Module) building(ctx context.Context, b *BuildRun, hash string) bool {
+	if b == nil || b.Hash != hash || !b.pending() {
+		return false
+	}
+	return b.State == BuildWaiting || m.jobPending(ctx, b.Job)
+}
+
 // applyRecipe runs a recipe's steps and works out its status: when the
-// build has to be compiled it starts a build job, unless one is running;
-// when the link switched it runs the recipe's checks and switches back
-// when one fails. queue says a build may be queued from here.
+// build has to be compiled it starts a build job, joins the one of its
+// hash or waits for a slot; when the link switched it runs the recipe's
+// checks and switches back when one fails. queue says a build may be
+// started from here. A build that failed isn't started again by itself
+// for the same settings: rebuilding the recipe or changing it does.
 func (m *Module) applyRecipe(ctx context.Context, obj *store.Object[RecipeSpec, RecipeStatus], steps []agent.Step, run stepRunner, queue bool) (RecipeStatus, error) {
 	st := obj.Status
 	now := time.Now().UTC()
 	c := obj.Spec.Content()
 	hash := c.Hash()
-	rel, _ := LookupRelease(c.Runtime, c.Version)
+	rel, known := LookupRelease(c.Runtime, c.Version)
 	st.ObservedGeneration = obj.Generation
-	st.Hash, st.Path, st.Link, st.EOL = hash, BundlePath(c.Runtime, c.Version, hash), LinkPath(obj.ID), rel.EndOfLife
-	if len(steps) > 0 {
+	st.Hash, st.Version, st.Path, st.Link, st.EOL = hash, c.Version, BundlePath(c.Runtime, c.Version, hash), LinkPath(obj.ID), rel.EndOfLife
+	if len(steps) > 0 && steps[0].Op == InstallBundle.Name() {
 		var in InstallBundleInput
 		if raw, err := json.Marshal(steps[0].Input); err == nil {
 			_ = json.Unmarshal(raw, &in)
@@ -117,6 +184,15 @@ func (m *Module) applyRecipe(ctx context.Context, obj *store.Object[RecipeSpec, 
 	if err != nil {
 		return fail(err, "ApplyFailed")
 	}
+	if !known {
+		e := i18n.From(ErrNotBuildable.New("runtime", runtimeTitles[c.Runtime], "version", c.Version))
+		st.Phase, st.Message, st.Code = store.PhaseDegraded, e.Message, e.Code
+		if st.Active == nil {
+			st.Phase = store.PhaseFailed
+		}
+		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "NotBuildable", Message: e.Message, Code: e.Code, ObservedGeneration: obj.Generation}, now)
+		return st, nil
+	}
 	var install InstallBundleOutput
 	var sw *SwitchBuildOutput
 	for _, res := range results {
@@ -131,29 +207,44 @@ func (m *Module) applyRecipe(ctx context.Context, obj *store.Object[RecipeSpec, 
 		}
 	}
 	if install.State == BundleBuild {
-		if !m.buildRunning(ctx, st.Build, hash) {
-			if !queue {
-				return fail(fmt.Errorf("builder: the build of %s isn't installed", shortHash(hash)), "ApplyFailed")
+		switch b := st.Build; {
+		case m.building(ctx, b, hash):
+		case b != nil && b.Hash == hash && b.State == BuildFailed && b.Generation == obj.Generation:
+			msg := i18n.From(ErrBuildStopped.New("what", recipeTitle(c))).Message
+			if b.Message != "" {
+				msg = b.Message
 			}
-			job, err := m.queueBuild(ctx, obj, hash, false)
+			st.Phase, st.Message, st.Code = store.PhaseFailed, msg, b.Code
+			st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "BuildFailed", Message: msg, Code: b.Code, ObservedGeneration: obj.Generation}, now)
+			return st, nil
+		case !queue:
+			return fail(fmt.Errorf("builder: the build of %s isn't installed", shortHash(hash)), "ApplyFailed")
+		default:
+			b, err := m.startBuild(ctx, obj, hash, false)
 			if err != nil {
 				return fail(err, "ApplyFailed")
 			}
-			deb, _ := Debian(rel.Debian)
-			st.Build = &BuildRun{Hash: hash, Job: job.ID, State: "queued", Source: "local", Root: deb.Codename}
+			st.Build = b
 		}
 		msg := fmt.Sprintf("Compiling %s on this server; it switches to the new build when it's done.", recipeTitle(c))
-		if st.Active == nil {
+		if st.Build != nil && st.Build.State == BuildWaiting {
+			msg = fmt.Sprintf("%s waits for the builds ahead of it to finish; it compiles on this server after them.", recipeTitle(c))
+		} else if st.Active == nil {
 			msg = fmt.Sprintf("Compiling %s on this server.", recipeTitle(c))
 		}
 		st.Phase, st.Message, st.Code = store.PhasePending, msg, ""
 		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "Building", Message: msg, ObservedGeneration: obj.Generation}, now)
 		return st, nil
 	}
-	if install.State == BundleInstalled {
-		st.Build = &BuildRun{Hash: hash, State: "succeeded", Source: install.Source, Started: now, Finished: now}
+	switch b := st.Build; {
+	case install.State == BundleInstalled:
+		st.Build = &BuildRun{Hash: hash, State: BuildSucceeded, Source: install.Source, Generation: obj.Generation, Started: now, Finished: now}
+	case b != nil && b.Hash == hash && b.pending() && !m.building(ctx, b, hash):
+		// The bundle is there, so a build the status still waits for was
+		// done by another recipe's job.
+		b.State, b.Finished = BuildSucceeded, now
 	}
-	if sw != nil && sw.Changed {
+	if sw != nil && sw.Changed && (st.Active == nil || st.Active.Hash != hash) {
 		before := st.Active
 		st.Active = &BuildRef{Hash: hash, Path: st.Path, Source: install.Source, Size: install.Size, Since: now, Recipe: c}
 		if before != nil && before.Hash != hash {
@@ -163,8 +254,9 @@ func (m *Module) applyRecipe(ctx context.Context, obj *store.Object[RecipeSpec, 
 			e := i18n.From(err)
 			st.Failed = &SwitchFailure{Hash: hash, Generation: obj.Generation, Message: e.Message, Code: e.Code, Time: now}
 			if before != nil && before.Hash != hash {
+				slice, _ := switchSlice(steps)
 				back := SwitchBuild.Titled("Switch "+recipeTitle(c)+" back", SwitchBuildInput{
-					Link: LinkPath(obj.ID), Runtime: before.Recipe.Runtime, Version: before.Recipe.Version, Hash: before.Hash, Restart: obj.Spec.Restart,
+					Link: LinkPath(obj.ID), Runtime: before.Recipe.Runtime, Version: before.Recipe.Version, Hash: before.Hash, Restart: obj.Spec.Restart, Slice: slice,
 				})
 				if _, berr := run(context.WithoutCancel(ctx), []agent.Step{back}); berr == nil {
 					st.Active, st.Previous = before, nil
@@ -197,6 +289,21 @@ func (m *Module) applyRecipe(ctx context.Context, obj *store.Object[RecipeSpec, 
 	return st, nil
 }
 
+// switchSlice is the slice the steps' switch restarts services in, which
+// switching back keeps.
+func switchSlice(steps []agent.Step) (string, bool) {
+	for _, s := range steps {
+		if s.Op != SwitchBuild.Name() {
+			continue
+		}
+		var in SwitchBuildInput
+		if raw, err := json.Marshal(s.Input); err == nil && json.Unmarshal(raw, &in) == nil {
+			return in.Slice, true
+		}
+	}
+	return "", false
+}
+
 func hashOf(r *BuildRef) string {
 	if r == nil {
 		return ""
@@ -211,7 +318,12 @@ type SwitchEvent struct {
 	Reason   string `json:"reason,omitempty" doc:"Why a switch was undone"`
 }
 
-// check runs a recipe's checks after its link switched.
+// ErrChecksTooLong fails a switch whose checks together ran past their
+// time.
+var ErrChecksTooLong = i18n.Define("builder.checks_too_long", 503, "The checks of the new build took longer than {max} seconds together.")
+
+// check runs a recipe's checks after its link switched, each within its
+// own time, which validation bounds, and all of them within maxChecksTime.
 func (m *Module) check(ctx context.Context, obj *store.Object[RecipeSpec, RecipeStatus]) error {
 	if len(obj.Spec.Checks) == 0 {
 		return nil
@@ -224,29 +336,20 @@ func (m *Module) check(ctx context.Context, obj *store.Object[RecipeSpec, Recipe
 	if checker == nil {
 		checker = reconcile.AgentChecker{Agent: svc.Agent}
 	}
+	ctx, cancel := context.WithTimeout(ctx, maxChecksTime)
+	defer cancel()
 	for _, c := range obj.Spec.Checks {
+		if c.Timeout <= 0 || c.Timeout > maxCheckTimeout {
+			c.Timeout = min(reconcile.DefaultCheckTimeout, maxCheckTimeout)
+		}
 		if err := checker.Check(ctx, obj.Server, c); err != nil {
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return ErrChecksTooLong.Wrap(err, "max", int(maxChecksTime.Seconds()))
+			}
 			return err
 		}
 	}
 	return nil
-}
-
-// buildRunning reports whether a build job of the hash is queued or
-// running.
-func (m *Module) buildRunning(ctx context.Context, b *BuildRun, hash string) bool {
-	if b == nil || b.Hash != hash || b.Job == "" || (b.State != "queued" && b.State != "running") {
-		return false
-	}
-	svc := m.services()
-	if svc == nil {
-		return false
-	}
-	job, err := svc.Jobs.Get(ctx, b.Job)
-	if err != nil {
-		return false
-	}
-	return job.State == jobs.StateQueued || job.State == jobs.StateRunning
 }
 
 func (r recipeReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
@@ -266,11 +369,15 @@ func (r recipeReconciler) PlanAction(ctx context.Context, req reconcile.ActionRe
 			return reconcile.ActionPlan{}, err
 		}
 		_, memory, _ := cache.buildLimits(1)
-		return reconcile.ActionPlan{Plan: reconcile.Plan{Effects: []system.Effect{
+		effects := []system.Effect{
 			{Type: system.EffectProcess, Action: "compile", Target: buildUnit(p.Hash), MemoryBytes: int64(memory) << 20,
 				Detail: recipeTitle(c) + " again, at low priority, in a sandbox without network"},
 			{Type: system.EffectFile, Action: "write", Target: p.Prefix, Detail: "replaced by the new build"},
-		}}}, nil
+		}
+		for _, u := range obj.Spec.Restart {
+			effects = append(effects, system.Effect{Type: system.EffectService, Action: "restart", Target: u, Detail: "on the new build, once it is ready"})
+		}
+		return reconcile.ActionPlan{Plan: reconcile.Plan{Effects: effects}}, nil
 	case "rollback":
 		prev := obj.Status.Previous
 		if prev == nil {
@@ -289,11 +396,11 @@ func (r recipeReconciler) PlanAction(ctx context.Context, req reconcile.ActionRe
 
 // RebuildOutput names the build job a rebuild started.
 type RebuildOutput struct {
-	Job store.ID `json:"job" doc:"The build job, whose log is the build's log"`
+	Job store.ID `json:"job,omitempty" doc:"The build job, whose log is the build's log; empty while the rebuild waits for the builds ahead of it"`
 }
 
-// ApplyAction starts the build job of a rebuild; a rollback is done by the
-// reconcile its new settings cause.
+// ApplyAction starts the build of a rebuild, or has it wait for a slot; a
+// rollback is done by the reconcile its new settings cause.
 func (r recipeReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
 	if req.Action != "rebuild" {
 		return nil, nil
@@ -302,15 +409,10 @@ func (r recipeReconciler) ApplyAction(ctx context.Context, req reconcile.ActionR
 	if err != nil {
 		return nil, err
 	}
-	hash := obj.Spec.Hash()
-	job, err := r.m.queueBuild(ctx, obj, hash, true)
+	b, err := r.m.startBuild(ctx, obj, obj.Spec.Hash(), true)
 	if err != nil {
 		return nil, err
 	}
-	rel, _ := LookupRelease(obj.Spec.Runtime, obj.Spec.Content().Version)
-	deb, _ := Debian(rel.Debian)
-	err = r.m.updateRecipeStatus(ctx, obj.ID, func(st *RecipeStatus) {
-		st.Build = &BuildRun{Hash: hash, Job: job.ID, State: "queued", Source: "local", Root: deb.Codename}
-	})
-	return RebuildOutput{Job: job.ID}, err
+	err = r.m.updateRecipeStatus(ctx, obj.ID, func(st *RecipeStatus) { st.Build = b })
+	return RebuildOutput{Job: b.Job}, err
 }

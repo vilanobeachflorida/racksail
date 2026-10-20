@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds PHP 8.4.26 for linux/amd64; recipe 1aa4210709c2eca3f6288662ccfdd38f2662038ad8d8dbf32ee0da0b7714cd74.
+# Builds PHP 8.4.26 for linux/amd64; recipe 7185a5c109da282449907bb88d7ef77661e7d24dd3adc16107ae49d25c638a4c.
 # Written by Racksail's builder; it runs in a Debian bookworm build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/php/8.4.26-1aa4210709c2
+PREFIX=/opt/racksail/runtimes/php/8.4.26-7185a5c109da
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
@@ -64,17 +64,26 @@ cd "$(find "$WORK/pecl/xdebug" -maxdepth 3 -name config.m4 | awk '{ print length
 make -j"$JOBS"
 make install
 step 'Writing the ini files'
-cat > "$PREFIX/etc/conf.d/10-extensions.ini" <<'EOF'
-; The extensions this build loads.
-zend_extension=opcache.so
-zend_extension=xdebug.so
-extension=redis.so
-EOF
+EXTDIR="$("$PREFIX/bin/php-config" --extension-dir)"
+{
+	echo '; The extensions this build loads.'
+	echo "zend_extension=$EXTDIR/opcache.so"
+	echo "zend_extension=$EXTDIR/xdebug.so"
+	echo 'extension=redis.so'
+} > "$PREFIX/etc/conf.d/10-extensions.ini"
 cat > "$PREFIX/etc/conf.d/90-defaults.ini" <<'EOF'
 ; Defaults the recipe sets.
 memory_limit = "256M"
 upload_max_filesize = "64M"
 EOF
+step 'Making the links in the bundle relative'
+find "$PREFIX" -type l > "$WORK/links"
+while read -r l; do
+	t="$(readlink "$l")"
+	case "$t" in
+	"$PREFIX"/*) ln -sfn "$(realpath -m --relative-to="$(dirname "$l")" "$t")" "$l" ;;
+	esac
+done < "$WORK/links"
 step 'Bundling the libraries'
 LIBS="$PREFIX/lib/racksail"
 mkdir -p "$LIBS"

@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds PHP 8.5.11 for linux/arm64; recipe 21d88dc09a6a748a2a28044804ce801d48d7ca5a596b0b23267a056b2b97f612.
+# Builds PHP 8.5.11 for linux/arm64; recipe 299d95e187869f12508465ccc2ddb1d26b657ce4c1062a0f40670457b2009fb7.
 # Written by Racksail's builder; it runs in a Debian trixie build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/php/8.5.11-21d88dc09a6a
+PREFIX=/opt/racksail/runtimes/php/8.5.11-299d95e18786
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
@@ -48,10 +48,19 @@ cd "$(find "$WORK/pecl/xhprof" -maxdepth 3 -name config.m4 | awk '{ print length
 make -j"$JOBS"
 make install
 step 'Writing the ini files'
-cat > "$PREFIX/etc/conf.d/10-extensions.ini" <<'EOF'
-; The extensions this build loads.
-extension=xhprof.so
-EOF
+EXTDIR="$("$PREFIX/bin/php-config" --extension-dir)"
+{
+	echo '; The extensions this build loads.'
+	echo 'extension=xhprof.so'
+} > "$PREFIX/etc/conf.d/10-extensions.ini"
+step 'Making the links in the bundle relative'
+find "$PREFIX" -type l > "$WORK/links"
+while read -r l; do
+	t="$(readlink "$l")"
+	case "$t" in
+	"$PREFIX"/*) ln -sfn "$(realpath -m --relative-to="$(dirname "$l")" "$t")" "$l" ;;
+	esac
+done < "$WORK/links"
 step 'Bundling the libraries'
 LIBS="$PREFIX/lib/racksail"
 mkdir -p "$LIBS"

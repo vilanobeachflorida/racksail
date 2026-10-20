@@ -6,6 +6,16 @@ package builder
 // with its security updates of that day, for the releases that are gone
 // from the mirrors, and a recent day for the current ones.
 //
+// The snapshots of Debian 8 and 9 are signed only by keys that have since
+// expired: Debian 8's by the archive keys of 7 and 8 and its security key,
+// which expired in 2020 and 2022, and Debian 9's by those of 8 and 9,
+// which expired by May 2025. Roots are made with Debian 13's apt, which
+// checks signatures with Sequoia as of when they were made, so those
+// snapshots still verify; an apt that checks with gpgv refuses them, which
+// is why the builds workflow makes its roots in a Debian 13 container.
+// Debian 8's security archive has no arm64, so its arm64 root has the
+// point release alone.
+//
 // Packages are named by what they provide rather than by their Debian
 // names, which changed from one release to the next; an empty name means
 // the release doesn't have it, which makes the extensions that need it
@@ -17,7 +27,7 @@ var debianReleases = []DebianRelease{
 		Packages: map[string]string{
 			"png": "libpng12-dev", "freetype": "libfreetype6-dev", "ldap": "libldap2-dev", "enchant": "libenchant-dev",
 			"c-client": "libc-client2007e-dev", "mpdec": "libmpdec-dev", "avif": "", "maxminddb": "", "argon2": "",
-			"ncurses": "libncurses5-dev", "gpgme": "libgpgme11-dev", "rustc": "", "onig": "libonig-dev", "zip": "libzip-dev",
+			"ncurses": "libncurses5-dev", "gpgme": "libgpgme11-dev", "rustc": "", "onig": "libonig-dev", "zip": "libzip-dev", "zstd": "",
 		},
 		Libraries: map[string]string{
 			"gcc": "4.9", "openssl": "1.0.1", "icu": "52.1", "librdkafka": "0.8.5", "librabbitmq": "0.5.2",
@@ -30,7 +40,7 @@ var debianReleases = []DebianRelease{
 			"png": "libpng-dev", "freetype": "libfreetype6-dev", "ldap": "libldap2-dev", "enchant": "libenchant-dev",
 			"c-client": "libc-client2007e-dev", "mpdec": "libmpdec-dev", "avif": "", "maxminddb": "libmaxminddb-dev",
 			"argon2": "libargon2-0-dev", "ncurses": "libncurses5-dev", "gpgme": "libgpgme11-dev", "rustc": "",
-			"onig": "libonig-dev", "zip": "libzip-dev",
+			"onig": "libonig-dev", "zip": "libzip-dev", "zstd": "libzstd-dev",
 		},
 		Libraries: map[string]string{
 			"gcc": "6.3", "openssl": "1.1.0", "icu": "57.1", "librdkafka": "0.9.3", "librabbitmq": "0.8.0",
@@ -43,7 +53,7 @@ var debianReleases = []DebianRelease{
 			"png": "libpng-dev", "freetype": "libfreetype6-dev", "ldap": "libldap2-dev", "enchant": "libenchant-dev",
 			"c-client": "libc-client2007e-dev", "mpdec": "libmpdec-dev", "avif": "", "maxminddb": "libmaxminddb-dev",
 			"argon2": "libargon2-dev", "ncurses": "libncurses5-dev", "gpgme": "libgpgme-dev", "rustc": "",
-			"onig": "libonig-dev", "zip": "libzip-dev",
+			"onig": "libonig-dev", "zip": "libzip-dev", "zstd": "libzstd-dev",
 		},
 		Libraries: map[string]string{
 			"gcc": "8.3", "openssl": "1.1.1", "icu": "63.1", "librdkafka": "0.11.6", "librabbitmq": "0.9.0",
@@ -56,7 +66,7 @@ var debianReleases = []DebianRelease{
 			"png": "libpng-dev", "freetype": "libfreetype6-dev", "ldap": "libldap2-dev", "enchant": "libenchant-2-dev",
 			"c-client": "libc-client2007e-dev", "mpdec": "libmpdec-dev", "avif": "libavif-dev", "maxminddb": "libmaxminddb-dev",
 			"argon2": "libargon2-dev", "ncurses": "libncurses5-dev", "gpgme": "libgpgme-dev", "rustc": "",
-			"onig": "libonig-dev", "zip": "libzip-dev",
+			"onig": "libonig-dev", "zip": "libzip-dev", "zstd": "libzstd-dev",
 		},
 		Libraries: map[string]string{
 			"gcc": "10.2", "openssl": "1.1.1", "icu": "67.1", "librdkafka": "1.6.0", "librabbitmq": "0.10.0",
@@ -69,7 +79,7 @@ var debianReleases = []DebianRelease{
 			"png": "libpng-dev", "freetype": "libfreetype6-dev", "ldap": "libldap-dev", "enchant": "libenchant-2-dev",
 			"c-client": "libc-client2007e-dev", "mpdec": "", "avif": "libavif-dev", "maxminddb": "libmaxminddb-dev",
 			"argon2": "libargon2-dev", "ncurses": "libncurses-dev", "gpgme": "libgpgme-dev", "rustc": "rustc",
-			"onig": "libonig-dev", "zip": "libzip-dev",
+			"onig": "libonig-dev", "zip": "libzip-dev", "zstd": "libzstd-dev",
 		},
 		Libraries: map[string]string{
 			"gcc": "12.2", "openssl": "3.0", "icu": "72.1", "librdkafka": "2.0.2", "librabbitmq": "0.11.0",
@@ -82,7 +92,7 @@ var debianReleases = []DebianRelease{
 			"png": "libpng-dev", "freetype": "libfreetype-dev", "ldap": "libldap-dev", "enchant": "libenchant-2-dev",
 			"c-client": "", "mpdec": "libmpdec-dev", "avif": "libavif-dev", "maxminddb": "libmaxminddb-dev",
 			"argon2": "libargon2-dev", "ncurses": "libncurses-dev", "gpgme": "libgpgme-dev", "rustc": "rustc",
-			"onig": "libonig-dev", "zip": "libzip-dev",
+			"onig": "libonig-dev", "zip": "libzip-dev", "zstd": "libzstd-dev",
 		},
 		Libraries: map[string]string{
 			"gcc": "14.2", "openssl": "3.5", "icu": "76.1", "librdkafka": "2.8.0", "librabbitmq": "0.15.0",
@@ -110,7 +120,7 @@ var runtimeRootPackages = map[string][]string{
 		"enchant", "c-client", "libkrb5-dev", "libpq-dev", "unixodbc-dev", "libpspell-dev", "libsnmp-dev",
 		"libsodium-dev", "libtidy-dev", "libxslt1-dev", "zip", "onig", "libffi-dev", "argon2", "libmcrypt-dev",
 		"libmagickwand-dev", "libmemcached-dev", "libyaml-dev", "uuid-dev", "libssh2-1-dev", "librabbitmq-dev",
-		"librdkafka-dev", "libevent-dev", "gpgme", "mpdec", "maxminddb", "libzstd-dev",
+		"librdkafka-dev", "libevent-dev", "gpgme", "mpdec", "maxminddb", "zstd",
 	},
 	Python: {
 		"libssl-dev", "zlib1g-dev", "libbz2-dev", "libreadline-dev", "libsqlite3-dev", "ncurses", "libffi-dev",

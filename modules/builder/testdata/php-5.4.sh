@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds PHP 5.4.45 for linux/amd64; recipe 61c97154949f36fc6a32aae83001ecb4c549e52d0307f3e841abcd173177251d.
+# Builds PHP 5.4.45 for linux/amd64; recipe 07540616cb6b88fe8ac90357224ec2324c4d2b06f93c6ab5fe484d71e9a74363.
 # Written by Racksail's builder; it runs in a Debian jessie build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/php/5.4.45-61c97154949f
+PREFIX=/opt/racksail/runtimes/php/5.4.45-07540616cb6b
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
@@ -59,11 +59,20 @@ cd "$(find "$WORK/pecl/sodium" -maxdepth 3 -name config.m4 | awk '{ print length
 make -j"$JOBS"
 make install
 step 'Writing the ini files'
-cat > "$PREFIX/etc/conf.d/10-extensions.ini" <<'EOF'
-; The extensions this build loads.
-zend_extension=opcache.so
-extension=libsodium.so
-EOF
+EXTDIR="$("$PREFIX/bin/php-config" --extension-dir)"
+{
+	echo '; The extensions this build loads.'
+	echo "zend_extension=$EXTDIR/opcache.so"
+	echo 'extension=libsodium.so'
+} > "$PREFIX/etc/conf.d/10-extensions.ini"
+step 'Making the links in the bundle relative'
+find "$PREFIX" -type l > "$WORK/links"
+while read -r l; do
+	t="$(readlink "$l")"
+	case "$t" in
+	"$PREFIX"/*) ln -sfn "$(realpath -m --relative-to="$(dirname "$l")" "$t")" "$l" ;;
+	esac
+done < "$WORK/links"
 step 'Bundling the libraries'
 LIBS="$PREFIX/lib/racksail"
 mkdir -p "$LIBS"
@@ -97,7 +106,7 @@ done < "$WORK/elves"
 step 'Checking the build'
 "$PREFIX/bin/php" -v
 "$PREFIX/bin/php" -m > "$WORK/modules"
-for m in gmp mcrypt mysql 'Zend OPcache' sodium; do
+for m in gmp mcrypt mysql 'Zend OPcache' libsodium; do
 	grep -qix "$m" "$WORK/modules" || { echo "The build doesn't load $m." >&2; exit 1; }
 done
 step 'Done'

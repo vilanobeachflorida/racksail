@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds Node.js 24.22.0 for linux/arm64; recipe c47709ca926438a26046accdcf2004be8158c924568e3d57c97d176252e69670.
+# Builds Node.js 24.22.0 for linux/arm64; recipe 809bc458f77433de543bdc91a88ac444b1657221bf3a111fcc1cd3eb2b40e156.
 # Written by Racksail's builder; it runs in a Debian trixie build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/node/24.22.0-c47709ca9264
+PREFIX=/opt/racksail/runtimes/node/24.22.0-809bc458f774
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
@@ -13,6 +13,14 @@ step() { printf '==> %s\n' "$*"; }
 
 step 'Unpacking Node.js 24.22.0'
 cp -R "$SRC/node/." "$PREFIX/"
+step 'Making the links in the bundle relative'
+find "$PREFIX" -type l > "$WORK/links"
+while read -r l; do
+	t="$(readlink "$l")"
+	case "$t" in
+	"$PREFIX"/*) ln -sfn "$(realpath -m --relative-to="$(dirname "$l")" "$t")" "$l" ;;
+	esac
+done < "$WORK/links"
 step 'Checking the build'
 "$PREFIX/bin/node" --version
 step 'Done'

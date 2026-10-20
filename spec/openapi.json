@@ -827,6 +827,11 @@
       "BuilderBuildRun": {
         "additionalProperties": false,
         "properties": {
+          "asked": {
+            "description": "When it was asked for",
+            "format": "date-time",
+            "type": "string"
+          },
           "code": {
             "description": "The error code that translates the message",
             "type": "string"
@@ -836,17 +841,26 @@
             "format": "date-time",
             "type": "string"
           },
+          "generation": {
+            "description": "The generation of the recipe's settings it was built for",
+            "format": "int64",
+            "type": "integer"
+          },
           "hash": {
             "description": "The recipe hash being built",
             "type": "string"
           },
           "job": {
-            "description": "The job that builds it, whose log is the build's log",
+            "description": "The job that builds it, whose log is the build's log; a recipe whose hash another recipe's job builds names that job",
             "type": "string"
           },
           "message": {
             "description": "Why it failed, in English",
             "type": "string"
+          },
+          "rebuild": {
+            "description": "Whether it builds again a bundle that is installed, as the rebuild action does",
+            "type": "boolean"
           },
           "root": {
             "description": "The Debian release of the build root it was compiled in",
@@ -867,9 +881,10 @@
             "type": "string"
           },
           "state": {
-            "description": "Where the build is",
+            "description": "Where the build is: queued to start, waiting for the builds ahead of it to finish, running, or ended",
             "enum": [
               "queued",
+              "waiting",
               "running",
               "succeeded",
               "failed"
@@ -1038,6 +1053,13 @@
             "minimum": 0,
             "type": "integer"
           },
+          "buildsAtOnce": {
+            "description": "How many builds compile on this server at once; 0 for one. The others wait their turn, each account with builds waiting in turn",
+            "format": "int64",
+            "maximum": 2,
+            "minimum": 0,
+            "type": "integer"
+          },
           "keepRootsDays": {
             "description": "How many days a build root no build used stays",
             "format": "int64",
@@ -1089,9 +1111,14 @@
             ]
           },
           "bytes": {
-            "description": "What the cache takes, in bytes",
+            "description": "What the builds, their packed copies and the sources take, in bytes",
             "format": "int64",
             "type": "integer"
+          },
+          "checked": {
+            "description": "When what the cache holds was last read",
+            "format": "date-time",
+            "type": "string"
           },
           "code": {
             "description": "The error code that translates the message, when it has one",
@@ -1108,14 +1135,24 @@
             ]
           },
           "freed": {
-            "description": "What the last cleanup freed, in bytes",
+            "description": "What the last cleanup that removed something freed, in bytes",
             "format": "int64",
             "type": "integer"
           },
           "lastCleanup": {
-            "description": "When the cache was last cleaned up",
+            "description": "When a cleanup last removed something",
             "format": "date-time",
             "type": "string"
+          },
+          "leftovers": {
+            "description": "What builds and downloads that stopped halfway left",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           },
           "message": {
             "description": "English summary of the current state",
@@ -1142,6 +1179,16 @@
             "description": "The build roots",
             "items": {
               "$ref": "#/components/schemas/BuilderCachedRoot"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "sources": {
+            "description": "The downloaded sources",
+            "items": {
+              "$ref": "#/components/schemas/BuilderCachedSource"
             },
             "type": [
               "array",
@@ -1200,6 +1247,11 @@
             "format": "date-time",
             "type": "string"
           },
+          "packed": {
+            "description": "What its packed copy in the cache takes, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
           "path": {
             "description": "Where it is installed",
             "type": "string"
@@ -1239,6 +1291,10 @@
             "description": "The architecture",
             "type": "string"
           },
+          "busy": {
+            "description": "Whether a build runs in it now",
+            "type": "boolean"
+          },
           "created": {
             "description": "When it was made",
             "format": "date-time",
@@ -1256,6 +1312,11 @@
           "name": {
             "description": "The root's directory name",
             "type": "string"
+          },
+          "size": {
+            "description": "What it takes on disk, in bytes",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
@@ -1263,6 +1324,38 @@
           "debian",
           "arch",
           "created"
+        ],
+        "type": "object"
+      },
+      "BuilderCachedSource": {
+        "additionalProperties": false,
+        "properties": {
+          "busy": {
+            "description": "Whether a build uses it now",
+            "type": "boolean"
+          },
+          "lastUsed": {
+            "description": "When a build last used it",
+            "format": "date-time",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "The checksum of the archive it was unpacked from, which names it",
+            "type": "string"
+          },
+          "size": {
+            "description": "What it takes unpacked, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "url": {
+            "description": "Where it was downloaded from",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha256",
+          "size"
         ],
         "type": "object"
       },
@@ -1315,18 +1408,15 @@
         "additionalProperties": false,
         "properties": {
           "job": {
-            "description": "The build job, whose log is the build's log",
+            "description": "The build job, whose log is the build's log; empty while the rebuild waits for the builds ahead of it",
             "type": "string"
           }
         },
-        "required": [
-          "job"
-        ],
         "type": "object"
       },
       "BuilderRecipe": {
         "additionalProperties": false,
-        "description": "Build recipe: A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail.",
+        "description": "Build recipe: A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail. A recipe that names a line, such as 8.4, follows its newest release.",
         "properties": {
           "createdAt": {
             "description": "When the resource was created",
@@ -1532,7 +1622,7 @@
         "description": "The settings: what should exist, which Racksail puts in place",
         "properties": {
           "checks": {
-            "description": "Checks that confirm a switch to a new build worked; when one fails, the previous build is put back",
+            "description": "Checks that confirm a switch to a new build worked, each waiting at most a minute; when one fails, the previous build is put back. On a recipe of an account, only an admin or the module the recipe is made for sets them",
             "items": {
               "$ref": "#/components/schemas/HealthCheck"
             },
@@ -1572,7 +1662,7 @@
             "type": "object"
           },
           "restart": {
-            "description": "Units restarted when the build in use changes, so what runs on it moves to the new build",
+            "description": "Racksail services restarted when the build in use changes, so what runs on it moves to the new build; for a recipe of an account, the account's own services, which only an admin or the module the recipe is made for sets",
             "items": {
               "type": "string"
             },
@@ -1593,7 +1683,7 @@
             "type": "string"
           },
           "version": {
-            "description": "The exact upstream version, such as 8.4.26; a new recipe may name a line, such as 8.4, for its newest release",
+            "description": "The upstream version, such as 8.4.26, or a line, such as 8.4, which follows the line's newest release: the build moves to each new release Racksail's updates bring, switching with the recipe's checks and rollback",
             "maxLength": 32,
             "type": "string"
           }
@@ -1677,6 +1767,10 @@
           "switchFailed": {
             "$ref": "#/components/schemas/BuilderSwitchFailure",
             "description": "A switch that didn't pass its checks and was rolled back"
+          },
+          "version": {
+            "description": "The exact version the recipe builds now; for a line, its newest release",
+            "type": "string"
           }
         },
         "type": "object"
@@ -11785,6 +11879,10 @@
               "null"
             ]
           },
+          "latest": {
+            "description": "Whether it is the newest release of its line, which a recipe naming the line builds",
+            "type": "boolean"
+          },
           "line": {
             "description": "Its major and minor version",
             "type": "string"
@@ -20450,7 +20548,7 @@
     },
     "/api/v1/builder/caches/{id}/actions/clean": {
       "post": {
-        "description": "Removes the builds no recipe uses and the build roots no build used, whose days are up, or with all every one of them now. They are downloaded or built again when a recipe needs them. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
+        "description": "Removes the builds no recipe uses and the build roots and downloaded sources no build used, whose days are up, or with all every one of them now, leaving alone what a running build uses. They are downloaded or built again when a recipe needs them. The preview lists what the cache held when it was last read. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
         "operationId": "cleanBuilderCache",
         "parameters": [
           {
@@ -20657,7 +20755,7 @@
     },
     "/api/v1/builder/recipes": {
       "get": {
-        "description": "A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail. Lists the recipes you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "description": "A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail. A recipe that names a line, such as 8.4, follows its newest release. Lists the recipes you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
         "operationId": "listBuilderRecipes",
         "parameters": [
           {
@@ -20807,7 +20905,7 @@
         "x-racksail-risk": "read"
       },
       "post": {
-        "description": "A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "description": "A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail. A recipe that names a line, such as 8.4, follows its newest release. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
         "operationId": "createBuilderRecipe",
         "parameters": [
           {
@@ -20983,7 +21081,7 @@
         "x-racksail-risk": "medium"
       },
       "get": {
-        "description": "Returns one build recipe: its settings (spec), and what Racksail last saw of it (status). A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail.",
+        "description": "Returns one build recipe: its settings (spec), and what Racksail last saw of it (status). A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail. A recipe that names a line, such as 8.4, follows its newest release.",
         "operationId": "getBuilderRecipe",
         "parameters": [
           {
@@ -21138,7 +21236,7 @@
     },
     "/api/v1/builder/recipes/{id}/actions/rebuild": {
       "post": {
-        "description": "Compiles the recipe on this server again, even when a build of it is in the cache or Racksail's registry, and switches to the new build. Use it when a build seems broken. It runs as a job: the answer is 202 with the change set, whose job reports progress.",
+        "description": "Compiles the recipe on this server again, even when a build of it is in the cache or Racksail's registry, and switches to the new build. Use it when a build seems broken, or to try again a build that failed. It runs as a job: the answer is 202 with the change set, whose job reports progress.",
         "operationId": "rebuildBuilderRecipe",
         "parameters": [
           {

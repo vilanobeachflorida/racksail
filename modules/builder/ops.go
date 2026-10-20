@@ -2,6 +2,7 @@ package builder
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -42,11 +43,13 @@ var (
 	ErrSourceFailed = i18n.Define("builder.source_failed", 502, "{url} couldn't be downloaded and checked: {reason}.")
 	ErrUnsigned     = i18n.Define("builder.unsigned", 502, "The prebuilt bundle {hash} isn't signed by Racksail's builds workflow: {reason}.")
 	ErrNoRequests   = i18n.Define("builder.no_requests", 500, "This server's packages adapter can't talk to registries.")
+	ErrForeignUnit  = i18n.Define("builder.foreign_unit", 403, "{unit} doesn't run in {slice}, the slice of the account the build is for, so the build doesn't restart it.")
 )
 
 var (
 	idNamePattern = regexp.MustCompile(`^[a-z]{1,8}_[0-9a-z]{26}$`)
-	unitPattern   = regexp.MustCompile(`^racksail-[A-Za-z0-9:_.@-]{1,200}\.service$`)
+	// accountSlicePattern is an account's slice, racksail-accounts-<slug>.slice.
+	accountSlicePattern = regexp.MustCompile(`^racksail-accounts-[a-z][a-z0-9]{2,15}\.slice$`)
 )
 
 // InstallBundleInput asks for the bundle of a recipe, from where it can
@@ -183,6 +186,21 @@ func runInstallBundle(ctx context.Context, env *agent.Env, in InstallBundleInput
 func buildEffects(ctx context.Context, env *agent.Env, p BuildPlan) []system.Effect {
 	cache := env.System.Files.Beneath(cacheDir)
 	var out []system.Effect
+	// The build job installs mmdebstrap and adds the user builds run as,
+	// when they aren't there yet.
+	if have, err := env.System.Packages.Installed(ctx, "mmdebstrap"); err == nil && len(have) == 0 {
+		pkgs, err := env.System.Packages.Candidates(ctx, "mmdebstrap")
+		if err != nil || len(pkgs) == 0 {
+			pkgs = []system.Package{{Name: "mmdebstrap"}}
+		}
+		for _, pkg := range pkgs {
+			out = append(out, system.Effect{Type: system.EffectPackage, Action: "install", Target: pkg.Name, Detail: pkg.Version,
+				Source: pkg.Origin, DownloadBytes: pkg.DownloadBytes, DiskBytes: pkg.InstalledBytes})
+		}
+	}
+	if _, err := env.System.Users.LookupUser(ctx, builderUser); errors.Is(err, system.ErrNotFound) {
+		out = append(out, system.Effect{Type: system.EffectUser, Action: "create", Target: builderUser, Detail: "the user builds run as"})
+	}
 	if _, err := cache.Stat(ctx, rootStamp(p.Root)); err != nil {
 		deb, _ := Debian(p.Debian)
 		out = append(out, system.Effect{
@@ -244,6 +262,7 @@ func snapshotDay(ts string) string {
 func rootDir(name string) string       { return path.Join(rootsDir, name) }
 func rootStamp(name string) string     { return path.Join(rootsDir, name+".json") }
 func sourcePath(sha string) string     { return path.Join(sourcesDir, sha) }
+func sourceStamp(sha string) string    { return path.Join(sourcesDir, sha+".json") }
 func blobPath(digest string) string    { return path.Join(blobsDir, oci.DigestHex(digest)) }
 func usedStamp(hash string) string     { return path.Join(cacheDir, "used", hash) }
 func refPath(hash, arch string) string { return path.Join(refsDir, hash+"-"+arch+".json") }
@@ -536,6 +555,7 @@ type RootStamp struct {
 	Snapshot string    `json:"snapshot" doc:"The moment of snapshot.debian.org it was made from"`
 	Packages []string  `json:"packages" doc:"The packages installed in it"`
 	Created  time.Time `json:"created" doc:"When it was made"`
+	Size     int64     `json:"size,omitempty" doc:"What it takes on disk, in bytes"`
 }
 
 // EnsureRootOutput says what the root is.
@@ -578,20 +598,32 @@ var EnsureRoot = agent.Register(agent.Def[EnsureRootInput, EnsureRootOutput]{
 		if err := mkdirAll(ctx, cache, rootsDir, 0o755, system.Owner{}); err != nil {
 			return EnsureRootOutput{}, err
 		}
-		staging := path.Join(rootsDir, system.TreeTempPrefix+name)
-		if err := cache.RemoveAll(ctx, staging); err != nil {
-			return EnsureRootOutput{}, err
-		}
+		// Each call makes its root in a directory of its own, so two that
+		// make the same root at once never remove each other's work.
+		staging := path.Join(rootsDir, system.TreeTempPrefix+name+"-"+randomHex(6))
 		out, err := env.System.Exec.Run(ctx, mmdebstrapCommand(deb, in.Arch, staging))
 		log := tail(string(out.Stdout)+string(out.Stderr), 4096)
 		if err != nil {
-			cache.RemoveAll(ctx, staging)
+			cache.RemoveAll(context.WithoutCancel(ctx), staging)
 			return EnsureRootOutput{Log: log}, ErrRootFailed.Wrap(err, "debian", deb.Version, "reason", err.Error())
 		}
-		if err := env.System.Files.Rename(ctx, staging, rootDir(name)); err != nil {
+		if _, err := cache.Stat(ctx, rootStamp(name)); err == nil {
+			// Another call made the root meanwhile.
+			cache.RemoveAll(ctx, staging)
+			return EnsureRootOutput{Name: name, Log: log}, nil
+		}
+		// A root without its stamp is what a call that stopped halfway
+		// left; this one replaces it.
+		if err := cache.RemoveAll(ctx, rootDir(name)); err != nil {
 			return EnsureRootOutput{}, err
 		}
-		stamp, _ := json.MarshalIndent(RootStamp{Name: name, Debian: deb.Codename, Arch: in.Arch, Snapshot: deb.Snapshot, Packages: rootPackagesFor(deb), Created: time.Now().UTC()}, "", "  ")
+		if err := env.System.Files.Rename(ctx, staging, rootDir(name)); err != nil {
+			cache.RemoveAll(ctx, staging)
+			return EnsureRootOutput{}, err
+		}
+		size, _ := treeBytes(ctx, env.System.Files, rootDir(name))
+		stamp, _ := json.MarshalIndent(RootStamp{Name: name, Debian: deb.Codename, Arch: in.Arch, Snapshot: deb.Snapshot, Packages: rootPackagesFor(deb),
+			Created: time.Now().UTC(), Size: size}, "", "  ")
 		if err := cache.WriteFile(ctx, rootStamp(name), stamp, 0o644, system.Owner{}); err != nil {
 			return EnsureRootOutput{}, err
 		}
@@ -599,9 +631,51 @@ var EnsureRoot = agent.Register(agent.Def[EnsureRootInput, EnsureRootOutput]{
 	},
 })
 
+func randomHex(n int) string {
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
+		return strconv.FormatInt(time.Now().UnixNano(), 16)
+	}
+	return hex.EncodeToString(b)
+}
+
+// treeBytes adds up the sizes of the regular files below a directory,
+// without following links.
+func treeBytes(ctx context.Context, files system.Files, dir string) (int64, error) {
+	t, err := files.OpenTree(ctx, dir)
+	if err != nil {
+		return 0, err
+	}
+	defer t.Close()
+	var walk func(string) (int64, error)
+	walk = func(name string) (int64, error) {
+		entries, err := t.ReadDir(name)
+		if err != nil {
+			return 0, err
+		}
+		var total int64
+		for _, e := range entries {
+			switch {
+			case e.IsDir():
+				n, err := walk(e.Path)
+				if err != nil {
+					return total, err
+				}
+				total += n
+			case e.Mode.IsRegular():
+				total += e.Size
+			}
+		}
+		return total, nil
+	}
+	return walk(".")
+}
+
 // mmdebstrapCommand makes a build root: the buildd variant with the
 // release's build packages, from its snapshot and its security updates of
-// the same day, whose Release files expired long ago.
+// the same day, whose Release files expired long ago. apt checks the
+// snapshots' signatures against Debian's archive keys, the removed ones
+// too for the releases whose keys have expired since they signed.
 func mmdebstrapCommand(deb *DebianRelease, arch, target string) system.Command {
 	args := []string{
 		"--mode=root", "--variant=buildd", "--format=directory", "--architectures=" + arch,
@@ -832,7 +906,30 @@ func fetchSource(ctx context.Context, env *agent.Env, s SourceFile) error {
 	if err != nil {
 		return ErrSourceFailed.Wrap(err, "url", s.URL, "reason", err.Error())
 	}
-	return nil
+	// The stamp says what the source takes and when a build last used
+	// it, for the cleanup, which removes sources no build used for the
+	// days roots are kept.
+	stamp := SourceStamp{URL: s.URL}
+	if data, err := cache.ReadFile(ctx, sourceStamp(s.SHA256), 64<<10); err == nil && json.Unmarshal(data, &stamp) == nil && stamp.Size > 0 {
+		stamp.Used = time.Now().UTC()
+	} else {
+		size, err := treeBytes(ctx, env.System.Files, sourcePath(s.SHA256))
+		if err != nil {
+			return err
+		}
+		now := time.Now().UTC()
+		stamp = SourceStamp{URL: s.URL, Size: size, Fetched: now, Used: now}
+	}
+	data, _ := json.MarshalIndent(stamp, "", "  ")
+	return cache.WriteFile(ctx, sourceStamp(s.SHA256), data, 0o644, system.Owner{})
+}
+
+// SourceStamp records a downloaded source in the cache.
+type SourceStamp struct {
+	URL     string    `json:"url" doc:"Where it was downloaded from"`
+	Size    int64     `json:"size" doc:"What it takes unpacked, in bytes"`
+	Fetched time.Time `json:"fetched" doc:"When it was downloaded"`
+	Used    time.Time `json:"used" doc:"When a build last used it"`
 }
 
 // touchRoot records that a build root was used now, for the cleanup.
@@ -888,6 +985,13 @@ type SwitchBuildInput struct {
 	Hash    string `json:"hash" pattern:"^[0-9a-f]{64}$" doc:"The recipe hash of the build to switch to"`
 	// Restart are racksail-* services restarted once the link changed.
 	Restart []string `json:"restart,omitempty" maxItems:"16" doc:"Racksail services restarted when the link changes"`
+	// Slice is where the services restarted must run, for a recipe of an
+	// account: the account's slice, so a recipe can't restart another
+	// account's services or the platform's.
+	Slice string `json:"slice,omitempty" doc:"The account's slice, racksail-accounts-<slug>.slice, which every service restarted must run in, for a recipe of an account"`
+	// Replaced restarts the services although the link points at the
+	// build already, as when the bundle was built again in place.
+	Replaced bool `json:"replaced,omitempty" doc:"Whether the build was replaced in place, so the services restart although the link doesn't change"`
 }
 
 // Validate implements agent.Input.
@@ -901,12 +1005,33 @@ func (in SwitchBuildInput) Validate() error {
 	if !ValidHash(in.Hash) {
 		return fmt.Errorf("%q isn't a recipe hash", in.Hash)
 	}
+	if in.Slice != "" && !accountSlicePattern.MatchString(in.Slice) {
+		return fmt.Errorf("%s isn't an account's slice", in.Slice)
+	}
 	for _, u := range in.Restart {
-		if !unitPattern.MatchString(u) || !system.ValidUnitName(u) {
-			return fmt.Errorf("%s isn't a Racksail service", u)
+		if !restartPattern.MatchString(u) || !system.ValidUnitName(u) || system.IsPlatformUnit(u) || strings.HasPrefix(u, "racksail-build-") {
+			return fmt.Errorf("%s isn't a Racksail service a build may restart", u)
 		}
 	}
 	return nil
+}
+
+// restartable returns the units of in.Restart there are to restart: those
+// systemd knows, each of which must run in the account's slice when the
+// recipe is an account's.
+func restartable(ctx context.Context, env *agent.Env, in SwitchBuildInput) ([]string, error) {
+	var out []string
+	for _, u := range in.Restart {
+		st, err := env.System.Units.Status(ctx, u)
+		if err != nil || st.LoadState == "not-found" {
+			continue
+		}
+		if in.Slice != "" && !st.InSlice(in.Slice) {
+			return nil, ErrForeignUnit.New("unit", u, "slice", in.Slice)
+		}
+		out = append(out, u)
+	}
+	return out, nil
 }
 
 var versionPattern = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
@@ -927,7 +1052,7 @@ var SwitchBuild = agent.Register(agent.Def[SwitchBuildInput, SwitchBuildOutput]{
 	Name:    "builder.SwitchBuild",
 	Summary: "Switch to a runtime build",
 	Description: "Points a recipe's link under /opt/racksail/runtimes/current at one of its installed builds in a single rename, " +
-		"then restarts the racksail-* services that run on it.",
+		"then restarts the racksail-* services that run on it, which for a recipe of an account must run in the account's slice.",
 	Effects: func(in SwitchBuildInput) []system.Effect {
 		out := []system.Effect{{Type: system.EffectFile, Action: "link", Target: in.Link, Detail: BundlePath(in.Runtime, in.Version, in.Hash)}}
 		for _, u := range in.Restart {
@@ -948,37 +1073,46 @@ var SwitchBuild = agent.Register(agent.Def[SwitchBuildInput, SwitchBuildOutput]{
 			}
 			previous = info.Target
 		}
-		if previous == target {
+		if previous == target && !in.Replaced {
 			return SwitchBuildOutput{Previous: previous}, nil
 		}
-		effects := []system.Effect{{Type: system.EffectFile, Action: "link", Target: in.Link, Detail: target}}
-		for _, u := range in.Restart {
+		// What restarts is checked before anything changes.
+		units, err := restartable(ctx, env, in)
+		if err != nil {
+			return SwitchBuildOutput{}, err
+		}
+		var effects []system.Effect
+		if previous != target {
+			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "link", Target: in.Link, Detail: target})
+		}
+		for _, u := range units {
 			effects = append(effects, system.Effect{Type: system.EffectService, Action: "restart", Target: u})
+		}
+		if len(effects) == 0 {
+			return SwitchBuildOutput{Previous: previous}, nil
 		}
 		if env.Check {
 			return SwitchBuildOutput{Result: agent.Changed(effects...), Previous: previous}, nil
 		}
-		if err := ensureDirs(ctx, env); err != nil {
-			return SwitchBuildOutput{}, err
-		}
-		if err := mkdirAll(ctx, runtimes, linksDir, 0o755, system.Owner{}); err != nil {
-			return SwitchBuildOutput{}, err
-		}
-		staged := path.Join(linksDir, system.TreeTempPrefix+path.Base(in.Link))
-		_ = runtimes.Remove(ctx, staged)
-		if err := runtimes.Symlink(ctx, target, staged); err != nil {
-			return SwitchBuildOutput{}, err
-		}
-		if err := runtimes.Rename(ctx, staged, in.Link); err != nil {
-			runtimes.Remove(ctx, staged)
-			return SwitchBuildOutput{}, err
-		}
-		touchUsed(ctx, env.System.Files.Beneath(cacheDir), in.Hash)
-		for _, u := range in.Restart {
-			st, err := env.System.Units.Status(ctx, u)
-			if err != nil || st.LoadState == "not-found" {
-				continue
+		if previous != target {
+			if err := ensureDirs(ctx, env); err != nil {
+				return SwitchBuildOutput{}, err
 			}
+			if err := mkdirAll(ctx, runtimes, linksDir, 0o755, system.Owner{}); err != nil {
+				return SwitchBuildOutput{}, err
+			}
+			staged := path.Join(linksDir, system.TreeTempPrefix+path.Base(in.Link))
+			_ = runtimes.Remove(ctx, staged)
+			if err := runtimes.Symlink(ctx, target, staged); err != nil {
+				return SwitchBuildOutput{}, err
+			}
+			if err := runtimes.Rename(ctx, staged, in.Link); err != nil {
+				runtimes.Remove(ctx, staged)
+				return SwitchBuildOutput{}, err
+			}
+			touchUsed(ctx, env.System.Files.Beneath(cacheDir), in.Hash)
+		}
+		for _, u := range units {
 			if err := env.System.Units.Restart(ctx, u); err != nil {
 				return SwitchBuildOutput{Result: agent.Changed(effects...), Previous: previous}, fmt.Errorf("restarting %s on the new build: %w", u, err)
 			}
@@ -986,281 +1120,6 @@ var SwitchBuild = agent.Register(agent.Def[SwitchBuildInput, SwitchBuildOutput]{
 		return SwitchBuildOutput{Result: agent.Changed(effects...), Previous: previous}, nil
 	},
 })
-
-// CacheInput says what the cleanup keeps.
-type CacheInput struct {
-	// Keep are the recipe hashes recipes use, whose builds stay.
-	Keep []string `json:"keep,omitempty" maxItems:"10000" doc:"Recipe hashes whose builds stay, as recipes use them"`
-	// KeepUnusedDays is how long a build no recipe uses stays.
-	KeepUnusedDays int `json:"keepUnusedDays" minimum:"0" maximum:"3650" doc:"How many days a build no recipe uses stays"`
-	// KeepRootsDays is how long a build root no build used stays.
-	KeepRootsDays int `json:"keepRootsDays" minimum:"0" maximum:"3650" doc:"How many days a build root no build used stays"`
-	// MaxBytes caps the cache; the unused builds used longest ago go first.
-	MaxBytes int64 `json:"maxBytes,omitempty" minimum:"0" doc:"The most the cache may hold, in bytes; 0 for no limit"`
-	// All removes every unused build and root now, whatever their age.
-	All bool `json:"all,omitempty" doc:"Remove every unused build and build root now"`
-	// Purge removes everything the builder put on the server, in use or
-	// not, as removing the module does.
-	Purge bool `json:"purge,omitempty" doc:"Remove everything the builder put on the server, builds in use included"`
-}
-
-// Validate implements agent.Input.
-func (in CacheInput) Validate() error {
-	for _, h := range in.Keep {
-		if !ValidHash(h) {
-			return fmt.Errorf("%q isn't a recipe hash", h)
-		}
-	}
-	if in.KeepUnusedDays < 0 || in.KeepRootsDays < 0 || in.MaxBytes < 0 {
-		return fmt.Errorf("retention can't be negative")
-	}
-	return nil
-}
-
-// CachedBundle is a build in the cache.
-type CachedBundle struct {
-	Hash     string    `json:"hash" doc:"The recipe hash"`
-	Runtime  string    `json:"runtime" doc:"The runtime"`
-	Version  string    `json:"version" doc:"The runtime version"`
-	Path     string    `json:"path" doc:"Where it is installed"`
-	Size     int64     `json:"size" doc:"Its size on disk, in bytes"`
-	Source   string    `json:"source,omitempty" doc:"prebuilt, local or cache"`
-	LastUsed time.Time `json:"lastUsed,omitzero" doc:"When a recipe last used it"`
-	InUse    bool      `json:"inUse" doc:"Whether a recipe uses it"`
-}
-
-// CachedRoot is a build root.
-type CachedRoot struct {
-	Name     string    `json:"name" doc:"The root's directory name"`
-	Debian   string    `json:"debian" doc:"The Debian release's codename"`
-	Arch     string    `json:"arch" doc:"The architecture"`
-	Created  time.Time `json:"created" doc:"When it was made"`
-	LastUsed time.Time `json:"lastUsed,omitzero" doc:"When a build last used it"`
-}
-
-// CacheOutput is what the cache holds, and what a cleanup removed.
-type CacheOutput struct {
-	agent.Result
-	Bundles []CachedBundle `json:"bundles" doc:"The builds in the cache"`
-	Roots   []CachedRoot   `json:"roots" doc:"The build roots"`
-	// Bytes counts the builds' sizes and the cache's blobs and sources.
-	Bytes   int64    `json:"bytes" doc:"What the builds, blobs and sources take, in bytes"`
-	Removed []string `json:"removed,omitempty" doc:"What a cleanup removed, or would remove"`
-	Freed   int64    `json:"freed,omitempty" doc:"What a cleanup freed, or would free, in bytes"`
-}
-
-// CacheInventory lists the build cache.
-var CacheInventory = agent.Register(agent.Def[CacheInput, CacheOutput]{
-	Name:     "builder.CacheInventory",
-	Summary:  "List the build cache",
-	ReadOnly: true,
-	Run: func(ctx context.Context, env *agent.Env, in CacheInput) (CacheOutput, error) {
-		return inventory(ctx, env, in.Keep)
-	},
-})
-
-// CleanCache removes what the build cache no longer needs: builds no
-// recipe uses that weren't used for the days kept, or every unused one, the
-// least recently used first while the cache is over its size, and build
-// roots no build used for their days. In check mode it reports what it
-// would remove. Purge removes everything the builder put on the server.
-var CleanCache = agent.Register(agent.Def[CacheInput, CacheOutput]{
-	Name:    "builder.CleanCache",
-	Summary: "Clean up the build cache",
-	Description: "Removes builds under /opt/racksail/runtimes that no recipe uses once their days are up, with their cached " +
-		"downloads, and build roots no build used for theirs; with purge, everything the builder put on the server.",
-	Effects: func(in CacheInput) []system.Effect {
-		return []system.Effect{{Type: system.EffectFile, Action: "delete", Target: cacheDir, Detail: "builds and build roots nothing uses"}}
-	},
-	Run: runCleanCache,
-})
-
-func inventory(ctx context.Context, env *agent.Env, keep []string) (CacheOutput, error) {
-	runtimes := env.System.Files.Beneath(system.RuntimesDir)
-	cache := env.System.Files.Beneath(cacheDir)
-	out := CacheOutput{Bundles: []CachedBundle{}, Roots: []CachedRoot{}}
-	for _, rt := range runtimeNames {
-		dir := path.Join(system.RuntimesDir, rt)
-		entries, err := runtimes.ReadDir(ctx, dir)
-		if err != nil {
-			continue
-		}
-		for _, e := range entries {
-			name := path.Base(e.Path)
-			if !e.IsDir() || strings.HasPrefix(name, ".") {
-				continue
-			}
-			data, err := runtimes.ReadFile(ctx, path.Join(dir, name, bundleFile), 1<<20)
-			if err != nil {
-				continue
-			}
-			var m BundleManifest
-			if json.Unmarshal(data, &m) != nil || !ValidHash(m.Hash) || path.Join(dir, name) != BundlePath(rt, m.Recipe.Version, m.Hash) {
-				continue
-			}
-			b := CachedBundle{Hash: m.Hash, Runtime: rt, Version: m.Recipe.Version, Path: path.Join(dir, name), Size: m.Size, Source: m.Source, InUse: slices.Contains(keep, m.Hash)}
-			b.LastUsed = m.Installed
-			if used, err := cache.ReadFile(ctx, usedStamp(m.Hash), 128); err == nil {
-				if t, err := time.Parse(time.RFC3339, strings.TrimSpace(string(used))); err == nil && t.After(b.LastUsed) {
-					b.LastUsed = t
-				}
-			}
-			out.Bundles = append(out.Bundles, b)
-			out.Bytes += m.Size
-		}
-	}
-	if entries, err := cache.ReadDir(ctx, rootsDir); err == nil {
-		for _, e := range entries {
-			name := path.Base(e.Path)
-			if !strings.HasSuffix(name, ".json") || strings.HasPrefix(name, ".") {
-				continue
-			}
-			data, err := cache.ReadFile(ctx, e.Path, 1<<20)
-			if err != nil {
-				continue
-			}
-			var s RootStamp
-			if json.Unmarshal(data, &s) != nil || s.Name+".json" != name {
-				continue
-			}
-			r := CachedRoot{Name: s.Name, Debian: s.Debian, Arch: s.Arch, Created: s.Created, LastUsed: s.Created}
-			if used, err := cache.ReadFile(ctx, path.Join(rootsDir, s.Name+".used"), 128); err == nil {
-				if t, err := time.Parse(time.RFC3339, strings.TrimSpace(string(used))); err == nil {
-					r.LastUsed = t
-				}
-			}
-			out.Roots = append(out.Roots, r)
-		}
-	}
-	for _, dir := range []string{blobsDir, sourcesDir} {
-		if entries, err := cache.ReadDir(ctx, dir); err == nil {
-			for _, e := range entries {
-				out.Bytes += e.Size
-			}
-		}
-	}
-	slices.SortFunc(out.Bundles, func(a, b CachedBundle) int { return strings.Compare(a.Path, b.Path) })
-	slices.SortFunc(out.Roots, func(a, b CachedRoot) int { return strings.Compare(a.Name, b.Name) })
-	return out, nil
-}
-
-func runCleanCache(ctx context.Context, env *agent.Env, in CacheInput) (CacheOutput, error) {
-	inv, err := inventory(ctx, env, in.Keep)
-	if err != nil {
-		return CacheOutput{}, err
-	}
-	runtimes := env.System.Files.Beneath(system.RuntimesDir)
-	cache := env.System.Files.Beneath(cacheDir)
-	now := time.Now()
-	var removeBundles []CachedBundle
-	var keptUnused []CachedBundle
-	for _, b := range inv.Bundles {
-		switch {
-		case in.Purge:
-			removeBundles = append(removeBundles, b)
-		case b.InUse:
-		case in.All || now.Sub(b.LastUsed) >= time.Duration(in.KeepUnusedDays)*24*time.Hour:
-			removeBundles = append(removeBundles, b)
-		default:
-			keptUnused = append(keptUnused, b)
-		}
-	}
-	if in.MaxBytes > 0 {
-		total := inv.Bytes
-		for _, b := range removeBundles {
-			total -= b.Size
-		}
-		slices.SortFunc(keptUnused, func(a, b CachedBundle) int { return a.LastUsed.Compare(b.LastUsed) })
-		for _, b := range keptUnused {
-			if total <= in.MaxBytes {
-				break
-			}
-			removeBundles = append(removeBundles, b)
-			total -= b.Size
-		}
-	}
-	var removeRoots []CachedRoot
-	for _, r := range inv.Roots {
-		if in.Purge || in.All || now.Sub(r.LastUsed) >= time.Duration(in.KeepRootsDays)*24*time.Hour {
-			removeRoots = append(removeRoots, r)
-		}
-	}
-	out := inv
-	var effects []system.Effect
-	for _, b := range removeBundles {
-		out.Removed = append(out.Removed, b.Path)
-		out.Freed += b.Size
-		effects = append(effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: b.Path, DiskBytes: -b.Size})
-	}
-	for _, r := range removeRoots {
-		out.Removed = append(out.Removed, rootDir(r.Name))
-		effects = append(effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: rootDir(r.Name)})
-	}
-	purgeTargets := []string{}
-	if in.Purge {
-		for _, p := range []string{cacheDir, linksDir} {
-			if _, err := env.System.Files.Stat(ctx, p); err == nil {
-				purgeTargets = append(purgeTargets, p)
-				effects = append(effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: p})
-			}
-		}
-	}
-	if len(effects) == 0 {
-		return out, nil
-	}
-	out.Result = agent.Changed(effects...)
-	if env.Check {
-		return out, nil
-	}
-	for _, b := range removeBundles {
-		if err := runtimes.RemoveAll(ctx, b.Path); err != nil {
-			return out, err
-		}
-		cache.Remove(ctx, usedStamp(b.Hash))
-		for _, arch := range []string{AMD64, ARM64} {
-			if ref, ok := readRef(ctx, cache, b.Hash, arch); ok {
-				cache.Remove(ctx, blobPath(ref.Layer.Digest))
-				cache.Remove(ctx, refPath(b.Hash, arch))
-			}
-		}
-		// A runtime's directory goes once its last build has.
-		parent := path.Dir(b.Path)
-		if entries, err := runtimes.ReadDir(ctx, parent); err == nil && len(entries) == 0 {
-			runtimes.Remove(ctx, parent)
-		}
-	}
-	for _, r := range removeRoots {
-		if err := cache.RemoveAll(ctx, rootDir(r.Name)); err != nil {
-			return out, err
-		}
-		cache.Remove(ctx, rootStamp(r.Name))
-		cache.Remove(ctx, path.Join(rootsDir, r.Name+".used"))
-	}
-	// Sources are kept as long as the roots they were built in.
-	if entries, err := cache.ReadDir(ctx, sourcesDir); err == nil {
-		for _, e := range entries {
-			if in.All || now.Sub(e.ModTime) >= time.Duration(in.KeepRootsDays)*24*time.Hour {
-				cache.Remove(ctx, e.Path)
-			}
-		}
-	}
-	for _, p := range purgeTargets {
-		if err := env.System.Files.RemoveAll(ctx, p); err != nil {
-			return out, err
-		}
-	}
-	if in.Purge {
-		// The runtimes directory goes too when the builder was all it held.
-		if entries, err := env.System.Files.ReadDir(ctx, system.RuntimesDir); err == nil && len(entries) == 0 {
-			env.System.Files.Remove(ctx, system.RuntimesDir)
-		}
-		// The parent of the cache holds nothing else of Racksail's.
-		if entries, err := env.System.Files.ReadDir(ctx, path.Dir(cacheDir)); err == nil && len(entries) == 0 {
-			env.System.Files.Remove(ctx, path.Dir(cacheDir))
-		}
-	}
-	return out, nil
-}
 
 // ensureDirs creates the builder's two roots, the build cache and the
 // runtimes directory, whose parents belong to the system; everything

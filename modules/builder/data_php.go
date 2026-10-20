@@ -1,8 +1,12 @@
 package builder
 
-// PHP releases: the last release of every line from 5.4 on, with the
-// checksum php.net publishes for its source archive, and the Debian
-// release of its years whose build root builds it. Lines up to 7.0 build
+// PHP releases: every release of each line from 5.4 on the builder has
+// had, with the checksum php.net publishes for its source archive, and the
+// Debian release of its years whose build root builds it. Releases are
+// only ever added: a recipe pinned to a release keeps building, and keeps
+// its hash, after a newer one of its line arrives, and a recipe that names
+// a line moves to the newest. testdata/releases.txt lists every release
+// and PECL release the tables have had, which TestTablesOnlyGrow checks. Lines up to 7.0 build
 // on Debian 8, with OpenSSL 1.0 and the freetype-config those versions
 // look for; 7.1 to 7.3 on Debian 9, the first with OpenSSL 1.1; 7.4 on
 // Debian 10; 8.0 and 8.1 on Debian 11; 8.2 to 8.4 on Debian 12 with
@@ -171,7 +175,7 @@ var phpExtensions = []Extension{
 		peclBuild("7.1", "", pecl("oauth", "2.0.10", "1fd5e074dacf5149603493c454b476d69850bec0a71d7ea69a36a00db728a0fb", 79513), []string{"libcurl4-openssl-dev"}),
 	}},
 	{Name: "odbc", Summary: "ODBC data sources through unixODBC", Builds: []ExtensionBuild{bundled("5.4", "", []string{"--with-unixODBC=/usr"}, "unixodbc-dev")}},
-	{Name: "opcache", Summary: "Bytecode cache", Zend: true, Builds: []ExtensionBuild{
+	{Name: "opcache", Summary: "Bytecode cache", Zend: true, Listed: "Zend OPcache", Builds: []ExtensionBuild{
 		peclBuild("5.4", "5.4", PECLRelease{Package: "ZendOpcache", Module: "opcache", Version: "7.0.5", SHA256: "c8e4a23bcc78e6280f41b5020eac4825a810d77684d0ce10608bfa5bece9e9c0", Size: 97101}, nil),
 		{From: "5.5", To: "8.4", Configure: []string{"--enable-opcache"}, Shared: true},
 		{From: "8.5", Builtin: true},
@@ -215,7 +219,8 @@ var phpExtensions = []Extension{
 	{Name: "soap", Summary: "SOAP clients and servers", Builds: []ExtensionBuild{bundled("5.4", "", []string{"--enable-soap"})}},
 	{Name: "sockets", Summary: "Low-level sockets", Builds: []ExtensionBuild{bundled("5.4", "", []string{"--enable-sockets"})}},
 	{Name: "sodium", Summary: "Modern cryptography through libsodium", Builds: []ExtensionBuild{
-		peclBuild("5.4", "5.6", PECLRelease{Package: "libsodium", Version: "1.0.7", SHA256: "416af03f284bd56de7d1cf93c777d7dac49a948f859e0d123416beca4d9a6fb1", Size: 170352}, []string{"libsodium-dev"}),
+		// The 1.x releases register their module as libsodium.
+		peclBuild("5.4", "5.6", PECLRelease{Package: "libsodium", Listed: "libsodium", Version: "1.0.7", SHA256: "416af03f284bd56de7d1cf93c777d7dac49a948f859e0d123416beca4d9a6fb1", Size: 170352}, []string{"libsodium-dev"}),
 		peclBuild("7.0", "7.1", PECLRelease{Package: "libsodium", Module: "sodium", Version: "2.0.23", SHA256: "f8c04533de8e4b48077f65de61b187e195c0919c41d4543e2263604fa0c50379", Size: 28505}, []string{"libsodium-dev"}, LibraryNeed{"libsodium", "1.0.8"}),
 		bundled("7.2", "", []string{"--with-sodium"}, "libsodium-dev"),
 	}},

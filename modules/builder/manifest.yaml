@@ -19,8 +19,9 @@ cost:
   activeMemoryMB: 300
   diskMB: 2000
   notes: >-
-    Memory is used only while a build compiles. Build roots take about 1.5 GB each and builds 50 to
-    300 MB; builds and roots nothing uses are removed after the days the build cache keeps them.
+    Memory is used only while a build compiles, one build at a time unless the build cache allows two.
+    Build roots take about 1.5 GB each, builds 50 to 300 MB and the sources of a compiled build 100 to
+    200 MB; builds, roots and sources nothing uses are removed after the days the build cache keeps them.
 services:
   - unit: "racksail-build-*.service"
     description: Compiles a recipe in its build root; it runs only while a build does.
@@ -42,7 +43,8 @@ upstream:
       repository: https://snapshot.debian.org/
       verification: >-
         apt checks the Release files of each snapshot against Debian's archive keys, the removed ones
-        included for releases that have gone from the mirrors.
+        included for releases that have gone from the mirrors; Debian 13's apt checks each signature as
+        of when it was made, so the snapshots of Debian 8 and 9, whose keys have expired since, verify.
     install: >-
       One per Debian release and architecture, the first time a recipe of that release's years is compiled,
       made with mmdebstrap from snapshot.debian.org as it was on a fixed day; never installed on the host.

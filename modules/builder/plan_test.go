@@ -113,3 +113,42 @@ func TestShellQuoting(t *testing.T) {
 		}
 	}
 }
+
+// Every popular PHP build loads its Zend extensions by their full path,
+// which PHP before 5.5 needs, makes the links its install wrote relative
+// before the bundle is checked, as PHP 5.4's bin/phar is absolute, and
+// checks for each extension by the name php -m lists it by, as the
+// libsodium 1.x of PHP 5 lists itself.
+func TestScriptsLoadAndCheckWhatTheyBuild(t *testing.T) {
+	for _, c := range PopularRecipes() {
+		if c.Runtime != PHP {
+			continue
+		}
+		p, err := planBuild(c, AMD64)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Title(), err)
+		}
+		script := RenderScript(p)
+		if !strings.Contains(script, "step 'Making the links in the bundle relative'") ||
+			strings.Index(script, "Making the links in the bundle relative") > strings.Index(script, "Checking the build") {
+			t.Errorf("%s doesn't make its links relative before the check", c.Title())
+		}
+		for _, e := range p.Extensions {
+			if e.Zend && e.Module != "" && !strings.Contains(script, `echo "zend_extension=$EXTDIR/`+e.Module+`.so"`) {
+				t.Errorf("%s loads %s without its full path", c.Title(), e.Name)
+			}
+			check := script[strings.Index(script, "Checking the build"):]
+			if !strings.Contains(check, " "+shellQuote(e.Listed)) {
+				t.Errorf("%s doesn't check for %s as %s", c.Title(), e.Name, e.Listed)
+			}
+		}
+		for _, e := range p.Extensions {
+			if e.Name == "sodium" && compareVersions(c.Version, "7.0") < 0 && e.Listed != "libsodium" {
+				t.Errorf("%s checks for sodium as %s", c.Title(), e.Listed)
+			}
+			if e.Name == "opcache" && e.Listed != "Zend OPcache" {
+				t.Errorf("%s checks for opcache as %s", c.Title(), e.Listed)
+			}
+		}
+	}
+}

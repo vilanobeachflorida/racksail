@@ -1,6 +1,9 @@
 package builder
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -43,6 +46,8 @@ type PlannedExtension struct {
 	Module       string   `json:"module,omitempty" doc:"The module the ini files load, for extensions that are modules of their own"`
 	Zend         bool     `json:"zend,omitempty" doc:"Whether it loads as a Zend extension"`
 	BuiltinNoOpt bool     `json:"builtin,omitempty" doc:"Whether PHP has it without an option"`
+	// Listed is the name php -m lists it by, which the build checks for.
+	Listed string `json:"listed" doc:"The name php -m lists it by"`
 }
 
 // BuildPlan is everything one build needs, worked out from a recipe and
@@ -75,8 +80,20 @@ var archNames = map[string]bool{AMD64: true, ARM64: true}
 
 // planBuild works out a recipe's build for an architecture.
 func planBuild(c RecipeContent, arch string) (BuildPlan, error) {
+	if _, err := planFor(c, arch, ""); err != nil {
+		return BuildPlan{}, err
+	}
+	return planFor(c, arch, c.Hash())
+}
+
+// planFor works out a recipe's build for an architecture with its hash,
+// which buildInputs leaves empty for the plan its digest is made from.
+func planFor(c RecipeContent, arch, hash string) (BuildPlan, error) {
 	if !archNames[arch] {
 		return BuildPlan{}, fmt.Errorf("the builder doesn't build for %s", arch)
+	}
+	if !exactVersion.MatchString(c.Version) {
+		return BuildPlan{}, fmt.Errorf("%s isn't an exact version of %s", c.Version, c.Runtime)
 	}
 	if fields := recipeProblems(c.Spec()); len(fields) > 0 {
 		return BuildPlan{}, fmt.Errorf("%s", fields[0].Message)
@@ -86,7 +103,6 @@ func planBuild(c RecipeContent, arch string) (BuildPlan, error) {
 	if !ok {
 		return BuildPlan{}, fmt.Errorf("there is no build root for %s %s", c.Runtime, c.Version)
 	}
-	hash := c.Hash()
 	p := BuildPlan{
 		Hash: hash, Recipe: c, Arch: arch, Prefix: BundlePath(c.Runtime, c.Version, hash),
 		Debian: deb.Codename, Root: rootName(deb, arch),
@@ -100,7 +116,10 @@ func planBuild(c RecipeContent, arch string) (BuildPlan, error) {
 	for _, e := range c.Extensions {
 		ext, _ := LookupExtension(e.Name)
 		b, _ := ExtensionBuildFor(ext, rel)
-		pe := PlannedExtension{Name: e.Name, Zend: ext.Zend}
+		pe := PlannedExtension{Name: e.Name, Zend: ext.Zend, Listed: e.Name}
+		if ext.Listed != "" {
+			pe.Listed = ext.Listed
+		}
 		switch {
 		case b.Builtin:
 			pe.BuiltinNoOpt = true
@@ -108,6 +127,9 @@ func planBuild(c RecipeContent, arch string) (BuildPlan, error) {
 			pr, _ := b.PECLRelease(e.Version)
 			p.Sources = append(p.Sources, source("pecl-"+e.Name, pr.Download(), 0))
 			pe.Source, pe.Version, pe.PECLOptions, pe.Module = "pecl-"+e.Name, pr.Version, pr.Configure, pr.ModuleName()
+			if pr.Listed != "" {
+				pe.Listed = pr.Listed
+			}
 		default:
 			pe.Configure = b.Configure
 			if b.Shared {
@@ -120,11 +142,39 @@ func planBuild(c RecipeContent, arch string) (BuildPlan, error) {
 }
 
 // rootName names a build root's directory: the release, the architecture
-// and a hash of the packages it has, so a new list of packages makes a new
-// root rather than changing one that builds depend on.
+// and a digest of how it is made, so a new list of packages or another
+// snapshot makes a new root rather than changing one that builds depend
+// on.
 func rootName(d *DebianRelease, arch string) string {
-	sum := RecipeContent{Runtime: "root", Version: d.Snapshot, Flags: rootPackagesFor(d)}.Hash()
-	return d.Codename + "-" + arch + "-" + sum[:8]
+	data, _ := json.Marshal(struct {
+		Codename, Snapshot, Security string
+		OldKeys                      bool
+		Packages                     []string
+	}{d.Codename, d.Snapshot, d.Security, d.OldKeys, rootPackagesFor(d)})
+	sum := sha256.Sum256(data)
+	return d.Codename + "-" + arch + "-" + hex.EncodeToString(sum[:4])
+}
+
+// buildInputs is a digest of everything that builds a recipe on either
+// architecture: the plans, with the sources they download and the root
+// they build in, and the scripts that build them. It leaves out the
+// recipe's own hash, which it goes into.
+func buildInputs(c RecipeContent) string {
+	h := sha256.New()
+	for _, arch := range []string{AMD64, ARM64} {
+		p, err := planFor(c, arch, "")
+		if err != nil {
+			return ""
+		}
+		deb, _ := Debian(p.Debian)
+		data, _ := json.Marshal(struct {
+			Plan     BuildPlan
+			Packages []string
+			Script   string
+		}{p, rootPackagesFor(deb), RenderScript(p)})
+		h.Write(data)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // glibcLibraries stay the server's own: binaries built against an older
@@ -178,11 +228,28 @@ func RenderScript(p BuildPlan) string {
 	case Ruby:
 		renderRuby(&b, p)
 	}
+	renderRelativeLinks(&b)
 	if !p.Binary {
 		renderBundleLibraries(&b)
 	}
 	renderCheck(&b, p)
 	return b.String()
+}
+
+// renderRelativeLinks makes the links an install wrote with the prefix in
+// their target relative, as PHP 5.4 writes bin/phar, so the bundle holds
+// no link that leads out of it wherever it is unpacked; the bundle check
+// refuses one that does.
+func renderRelativeLinks(b *strings.Builder) {
+	w := func(format string, args ...any) { fmt.Fprintf(b, format+"\n", args...) }
+	w("step 'Making the links in the bundle relative'")
+	w("find \"$PREFIX\" -type l > \"$WORK/links\"")
+	w("while read -r l; do")
+	w("\tt=\"$(readlink \"$l\")\"")
+	w("\tcase \"$t\" in")
+	w("\t\"$PREFIX\"/*) ln -sfn \"$(realpath -m --relative-to=\"$(dirname \"$l\")\" \"$t\")\" \"$l\" ;;")
+	w("\tesac")
+	w("done < \"$WORK/links\"")
 }
 
 // copySource copies a source the build sees read-only into a directory it
@@ -280,26 +347,22 @@ func renderPHP(b *strings.Builder, p BuildPlan) {
 		w("make install")
 	}
 	w("step 'Writing the ini files'")
-	var load []string
+	// Zend extensions load by their full path: PHP before 5.5 takes no
+	// other, and the bundle is always installed at its prefix.
+	w("EXTDIR=\"$(\"$PREFIX/bin/php-config\" --extension-dir)\"")
+	w("{")
+	w("\techo '; The extensions this build loads.'")
 	for _, e := range p.Extensions {
-		if e.Module == "" {
-			continue
-		}
-		if e.Zend {
-			load = append(load, "zend_extension="+e.Module+".so")
+		if e.Module != "" && e.Zend {
+			w("\techo \"zend_extension=$EXTDIR/%s.so\"", e.Module)
 		}
 	}
 	for _, e := range p.Extensions {
 		if e.Module != "" && !e.Zend {
-			load = append(load, "extension="+e.Module+".so")
+			w("\techo 'extension=%s.so'", e.Module)
 		}
 	}
-	w("cat > \"$PREFIX/etc/conf.d/10-extensions.ini\" <<'EOF'")
-	w("; The extensions this build loads.")
-	for _, l := range load {
-		w("%s", l)
-	}
-	w("EOF")
+	w("} > \"$PREFIX/etc/conf.d/10-extensions.ini\"")
 	if len(c.Ini) > 0 {
 		w("cat > \"$PREFIX/etc/conf.d/90-defaults.ini\" <<'EOF'")
 		w("; Defaults the recipe sets.")
@@ -414,7 +477,7 @@ func renderCheck(b *strings.Builder, p BuildPlan) {
 		w("\"$PREFIX/bin/php\" -m > \"$WORK/modules\"")
 		var names []string
 		for _, e := range p.Extensions {
-			names = append(names, phpModuleName(e.Name))
+			names = append(names, shellQuote(e.Listed))
 		}
 		if len(names) > 0 {
 			w("for m in %s; do", strings.Join(names, " "))
@@ -429,17 +492,6 @@ func renderCheck(b *strings.Builder, p BuildPlan) {
 		w("\"$PREFIX/bin/ruby\" -e 'require \"openssl\"; require \"zlib\"; puts RUBY_DESCRIPTION'")
 	}
 	w("step 'Done'")
-}
-
-// phpModuleName is the name php -m lists an extension by.
-func phpModuleName(name string) string {
-	switch name {
-	case "opcache":
-		return "'Zend OPcache'"
-	case "xdebug":
-		return "xdebug"
-	}
-	return name
 }
 
 // bundleBinary is the file a finished build of a runtime must have.

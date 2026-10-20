@@ -6,10 +6,13 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
@@ -39,8 +42,9 @@ func golden(t *testing.T, name string, got []byte) {
 func TestNormalizingFillsInWhatRecipesLeaveOut(t *testing.T) {
 	s := RecipeSpec{Runtime: " PHP ", Version: "7.4", Extensions: []RecipeExtension{{Name: "redis"}, {Name: "mailparse"}, {Name: "intl"}}, Flags: []string{"zts", "debug"}}
 	normalizeRecipe(&s)
-	if s.Runtime != PHP || s.Version != "7.4.33" {
-		t.Errorf("runtime %q version %q", s.Runtime, s.Version)
+	// A line stays a line, and builds its newest release.
+	if s.Runtime != PHP || s.Version != "7.4" || s.Content().Version != "7.4.33" {
+		t.Errorf("runtime %q version %q builds %q", s.Runtime, s.Version, s.Content().Version)
 	}
 	var names []string
 	for _, e := range s.Extensions {
@@ -72,11 +76,53 @@ func TestNormalizingFillsInWhatRecipesLeaveOut(t *testing.T) {
 	}
 }
 
-// The hash of a recipe is its identity across servers and releases of
-// Racksail: it may only change with the bundle format.
+// The hash of a recipe is its identity across servers: a release of
+// Racksail that changes it has every server build the recipe again, and
+// the builds workflow publish it again, so the golden file shows when a
+// change does.
 func TestHashIsStable(t *testing.T) {
 	s := RecipeSpec{Runtime: PHP, Version: "8.4.26", Extensions: []RecipeExtension{{Name: "intl"}, {Name: "redis", Version: "6.3.0"}}}
 	golden(t, "hash-php-8.4.txt", []byte(s.Hash()+"\n"))
+	line := RecipeSpec{Runtime: PHP, Version: "8.4", Extensions: []RecipeExtension{{Name: "intl"}, {Name: "redis"}}}
+	if line.Hash() != s.Hash() {
+		t.Error("a recipe that names a line doesn't build its newest release")
+	}
+}
+
+// What builds a recipe is part of its hash: options of the configure
+// scripts, the packages of its build root and the build scripts, so a fix
+// there builds the recipe again everywhere.
+func TestHashCoversHowRecipesBuild(t *testing.T) {
+	s := RecipeSpec{Runtime: PHP, Version: "8.4.26", Extensions: []RecipeExtension{{Name: "redis"}, {Name: "gd"}}}
+	normalizeRecipe(&s)
+	before := s.Hash()
+	ext, _ := LookupExtension("redis")
+	saved := ext.Builds[len(ext.Builds)-1].PECL[0].Configure
+	ext.Builds[len(ext.Builds)-1].PECL[0].Configure = append(slices.Clone(saved), "--enable-redis-igbinary")
+	if s.Hash() == before {
+		t.Error("the options a PECL package is configured with don't change the hash")
+	}
+	ext.Builds[len(ext.Builds)-1].PECL[0].Configure = saved
+	if s.Hash() != before {
+		t.Fatal("the hash didn't come back with the options")
+	}
+	savedRoot := slices.Clone(rootPackages)
+	rootPackages = append(rootPackages, "libfoo-dev")
+	if s.Hash() == before {
+		t.Error("the packages of the build root don't change the hash")
+	}
+	rootPackages = savedRoot
+	gd, _ := LookupExtension("gd")
+	b := &gd.Builds[len(gd.Builds)-1]
+	savedConfigure := b.Configure
+	b.Configure = append(slices.Clone(savedConfigure), "--with-xpm")
+	if s.Hash() == before {
+		t.Error("the configure options of an extension PHP comes with don't change the hash")
+	}
+	b.Configure = savedConfigure
+	if s.Hash() != before {
+		t.Error("the hash didn't come back")
+	}
 }
 
 func fieldPaths(err error) []string {
@@ -95,6 +141,7 @@ func TestValidation(t *testing.T) {
 	ctx := context.Background()
 	check := func(s RecipeSpec) []string {
 		obj := &store.Object[RecipeSpec, RecipeStatus]{Spec: s}
+		obj.Scope = store.ServerScope()
 		return fieldPaths(validateRecipe(ctx, obj, nil))
 	}
 	cases := []struct {
@@ -105,27 +152,68 @@ func TestValidation(t *testing.T) {
 		{"fine", RecipeSpec{Runtime: PHP, Version: "8.4.26", Extensions: []RecipeExtension{{Name: "intl"}, {Name: "redis", Version: "6.3.0"}}}, nil},
 		{"unknown runtime", RecipeSpec{Runtime: "perl", Version: "5.40.0"}, []string{"spec.runtime core.bad_value"}},
 		{"unknown version", RecipeSpec{Runtime: PHP, Version: "4.4.9"}, []string{"spec.version builder.unknown_version"}},
-		{"a line on update", RecipeSpec{Runtime: PHP, Version: "8.4"}, []string{"spec.version builder.exact_version"}},
+		{"a line", RecipeSpec{Runtime: PHP, Version: "8.4"}, nil},
+		{"a line the builder lacks", RecipeSpec{Runtime: PHP, Version: "4.4"}, []string{"spec.version builder.unknown_version"}},
+		{"neither", RecipeSpec{Runtime: PHP, Version: "8"}, []string{"spec.version builder.version_form"}},
 		{"unknown extension", RecipeSpec{Runtime: PHP, Version: "8.4.26", Extensions: []RecipeExtension{{Name: "nope"}}}, []string{"spec.extensions[0].name builder.unknown_extension"}},
-		{"unavailable extension", RecipeSpec{Runtime: PHP, Version: "8.5.11", Extensions: []RecipeExtension{{Name: "imap", Version: "1.0.3"}}}, []string{"spec.extensions[0].name builder.unavailable"}},
+		{"unavailable extension", RecipeSpec{Runtime: PHP, Version: "8.5.11", Extensions: []RecipeExtension{{Name: "imap", Version: "1.0.3"}}}, []string{"spec.extensions[0].name builder.needs_package"}},
+		{"not in the line", RecipeSpec{Runtime: PHP, Version: "8.4.26", Extensions: []RecipeExtension{{Name: "mysql"}}}, []string{"spec.extensions[0].name builder.not_in_line"}},
+		{"library too old", RecipeSpec{Runtime: PHP, Version: "7.1.33", Extensions: []RecipeExtension{{Name: "rdkafka", Version: "6.0.5"}}}, []string{"spec.extensions[0].name builder.needs_library"}},
 		{"wrong release", RecipeSpec{Runtime: PHP, Version: "8.4.26", Extensions: []RecipeExtension{{Name: "redis", Version: "4.3.0"}}}, []string{"spec.extensions[0].version builder.unknown_release"}},
 		{"no release", RecipeSpec{Runtime: PHP, Version: "8.4.26", Extensions: []RecipeExtension{{Name: "redis"}}}, []string{"spec.extensions[0].version builder.unknown_release"}},
 		{"version of a bundled one", RecipeSpec{Runtime: PHP, Version: "8.4.26", Extensions: []RecipeExtension{{Name: "intl", Version: "1.0"}}}, []string{"spec.extensions[0].version builder.no_version"}},
 		{"twice", RecipeSpec{Runtime: PHP, Version: "8.4.26", Extensions: []RecipeExtension{{Name: "intl"}, {Name: "intl"}}}, []string{"spec.extensions[1].name builder.duplicate"}},
-		{"missing requirement", RecipeSpec{Runtime: PHP, Version: "8.4.26", Extensions: []RecipeExtension{{Name: "mailparse", Version: "3.2.0"}}}, []string{"spec.extensions[0].name builder.unavailable"}},
+		{"missing requirement", RecipeSpec{Runtime: PHP, Version: "8.4.26", Extensions: []RecipeExtension{{Name: "mailparse", Version: "3.2.0"}}}, []string{"spec.extensions[0].name builder.needs_extension"}},
 		{"extensions of node", RecipeSpec{Runtime: Node, Version: "24.22.0", Extensions: []RecipeExtension{{Name: "intl"}}}, []string{"spec.extensions builder.php_only"}},
 		{"ini of ruby", RecipeSpec{Runtime: Ruby, Version: "3.4.11", Ini: map[string]string{"a": "b"}}, []string{"spec.ini builder.php_only"}},
 		{"unknown flag", RecipeSpec{Runtime: Node, Version: "24.22.0", Flags: []string{"zts"}}, []string{"spec.flags[0] builder.unknown_flag"}},
-		{"flag too early", RecipeSpec{Runtime: PHP, Version: "7.1.33", Flags: []string{"argon2"}}, []string{"spec.flags[0] builder.unavailable"}},
-		{"bad ini key", RecipeSpec{Runtime: PHP, Version: "8.4.26", Ini: map[string]string{"bad key": "1"}}, []string{"spec.ini.bad key builder.bad_ini"}},
-		{"bad ini value", RecipeSpec{Runtime: PHP, Version: "8.4.26", Ini: map[string]string{"error_log": "a\"\nb"}}, []string{"spec.ini.error_log builder.bad_ini"}},
+		{"flag too early", RecipeSpec{Runtime: PHP, Version: "7.1.33", Flags: []string{"argon2"}}, []string{"spec.flags[0] builder.not_in_line"}},
+		{"bad ini key", RecipeSpec{Runtime: PHP, Version: "8.4.26", Ini: map[string]string{"bad key": "1"}}, []string{"spec.ini.bad key builder.bad_ini_key"}},
+		{"bad ini value", RecipeSpec{Runtime: PHP, Version: "8.4.26", Ini: map[string]string{"error_log": "a\"\nb"}}, []string{"spec.ini.error_log builder.bad_ini_value"}},
 		{"bad unit", RecipeSpec{Runtime: PHP, Version: "8.4.26", Restart: []string{"not a unit"}}, []string{"spec.restart[0] builder.bad_unit"}},
-		{"bad check", RecipeSpec{Runtime: PHP, Version: "8.4.26", Checks: nil}, nil},
+		{"not Racksail's", RecipeSpec{Runtime: PHP, Version: "8.4.26", Restart: []string{"ssh.service"}}, []string{"spec.restart[0] builder.bad_unit"}},
+		{"the platform's", RecipeSpec{Runtime: PHP, Version: "8.4.26", Restart: []string{"racksail-edge.service", "racksail-build-0123456789ab.service"}},
+			[]string{"spec.restart[0] builder.platform_unit", "spec.restart[1] builder.platform_unit"}},
+		{"a site's", RecipeSpec{Runtime: PHP, Version: "8.4.26", Restart: []string{"racksail-site-blog-www.service"}}, nil},
+		{"bad check", RecipeSpec{Runtime: PHP, Version: "8.4.26", Checks: []reconcile.HealthCheck{{Name: "site", Type: "ftp", Target: "x"}}}, []string{"spec.checks[0] builder.bad_check"}},
+		{"check too long", RecipeSpec{Runtime: PHP, Version: "8.4.26", Checks: []reconcile.HealthCheck{{Name: "site", Type: reconcile.CheckHTTP, Target: "http://127.0.0.1/", Timeout: 2 * time.Minute}}},
+			[]string{"spec.checks[0].timeout builder.check_timeout"}},
+		{"a unit the server's recipe checks", RecipeSpec{Runtime: PHP, Version: "8.4.26", Checks: []reconcile.HealthCheck{{Name: "edge", Type: reconcile.CheckUnit, Target: "racksail-edge.service"}}}, nil},
 	}
 	for _, c := range cases {
 		if got := check(c.spec); strings.Join(got, "|") != strings.Join(c.want, "|") {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
+	}
+	// On a recipe of an account, a check of a unit checks one it restarts.
+	account := func(s RecipeSpec) []string {
+		obj := &store.Object[RecipeSpec, RecipeStatus]{Spec: s}
+		obj.Scope = store.AccountScope(store.NewID("acct"))
+		return fieldPaths(validateRecipe(ctx, obj, nil))
+	}
+	own := RecipeSpec{Runtime: PHP, Version: "8.4.26", Restart: []string{"racksail-site-blog-www.service"},
+		Checks: []reconcile.HealthCheck{{Name: "php", Type: reconcile.CheckUnit, Target: "racksail-site-blog-www.service"}}}
+	if got := account(own); len(got) != 0 {
+		t.Errorf("an account's recipe checking its own unit: %v", got)
+	}
+	own.Checks[0].Target = "racksail-edge.service"
+	if got := account(own); strings.Join(got, "|") != "spec.checks[0].target builder.unit_check" {
+		t.Errorf("an account's recipe checking another unit: %v", got)
+	}
+}
+
+// Messages say why something can't be built with the parameters screens
+// translate them with.
+func TestValidationSpeaksInCodes(t *testing.T) {
+	obj := &store.Object[RecipeSpec, RecipeStatus]{Spec: RecipeSpec{Runtime: Ruby, Version: "3.1.7", Flags: []string{"yjit"}}}
+	var e *i18n.Error
+	if !errors.As(validateRecipe(context.Background(), obj, nil), &e) || len(e.Fields) != 1 {
+		t.Fatalf("validation: %v", e)
+	}
+	f := e.Fields[0]
+	if f.Code != ErrNotInLine.Code || f.Params["runtime"] != "Ruby" || f.Params["line"] != "3.1" || f.Params["extension"] != "yjit" ||
+		f.Message != "yjit isn't available for Ruby 3.1." {
+		t.Errorf("field error: %+v", f)
 	}
 }
 
@@ -134,7 +222,7 @@ func TestDefaultsOfANewRecipe(t *testing.T) {
 	if err := defaultRecipe(context.Background(), obj); err != nil {
 		t.Fatal(err)
 	}
-	if obj.Spec.Version != "5.4.45" || obj.Spec.Extensions[0].Version != "7.0.5" || obj.Spec.Extensions[1].Version != "4.3.0" {
+	if obj.Spec.Version != "5.4" || obj.Spec.Content().Version != "5.4.45" || obj.Spec.Extensions[0].Version != "7.0.5" || obj.Spec.Extensions[1].Version != "4.3.0" {
 		t.Errorf("defaults: %+v", obj.Spec)
 	}
 	if err := validateRecipe(context.Background(), obj, nil); err != nil {

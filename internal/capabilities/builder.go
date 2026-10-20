@@ -134,6 +134,10 @@ type RuntimeVersion struct {
 	Version   string `json:"version" doc:"The exact version"`
 	Line      string `json:"line" doc:"Its major and minor version"`
 	EndOfLife bool   `json:"endOfLife,omitempty" doc:"Whether upstream no longer fixes it"`
+	// Latest marks the newest release of its line, which a recipe that
+	// names the line builds; older ones stay buildable for the recipes
+	// pinned to them.
+	Latest bool `json:"latest,omitempty" doc:"Whether it is the newest release of its line, which a recipe naming the line builds"`
 	// Debian is the release of the build root it builds in.
 	Debian string `json:"debian" doc:"The Debian release its build root has"`
 	// Included are the extensions every build of it has.

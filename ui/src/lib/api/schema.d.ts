@@ -431,7 +431,7 @@ export interface paths {
         put?: never;
         /**
          * Remove builds nothing uses
-         * @description Removes the builds no recipe uses and the build roots no build used, whose days are up, or with all every one of them now. They are downloaded or built again when a recipe needs them. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         * @description Removes the builds no recipe uses and the build roots and downloaded sources no build used, whose days are up, or with all every one of them now, leaving alone what a running build uses. They are downloaded or built again when a recipe needs them. The preview lists what the cache held when it was last read. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
          */
         post: operations["cleanBuilderCache"];
         delete?: never;
@@ -489,13 +489,13 @@ export interface paths {
         };
         /**
          * List recipes
-         * @description A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail. Lists the recipes you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         * @description A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail. A recipe that names a line, such as 8.4, follows its newest release. Lists the recipes you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
          */
         get: operations["listBuilderRecipes"];
         put?: never;
         /**
          * Create a build recipe
-         * @description A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         * @description A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail. A recipe that names a line, such as 8.4, follows its newest release. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
          */
         post: operations["createBuilderRecipe"];
         delete?: never;
@@ -513,7 +513,7 @@ export interface paths {
         };
         /**
          * Get a build recipe
-         * @description Returns one build recipe: its settings (spec), and what Racksail last saw of it (status). A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail.
+         * @description Returns one build recipe: its settings (spec), and what Racksail last saw of it (status). A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail. A recipe that names a line, such as 8.4, follows its newest release.
          */
         get: operations["getBuilderRecipe"];
         /**
@@ -543,7 +543,7 @@ export interface paths {
         put?: never;
         /**
          * Compile the recipe here again
-         * @description Compiles the recipe on this server again, even when a build of it is in the cache or Racksail's registry, and switches to the new build. Use it when a build seems broken. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         * @description Compiles the recipe on this server again, even when a build of it is in the cache or Racksail's registry, and switches to the new build. Use it when a build seems broken, or to try again a build that failed. It runs as a job: the answer is 202 with the change set, whose job reports progress.
          */
         post: operations["rebuildBuilderRecipe"];
         delete?: never;
@@ -5653,6 +5653,11 @@ export interface components {
             source?: "prebuilt" | "local" | "cache";
         };
         BuilderBuildRun: {
+            /**
+             * Format: date-time
+             * @description When it was asked for
+             */
+            asked?: string;
             /** @description The error code that translates the message */
             code?: string;
             /**
@@ -5660,12 +5665,19 @@ export interface components {
              * @description When it ended
              */
             finished?: string;
+            /**
+             * Format: int64
+             * @description The generation of the recipe's settings it was built for
+             */
+            generation?: number;
             /** @description The recipe hash being built */
             hash: string;
-            /** @description The job that builds it, whose log is the build's log */
+            /** @description The job that builds it, whose log is the build's log; a recipe whose hash another recipe's job builds names that job */
             job?: string;
             /** @description Why it failed, in English */
             message?: string;
+            /** @description Whether it builds again a bundle that is installed, as the rebuild action does */
+            rebuild?: boolean;
             /** @description The Debian release of the build root it was compiled in */
             root?: string;
             /**
@@ -5679,10 +5691,10 @@ export interface components {
              */
             started?: string;
             /**
-             * @description Where the build is
+             * @description Where the build is: queued to start, waiting for the builds ahead of it to finish, running, or ended
              * @enum {string}
              */
-            state: "queued" | "running" | "succeeded" | "failed";
+            state: "queued" | "waiting" | "running" | "succeeded" | "failed";
         };
         /** @description Build cache: How the builder keeps builds: how long builds and build roots nothing uses stay, how large the cache may grow, where prebuilt bundles come from, and the limits of builds compiled here. Without it the builder keeps unused builds 14 days and build roots 30. */
         BuilderCache: {
@@ -5771,6 +5783,11 @@ export interface components {
             buildMinutes?: number;
             /**
              * Format: int64
+             * @description How many builds compile on this server at once; 0 for one. The others wait their turn, each account with builds waiting in turn
+             */
+            buildsAtOnce?: number;
+            /**
+             * Format: int64
              * @description How many days a build root no build used stays
              */
             keepRootsDays: number;
@@ -5794,23 +5811,30 @@ export interface components {
             bundles?: components["schemas"]["BuilderCachedBundle"][] | null;
             /**
              * Format: int64
-             * @description What the cache takes, in bytes
+             * @description What the builds, their packed copies and the sources take, in bytes
              */
             bytes?: number;
+            /**
+             * Format: date-time
+             * @description When what the cache holds was last read
+             */
+            checked?: string;
             /** @description The error code that translates the message, when it has one */
             code?: string;
             /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
             conditions?: components["schemas"]["Condition"][] | null;
             /**
              * Format: int64
-             * @description What the last cleanup freed, in bytes
+             * @description What the last cleanup that removed something freed, in bytes
              */
             freed?: number;
             /**
              * Format: date-time
-             * @description When the cache was last cleaned up
+             * @description When a cleanup last removed something
              */
             lastCleanup?: string;
+            /** @description What builds and downloads that stopped halfway left */
+            leftovers?: string[] | null;
             /** @description English summary of the current state */
             message?: string;
             /**
@@ -5825,6 +5849,8 @@ export interface components {
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
             /** @description The build roots */
             roots?: components["schemas"]["BuilderCachedRoot"][] | null;
+            /** @description The downloaded sources */
+            sources?: components["schemas"]["BuilderCachedSource"][] | null;
         };
         /** @description New settings for a build cache. */
         BuilderCacheUpdateRequest: {
@@ -5854,6 +5880,11 @@ export interface components {
              * @description When a recipe last used it
              */
             lastUsed?: string;
+            /**
+             * Format: int64
+             * @description What its packed copy in the cache takes, in bytes
+             */
+            packed?: number;
             /** @description Where it is installed */
             path: string;
             /** @description The runtime */
@@ -5871,6 +5902,8 @@ export interface components {
         BuilderCachedRoot: {
             /** @description The architecture */
             arch: string;
+            /** @description Whether a build runs in it now */
+            busy?: boolean;
             /**
              * Format: date-time
              * @description When it was made
@@ -5885,6 +5918,29 @@ export interface components {
             lastUsed?: string;
             /** @description The root's directory name */
             name: string;
+            /**
+             * Format: int64
+             * @description What it takes on disk, in bytes
+             */
+            size?: number;
+        };
+        BuilderCachedSource: {
+            /** @description Whether a build uses it now */
+            busy?: boolean;
+            /**
+             * Format: date-time
+             * @description When a build last used it
+             */
+            lastUsed?: string;
+            /** @description The checksum of the archive it was unpacked from, which names it */
+            sha256: string;
+            /**
+             * Format: int64
+             * @description What it takes unpacked, in bytes
+             */
+            size: number;
+            /** @description Where it was downloaded from */
+            url?: string;
         };
         BuilderCleanInput: {
             /** @description Remove every build and build root nothing uses now, however recently they were used */
@@ -5904,10 +5960,10 @@ export interface components {
             reason?: string;
         };
         BuilderRebuildOutput: {
-            /** @description The build job, whose log is the build's log */
-            job: string;
+            /** @description The build job, whose log is the build's log; empty while the rebuild waits for the builds ahead of it */
+            job?: string;
         };
-        /** @description Build recipe: A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail. */
+        /** @description Build recipe: A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail. A recipe that names a line, such as 8.4, follows its newest release. */
         BuilderRecipe: {
             /**
              * Format: date-time
@@ -5999,7 +6055,7 @@ export interface components {
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         BuilderRecipeSpec: {
-            /** @description Checks that confirm a switch to a new build worked; when one fails, the previous build is put back */
+            /** @description Checks that confirm a switch to a new build worked, each waiting at most a minute; when one fails, the previous build is put back. On a recipe of an account, only an admin or the module the recipe is made for sets them */
             checks?: components["schemas"]["HealthCheck"][] | null;
             /** @description PHP extensions to build in besides those every build has, with their PECL release */
             extensions?: components["schemas"]["BuilderRecipeExtension"][] | null;
@@ -6009,14 +6065,14 @@ export interface components {
             ini?: {
                 [key: string]: string;
             };
-            /** @description Units restarted when the build in use changes, so what runs on it moves to the new build */
+            /** @description Racksail services restarted when the build in use changes, so what runs on it moves to the new build; for a recipe of an account, the account's own services, which only an admin or the module the recipe is made for sets */
             restart?: string[] | null;
             /**
              * @description The runtime to build
              * @enum {string}
              */
             runtime: "php" | "node" | "python" | "ruby";
-            /** @description The exact upstream version, such as 8.4.26; a new recipe may name a line, such as 8.4, for its newest release */
+            /** @description The upstream version, such as 8.4.26, or a line, such as 8.4, which follows the line's newest release: the build moves to each new release Racksail's updates bring, switching with the recipe's checks and rollback */
             version: string;
         };
         BuilderRecipeStatus: {
@@ -6054,6 +6110,8 @@ export interface components {
             previous?: components["schemas"]["BuilderBuildRef"];
             /** @description A switch that didn't pass its checks and was rolled back */
             switchFailed?: components["schemas"]["BuilderSwitchFailure"];
+            /** @description The exact version the recipe builds now; for a line, its newest release */
+            version?: string;
         };
         /** @description New settings for a build recipe. */
         BuilderRecipeUpdateRequest: {
@@ -10561,6 +10619,8 @@ export interface components {
             flags?: components["schemas"]["RuntimeOption"][] | null;
             /** @description Extensions every build has */
             included?: string[] | null;
+            /** @description Whether it is the newest release of its line, which a recipe naming the line builds */
+            latest?: boolean;
             /** @description Its major and minor version */
             line: string;
             /** @description The exact version */

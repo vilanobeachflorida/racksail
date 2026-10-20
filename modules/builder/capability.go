@@ -32,7 +32,9 @@ func Offers() []capabilities.RuntimeOffer {
 	for _, rt := range runtimeNames {
 		offer := capabilities.RuntimeOffer{Runtime: rt, Title: runtimeTitles[rt]}
 		for _, rel := range Releases(rt) {
-			v := capabilities.RuntimeVersion{Version: rel.Version, Line: rel.Line(), EndOfLife: rel.EndOfLife, Debian: rel.Debian, DownloadBytes: rel.Source.Size}
+			latest, _ := LatestRelease(rt, rel.Line())
+			v := capabilities.RuntimeVersion{Version: rel.Version, Line: rel.Line(), EndOfLife: rel.EndOfLife, Latest: latest.Version == rel.Version,
+				Debian: rel.Debian, DownloadBytes: rel.Source.Size}
 			if bin, ok := rel.Binaries[AMD64]; ok {
 				v.DownloadBytes = bin.Size
 			}
@@ -100,7 +102,8 @@ func (rt runtimes) Ensure(ctx context.Context, rd store.Reader, req capabilities
 	spec := toSpec(req.Recipe)
 	normalizeRecipe(&spec)
 	spec.Restart, spec.Checks = slices.Clone(req.Restart), slices.Clone(req.Checks)
-	if fields := recipeProblems(spec); len(fields) > 0 {
+	fields := append(recipeProblems(spec), usesProblems(spec, req.Owner.Scope.Level)...)
+	if len(fields) > 0 {
 		return capabilities.RuntimePlan{}, i18n.Invalid(fields...)
 	}
 	raw, err := json.Marshal(spec)
@@ -174,7 +177,7 @@ func (rt runtimes) Bundle(ctx context.Context, rd store.Reader, hash string) (ca
 			if c.Hash() == hash {
 				b.Recipes = append(b.Recipes, obj.ID)
 				b.Runtime, b.Version, b.Path = c.Runtime, c.Version, BundlePath(c.Runtime, c.Version, hash)
-				if bu := obj.Status.Build; bu != nil && bu.Hash == hash && (bu.State == "queued" || bu.State == "running") {
+				if bu := obj.Status.Build; bu != nil && bu.Hash == hash && bu.pending() {
 					b.Building = true
 				}
 			}

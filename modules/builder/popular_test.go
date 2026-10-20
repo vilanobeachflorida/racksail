@@ -17,10 +17,10 @@ func TestPopularRecipesAreRecipesTheBuilderTakes(t *testing.T) {
 		}
 		seen[c.Hash()] = c.Title()
 	}
-	// Every release the builder knows is prebuilt at least plain, and the
-	// PHP lines with the extensions most sites need.
+	// The newest release of every line is prebuilt at least plain, and
+	// the PHP lines with the extensions most sites need.
 	for _, rt := range runtimeNames {
-		for _, rel := range Releases(rt) {
+		for _, rel := range LatestReleases(rt) {
 			if !slices.ContainsFunc(recipes, func(c RecipeContent) bool { return c.Runtime == rt && c.Version == rel.Version }) {
 				t.Errorf("%s %s isn't prebuilt", rt, rel.Version)
 			}

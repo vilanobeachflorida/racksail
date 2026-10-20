@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds Python 3.13.16 for linux/amd64; recipe a1cee1c3ce9c64f774d9f64eeb0bfa1cfc63ecee72cbf30e19b0bb30d2770067.
+# Builds Python 3.13.16 for linux/amd64; recipe bea57e167cbf75c3993ad699d03e9fd765a669dfb21cbb7231acc57b9e0b48af.
 # Written by Racksail's builder; it runs in a Debian trixie build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/python/3.13.16-a1cee1c3ce9c
+PREFIX=/opt/racksail/runtimes/python/3.13.16-bea57e167cbf
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
@@ -21,6 +21,14 @@ step 'Compiling Python 3.13.16'
 make -j"$JOBS"
 step 'Installing Python 3.13.16'
 make install
+step 'Making the links in the bundle relative'
+find "$PREFIX" -type l > "$WORK/links"
+while read -r l; do
+	t="$(readlink "$l")"
+	case "$t" in
+	"$PREFIX"/*) ln -sfn "$(realpath -m --relative-to="$(dirname "$l")" "$t")" "$l" ;;
+	esac
+done < "$WORK/links"
 step 'Bundling the libraries'
 LIBS="$PREFIX/lib/racksail"
 mkdir -p "$LIBS"

@@ -447,7 +447,7 @@
         "additionalProperties": false,
         "properties": {
           "all": {
-            "description": "Remove every unused build and build root now",
+            "description": "Remove every unused build, build root and downloaded source now",
             "type": "boolean"
           },
           "keep": {
@@ -462,7 +462,7 @@
             ]
           },
           "keepRootsDays": {
-            "description": "How many days a build root no build used stays",
+            "description": "How many days a build root or a downloaded source no build used stays",
             "format": "int64",
             "maximum": 3650,
             "minimum": 0,
@@ -506,7 +506,7 @@
             ]
           },
           "bytes": {
-            "description": "What the builds, blobs and sources take, in bytes",
+            "description": "What the builds, their packed copies and the sources take, in bytes; build roots are counted apart",
             "format": "int64",
             "type": "integer"
           },
@@ -529,6 +529,16 @@
             "format": "int64",
             "type": "integer"
           },
+          "leftovers": {
+            "description": "What builds and downloads that stopped halfway left, which the next cleanup removes",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "removed": {
             "description": "What a cleanup removed, or would remove",
             "items": {
@@ -548,11 +558,22 @@
               "array",
               "null"
             ]
+          },
+          "sources": {
+            "description": "The downloaded sources",
+            "items": {
+              "$ref": "#/components/schemas/BuilderCachedSource"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
           "bundles",
           "roots",
+          "sources",
           "bytes",
           "changed"
         ],
@@ -573,6 +594,11 @@
             "description": "When a recipe last used it",
             "format": "date-time",
             "type": "string"
+          },
+          "packed": {
+            "description": "What its packed copy in the cache takes, in bytes",
+            "format": "int64",
+            "type": "integer"
           },
           "path": {
             "description": "Where it is installed",
@@ -613,6 +639,10 @@
             "description": "The architecture",
             "type": "string"
           },
+          "busy": {
+            "description": "Whether a build runs in it now",
+            "type": "boolean"
+          },
           "created": {
             "description": "When it was made",
             "format": "date-time",
@@ -630,6 +660,11 @@
           "name": {
             "description": "The root's directory name",
             "type": "string"
+          },
+          "size": {
+            "description": "What it takes on disk, in bytes",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
@@ -637,6 +672,38 @@
           "debian",
           "arch",
           "created"
+        ],
+        "type": "object"
+      },
+      "BuilderCachedSource": {
+        "additionalProperties": false,
+        "properties": {
+          "busy": {
+            "description": "Whether a build uses it now",
+            "type": "boolean"
+          },
+          "lastUsed": {
+            "description": "When a build last used it",
+            "format": "date-time",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "The checksum of the archive it was unpacked from, which names it",
+            "type": "string"
+          },
+          "size": {
+            "description": "What it takes unpacked, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "url": {
+            "description": "Where it was downloaded from",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sha256",
+          "size"
         ],
         "type": "object"
       },
@@ -852,6 +919,10 @@
             "description": "The recipe's link, under /opt/racksail/runtimes/current",
             "type": "string"
           },
+          "replaced": {
+            "description": "Whether the build was replaced in place, so the services restart although the link doesn't change",
+            "type": "boolean"
+          },
           "restart": {
             "description": "Racksail services restarted when the link changes",
             "items": {
@@ -871,6 +942,10 @@
               "python",
               "ruby"
             ],
+            "type": "string"
+          },
+          "slice": {
+            "description": "The account's slice, racksail-accounts-\u003cslug\u003e.slice, which every service restarted must run in, for a recipe of an account",
             "type": "string"
           },
           "version": {
@@ -4846,6 +4921,10 @@
           "restarts": {
             "format": "int64",
             "type": "integer"
+          },
+          "slice": {
+            "description": "The slice the unit runs in, for services, sockets and scopes",
+            "type": "string"
           },
           "subState": {
             "type": "string"
@@ -17943,7 +18022,7 @@
     },
     "/v1/ops/builder.CleanCache": {
       "post": {
-        "description": "Removes builds under /opt/racksail/runtimes that no recipe uses once their days are up, with their cached downloads, and build roots no build used for theirs; with purge, everything the builder put on the server.",
+        "description": "Removes builds under /opt/racksail/runtimes that no recipe uses once their days are up, with their cached downloads, and build roots and sources no build used for theirs; with purge, everything the builder put on the server.",
         "operationId": "builder.CleanCache",
         "parameters": [
           {
@@ -18282,7 +18361,7 @@
     },
     "/v1/ops/builder.SwitchBuild": {
       "post": {
-        "description": "Points a recipe's link under /opt/racksail/runtimes/current at one of its installed builds in a single rename, then restarts the racksail-* services that run on it.",
+        "description": "Points a recipe's link under /opt/racksail/runtimes/current at one of its installed builds in a single rename, then restarts the racksail-* services that run on it, which for a recipe of an account must run in the account's slice.",
         "operationId": "builder.SwitchBuild",
         "parameters": [
           {

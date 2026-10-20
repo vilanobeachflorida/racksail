@@ -3,6 +3,7 @@ package system
 import (
 	"context"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -62,6 +63,18 @@ type UnitState struct {
 	Tasks       int           `json:"tasks,omitempty"`
 	Restarts    int           `json:"restarts,omitempty"`
 	ActiveSince time.Time     `json:"activeSince,omitzero"`
+	// Slice is the slice a service, socket or scope runs in, such as an
+	// account's racksail-accounts-<slug>.slice; empty for other units.
+	Slice string `json:"slice,omitempty" doc:"The slice the unit runs in, for services, sockets and scopes"`
+}
+
+// InSlice reports whether the unit runs in slice or in a slice below it,
+// which systemd names by extending the parent's name with a dash.
+func (s UnitState) InSlice(slice string) bool {
+	if s.Slice == "" || !strings.HasSuffix(slice, ".slice") {
+		return false
+	}
+	return s.Slice == slice || strings.HasPrefix(s.Slice, strings.TrimSuffix(slice, ".slice")+"-")
 }
 
 // Active reports whether the unit is running.

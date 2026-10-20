@@ -64,8 +64,10 @@ type DebianRelease struct {
 	// from, and Security the suite of security updates taken with it.
 	Snapshot string
 	Security string
-	// OldKeys says the release's archive keys are among Debian's removed
-	// ones, which apt still needs to check its snapshot.
+	// OldKeys says the keys that signed the release's snapshot are among
+	// Debian's removed ones, which apt is given too. Those keys have
+	// expired since; Debian 13's apt checks a signature with Sequoia as of
+	// when it was made, when they were valid.
 	OldKeys bool
 	// Packages maps the names extensions use for build packages to the
 	// release's own; an empty name means the release doesn't have one.
@@ -81,6 +83,9 @@ type Extension struct {
 	Summary string
 	// Zend extensions load with zend_extension, as opcache and xdebug do.
 	Zend bool
+	// Listed is the name php -m lists the extension by, when it isn't
+	// its own, as Zend OPcache.
+	Listed string
 	// Requires names extensions that must be built along, such as pdo
 	// for pdo_mysql.
 	Requires []string
@@ -116,7 +121,11 @@ type PECLRelease struct {
 	Package string
 	// Module is the name of the module the package builds, which the ini
 	// files load; the package's name in lowercase when empty.
-	Module  string
+	Module string
+	// Listed is the name php -m lists the module by, when the release
+	// registers it under another than the extension's, as libsodium 1.x
+	// does.
+	Listed  string
 	Version string
 	SHA256  string
 	Size    int64
@@ -258,8 +267,21 @@ func data() *catalog {
 }
 
 // Releases lists the versions of a runtime the builder can build, oldest
-// first.
+// first. Releases stay in the tables once they are there, so recipes that
+// name one keep building after newer ones arrive.
 func Releases(runtime string) []Release { return slices.Clone(data().releases[runtime]) }
+
+// LatestReleases lists the newest release of each of a runtime's lines,
+// oldest line first: what is offered for new recipes and prebuilt.
+func LatestReleases(runtime string) []Release {
+	var out []Release
+	for _, r := range data().releases[runtime] {
+		if latest, ok := LatestRelease(runtime, r.Line()); ok && latest.Version == r.Version {
+			out = append(out, r)
+		}
+	}
+	return out
+}
 
 // LookupRelease returns a runtime's release.
 func LookupRelease(runtime, version string) (Release, bool) {
@@ -270,6 +292,22 @@ func LookupRelease(runtime, version string) (Release, bool) {
 	}
 	return Release{}, false
 }
+
+// ResolveRelease returns the release a recipe's version stands for: the
+// release itself for an exact version, and the newest of the line for a
+// line such as 8.4.
+func ResolveRelease(runtime, version string) (Release, bool) {
+	if IsLine(version) {
+		return LatestRelease(runtime, version)
+	}
+	return LookupRelease(runtime, version)
+}
+
+var lineOnly = regexp.MustCompile(`^[0-9]+\.[0-9]+$`)
+
+// IsLine reports whether a version names a line, such as 8.4, rather than
+// a release.
+func IsLine(version string) bool { return lineOnly.MatchString(version) }
 
 // LatestRelease returns the newest release of a runtime line, such as 8.4.
 func LatestRelease(runtime, line string) (Release, bool) {
@@ -356,28 +394,34 @@ func ExtensionBuildFor(ext *Extension, rel Release) (ExtensionBuild, Availabilit
 	line := rel.Line()
 	i := slices.IndexFunc(ext.Builds, func(b ExtensionBuild) bool { return b.inLines(line) })
 	if i < 0 {
-		return ExtensionBuild{}, unavailable("not_in_line", fmt.Sprintf("%s isn't available for PHP %s.", ext.Name, line),
-			map[string]string{"extension": ext.Name, "line": line})
+		return ExtensionBuild{}, notInLine(ext.Name, rel)
 	}
 	b := ext.Builds[i]
 	deb, ok := Debian(rel.Debian)
 	if !ok {
-		return b, unavailable("not_in_line", fmt.Sprintf("%s isn't available for PHP %s.", ext.Name, line),
-			map[string]string{"extension": ext.Name, "line": line})
+		return b, notInLine(ext.Name, rel)
 	}
-	if a := deb.check(ext.Name, b.Packages, b.Needs); !a.Available {
+	if a := deb.check(ext.Name, rel, b.Packages, b.Needs); !a.Available {
 		return b, a
 	}
 	return b, Availability{Available: true}
 }
 
+// notInLine says something isn't available for a release's line.
+func notInLine(what string, rel Release) Availability {
+	rt := runtimeTitles[rel.Runtime]
+	return unavailable("not_in_line", fmt.Sprintf("%s isn't available for %s %s.", what, rt, rel.Line()),
+		map[string]string{"extension": what, "runtime": rt, "line": rel.Line()})
+}
+
 // check says whether a build root of the release has every package and
-// library version a build needs.
-func (d *DebianRelease) check(what string, packages []string, needs []LibraryNeed) Availability {
+// library version a build for rel needs.
+func (d *DebianRelease) check(what string, rel Release, packages []string, needs []LibraryNeed) Availability {
+	rt := runtimeTitles[rel.Runtime]
 	for _, p := range packages {
 		if _, ok := d.Package(p); !ok {
 			return unavailable("needs_package", fmt.Sprintf("%s needs %s, which Debian %s doesn't have.", what, p, d.Version),
-				map[string]string{"extension": what, "package": p, "debian": d.Version})
+				map[string]string{"extension": what, "runtime": rt, "line": rel.Line(), "package": p, "debian": d.Version})
 		}
 	}
 	for _, n := range needs {
@@ -387,7 +431,7 @@ func (d *DebianRelease) check(what string, packages []string, needs []LibraryNee
 				have = "none"
 			}
 			return unavailable("needs_library", fmt.Sprintf("%s needs %s %s or later, and Debian %s has %s.", what, n.Name, n.Min, d.Version, have),
-				map[string]string{"extension": what, "library": n.Name, "min": n.Min, "debian": d.Version, "have": have})
+				map[string]string{"extension": what, "runtime": rt, "line": rel.Line(), "library": n.Name, "min": n.Min, "debian": d.Version, "have": have})
 		}
 	}
 	return Availability{Available: true}
@@ -396,15 +440,13 @@ func (d *DebianRelease) check(what string, packages []string, needs []LibraryNee
 // FlagFor says whether a build option can be used for a release.
 func FlagFor(f Flag, rel Release) Availability {
 	if f.From != "" && compareVersions(rel.Line(), f.From) < 0 {
-		return unavailable("not_in_line", fmt.Sprintf("%s isn't available for %s %s.", f.Name, runtimeTitles[rel.Runtime], rel.Line()),
-			map[string]string{"extension": f.Name, "line": rel.Line()})
+		return notInLine(f.Name, rel)
 	}
 	deb, ok := Debian(rel.Debian)
 	if !ok {
-		return unavailable("not_in_line", fmt.Sprintf("%s isn't available for %s %s.", f.Name, runtimeTitles[rel.Runtime], rel.Line()),
-			map[string]string{"extension": f.Name, "line": rel.Line()})
+		return notInLine(f.Name, rel)
 	}
-	return deb.check(f.Name, f.Packages, nil)
+	return deb.check(f.Name, rel, f.Packages, nil)
 }
 
 // PECLRelease returns the release of a PECL extension for a version, or

@@ -15,13 +15,13 @@ var phpCommon = []string{
 var phpLegacy = []string{"mcrypt", "mysql", "xmlrpc"}
 
 // PopularRecipes are the recipes Racksail's build service prebuilds and
-// publishes, signed, for both architectures: for every PHP line the
-// extensions most sites need, a plain build of every PHP line, and every
-// Node.js, Python and Ruby release the builder knows, Ruby with YJIT where
-// it has it. Servers download these instead of compiling them.
+// publishes, signed, for both architectures, of the newest release of
+// every line: for PHP the extensions most sites need and a plain build,
+// and Node.js, Python and Ruby plain, Ruby with YJIT where it has it.
+// Servers download these instead of compiling them.
 func PopularRecipes() []RecipeContent {
 	var out []RecipeContent
-	for _, rel := range Releases(PHP) {
+	for _, rel := range LatestReleases(PHP) {
 		out = append(out, RecipeSpec{Runtime: PHP, Version: rel.Version, Extensions: []RecipeExtension{{Name: "opcache"}}}.Content())
 		names := slices.Clone(phpCommon)
 		if compareVersions(rel.Line(), "8.0") < 0 {
@@ -39,13 +39,13 @@ func PopularRecipes() []RecipeContent {
 		}
 		out = append(out, RecipeSpec{Runtime: PHP, Version: rel.Version, Extensions: exts}.Content())
 	}
-	for _, rel := range Releases(Node) {
+	for _, rel := range LatestReleases(Node) {
 		out = append(out, RecipeSpec{Runtime: Node, Version: rel.Version}.Content())
 	}
-	for _, rel := range Releases(Python) {
+	for _, rel := range LatestReleases(Python) {
 		out = append(out, RecipeSpec{Runtime: Python, Version: rel.Version}.Content())
 	}
-	for _, rel := range Releases(Ruby) {
+	for _, rel := range LatestReleases(Ruby) {
 		spec := RecipeSpec{Runtime: Ruby, Version: rel.Version}
 		if f, ok := lookupFlag(Ruby, "yjit"); ok && FlagFor(f, rel).Available {
 			spec.Flags = []string{"yjit"}

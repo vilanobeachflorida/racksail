@@ -279,7 +279,7 @@ func TestUnitsAdapter(t *testing.T) {
 		"Description": "Blog", "LoadState": "loaded", "ActiveState": "active", "SubState": "running",
 		"UnitFileState": "enabled", "MainPID": uint32(4242), "MemoryCurrent": uint64(32 << 20),
 		"CPUUsageNSec": uint64(1_500_000_000), "TasksCurrent": uint64(3), "NRestarts": uint32(1),
-		"ActiveEnterTimestamp": uint64(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixMicro()),
+		"ActiveEnterTimestamp": uint64(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).UnixMicro()), "Slice": "racksail-accounts-blog.slice",
 	}
 	if err := b.Units.WriteUnit(ctx, "racksail-site-blog.service", []byte("[Service]\n")); err != nil {
 		t.Fatal(err)
@@ -291,7 +291,8 @@ func TestUnitsAdapter(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, err := b.Units.Status(ctx, "racksail-site-blog.service")
-	if err != nil || !st.Active() || st.MainPID != 4242 || st.MemoryBytes != 32<<20 || st.CPUTime != 1500*time.Millisecond || st.ActiveSince.Year() != 2026 {
+	if err != nil || !st.Active() || st.MainPID != 4242 || st.MemoryBytes != 32<<20 || st.CPUTime != 1500*time.Millisecond || st.ActiveSince.Year() != 2026 ||
+		!st.InSlice("racksail-accounts-blog.slice") {
 		t.Errorf("status = %+v, %v", st, err)
 	}
 	list, _ := b.Units.List(ctx, "racksail-*")
