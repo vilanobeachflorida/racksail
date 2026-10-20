@@ -2,6 +2,7 @@ package vms
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"net/netip"
@@ -501,12 +502,19 @@ func checkAddresses(ctx context.Context, caps *capabilities.Registry, rd store.R
 		refuse := func(why string) error {
 			return ErrAddressTaken.New("address", pfx.Addr().String(), "card", n.Name, "reason", why)
 		}
+		if why := reservedOn(pfx, pfx.Addr()); why != "" {
+			return refuse(why)
+		}
 		for _, b := range bridges {
 			if string(b.Mode) != n.Mode || len(b.Subnets) == 0 {
 				continue
 			}
-			if !slices.ContainsFunc(b.Subnets, func(sub netip.Prefix) bool { return sub.Contains(pfx.Addr()) && sub.Addr() != pfx.Addr() }) {
+			i := slices.IndexFunc(b.Subnets, func(sub netip.Prefix) bool { return sub.Contains(pfx.Addr()) })
+			if i < 0 {
 				return refuse(fmt.Sprintf("the %s network is %s", n.Mode, b.Subnets[0]))
+			}
+			if why := reservedOn(b.Subnets[i], pfx.Addr()); why != "" {
+				return refuse(why)
 			}
 		}
 		for _, o := range others {
@@ -521,6 +529,34 @@ func checkAddresses(ctx context.Context, caps *capabilities.Registry, rd store.R
 		}
 	}
 	return nil
+}
+
+// reservedOn says why addr can't be a machine's own on sub, or "" when it
+// can. The network and broadcast addresses are no host's, and the first
+// host is the bridge's: the gateway and resolver every guest is given, so
+// a guest holding it would take the other machines' traffic.
+func reservedOn(sub netip.Prefix, addr netip.Addr) string {
+	sub = sub.Masked()
+	if (addr.Is4() && sub.Bits() > 30) || sub.Bits() > 126 {
+		return ""
+	}
+	switch {
+	case addr == sub.Addr():
+		return fmt.Sprintf("it's the address of the %s network itself", sub)
+	case addr == sub.Addr().Next():
+		return fmt.Sprintf("it's the gateway of %s", sub)
+	case addr.Is4() && addr == broadcastOf(sub):
+		return fmt.Sprintf("it's the broadcast address of %s", sub)
+	}
+	return ""
+}
+
+// broadcastOf is an IPv4 network's last address.
+func broadcastOf(sub netip.Prefix) netip.Addr {
+	a := sub.Masked().Addr().As4()
+	v := binary.BigEndian.Uint32(a[:]) | (uint32(1)<<(32-sub.Bits()) - 1)
+	binary.BigEndian.PutUint32(a[:], v)
+	return netip.AddrFrom4(a)
 }
 
 // validateISOCreate takes an uploaded image only from an upload of the
