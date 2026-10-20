@@ -130,6 +130,21 @@ func TestForwardingKeepsRouterAdvertisements(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The installer's file for enp1s0 doesn't say whether it takes router
+	// advertisements, which networkd stops by default once the server
+	// forwards IPv6.
+	files := e.Machine.Backend().Files
+	installer := system.NetworkdDir + "/90-installer.network"
+	for _, d := range []string{"/etc/systemd", system.NetworkdDir} {
+		if _, err := files.Stat(ctx, d); err != nil {
+			if err := files.Mkdir(ctx, d, 0o755, system.Owner{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := files.WriteFile(ctx, installer, []byte("[Match]\nName=enp1s0\n\n[Network]\nAddress=203.0.113.10/24\nGateway=203.0.113.1\n"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := EnableForwarding.Call(ctx, e.Agent, EnableForwardingInput{IPv4: true, IPv6: true}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -145,8 +160,29 @@ func TestForwardingKeepsRouterAdvertisements(t *testing.T) {
 	if err != nil || !strings.Contains(string(file), "net.ipv6.conf.enp1s0.accept_ra = 2") || !strings.Contains(string(file), "net.ipv6.conf.all.forwarding = 1") {
 		t.Errorf("%s = %q, %v", forwardingFile, file, err)
 	}
+	dropIn := installer + ".d/" + acceptRADropIn
+	if got, err := files.ReadFile(ctx, dropIn, 1<<10); err != nil || !strings.Contains(string(got), "IPv6AcceptRA=yes") {
+		t.Errorf("%s = %q, %v", dropIn, got, err)
+	}
 	// Again, nothing changes; IPv4 alone keeps what IPv6 needed.
 	if res, err := EnableForwarding.Call(ctx, e.Agent, EnableForwardingInput{IPv4: true}, agent.CallOptions{}); err != nil || res.Changed {
 		t.Errorf("forwarding again = %+v, %v", res, err)
+	}
+	if res, err := EnableForwarding.Call(ctx, e.Agent, EnableForwardingInput{IPv4: true, IPv6: true}, agent.CallOptions{}); err != nil || res.Changed {
+		t.Errorf("forwarding IPv6 again = %+v, %v", res, err)
+	}
+
+	// A file that says itself is left to say it.
+	if err := files.Remove(ctx, dropIn); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.WriteFile(ctx, installer, []byte("[Match]\nName=enp1s0\n\n[Network]\nIPv6AcceptRA=no\n"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := EnableForwarding.Call(ctx, e.Agent, EnableForwardingInput{IPv6: true}, agent.CallOptions{}); err != nil || res.Changed {
+		t.Errorf("forwarding with a file that says = %+v, %v", res, err)
+	}
+	if _, err := files.Stat(ctx, dropIn); err == nil {
+		t.Errorf("%s was written for a file that says no", dropIn)
 	}
 }

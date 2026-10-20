@@ -18331,7 +18331,7 @@
     },
     "/v1/ops/network.EnableForwarding": {
       "post": {
-        "description": "Turns on IPv4 or IPv6 forwarding, which stays on, and keeps it on across reboots in /etc/sysctl.d/90-racksail-network-forwarding.conf. With IPv6, every interface whose kernel takes router advertisements, and new ones, are told to go on taking them, which the kernel would stop once it forwards, so they keep their routes.",
+        "description": "Turns on IPv4 or IPv6 forwarding, which stays on, and keeps it on across reboots in /etc/sysctl.d/90-racksail-network-forwarding.conf. With IPv6, every interface whose kernel takes router advertisements, and new ones, are told to go on taking them, which the kernel would stop once it forwards, so they keep their routes; so are those another systemd-networkd file configures without saying whether they take them, by a drop-in in /etc/systemd/network.",
         "operationId": "network.EnableForwarding",
         "parameters": [
           {

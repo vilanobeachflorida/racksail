@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -19,13 +20,68 @@ import (
 // IPv6 forwarding has a catch: an interface whose kernel takes router
 // advertisements stops taking them once the server forwards, unless its
 // accept_ra says 2, and it would lose the routes they give. So those that
-// take them are told to go on.
+// take them are told to go on. systemd-networkd, which takes them itself
+// for the interfaces it configures, stops by default too, so the files of
+// other people's that don't say either way get a drop-in that says to go
+// on; Racksail's own files always say.
 
 // forwardingFile keeps what forwarding needs across reboots.
 const forwardingFile = "/etc/sysctl.d/90-racksail-network-forwarding.conf"
 
 // sysctlInterface is an interface name a kernel parameter can name.
 var sysctlInterface = regexp.MustCompile(`^[a-z0-9_-]{1,15}$`)
+
+// acceptRADropIn is the drop-in that keeps an interface another networkd
+// file configures taking router advertisements. It sorts early, so a
+// drop-in of the admin's own says the last word.
+const acceptRADropIn = "10-racksail-accept-ra.conf"
+
+// acceptRAContent is what the drop-in says.
+var acceptRAContent = []byte(system.GeneratedHeader + "\n[Network]\nIPv6AcceptRA=yes\n")
+
+// networkdDirs are where networkd reads .network files from.
+var networkdDirs = []string{system.NetworkdDir, "/run/systemd/network", "/usr/local/lib/systemd/network", "/usr/lib/systemd/network"}
+
+// networkFileName is a .network file's name that a drop-in directory can
+// be named after.
+var networkFileName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._@-]{0,200}\.network$`)
+
+// acceptRAPath returns where the drop-in goes that keeps an interface
+// taking router advertisements once the server forwards IPv6: for one that
+// isn't a bridge, configured by someone else's .network file that doesn't
+// say whether it takes them.
+func acceptRAPath(ctx context.Context, files system.Files, ifc system.Interface) (string, bool) {
+	if ifc.NetworkFile == "" || ifc.Type == "loopback" || ifc.Type == "bridge" {
+		return "", false
+	}
+	dir, base := path.Split(ifc.NetworkFile)
+	if !slices.Contains(networkdDirs, path.Clean(dir)) || !networkFileName.MatchString(base) || strings.HasPrefix(base, "50-racksail") {
+		return "", false
+	}
+	data, err := files.ReadFile(ctx, ifc.NetworkFile, 1<<20)
+	if err != nil {
+		return "", false
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if key, _, ok := strings.Cut(strings.TrimSpace(line), "="); ok && strings.TrimSpace(key) == "IPv6AcceptRA" {
+			return "", false
+		}
+	}
+	return path.Join(system.NetworkdDir, base+".d", acceptRADropIn), true
+}
+
+// mkdirs makes the directories of networkd's drop-ins that are missing.
+func mkdirs(ctx context.Context, files system.Files, dir string) error {
+	for _, d := range []string{path.Dir(system.NetworkdDir), system.NetworkdDir, dir} {
+		if _, err := files.Stat(ctx, d); err == nil {
+			continue
+		}
+		if err := files.Mkdir(ctx, d, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			return err
+		}
+	}
+	return nil
+}
 
 // EnableForwardingInput says which families NAT bridges forward.
 type EnableForwardingInput struct {
@@ -44,7 +100,8 @@ var EnableForwarding = agent.Register(agent.Def[EnableForwardingInput, agent.Res
 	Summary: "Let the server forward traffic for its NAT bridges",
 	Description: "Turns on IPv4 or IPv6 forwarding, which stays on, and keeps it on across reboots in " + forwardingFile + ". " +
 		"With IPv6, every interface whose kernel takes router advertisements, and new ones, are told to go on taking them, " +
-		"which the kernel would stop once it forwards, so they keep their routes.",
+		"which the kernel would stop once it forwards, so they keep their routes; so are those another systemd-networkd file " +
+		"configures without saying whether they take them, by a drop-in in " + system.NetworkdDir + ".",
 	Effects: func(in EnableForwardingInput) []system.Effect {
 		var out []system.Effect
 		if in.IPv4 {
@@ -67,6 +124,7 @@ var EnableForwarding = agent.Register(agent.Def[EnableForwardingInput, agent.Res
 		if in.IPv4 {
 			want["net.ipv4.ip_forward"] = "1"
 		}
+		var dropIns []string
 		if in.IPv6 {
 			want["net.ipv6.conf.all.forwarding"] = "1"
 			keys := []string{"net.ipv6.conf.default.accept_ra"}
@@ -77,6 +135,11 @@ var EnableForwarding = agent.Register(agent.Def[EnableForwardingInput, agent.Res
 			for _, ifc := range ifaces {
 				if ifc.Type != "loopback" && sysctlInterface.MatchString(ifc.Name) {
 					keys = append(keys, "net.ipv6.conf."+ifc.Name+".accept_ra")
+				}
+				if p, ok := acceptRAPath(ctx, files, ifc); ok && !slices.Contains(dropIns, p) {
+					if have, err := files.ReadFile(ctx, p, 1<<16); err != nil || !bytes.Equal(have, acceptRAContent) {
+						dropIns = append(dropIns, p)
+					}
 				}
 			}
 			for _, k := range keys {
@@ -109,11 +172,24 @@ var EnableForwarding = agent.Register(agent.Def[EnableForwardingInput, agent.Res
 		if fileChanged {
 			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "write", Target: forwardingFile})
 		}
+		for _, p := range dropIns {
+			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "write", Target: p})
+		}
 		if len(effects) == 0 {
 			return agent.Unchanged(), nil
 		}
 		if env.Check {
 			return agent.Changed(effects...), nil
+		}
+		// The drop-ins first, so networkd keeps taking advertisements
+		// whenever it next configures the interfaces.
+		for _, p := range dropIns {
+			if err := mkdirs(ctx, files, path.Dir(p)); err != nil {
+				return agent.Result{}, err
+			}
+			if err := files.WriteFile(ctx, p, acceptRAContent, 0o644, system.Owner{}); err != nil {
+				return agent.Result{}, err
+			}
 		}
 		for _, k := range todo {
 			if err := sysctl.Set(ctx, k, want[k]); err != nil {
