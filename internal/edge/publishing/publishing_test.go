@@ -31,6 +31,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
 )
 
 // An apps module of the tests, whose apps publish their web interfaces and
@@ -266,7 +267,7 @@ func newEnv(t *testing.T, hostname string, extra map[string][]capabilities.Provi
 	t.Helper()
 	te := &testEnv{edge: newKeeper()}
 	opts := modulestest.Options{
-		Kinds: []store.Kind{PublicationKind, CertificateKind},
+		Kinds: []store.Kind{PublicationKind, CertificateKind, themes.Kind},
 		Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
 			te.service = New(Options{
 				Store: svc.Store, Capabilities: svc.Capabilities, Router: te.edge, Authorizer: svc.Authorizer,

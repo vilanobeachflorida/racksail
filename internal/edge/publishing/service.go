@@ -14,6 +14,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -66,6 +67,8 @@ type Service struct {
 	opts  Options
 	codes *codes
 	seen  *verdicts
+	// catalog has the words of the pages people see while signing in.
+	catalog *i18n.Catalog
 
 	mu       sync.Mutex
 	panel    func() (edge.Upstream, error)
@@ -89,8 +92,13 @@ func New(opts Options) *Service {
 		opts.Now = time.Now
 	}
 	opts.Hostname = strings.ToLower(strings.TrimSuffix(opts.Hostname, "."))
-	s := &Service{opts: opts, codes: newCodes(), seen: newVerdicts(), panel: opts.Panel, panelURL: opts.PanelURL}
-	return s
+	catalog, err := Messages()
+	if err != nil {
+		// The translations that can't be read are left out; English and the
+		// rest still serve.
+		opts.Log.Warn("reading the translations of the sign-in pages", "error", err)
+	}
+	return &Service{opts: opts, codes: newCodes(), seen: newVerdicts(), catalog: catalog, panel: opts.Panel, panelURL: opts.PanelURL}
 }
 
 // UsePanel changes where the edge and browsers reach the panel, for a

@@ -184,6 +184,9 @@ type verdict struct {
 	until   time.Time
 	allowed bool
 	headers http.Header
+	// scope and host are the publication's, for the page of a refusal.
+	scope store.Scope
+	host  string
 }
 
 type verdicts struct {
@@ -286,13 +289,13 @@ func (s *Service) check(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if v, ok := s.seen.get(string(id)+"/"+hashOf(c.Value), now); ok {
-			s.answer(w, v)
+			s.answer(w, r, v)
 			return
 		}
 	}
 	pub, err := s.publication(ctx, id)
 	if err != nil {
-		s.failure(w, err, http.StatusNotFound, "Not published", "Nothing is published at this address any more.")
+		s.failure(w, r, nil, err, http.StatusNotFound, "edge.signin.not_published.title", "edge.signin.not_published")
 		return
 	}
 	state := ""
@@ -301,11 +304,11 @@ func (s *Service) check(w http.ResponseWriter, r *http.Request) {
 		case tokenPattern.MatchString(c.Value):
 			v, err := s.verify(ctx, c.Value, pub)
 			if err != nil {
-				s.failure(w, err, 0, "", "")
+				s.failure(w, r, pub, err, 0, "", "")
 				return
 			}
 			if v != nil {
-				s.answer(w, *v)
+				s.answer(w, r, *v)
 				return
 			}
 		case statePattern.MatchString(c.Value):
@@ -315,12 +318,12 @@ func (s *Service) check(w http.ResponseWriter, r *http.Request) {
 	// Only a browser finding its way to a page can sign in; anything else,
 	// such as a script's request once the sign-in ended, is told so.
 	if m := r.Header.Get("X-Forwarded-Method"); m != http.MethodGet && m != http.MethodHead {
-		page(w, http.StatusUnauthorized, "Sign in first", "Sign in to the panel to use this, then try again.")
+		s.page(w, r, pub, http.StatusUnauthorized, pageText{title: "edge.signin.sign_in_first.title", message: "edge.signin.sign_in_first"})
 		return
 	}
 	base := s.panelBase()
 	if base == "" {
-		page(w, http.StatusServiceUnavailable, "Can't sign in", "The panel can't be reached to sign in right now. Try again in a moment.")
+		s.page(w, r, pub, http.StatusServiceUnavailable, pageText{title: "edge.signin.cant.title", message: "edge.signin.unreachable"})
 		return
 	}
 	uri := r.Header.Get("X-Forwarded-Uri")
@@ -344,9 +347,10 @@ func (s *Service) check(w http.ResponseWriter, r *http.Request) {
 }
 
 // answer writes what the check found of a sign-in.
-func (s *Service) answer(w http.ResponseWriter, v verdict) {
+func (s *Service) answer(w http.ResponseWriter, r *http.Request, v verdict) {
 	if !v.allowed {
-		page(w, http.StatusForbidden, "No access", "You're signed in to the panel, but you may not use this. Ask whoever manages it for access.")
+		text := pageText{title: "edge.signin.no_access.title", message: "edge.signin.no_access"}
+		s.render(w, r, s.lookOf(r.Context(), v.scope), http.StatusForbidden, text, v.host, extra{})
 		return
 	}
 	for k, vals := range v.headers {
@@ -392,7 +396,7 @@ func (s *Service) verify(ctx context.Context, token string, pub *publication) (*
 	if s.opts.SignedIn != nil && !s.opts.SignedIn.SignedIn(ctx, actor) {
 		return gone()
 	}
-	v := verdict{until: now.Add(verdictLife)}
+	v := verdict{until: now.Add(verdictLife), scope: pub.Scope, host: pub.Spec.Host}
 	target := auth.Target{Scope: pub.Scope, Object: pub.Spec.Owner}
 	switch err := s.opts.Authorizer.Authorize(ctx, actor, auth.Permission(pub.Spec.Permission), target); {
 	case i18n.ErrForbidden.Is(err):
@@ -497,12 +501,12 @@ func (s *Service) start(w http.ResponseWriter, r *http.Request) {
 	state := q.Get("state")
 	pub, err := s.publication(ctx, store.ID(q.Get("publication")))
 	if err != nil || !statePattern.MatchString(state) {
-		s.failure(w, err, http.StatusNotFound, "Not published", "Nothing is published for this sign-in any more. Open the page you wanted again.")
+		s.failure(w, r, nil, err, http.StatusNotFound, "edge.signin.not_published.title", "edge.signin.not_published_start")
 		return
 	}
 	dest, ok := destination(pub, q.Get("to"))
 	if !ok {
-		page(w, http.StatusBadRequest, "Can't sign in", "This sign-in doesn't lead back to the page it started from. Open the page you wanted again.")
+		s.page(w, r, pub, http.StatusBadRequest, pageText{title: "edge.signin.cant.title", message: "edge.signin.wrong_destination"})
 		return
 	}
 	actor, signedIn := auth.ActorFrom(ctx)
@@ -512,7 +516,7 @@ func (s *Service) start(w http.ResponseWriter, r *http.Request) {
 		// page, it does.
 		if !signedIn && q.Get("again") == "" && crossSite(r) {
 			q.Set("again", "1")
-			refresh(w, StartPath+"?"+q.Encode())
+			s.refresh(w, r, pub, StartPath+"?"+q.Encode())
 			return
 		}
 		q.Del("again")
@@ -522,17 +526,17 @@ func (s *Service) start(w http.ResponseWriter, r *http.Request) {
 	target := auth.Target{Scope: pub.Scope, Object: pub.Spec.Owner}
 	if err := s.opts.Authorizer.Authorize(ctx, actor, auth.Permission(pub.Spec.Permission), target); err != nil {
 		if i18n.ErrForbidden.Is(err) {
-			page(w, http.StatusForbidden, "No access", "You may not use "+dest.Hostname()+". Ask whoever manages it for access.")
+			s.page(w, r, pub, http.StatusForbidden, pageText{title: "edge.signin.no_access.title", message: "edge.signin.no_access_host", params: map[string]any{"host": dest.Hostname()}})
 			return
 		}
-		s.failure(w, err, 0, "", "")
+		s.failure(w, r, pub, err, 0, "", "")
 		return
 	}
 	code := newSecret("")
 	now := s.opts.Now()
 	g := grant{publication: pub.ID, actor: actorOf(actor), state: state, host: dest.Host, to: dest.RequestURI(), expires: now.Add(codeLife)}
 	if !s.codes.put(hashOf(code), g, now) {
-		page(w, http.StatusServiceUnavailable, "Can't sign in", "Too many sign-ins are under way. Try again in a moment.")
+		s.page(w, r, pub, http.StatusServiceUnavailable, pageText{title: "edge.signin.cant.title", message: "edge.signin.server_busy"})
 		return
 	}
 	back := "https://" + dest.Host + strings.TrimSuffix(pub.Spec.Path, "/") + SignInPath + "?code=" + code
@@ -548,8 +552,11 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 	id := store.ID(r.PathValue("publication"))
 	code := r.URL.Query().Get("code")
 	now := s.opts.Now()
+	// The pages are dressed as the publication's host is, while it is
+	// still there to say whose that is.
+	shown, _ := s.publication(ctx, id)
 	expired := func() {
-		page(w, http.StatusBadRequest, "Can't sign in", "This sign-in has expired or was used already. Open the page you wanted again.")
+		s.page(w, r, shown, http.StatusBadRequest, pageText{title: "edge.signin.cant.title", message: "edge.signin.expired"})
 	}
 	if !codePattern.MatchString(code) {
 		expired()
@@ -567,17 +574,17 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !matched {
-		page(w, http.StatusBadRequest, "Can't sign in", "This sign-in started in another browser. Open the page you wanted again here.")
+		s.page(w, r, shown, http.StatusBadRequest, pageText{title: "edge.signin.cant.title", message: "edge.signin.other_browser"})
 		return
 	}
 	pub, err := s.publication(ctx, id)
 	if err != nil {
-		s.failure(w, err, http.StatusNotFound, "Not published", "Nothing is published at this address any more.")
+		s.failure(w, r, nil, err, http.StatusNotFound, "edge.signin.not_published.title", "edge.signin.not_published")
 		return
 	}
 	token := newSecret(tokenPrefix)
 	if err := s.opts.Sessions.Put(ctx, Session{Hash: hashOf(token), Publication: pub.ID, Actor: g.actor, Created: now, Expires: now.Add(sessionLife)}); err != nil {
-		s.failure(w, err, 0, "", "")
+		s.failure(w, r, pub, err, 0, "", "")
 		return
 	}
 	http.SetCookie(w, &http.Cookie{
@@ -590,39 +597,34 @@ func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
 // failure answers with a page for what went wrong: errNotPublished as the
 // status and words given, anything else as the panel being unable to
 // answer, which it logs.
-func (s *Service) failure(w http.ResponseWriter, err error, status int, title, message string) {
+func (s *Service) failure(w http.ResponseWriter, r *http.Request, pub *publication, err error, status int, title, message string) {
 	if err == nil || errors.Is(err, errNotPublished) {
-		page(w, status, title, message)
+		s.page(w, r, pub, status, pageText{title: title, message: message})
 		return
 	}
 	s.opts.Log.Warn("answering a sign-in to a publication", "error", err)
-	page(w, http.StatusServiceUnavailable, "Can't sign in", "The panel couldn't check your sign-in right now. Try again in a moment.")
+	s.page(w, r, pub, http.StatusServiceUnavailable, pageText{title: "edge.signin.cant.title", message: "edge.signin.check_failed"})
 }
 
-// page answers a browser with a short page.
-func page(w http.ResponseWriter, status int, title, message string) {
-	h := w.Header()
-	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
-	h.Set("X-Content-Type-Options", "nosniff")
-	h.Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	w.Write([]byte(pageHTML(title, "<p>"+html.EscapeString(message)+"</p>", "")))
+// page answers a browser with a short page about a publication, dressed as
+// its host is; the server's own look when there is none.
+func (s *Service) page(w http.ResponseWriter, r *http.Request, pub *publication, status int, text pageText) {
+	scope, host := store.ServerScope(), ""
+	if pub != nil {
+		scope, host = pub.Scope, pub.Spec.Host
+	}
+	s.render(w, r, s.lookOf(r.Context(), scope), status, text, host, extra{})
 }
 
 // refresh answers with a page that goes on to target at once, from the
 // panel's own page.
-func refresh(w http.ResponseWriter, target string) {
-	h := w.Header()
-	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Cache-Control", "no-store")
+func (s *Service) refresh(w http.ResponseWriter, r *http.Request, pub *publication, target string) {
 	link := html.EscapeString(target)
-	w.WriteHeader(http.StatusOK)
-	w.Write([]byte(pageHTML("Signing in", `<p><a href="`+link+`">Continue</a></p>`, `<meta http-equiv="refresh" content="0;url=`+link+`">`)))
-}
-
-func pageHTML(title, body, head string) string {
-	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` + head +
-		`<title>` + html.EscapeString(title) + `</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:34rem;margin:15vh auto;padding:0 1rem;color:#1f2328}` +
-		`h1{font-size:1.3rem}a{color:#0969da}</style></head><body><h1>` + html.EscapeString(title) + `</h1>` + body + `</body></html>`
+	say := s.wordsFor(r)
+	more := extra{
+		head: `<meta http-equiv="refresh" content="0;url=` + link + `">`,
+		body: `<p><a href="` + link + `">` + html.EscapeString(say.say("edge.signin.continue", nil)) + `</a></p>`,
+	}
+	text := pageText{title: "edge.signin.signing_in.title", message: "edge.signin.signing_in"}
+	s.render(w, r, s.lookOf(r.Context(), pub.Scope), http.StatusOK, text, pub.Spec.Host, more)
 }
