@@ -775,6 +775,15 @@ func (in MoveDataInput) Validate() error {
 	return nil
 }
 
+// dataRoot is the directory a path of app data is reached beneath: a data
+// disk's mount point, or Racksail's own directory.
+func dataRoot(p string) string {
+	if under(p, system.DataDisksDir) {
+		return system.DataDisksDir
+	}
+	return "/srv/racksail"
+}
+
 // MoveData moves a directory into place, on the same file system.
 var MoveData = agent.Register(agent.Def[MoveDataInput, agent.Result]{
 	Name:        "containers.MoveData",
@@ -784,7 +793,13 @@ var MoveData = agent.Register(agent.Def[MoveDataInput, agent.Result]{
 		return []system.Effect{{Type: system.EffectFile, Action: "move", Target: in.To, Detail: "from " + in.From}}
 	},
 	Run: func(ctx context.Context, env *agent.Env, in MoveDataInput) (agent.Result, error) {
-		files := env.System.Files
+		// Accounts own directories below the root, so the move follows no
+		// link of theirs on the way.
+		root := dataRoot(in.To)
+		if dataRoot(in.From) != root {
+			return agent.Result{}, fmt.Errorf("%s and %s have to be on one file system: %w", in.From, in.To, system.ErrInvalid)
+		}
+		files := env.System.Files.Beneath(root)
 		if entries, err := files.ReadDir(ctx, in.To); err == nil && len(entries) > 0 {
 			return agent.Unchanged(), nil
 		}

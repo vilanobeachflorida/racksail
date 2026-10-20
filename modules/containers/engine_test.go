@@ -219,3 +219,40 @@ func TestIPv6NeedsIP6Tables(t *testing.T) {
 		t.Error("Docker Engine 26 took ip6tables without experimental features")
 	}
 }
+
+// Moving copied data into an app's volume follows no link an account
+// planted in its own directories, so root's move can't land elsewhere.
+func TestMovingDataFollowsNoLinks(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := context.Background()
+	files := e.Machine.Backend().Files
+	for _, dir := range []string{"/srv/racksail/migrations", "/srv/racksail/migrations/copy", "/srv/racksail/accounts", "/srv/racksail/accounts/acme"} {
+		if err := files.Mkdir(ctx, dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+			t.Fatal(err)
+		}
+	}
+	if err := files.WriteFile(ctx, "/srv/racksail/migrations/copy/db.sqlite", []byte("data"), 0o644, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Symlink(ctx, "/etc", "/srv/racksail/accounts/acme/apps"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := MoveData.Call(ctx, e.Agent, MoveDataInput{From: "/srv/racksail/migrations/copy", To: "/srv/racksail/accounts/acme/apps/cron.d"}, agent.CallOptions{})
+	if err == nil {
+		t.Fatal("the move followed the account's link")
+	}
+	if _, err := files.Stat(ctx, "/srv/racksail/migrations/copy/db.sqlite"); err != nil {
+		t.Errorf("the copied data went: %v", err)
+	}
+	// Without the link, the data moves into place.
+	if err := files.Remove(ctx, "/srv/racksail/accounts/acme/apps"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := MoveData.Call(ctx, e.Agent, MoveDataInput{From: "/srv/racksail/migrations/copy", To: "/srv/racksail/accounts/acme/apps"}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := files.ReadFile(ctx, "/srv/racksail/accounts/acme/apps/db.sqlite", 100); err != nil || string(raw) != "data" {
+		t.Errorf("the moved data: %q %v", raw, err)
+	}
+}
