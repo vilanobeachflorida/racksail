@@ -140,9 +140,13 @@ func (m *Module) contribute(ctx context.Context, c *hooks.Context, op string) er
 			return err
 		}
 		var changes []changeset.Change
-		// A bridge the machine no longer uses isn't kept for it: it is
-		// taken off its bridges, and back onto those it still uses.
-		if op == "update" && droppedBridges(ch.Before, s) {
+		// A machine that no longer has a network card is taken off its
+		// bridges. Taking it off some while it stays on others needs the
+		// network module to release one bridge at a time, which its
+		// capability doesn't offer: releasing every bridge and ensuring
+		// the kept ones again in one change set would remove a bridge
+		// the machine still uses.
+		if op == "update" && len(s.Networks) == 0 && droppedBridges(ch.Before, s) {
 			if bridges, err := capabilities.Bridges.Get(caps); err == nil {
 				more, err := bridges.Release(ctx, rd, ch.ID)
 				if err != nil {

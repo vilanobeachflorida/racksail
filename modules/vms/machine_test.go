@@ -378,8 +378,8 @@ func TestContainerFromBackup(t *testing.T) {
 	}
 }
 
-// A machine that no longer has a network card of a mode no longer keeps
-// that mode's bridge.
+// A machine that no longer has network cards no longer keeps their
+// bridges; one that keeps some cards keeps every bridge until it goes.
 func TestDroppedBridge(t *testing.T) {
 	te := newEnv(t, modulestest.Options{})
 	te.bridge(t, "rsbr0")
@@ -404,7 +404,15 @@ func TestDroppedBridge(t *testing.T) {
 	}
 	s.Networks = s.Networks[:1]
 	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Machine.Name(), ID: obj.ID, Spec: spec(t, s)}}})
-	if slices.Contains(users("isolated"), obj.ID) || !slices.Contains(users("nat"), obj.ID) {
-		t.Errorf("after the change: nat %v, isolated %v", users("nat"), users("isolated"))
+	if !slices.Contains(users("nat"), obj.ID) {
+		t.Errorf("after dropping a card: nat %v", users("nat"))
+	}
+	if in := instance(t, te.Machine, "two"); in.Devices["nic-eth0"]["parent"] != "rsbr0" {
+		t.Errorf("the kept card moved to %v", in.Devices["nic-eth0"])
+	}
+	s.Networks = nil
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Machine.Name(), ID: obj.ID, Spec: spec(t, s)}}})
+	if slices.Contains(users("isolated"), obj.ID) || slices.Contains(users("nat"), obj.ID) {
+		t.Errorf("after dropping every card: nat %v, isolated %v", users("nat"), users("isolated"))
 	}
 }

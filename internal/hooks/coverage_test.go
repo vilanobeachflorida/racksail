@@ -37,6 +37,7 @@ var outsidePipeline = map[string]string{
 	"startVmsUpload":       "keeps the pieces of an ISO image as they arrive; the image joins the library when its vms.iso resource is created, through the pipeline",
 	"putVmsUploadChunk":    "keeps one piece of an upload; the image joins the library when its vms.iso resource is created, through the pipeline",
 	"cancelVmsUpload":      "removes the pieces of an upload nobody finished; nothing Racksail manages changes",
+	"keepVmsUpload":        "puts an upload for import together in its owner's imports directory; a machine is made from the file when its vms.machine resource is created, through the pipeline",
 
 	// The web module: a site's files arrive before the deploy that uses
 	// them, and a Git host's push asks for changes the webhook submits.
