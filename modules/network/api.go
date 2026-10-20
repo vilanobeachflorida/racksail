@@ -221,12 +221,13 @@ func (m *Module) registerAPI(a huma.API, svc *modules.Services) {
 			return nil, err
 		}
 		return api.Keyed(ctx, "confirmNetworkChange", in.KeyedParams, func() (*pendingResult, error) {
+			fp := pendingFingerprint(ctx, svc, in.Body.Token)
 			res, err := agent.ConfirmNetworkConfig.Call(ctx, svc.Agent, agent.ConfirmNetworkInput{Token: in.Body.Token}, agent.CallOptions{Check: in.DryRun})
 			if err != nil {
 				return nil, changeError(err)
 			}
 			if !in.DryRun && res.Changed {
-				m.recordOutcome(ctx, endKept)
+				m.recordOutcome(ctx, changeEnded{How: endKept, Fingerprint: fp, At: time.Now()})
 				m.audit(ctx, "network.settings.confirm", "Keep the network change")
 			}
 			return outcome(in.DryRun, res.Changed), nil
@@ -248,12 +249,13 @@ func (m *Module) registerAPI(a huma.API, svc *modules.Services) {
 			return nil, err
 		}
 		return api.Keyed(ctx, "undoNetworkChange", in.KeyedParams, func() (*pendingResult, error) {
+			fp := pendingFingerprint(ctx, svc, in.Body.Token)
 			res, err := agent.RollBackNetworkConfig.Call(ctx, svc.Agent, agent.RollBackNetworkInput{Token: in.Body.Token}, agent.CallOptions{Check: in.DryRun})
 			if err != nil {
 				return nil, changeError(err)
 			}
 			if !in.DryRun && res.Changed {
-				m.recordOutcome(ctx, endUndone)
+				m.recordOutcome(ctx, changeEnded{How: endUndone, Fingerprint: fp, At: time.Now()})
 				m.audit(ctx, "network.settings.undo_change", "Undo the network change")
 			}
 			return outcome(in.DryRun, res.Changed), nil
@@ -379,6 +381,18 @@ func pendingChange(ctx context.Context, svc *modules.Services) (*PendingChange, 
 		return nil, nil
 	}
 	return &PendingChange{Token: st.Pending.Token, Deadline: st.Pending.Deadline}, nil
+}
+
+// pendingFingerprint is the fingerprint of the files the change with the
+// token put on probation, or empty when that change isn't the one waiting.
+// Only one change waits at a time, so it is still the one kept or undone
+// next with the token.
+func pendingFingerprint(ctx context.Context, svc *modules.Services, token string) string {
+	st, err := agent.GetNetworkChange.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
+	if err != nil || st.Pending == nil || st.Pending.Token != token {
+		return ""
+	}
+	return st.Pending.Fingerprint
 }
 
 // audit records something done outside the change pipeline.

@@ -90,7 +90,9 @@ func (m *Module) planNetworkd(ctx context.Context, rd store.Reader, again bool) 
 	if st.Confirmed == hash {
 		within = 0
 	}
-	input := agent.NetworkConfigInput{Files: map[string]string{}, ConfirmWithin: within}
+	// The fingerprint goes with the files, so how a change on probation
+	// ends is recorded against what was applied.
+	input := agent.NetworkConfigInput{Files: map[string]string{}, ConfirmWithin: within, Fingerprint: hash}
 	for name, data := range files {
 		input.Files[name] = string(data)
 	}
@@ -134,19 +136,27 @@ func accountUsers(ctx context.Context, rd store.Reader) (map[store.ID]accountUse
 // applyNetworkd runs a networkd plan: the steps, then what the server
 // reported, and the event that tells the panel a change waits to be kept.
 // A plan that holds the network as it is says why in the status, which is
-// waiting for someone rather than failing, since nothing went wrong.
-func (m *Module) applyNetworkd(ctx context.Context, plan reconcile.Plan, ex reconcile.Executor, generation int64, status *store.Status) (*agent.NetworkState, error) {
+// waiting for someone rather than failing, since nothing went wrong. So
+// does one made while another change waits to be kept: once that one is
+// kept or goes back, every resource of the configuration is reconciled
+// again, and this change is applied with a countdown of its own.
+// It reports whether the configuration was applied, which neither of those
+// is.
+func (m *Module) applyNetworkd(ctx context.Context, plan reconcile.Plan, ex reconcile.Executor, generation int64, status *store.Status) (*agent.NetworkState, bool, error) {
 	results, err := ex.Run(ctx, plan.Steps)
 	now := time.Now()
 	status.ObservedGeneration = generation
+	if err != nil && agent.ErrConflict.Is(err) && strings.Contains(err.Error(), "waiting to be confirmed") {
+		e := ErrChangeWaits.New()
+		status.Phase, status.Message, status.Code = store.PhasePending, e.Message, e.Code
+		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ChangeWaiting", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, now)
+		return nil, false, nil
+	}
 	if err != nil {
 		e := i18n.From(err)
-		if agent.ErrConflict.Is(err) && strings.Contains(err.Error(), "waiting to be confirmed") {
-			e = ErrChangePending.Wrap(err)
-		}
 		status.Phase, status.Message, status.Code = store.PhaseFailed, e.Message, e.Code
 		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, now)
-		return nil, e
+		return nil, false, e
 	}
 	if held(plan) {
 		e := ErrRolledBack.New()
@@ -155,14 +165,15 @@ func (m *Module) applyNetworkd(ctx context.Context, plan reconcile.Plan, ex reco
 		}
 		status.Phase, status.Message, status.Code = store.PhasePending, e.Message, e.Code
 		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "RolledBack", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, now)
-		return nil, nil
+		return nil, false, nil
 	}
 	var state *agent.NetworkState
 	for _, r := range results {
 		switch r.Step.Op {
 		case agent.ApplyNetworkConfig.Name():
 			var out agent.NetworkApplyResult
-			if json.Unmarshal(r.Output, &out) == nil && out.Pending != nil {
+			// Files that were on probation already announce nothing new.
+			if json.Unmarshal(r.Output, &out) == nil && out.Changed && out.Pending != nil {
 				m.publish(ctx, events.Event{
 					Type: EventChangePending, Severity: events.SeverityNotice,
 					Message: "A network change waits to be kept. Unless someone keeps it from the panel in time, the server goes back to the configuration before it.",
@@ -179,7 +190,7 @@ func (m *Module) applyNetworkd(ctx context.Context, plan reconcile.Plan, ex reco
 	m.movedOn(ctx)
 	status.Phase, status.Message, status.Code = store.PhaseReady, "", ""
 	status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: generation}, now)
-	return state, nil
+	return state, true, nil
 }
 
 // movedOn forgets a configuration that was rolled back once the resources
@@ -239,8 +250,8 @@ func (r interfaceReconciler) Plan(ctx context.Context, obj *store.Object[Interfa
 
 func (r interfaceReconciler) Apply(ctx context.Context, obj *store.Object[InterfaceSpec, InterfaceStatus], plan reconcile.Plan, ex reconcile.Executor) (InterfaceStatus, error) {
 	st := obj.Status
-	state, err := r.m.applyNetworkd(ctx, plan, ex, obj.Generation, &st.Status)
-	if err == nil && !held(plan) {
+	state, applied, err := r.m.applyNetworkd(ctx, plan, ex, obj.Generation, &st.Status)
+	if applied {
 		ifc := findInterface(state, obj.Spec.Name)
 		st.Present = ifc != nil
 		if ifc != nil {
@@ -276,13 +287,13 @@ func (r addressReconciler) Plan(ctx context.Context, obj *store.Object[AddressSp
 
 func (r addressReconciler) Apply(ctx context.Context, obj *store.Object[AddressSpec, AddressStatus], plan reconcile.Plan, ex reconcile.Executor) (AddressStatus, error) {
 	st := obj.Status
-	state, err := r.m.applyNetworkd(ctx, plan, ex, obj.Generation, &st.Status)
+	state, applied, err := r.m.applyNetworkd(ctx, plan, ex, obj.Generation, &st.Status)
 	// What the checks found meanwhile comes from the store, read last,
 	// since they write it while reconciles run.
 	if latest, ok := latestStatus(ctx, r.m, Address, obj.ID); ok {
 		st.ReverseNames, st.Blocklists, st.Listed, st.CheckedAt, st.RoutedHere = latest.ReverseNames, latest.Blocklists, latest.Listed, latest.CheckedAt, latest.RoutedHere
 	}
-	if err == nil && !held(plan) {
+	if applied {
 		if state == nil {
 			state = r.m.networkState(ctx)
 		}
@@ -352,12 +363,9 @@ func (r routeReconciler) Plan(ctx context.Context, obj *store.Object[RouteSpec, 
 
 func (r routeReconciler) Apply(ctx context.Context, obj *store.Object[RouteSpec, RouteStatus], plan reconcile.Plan, ex reconcile.Executor) (RouteStatus, error) {
 	st := obj.Status
-	state, err := r.m.applyNetworkd(ctx, plan, ex, obj.Generation, &st.Status)
-	if err != nil {
+	state, applied, err := r.m.applyNetworkd(ctx, plan, ex, obj.Generation, &st.Status)
+	if err != nil || !applied {
 		return st, err
-	}
-	if held(plan) {
-		return st, nil
 	}
 	st.Table = 0
 	if src, perr := netip.ParsePrefix(obj.Spec.Source); perr == nil {
@@ -410,8 +418,8 @@ func (r bridgeReconciler) Plan(ctx context.Context, obj *store.Object[BridgeSpec
 
 func (r bridgeReconciler) Apply(ctx context.Context, obj *store.Object[BridgeSpec, BridgeStatus], plan reconcile.Plan, ex reconcile.Executor) (BridgeStatus, error) {
 	st := obj.Status
-	state, err := r.m.applyNetworkd(ctx, plan, ex, obj.Generation, &st.Status)
-	if err == nil && !held(plan) {
+	state, applied, err := r.m.applyNetworkd(ctx, plan, ex, obj.Generation, &st.Status)
+	if applied {
 		ifc := findInterface(state, obj.Spec.Name)
 		st.Present, st.Carrier = ifc != nil, ifc != nil && ifc.Carrier
 	}

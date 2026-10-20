@@ -1311,6 +1311,9 @@
           "drift": {
             "$ref": "#/components/schemas/Drift"
           },
+          "fingerprint": {
+            "type": "string"
+          },
           "message": {
             "type": "string"
           },
@@ -1318,8 +1321,14 @@
             "format": "date-time",
             "type": "string"
           },
+          "token": {
+            "type": "string"
+          },
           "type": {
             "type": "string"
+          },
+          "undone": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -2600,6 +2609,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "fingerprint": {
+            "description": "The fingerprint ApplyNetworkConfig was given for the files on probation",
+            "type": "string"
+          },
           "token": {
             "description": "Pass to ConfirmNetworkConfig to keep the change",
             "type": "string"
@@ -2625,6 +2638,10 @@
             },
             "description": "File name to contents, as NetworkConfig renders them: 50-racksail-\u003cname\u003e.network and .netdev files",
             "type": "object"
+          },
+          "fingerprint": {
+            "description": "The caller's fingerprint of the files, which the change waiting for confirmation and the events of how it ended carry",
+            "type": "string"
           }
         },
         "required": [

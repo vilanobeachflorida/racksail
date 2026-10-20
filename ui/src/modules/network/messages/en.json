@@ -110,5 +110,6 @@
   "error.network.subnet_in_use": "{subnet} overlaps {network}, a network the server is on. Pick another network for the bridge.",
   "error.network.subnet_taken": "{subnet} overlaps the network of the bridge {bridge}.",
   "error.network.uplink_missing": "The server has no interface called {interface} to build on.",
+  "error.network.change_waits": "Another network change is waiting to be kept. This one is applied, with a countdown of its own, once that one is kept or undone.",
   "error.network.went_back": "The network change was undone from the panel, so the server is back on its previous configuration. Undo the change, or apply it again from the network settings."
 }

@@ -258,6 +258,23 @@ const (
 	endUndone
 )
 
+// changeEnded is how a network change that waited to be kept ended, and
+// which files it put on probation, as the fingerprint they were applied
+// with names them.
+type changeEnded struct {
+	How         changeEnd
+	Fingerprint string
+	At          time.Time
+}
+
+// changeEndData is the data of the agent's reports of how a network change
+// ended.
+type changeEndData struct {
+	Token       string `json:"token"`
+	Fingerprint string `json:"fingerprint"`
+	Undone      bool   `json:"undone"`
+}
+
 // followNetworkChanges records how a network change waiting to be kept
 // ended, as the agent reports it: the configuration someone kept is put
 // back without asking again, and one that was rolled back isn't tried
@@ -277,11 +294,18 @@ func (m *Module) followNetworkChanges(ctx context.Context) {
 			if !ok {
 				return
 			}
-			if e.Type == "core.network.confirmed" {
-				m.recordOutcome(ctx, endKept)
-			} else {
-				m.recordOutcome(ctx, endTimedOut)
+			var data changeEndData
+			if len(e.Data) > 0 {
+				_ = json.Unmarshal(e.Data, &data)
 			}
+			end := changeEnded{How: endTimedOut, Fingerprint: data.Fingerprint, At: e.Time}
+			switch {
+			case e.Type == "core.network.confirmed":
+				end.How = endKept
+			case data.Undone:
+				end.How = endUndone
+			}
+			m.recordOutcome(ctx, end)
 		}
 	}
 }
@@ -290,40 +314,55 @@ func (m *Module) followNetworkChanges(ctx context.Context) {
 // report of it going back is taken for the same thing.
 const undoneLately = 2 * time.Minute
 
-// recordOutcome records that the configuration the resources describe now
-// was kept or went back.
-func (m *Module) recordOutcome(ctx context.Context, how changeEnd) {
+// recordOutcome records that the configuration a change put on probation
+// was kept or went back. The fingerprint is the one the files were applied
+// with, never what the resources describe by the time the outcome arrives:
+// a change made meanwhile is in the store already, and recording it as kept
+// would apply it later without a countdown of its own. A report without a
+// fingerprint records nothing, so what it was about is tried on probation
+// again. A report older than what is recorded, such as the agent's event
+// arriving after the panel's own keep, changes nothing.
+func (m *Module) recordOutcome(ctx context.Context, end changeEnded) {
 	svc := m.services()
 	if svc == nil {
 		return
 	}
-	hash, err := m.desiredFingerprint(ctx, svc.Store)
-	if err != nil {
-		svc.Log.Warn("working out the network configuration", "error", err)
+	defer m.enqueueNetwork("a network change was kept or went back")
+	if end.Fingerprint == "" {
+		svc.Log.Warn("a network change ended without saying which configuration it was, so nothing is recorded")
 		return
 	}
-	now := time.Now().UTC()
+	at := end.At.UTC()
+	if end.At.IsZero() {
+		at = time.Now().UTC()
+	}
+	hash := end.Fingerprint
 	if err := m.setSettingsStatus(ctx, func(st *SettingsStatus) {
-		switch how {
+		switch end.How {
 		case endKept:
-			st.Confirmed, st.ConfirmedAt = hash, &now
+			if st.ConfirmedAt != nil && at.Before(*st.ConfirmedAt) {
+				return
+			}
+			st.Confirmed, st.ConfirmedAt = hash, &at
 			if st.RolledBack == hash {
 				st.RolledBack, st.RolledBackAt, st.Undone = "", nil, false
 			}
 		case endUndone:
-			st.RolledBack, st.RolledBackAt, st.Undone = hash, &now, true
+			st.RolledBack, st.RolledBackAt, st.Undone = hash, &at, true
 		case endTimedOut:
-			// The agent reports going back after someone undid the change
-			// too, which is what was recorded then.
-			if st.Undone && st.RolledBack == hash && st.RolledBackAt != nil && now.Sub(*st.RolledBackAt) < undoneLately {
+			if st.RolledBackAt != nil && at.Before(*st.RolledBackAt) {
 				return
 			}
-			st.RolledBack, st.RolledBackAt, st.Undone = hash, &now, false
+			// The agent reports going back after someone undid the change
+			// too, which is what was recorded then.
+			if st.Undone && st.RolledBack == hash && st.RolledBackAt != nil && at.Sub(*st.RolledBackAt) < undoneLately {
+				return
+			}
+			st.RolledBack, st.RolledBackAt, st.Undone = hash, &at, false
 		}
 	}); err != nil {
 		svc.Log.Warn("recording how a network change ended", "error", err)
 	}
-	m.enqueueNetwork("a network change was kept or went back")
 }
 
 // desiredFingerprint is the fingerprint of the networkd configuration the

@@ -36,13 +36,24 @@ var (
 	}
 	networkRolledBack = events.Type{
 		Name: "core.network.rolled_back", Severity: events.SeverityWarning,
-		Description: "A network change wasn't confirmed in time, so the server went back to the previous configuration.",
+		Description: "A network change wasn't confirmed in time, or was undone, so the server went back to the previous configuration.",
+		Data:        NetworkChangeEnd{},
 	}
 	networkConfirmed = events.Type{
 		Name: "core.network.confirmed", Severity: events.SeverityInfo,
 		Description: "A network change was confirmed in time and kept.",
+		Data:        NetworkChangeEnd{},
 	}
 )
+
+// NetworkChangeEnd is the data of core.network.confirmed and
+// core.network.rolled_back: which change ended, so whoever applied it
+// records the outcome against the files that were on probation.
+type NetworkChangeEnd struct {
+	Token       string `json:"token,omitempty" doc:"The token of the change, as applying it returned"`
+	Fingerprint string `json:"fingerprint,omitempty" doc:"The fingerprint the change was applied with"`
+	Undone      bool   `json:"undone,omitempty" doc:"Whether someone undid the change, rather than its time running out"`
+}
 
 // driftFoundData is the data of core.drift.found: the drift as the agent
 // reported it. It has a name of its own, since events.Drift, the data of
@@ -136,8 +147,10 @@ func publishAgentEvent(ctx context.Context, timeline events.Bus, e agent.Event, 
 		ev.Data, _ = json.Marshal(driftFoundData(*e.Drift))
 	case agent.EventNetworkRolledBack:
 		ev.Type, ev.Severity, ev.Message = networkRolledBack.Name, networkRolledBack.Severity, e.Message
+		ev.Data, _ = json.Marshal(NetworkChangeEnd{Token: e.Token, Fingerprint: e.Fingerprint, Undone: e.Undone})
 	case agent.EventNetworkConfirmed:
 		ev.Type, ev.Severity, ev.Message = networkConfirmed.Name, networkConfirmed.Severity, "The network change was confirmed and kept."
+		ev.Data, _ = json.Marshal(NetworkChangeEnd{Token: e.Token, Fingerprint: e.Fingerprint})
 	default:
 		return
 	}

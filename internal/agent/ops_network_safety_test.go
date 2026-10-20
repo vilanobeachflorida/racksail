@@ -67,6 +67,73 @@ func TestRollBackNetworkConfigNow(t *testing.T) {
 	}
 }
 
+func TestTheChangeWaitingIsNamedAndAppliedOnce(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	events, stop := c.Runtime().Subscribe()
+	defer stop()
+	fp := strings.Repeat("ab", 16)
+	in := NetworkConfigInput{Files: map[string]string{"50-racksail-enp1s0.network": "[Match]\nName=enp1s0\n[Network]\nAddress=203.0.113.9/24\n"}, ConfirmWithin: 60, Fingerprint: fp}
+	res, err := ApplyNetworkConfig.Call(ctx, c, in, CallOptions{})
+	if err != nil || !res.Changed || res.Pending == nil || res.Pending.Fingerprint != fp {
+		t.Fatalf("apply = %+v, %v", res, err)
+	}
+	if st, err := GetNetworkChange.Call(ctx, c, Empty{}, CallOptions{}); err != nil || st.Pending == nil || st.Pending.Fingerprint != fp {
+		t.Errorf("status = %+v, %v", st, err)
+	}
+	// The same files again, as a concurrent reconcile applies them, change
+	// nothing and report the change waiting, with or without a countdown.
+	for _, within := range []int{60, 0} {
+		again := in
+		again.ConfirmWithin = within
+		res, err := ApplyNetworkConfig.Call(ctx, c, again, CallOptions{})
+		if err != nil || res.Changed {
+			t.Errorf("applying the same files again (within %d) = %+v, %v", within, res, err)
+		}
+		if within > 0 && (res.Pending == nil || res.Pending.Token == "") {
+			t.Errorf("the change waiting isn't reported: %+v", res)
+		}
+	}
+	// Other files still wait.
+	other := NetworkConfigInput{Files: map[string]string{"50-racksail-enp1s0.network": "[Match]\nName=enp1s0\n[Network]\nAddress=203.0.113.10/24\n"}, ConfirmWithin: 60}
+	if _, err := ApplyNetworkConfig.Call(ctx, c, other, CallOptions{}); !errors.Is(err, ErrConflict) {
+		t.Errorf("other files while a change waits: %v", err)
+	}
+	if _, err := ConfirmNetworkConfig.Call(ctx, c, ConfirmNetworkInput{Token: res.Pending.Token}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case e := <-events:
+		if e.Type != EventNetworkConfirmed || e.Token != res.Pending.Token || e.Fingerprint != fp {
+			t.Errorf("event = %+v", e)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no event")
+	}
+	if cfg, _ := m.Backend().Network.Config(ctx); !strings.Contains(string(cfg["50-racksail-enp1s0.network"]), "203.0.113.9/24") {
+		t.Errorf("config = %v", cfg)
+	}
+	// Undoing says so in the event.
+	res, err = ApplyNetworkConfig.Call(ctx, c, other, CallOptions{})
+	if err != nil || res.Pending == nil {
+		t.Fatalf("apply = %+v, %v", res, err)
+	}
+	if _, err := RollBackNetworkConfig.Call(ctx, c, RollBackNetworkInput{Token: res.Pending.Token}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case e := <-events:
+		if e.Type != EventNetworkRolledBack || e.Token != res.Pending.Token || !e.Undone {
+			t.Errorf("event = %+v", e)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no event")
+	}
+	if err := (NetworkConfigInput{Fingerprint: "NOT-HEX"}).Validate(); err == nil {
+		t.Error("a fingerprint that isn't one is taken")
+	}
+}
+
 func TestPersistFirewall(t *testing.T) {
 	ctx := context.Background()
 	m, c := newLocal(t)

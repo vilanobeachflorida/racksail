@@ -20,6 +20,7 @@ var (
 	ErrNoUplink         = i18n.Define("network.no_uplink", http.StatusConflict, "The server has no default route, so there is no interface to bridge. Name the interface to bridge.")
 	ErrNoSubnet         = i18n.Define("network.no_subnet", http.StatusConflict, "Every private network Racksail gives bridges is taken.")
 	ErrChangePending    = i18n.Define("network.change_pending", http.StatusConflict, "A network change is waiting to be kept. Keep it or undo it, then try again.")
+	ErrChangeWaits      = i18n.Define("network.change_waits", http.StatusConflict, "Another network change is waiting to be kept. This one is applied, with a countdown of its own, once that one is kept or undone.")
 	ErrNoChangePending  = i18n.Define("network.no_change_pending", http.StatusConflict, "No network change is waiting to be kept.")
 	ErrChangeGone       = i18n.Define("network.change_gone", http.StatusConflict, "That network change is no longer waiting: {reason}")
 	ErrRolledBack       = i18n.Define("network.rolled_back", http.StatusConflict, "The network change wasn't kept in time, so the server went back to its previous configuration. Undo the change, or apply it again from the network settings.")

@@ -176,7 +176,12 @@ type NetworkConfigInput struct {
 	// ConfirmNetworkConfig is called within this many seconds, the agent
 	// puts the previous files back by itself. Zero applies it for good.
 	ConfirmWithin int `json:"confirmWithin,omitempty" doc:"Seconds to wait for confirmation before rolling back; zero keeps the change without asking"`
+	// Fingerprint names the files for the caller. A change on probation
+	// keeps it, and the events of how it ended carry it.
+	Fingerprint string `json:"fingerprint,omitempty" doc:"The caller's fingerprint of the files, which the change waiting for confirmation and the events of how it ended carry"`
 }
+
+var fingerprintPattern = regexp.MustCompile(`^[0-9a-f]{0,64}$`)
 
 // Validate implements Input. Every file is read the way networkd reads it
 // and held to the sections and directives Racksail renders.
@@ -195,13 +200,17 @@ func (in NetworkConfigInput) Validate() error {
 	if in.ConfirmWithin < 0 || in.ConfirmWithin > 3600 {
 		return fmt.Errorf("confirmWithin must be between 0 and 3600 seconds")
 	}
+	if !fingerprintPattern.MatchString(in.Fingerprint) {
+		return fmt.Errorf("the fingerprint must be at most 64 lowercase hexadecimal digits")
+	}
 	return nil
 }
 
 // NetworkApplyResult is what applying network configuration did.
 type NetworkApplyResult struct {
 	Result
-	// Pending is set when the change must be confirmed.
+	// Pending is set when the change must be confirmed, and when the
+	// files were in place already but still wait to be.
 	Pending *NetworkChange `json:"pending,omitempty"`
 }
 
@@ -217,34 +226,41 @@ var ApplyNetworkConfig = Register(Def[NetworkConfigInput, NetworkApplyResult]{
 		return networkEffects(in.Files)
 	},
 	Run: func(ctx context.Context, env *Env, in NetworkConfigInput) (NetworkApplyResult, error) {
-		current, err := env.System.Network.Config(ctx)
-		if err != nil {
-			return NetworkApplyResult{}, err
-		}
 		want := networkFiles(in.Files)
-		if maps.EqualFunc(current, want, bytes.Equal) {
-			return NetworkApplyResult{}, nil
-		}
 		effects := networkEffects(in.Files)
-		if env.Check {
-			return NetworkApplyResult{Result: Changed(effects...)}, nil
-		}
-		if in.ConfirmWithin == 0 {
-			// Applying for good still has to refuse while a change waits to be
-			// confirmed, or that change's rollback would undo this one later.
-			if env.Runtime != nil {
-				return NetworkApplyResult{Result: Changed(effects...)}, env.Runtime.applyNetworkForGood(ctx, want)
+		if env.Check || env.Runtime == nil {
+			current, err := env.System.Network.Config(ctx)
+			if err != nil {
+				return NetworkApplyResult{}, err
+			}
+			switch {
+			case maps.EqualFunc(current, want, bytes.Equal):
+				return NetworkApplyResult{}, nil
+			case env.Check:
+				return NetworkApplyResult{Result: Changed(effects...)}, nil
+			case in.ConfirmWithin > 0:
+				return NetworkApplyResult{}, errNoRuntime
 			}
 			return NetworkApplyResult{Result: Changed(effects...)}, env.System.Network.ApplyConfig(ctx, want)
 		}
-		if env.Runtime == nil {
-			return NetworkApplyResult{}, errNoRuntime
+		// The files are compared with what is there under the runtime's
+		// lock, so a change waiting for confirmation is told apart from the
+		// same files applied again.
+		if in.ConfirmWithin == 0 {
+			changed, err := env.Runtime.applyNetworkForGood(ctx, want)
+			if err != nil || !changed {
+				return NetworkApplyResult{}, err
+			}
+			return NetworkApplyResult{Result: Changed(effects...)}, nil
 		}
-		change, err := env.Runtime.applyNetwork(ctx, want, time.Duration(in.ConfirmWithin)*time.Second)
+		change, changed, err := env.Runtime.applyNetwork(ctx, want, time.Duration(in.ConfirmWithin)*time.Second, in.Fingerprint)
 		if err != nil {
 			return NetworkApplyResult{}, err
 		}
-		return NetworkApplyResult{Result: Changed(effects...), Pending: &change}, nil
+		if !changed {
+			return NetworkApplyResult{Pending: change}, nil
+		}
+		return NetworkApplyResult{Result: Changed(effects...), Pending: change}, nil
 	},
 })
 

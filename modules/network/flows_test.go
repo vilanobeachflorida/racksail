@@ -38,7 +38,7 @@ func keep(t *testing.T, e *modulestest.Env, m *Module) {
 	if _, err := agent.ConfirmNetworkConfig.Call(context.Background(), e.Agent, agent.ConfirmNetworkInput{Token: p.Token}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	m.recordOutcome(context.Background(), endKept)
+	m.recordOutcome(context.Background(), changeEnded{How: endKept, Fingerprint: p.Fingerprint, At: time.Now()})
 	e.Settle(t)
 }
 
@@ -155,6 +155,96 @@ func TestANetworkChangeWaitsToBeKept(t *testing.T) {
 	}
 }
 
+func TestAChangeMadeWhileAnotherWaitsGetsACountdownOfItsOwn(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	ctx := context.Background()
+	takeOver(t, e)
+	first := pending(t, e)
+	if first == nil || first.Fingerprint == "" {
+		t.Fatalf("pending = %+v", first)
+	}
+	routed := func() bool {
+		cfg, _ := e.Machine.Backend().Network.Config(ctx)
+		for _, data := range cfg {
+			if strings.Contains(string(data), "198.51.100.0/24") {
+				return true
+			}
+		}
+		return false
+	}
+	// A route added meanwhile waits for it rather than failing.
+	e.MustApply(t, changeset.Request{Title: "Add a route", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Route.Name(), Scope: store.ServerScope(),
+		Spec: spec(t, RouteSpec{Destination: "198.51.100.0/24", Gateway: "203.0.113.254", Interface: "enp1s0"}),
+	}}})
+	route := func() *store.Object[RouteSpec, RouteStatus] {
+		list, err := listAll(ctx, e.Store, Route)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range list {
+			if r.Spec.Destination == "198.51.100.0/24" {
+				return r
+			}
+		}
+		t.Fatal("no route")
+		return nil
+	}
+	waitFor(t, "the route to wait", func() bool {
+		st := route().Status
+		return st.Phase == store.PhasePending && st.Code == ErrChangeWaits.Code
+	})
+	if p := pending(t, e); p == nil || p.Token != first.Token {
+		t.Fatalf("pending = %+v", p)
+	}
+	if routed() {
+		t.Fatal("the route was applied while another change waited")
+	}
+
+	// Keeping the first change keeps what it applied, and the route is
+	// applied after it with a countdown of its own.
+	keep(t, e, m)
+	var second *agent.NetworkChange
+	waitFor(t, "the route to wait to be kept", func() bool {
+		second = pending(t, e)
+		return second != nil && second.Token != first.Token
+	})
+	if !routed() || second.Fingerprint == first.Fingerprint {
+		t.Fatalf("second = %+v, routed %v", second, routed())
+	}
+	if st := settingsOf(t, e).Status; st.Confirmed != first.Fingerprint {
+		t.Errorf("confirmed = %s, want what the first change applied, %s", st.Confirmed, first.Fingerprint)
+	}
+
+	// Nobody keeps it, so it goes back, taking the route with it, and the
+	// first change stays. Nothing applies it again on its own.
+	if _, err := agent.RollBackNetworkConfig.Call(ctx, e.Agent, agent.RollBackNetworkInput{Token: second.Token}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	m.recordOutcome(ctx, changeEnded{How: endTimedOut, Fingerprint: second.Fingerprint, At: time.Now()})
+	e.Settle(t)
+	if routed() || pending(t, e) != nil {
+		t.Fatalf("after the rollback: routed %v, pending %+v", routed(), pending(t, e))
+	}
+	if cfg, _ := e.Machine.Backend().Network.Config(ctx); len(cfg) == 0 {
+		t.Error("the first change went back too")
+	}
+	// A late report that the first change was kept changes nothing.
+	m.recordOutcome(ctx, changeEnded{How: endKept, Fingerprint: first.Fingerprint, At: time.Now().Add(-time.Minute)})
+	e.Settle(t)
+	st := settingsOf(t, e).Status
+	if st.Confirmed != first.Fingerprint || st.RolledBack != second.Fingerprint {
+		t.Errorf("settings status = %+v", st)
+	}
+	if routed() || pending(t, e) != nil {
+		t.Error("the route was applied again on its own")
+	}
+	waitFor(t, "the route to say it was rolled back", func() bool {
+		st := route().Status
+		return st.Phase == store.PhasePending && st.Code == ErrRolledBack.Code
+	})
+}
+
 func TestARolledBackChangeIsntTriedAgainUntilAskedFor(t *testing.T) {
 	e, m := started(t, modulestest.Options{})
 	ctx := context.Background()
@@ -172,7 +262,7 @@ func TestARolledBackChangeIsntTriedAgainUntilAskedFor(t *testing.T) {
 	if _, err := agent.RollBackNetworkConfig.Call(ctx, e.Agent, agent.RollBackNetworkInput{Token: p.Token}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	m.recordOutcome(ctx, endUndone)
+	m.recordOutcome(ctx, changeEnded{How: endUndone, Fingerprint: p.Fingerprint, At: time.Now()})
 	e.Settle(t)
 	if cfg, _ := e.Machine.Backend().Network.Config(ctx); len(cfg) != 0 {
 		t.Fatalf("the files are still there: %v", cfg)
@@ -199,7 +289,7 @@ func TestARolledBackChangeIsntTriedAgainUntilAskedFor(t *testing.T) {
 	}
 	// The agent's report of going back, which follows, isn't taken for the
 	// change running out of time.
-	m.recordOutcome(ctx, endTimedOut)
+	m.recordOutcome(ctx, changeEnded{How: endTimedOut, Fingerprint: p.Fingerprint, At: time.Now()})
 	if !settingsOf(t, e).Status.Undone {
 		t.Error("an undo was recorded as running out of time")
 	}
@@ -229,7 +319,7 @@ func TestARolledBackChangeIsntTriedAgainUntilAskedFor(t *testing.T) {
 	if _, err := agent.RollBackNetworkConfig.Call(ctx, e.Agent, agent.RollBackNetworkInput{Token: p.Token}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	m.recordOutcome(ctx, endTimedOut)
+	m.recordOutcome(ctx, changeEnded{How: endTimedOut, Fingerprint: p.Fingerprint, At: time.Now()})
 	e.Settle(t)
 	waitFor(t, "the address to say it was rolled back", func() bool {
 		a := addressOf(t, e, "203.0.113.20")

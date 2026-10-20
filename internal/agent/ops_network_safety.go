@@ -91,7 +91,10 @@ func (rt *Runtime) rollBackNow(ctx context.Context, token string, check bool) (b
 		return false, err
 	}
 	rt.log.Info("the network change was undone before its time ran out")
-	rt.events.publish(Event{Type: EventNetworkRolledBack, Time: rt.now().UTC(), Message: "The network change was undone before it was confirmed."})
+	rt.events.publish(Event{
+		Type: EventNetworkRolledBack, Time: rt.now().UTC(), Token: pending.Token, Fingerprint: pending.Fingerprint, Undone: true,
+		Message: "The network change was undone before it was confirmed.",
+	})
 	return true, nil
 }
 
