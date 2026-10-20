@@ -415,7 +415,7 @@ func (t *targets) Targets(ctx context.Context, rd store.Reader) ([]capabilities.
 			Name: "Disk health", Scope: store.ServerScope(), Units: []string{"smartmontools.service"},
 			Checks: []reconcile.HealthCheck{{Name: "smartd", Type: reconcile.CheckUnit, Target: "smartmontools.service"}},
 		})
-		if slices.ContainsFunc(disks, func(d *store.Object[DiskSpec, DiskStatus]) bool { return d.Spec.SpinDownMinutes > 0 }) {
+		if slices.ContainsFunc(disks, spinsDown) {
 			out = append(out, capabilities.MonitoringTarget{
 				Name: "Disk spin-down", Scope: store.ServerScope(), Units: []string{system.SpinDownUnit},
 				Checks: []reconcile.HealthCheck{{Name: "hd-idle", Type: reconcile.CheckUnit, Target: system.SpinDownUnit}},

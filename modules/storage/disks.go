@@ -17,6 +17,12 @@ import (
 
 type diskReconciler struct{ m *Module }
 
+// spinsDown reports whether hd-idle spins a disk down: one in the server
+// that spins and asks for it.
+func spinsDown(d *store.Object[DiskSpec, DiskStatus]) bool {
+	return d.Spec.SpinDownMinutes > 0 && d.Status.Present && d.Status.Rotational
+}
+
 // spinDownStep is the step that has hd-idle spin down every watched disk
 // that asks for it, rendered from all of them, since one service serves
 // them all.

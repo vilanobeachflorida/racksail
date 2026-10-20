@@ -148,9 +148,7 @@ func (m *Module) HealthChecks() []modules.HealthCheck {
 			if err != nil {
 				return err
 			}
-			if !slices.ContainsFunc(disks, func(d *store.Object[DiskSpec, DiskStatus]) bool {
-				return d.Spec.SpinDownMinutes > 0 && d.Status.Present && d.Status.Rotational
-			}) {
+			if !slices.ContainsFunc(disks, spinsDown) {
 				return nil
 			}
 			st, err := agent.UnitStatus.Call(ctx, svc.Agent, agent.UnitStatusInput{Name: system.SpinDownUnit}, agent.CallOptions{})
