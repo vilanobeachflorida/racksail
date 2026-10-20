@@ -46,8 +46,10 @@ function why(
   if (c.spec.termination) {
     return c.spec.termination.reason || t(m("hosting.suspensions.noReason"));
   }
+  // Racksail says which limit it slowed an account down for in the
+  // person's words, whatever reason an older version wrote.
   const throttle = c.spec.throttle;
-  if (throttle?.automatic && throttle.meter && !throttle.reason) {
+  if (throttle?.automatic && throttle.meter) {
     return over(throttle.meter);
   }
   return throttle?.reason || t(m("hosting.suspensions.noReason"));
