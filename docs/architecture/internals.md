@@ -569,7 +569,7 @@ Each fake keeps in memory what its provider would, as if the plans it answered w
 | `edge.certificates` | `ServiceCertificates` | web | mail, dns |
 | `mail.sending` | `PlatformMail` | mail | the panel's notifications |
 | `core.data` | `DataContributions` | the panel, from every `BackupProvider` | backups, snapshots, the account archive, migration, the recipe engine |
-| `monitoring.targets` | `MonitoringTargets` | every module that runs something: web, databases, dns, mail, containers, vms, shares, home, storage, backups, ai, cluster, security | monitoring |
+| `monitoring.targets` | `MonitoringTargets` | every module that runs something: web, databases, dns, mail, network, containers, vms, shares, home, storage, backups, ai, cluster, security | monitoring |
 | `hosting.usage` | `UsageReporter` | every module whose resources plans limit: web, databases, mail, ai | hosting |
 | `backups.snapshots` | `SnapshotRequests` | backups | containers, web, databases, performance |
 | `files.access` | `AccountFiles` | files | files, security, migration |
@@ -757,7 +757,7 @@ var examples = []hooks.Registration{{
 
 ### Providers
 
-A provide hook registers one implementation of a capability: `provide.dns`, `provide.registrar`, `provide.backup-target`, `provide.notifier`, `provide.ai`, `provide.billing`, `provide.importer`, `auth.provider` and `auth.mfa`, and the `provide.<name>` points modules declare. Modules register their built-in providers from `Hooks(svc)`; the add-on runtime registers the ones add-ons declare under `provides` when they're installed, and removes them with `Registry.Unregister`.
+A provide hook registers one implementation of a capability: `provide.dns`, `provide.registrar`, `provide.backup-target`, `provide.notifier`, `provide.ai`, `provide.billing`, `provide.importer`, `provide.failover-ip`, `auth.provider` and `auth.mfa`, and the `provide.<name>` points modules declare. Modules register their built-in providers from `Hooks(svc)`; the add-on runtime registers the ones add-ons declare under `provides` when they're installed, and removes them with `Registry.Unregister`.
 
 ```go
 {
@@ -778,7 +778,7 @@ The code that needs the capability lists providers with `svc.Hooks.Registry.Prov
 ch, err := hooks.Open[notify.Channel](ctx, svc.Hooks.Registry, hooks.ProvideNotifier, "gotify", settings)
 ```
 
-The consumer of a capability also defines its interface: in `internal/hooks/provide_<capability>.go` for the provide points modules share, so the DNS module and the home module's dynamic DNS see the same `provide.dns` interface (`provide_dns.go`) and migration sources the same `provide.importer` (`provide_importer.go`); in `internal/auth` for `auth.provider` and `auth.mfa`; and `notify.Channel` for `provide.notifier`. An add-on's provider opens to an `auth.Caller` rather than the interface, and each of these files has the adapter that speaks the methods add-ons answer at `POST /provide/<capability>/<method>` (`hooks.RemoteDNSProvider`, `hooks.RemoteImporter`), checking what they answer. What modules provide each other, rather than what people choose a provider of, are capabilities of `internal/capabilities` (see [Capabilities](#capabilities)). Channel types built into the core register with `notify.RegisterType` from `init` functions, and are offered next to the `provide.notifier` providers: email through the mail relay, webhooks, Matrix, ntfy, Telegram, Discord and Slack. Provider settings are a kind's spec like any other, so secret fields in them hold references.
+The consumer of a capability also defines its interface: in `internal/hooks/provide_<capability>.go` for the provide points modules share, so the DNS module and the home module's dynamic DNS see the same `provide.dns` interface (`provide_dns.go`) migration sources the same `provide.importer` (`provide_importer.go`), and the network module's failover addresses `provide.failover-ip` (`provide_failover.go`); in `internal/auth` for `auth.provider` and `auth.mfa`; and `notify.Channel` for `provide.notifier`. An add-on's provider opens to an `auth.Caller` rather than the interface, and each of these files has the adapter that speaks the methods add-ons answer at `POST /provide/<capability>/<method>` (`hooks.RemoteDNSProvider`, `hooks.RemoteImporter`, `hooks.RemoteFailoverIPs`), checking what they answer. What modules provide each other, rather than what people choose a provider of, are capabilities of `internal/capabilities` (see [Capabilities](#capabilities)). Channel types built into the core register with `notify.RegisterType` from `init` functions, and are offered next to the `provide.notifier` providers: email through the mail relay, webhooks, Matrix, ntfy, Telegram, Discord and Slack. Provider settings are a kind's spec like any other, so secret fields in them hold references.
 
 ### Extensions
 
