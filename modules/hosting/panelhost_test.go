@@ -34,6 +34,7 @@ func TestResellerPanelHostClaims(t *testing.T) {
 	victim := e.account(t, "victim", "")
 	e.site(t, victim, "shop.victim.example", "*.wild.example")
 	reseller, them := newReseller(t, e, ResellerSpec{Name: "Brightweb", Allocation: Allocation{Accounts: 5}})
+	e.dns.AddZone("panel.brightweb.example", store.ResellerScope(reseller))
 	brand := func(host, email string) error {
 		r, err := Reseller.Get(ctx, e.Store, reseller)
 		if err != nil {
@@ -183,5 +184,68 @@ func TestSuspensionsCapability(t *testing.T) {
 	}
 	if _, ok, err := held.Suspension(ctx, e.Store, e.account(t, "other", "")); ok || err != nil {
 		t.Errorf("an account without hosting is held: %v", err)
+	}
+}
+
+// A reseller's people can't put its name servers or its panel in a DNS
+// zone here that is neither the reseller's nor one of its customers': the
+// records and the panel would land in someone else's zone. The server's
+// admins can.
+func TestResellerNamesStayInTheirZones(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	reseller, them := newReseller(t, e, ResellerSpec{Name: "Brightweb", Allocation: Allocation{Accounts: 5}})
+	victim := e.account(t, "victim", "")
+	customer := e.account(t, "first", reseller)
+	e.dns.AddZone("victim.example", store.AccountScope(victim))
+	e.dns.AddZone("first.example", store.AccountScope(customer))
+	e.dns.AddZone("bright.example", store.ResellerScope(reseller))
+	set := func(actor *auth.Actor, nameservers []string, host string) error {
+		r, err := Reseller.Get(ctx, e.Store, reseller)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec := r.Spec
+		spec.Nameservers, spec.Branding.PanelHostname = nameservers, host
+		_, err = e.Submit(t, changeset.Request{Actor: actor, Title: "Brand the panel", Changes: []changeset.Change{{
+			Op: changeset.OpUpdate, Kind: Reseller.Name(), ID: reseller, Spec: modulestest.JSON(t, spec), Revision: r.Revision,
+		}}})
+		return err
+	}
+	for _, c := range []struct {
+		nameservers []string
+		host        string
+	}{
+		{[]string{"ns1.brightweb.example", "www.brightweb.example"}, ""},
+		{nil, "login.brightweb.example"},
+		{[]string{"ns1.victim.example", "ns2.victim.example"}, ""},
+		{nil, "panel.victim.example"},
+	} {
+		if err := set(them, c.nameservers, c.host); !ErrZoneNotSeller.Is(err) {
+			t.Errorf("%v %s: %v", c.nameservers, c.host, err)
+		}
+	}
+	if records := e.dns.Owned(reseller); len(records) != 0 {
+		t.Errorf("records in others' zones: %+v", records)
+	}
+	if route, ok := e.table.Match("login.brightweb.example", "/"); ok && route.Owner == reseller {
+		t.Errorf("the panel is served in the server's zone: %+v", route)
+	}
+	// Its own zone, its customers' and names in no zone here are the
+	// reseller's to use.
+	if err := set(them, []string{"ns1.bright.example", "ns2.first.example"}, "panel.bright.example"); err != nil {
+		t.Fatal(err)
+	}
+	if err := set(them, []string{"ns1.bright.example", "ns2.first.example"}, "panel.elsewhere.example"); err != nil {
+		t.Fatal(err)
+	}
+	// The server's admins may give it names in the server's zones.
+	admin := person("admin", auth.RoleAdmin, store.ServerScope())
+	if err := set(admin, []string{"ns1.brightweb.example", "ns2.brightweb.example"}, "login.brightweb.example"); err != nil {
+		t.Fatal(err)
+	}
+	// Names it was given stay while its people change the rest.
+	if err := set(them, []string{"ns1.brightweb.example", "ns2.brightweb.example"}, "login.brightweb.example"); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -16,6 +19,7 @@ import (
 var (
 	ErrPanelHostOwn   = i18n.Define("hosting.panel_host_own", http.StatusConflict, "{host} is the panel's own host name, or a name under it, so no reseller can have it.")
 	ErrPanelHostTaken = i18n.Define("hosting.panel_host_taken", http.StatusConflict, "{host} is already served on this server for someone else.")
+	ErrZoneNotSeller  = i18n.Define("hosting.zone_not_seller", http.StatusForbidden, "{name} is in a DNS zone on this server that is neither the reseller's nor one of its customers', so only the server's admins can give it to the reseller.")
 )
 
 // Why the panel isn't served under a reseller's host name, as
@@ -100,9 +104,60 @@ func (m *Module) checkPanelHost(ctx context.Context, c *hooks.Context) error {
 	if len(ch.Before) > 0 {
 		_ = json.Unmarshal(ch.Before, &before)
 	}
+	rd, _ := store.ReaderFrom(ctx)
+	for _, ns := range after.Nameservers {
+		if slices.ContainsFunc(before.Nameservers, func(s string) bool { return strings.EqualFold(s, ns) }) {
+			continue
+		}
+		if err := m.zoneProblem(ctx, rd, ch.ID, ns); err != nil {
+			return err
+		}
+	}
 	host := after.Branding.PanelHostname
 	if host == "" || strings.EqualFold(host, before.Branding.PanelHostname) {
 		return nil
 	}
-	return m.panelHostProblem(ctx, ch.ID, host)
+	if err := m.panelHostProblem(ctx, ch.ID, host); err != nil {
+		return err
+	}
+	return m.zoneProblem(ctx, rd, ch.ID, host)
+}
+
+// zoneProblem refuses a reseller a name inside a DNS zone on this server
+// that is neither its own nor one of its customers'. The DNS module puts a
+// name's records in whichever zone here holds it, and the edge would serve
+// the reseller's panel there, so such a name would reach into someone
+// else's zone. The server's admins may still give one, as they own the
+// server's zones and answer for the rest.
+func (m *Module) zoneProblem(ctx context.Context, rd store.Reader, reseller store.ID, name string) error {
+	svc := m.services()
+	if svc == nil || rd == nil {
+		return nil
+	}
+	dns, err := capabilities.DNS.Get(svc.Capabilities)
+	if err != nil {
+		return nil
+	}
+	zone, found, err := dns.Zone(ctx, rd, strings.TrimSuffix(strings.ToLower(name), "."))
+	if err != nil || !found {
+		return err
+	}
+	switch zone.Scope.Level {
+	case store.ScopeReseller:
+		if zone.Scope.ID == reseller {
+			return nil
+		}
+	case store.ScopeAccount:
+		acct, err := account.Kind.Get(ctx, rd, zone.Scope.ID)
+		if err != nil && !store.ErrNotFound.Is(err) {
+			return err
+		}
+		if acct != nil && acct.Spec.Reseller == reseller {
+			return nil
+		}
+	}
+	if checkAdmin(ctx) == nil {
+		return nil
+	}
+	return ErrZoneNotSeller.New("name", name)
 }

@@ -20,5 +20,6 @@
   "error.hosting.reseller_has_customers": "{reseller} still has {count, plural, one {# account} other {# accounts}}. Move or remove them first.",
   "error.hosting.reseller_not_empty": "{reseller} still has {what}. Delete them first, or remove the reseller with everything it has.",
   "error.hosting.service_ambiguous": "{count} accounts have the service reference {service}. Name the billing system with system=, or the account by its ID or short name.",
-  "error.hosting.wrong_state": "The account is {state}, so it can't be {action}."
+  "error.hosting.wrong_state": "The account is {state}, so it can't be {action}.",
+  "error.hosting.zone_not_seller": "{name} is in a DNS zone on this server that is neither the reseller's nor one of its customers', so only the server's admins can give it to the reseller."
 }
