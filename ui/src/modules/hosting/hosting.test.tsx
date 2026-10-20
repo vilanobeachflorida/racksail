@@ -117,8 +117,8 @@ const account = (id: string, name: string, slug: string) => ({
 type Route = (request: Request) => Response | Promise<Response>;
 
 function panel(more: Record<string, Route> = {}) {
+  // A test's own answers take the place of these.
   return fakeApi({
-    ...more,
     "GET /api/v1/hosting/customers": () => json({ items: customers }),
     "GET /api/v1/core/accounts": () =>
       json({
@@ -140,6 +140,7 @@ function panel(more: Record<string, Route> = {}) {
         warning: 1,
         throttled: 1,
       }),
+    ...more,
   });
 }
 
@@ -638,5 +639,84 @@ describe("a reseller", () => {
     const dialog = await screen.findByRole("dialog", { name: /Remove Brightweb/ });
     await waitFor(() => expect(sent).toEqual(["true"]));
     expect(dialog).toBeInTheDocument();
+  });
+});
+
+describe("changing a customer's plan or limits", () => {
+  it("offers its seller's plans and sends the limits of its own, after a preview", async () => {
+    const sent: unknown[] = [];
+    const kind = {
+      ...webhookKind,
+      name: "hosting.customer",
+      module: "hosting",
+      title: "Customer",
+      plural: "customers",
+      prefix: "cust",
+      scope: "account",
+      path: "/api/v1/hosting/customers",
+      actions: [],
+    };
+    const plan = (id: string, name: string, scope: Record<string, string>, retired = false) => ({
+      id,
+      kind: "hosting.plan",
+      scope,
+      spec: { name, code: id, retired },
+      createdAt: now,
+      updatedAt: now,
+      generation: 1,
+      revision: 1,
+    });
+    const api = panel({
+      "GET /api/v1/kinds": () => json({ kinds: [kind] }),
+      "GET /api/v1/hosting/customers/cust_acme": () => json(customers[0]),
+      "GET /api/v1/hosting/plans": () =>
+        json({
+          items: [
+            plan("plan_starter", "Starter", { level: "server" }),
+            plan("plan_business", "Business", { level: "server" }),
+            plan("plan_old", "Old", { level: "server" }, true),
+            plan("plan_theirs", "Theirs", { level: "reseller", id: "rsl_bright" }),
+          ],
+        }),
+      "GET /api/v1/hosting/meters": () =>
+        json({ meters: [{ name: "hosting.disk", title: "Disk space", unit: "bytes" }] }),
+      "PUT /api/v1/hosting/customers/cust_acme": async (request) => {
+        sent.push(await request.json());
+        return json(
+          changeSet({
+            title: "Change customer",
+            changes: [
+              {
+                op: "update",
+                kind: "hosting.customer",
+                id: "cust_acme",
+                scope: { level: "account", id: "acct_acme" },
+                source: { type: "request" },
+              },
+            ],
+          } as Parameters<typeof changeSet>[0]),
+        );
+      },
+    });
+    renderShell({
+      modules: [hosting],
+      messages: allMessages,
+      path: "/hosting/customers/cust_acme/edit",
+      api,
+    });
+    const picker = await screen.findByRole("combobox", { name: /Plan/ });
+    await waitFor(() => expect(picker).toHaveTextContent("Starter"));
+    await userEvent.click(picker);
+    const options = (await screen.findAllByRole("option")).map((o) => o.textContent);
+    expect(options).toEqual(["Starter", "Business"]);
+    await userEvent.click(screen.getByRole("option", { name: "Business" }));
+    await userEvent.type(screen.getByRole("spinbutton", { name: "Disk space (GiB)" }), "20");
+    await userEvent.click(screen.getByRole("button", { name: "Save the changes" }));
+    await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(sent[0]).toMatchObject({
+        spec: { plan: "plan_business", overrides: { "hosting.disk": 20 * gib } },
+      }),
+    );
   });
 });
