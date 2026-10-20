@@ -3,6 +3,7 @@ package vms
 import (
 	"path"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -30,7 +31,7 @@ func (te *testEnv) run(t *testing.T, steps []agent.Step) {
 }
 
 // A virtual machine goes into a portable archive as a vm item with its
-// disks as raw images, written while it stops for a moment, and an
+// disks as raw images, read from a snapshot while it keeps running, and an
 // archive's vm item becomes a stopped machine with them, under a name
 // that isn't taken.
 func TestArchive(t *testing.T) {
@@ -84,6 +85,40 @@ func TestArchive(t *testing.T) {
 	plan, err = arch.Import(ctx, te.Store, req)
 	if err != nil || len(plan.Changes) != 0 || len(plan.Skipped) != 1 {
 		t.Errorf("an item without its disk: %+v %v", plan, err)
+	}
+}
+
+// A system container goes into an archive as its backup, with its
+// resource, and an import says how it comes back rather than leave it out
+// unsaid.
+func TestArchiveContainer(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	obj := te.create(t, MachineSpec{
+		Name: "box", Type: TypeContainer, OS: "linux", Source: Source{Type: "image", Image: "debian/13/cloud"},
+		CPUs: 1, MemoryMB: 512, Disks: []Disk{{Name: "root", SizeGB: 8}}, State: StateRunning,
+	})
+	r := te.resource(t, obj.ID)
+	dir := system.VirtDir + "/archives/box"
+	arch := accountArchive{m: te.mod}
+	exp, err := arch.Export(ctx, te.Store, r, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	te.run(t, exp.Steps)
+	if len(exp.Items) != 0 || len(exp.Contents) != 1 || exp.Contents[0].Resource != obj.ID {
+		t.Fatalf("export = %+v", exp)
+	}
+	if _, err := te.Machine.Backend().Files.Stat(ctx, path.Join(dir, exp.Contents[0].Path)); err != nil {
+		t.Fatalf("the backup: %v", err)
+	}
+	c := exp.Contents[0]
+	plan, err := arch.Import(ctx, te.Store, capabilities.ArchiveImport{
+		Scope: store.ServerScope(), Source: capabilities.ArchiveSource{Product: capabilities.ProductRacksail},
+		Resources: map[store.ID]capabilities.ArchivedResource{obj.ID: {Kind: Machine.Name(), ID: obj.ID, Spec: r.Spec}},
+		Data:      []capabilities.ImportData{{Resource: c.Resource, Type: c.Type, Format: c.Format, Path: path.Join(dir, c.Path)}},
+	})
+	if err != nil || len(plan.Changes) != 0 || len(plan.Skipped) != 1 || plan.Skipped[0].Key != machineKey("box") || !strings.Contains(plan.Skipped[0].Reason, "box.tar.gz") {
+		t.Errorf("plan = %+v, %v", plan, err)
 	}
 }
 

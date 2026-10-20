@@ -80,7 +80,7 @@ The **Console** tab opens the machine's console in the browser: the screen of a 
 
 - **Snapshots** keep a machine's disks as they are, every one of them, and the memory of a running virtual machine too when live migration is on for it. Take one before an upgrade, or on a schedule (hourly, daily, weekly, monthly or a cron schedule) that deletes them after the days you choose. **Restore** puts the machine back as a snapshot has it.
 - **Clone** makes a new machine as a copy of another, as it is now or as one of its snapshots has it.
-- **Backups**: the [Backups](../backups/) module backs up machines as Incus writes them, with every disk, while they run, and restores them over what they became. A virtual machine goes into an account's portable archive with its disks as raw images, copied from a snapshot while it keeps running, which import on another Racksail server.
+- **Backups**: the [Backups](../backups/) module backs up machines as Incus writes them, with every disk, while they run, and restores them over what they became. A virtual machine goes into an account's portable archive with its disks as raw images, copied from a snapshot while it keeps running, which import on another Racksail server. A system container goes into it as its backup; importing the archive lists each container with the backup it comes back from, which you upload with **Start from a backup** on a new machine.
 
 A machine made from a backup keeps only what Racksail gives machines itself, since a backup can come from anywhere: privileged mode, raw settings, the server's directories and devices, profiles and the backup's snapshots are left out, and the change says which. A backup without a root disk, or of a container that would run as the server's root user, is refused.
 

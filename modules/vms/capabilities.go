@@ -279,7 +279,30 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 		plan.Steps = append(plan.Steps, steps...)
 		plan.IDs[it.Key] = id
 	}
+	plan.Skipped = append(plan.Skipped, containersOf(req)...)
 	return plan, nil
+}
+
+// containersOf lists the system containers whose backups an archive holds
+// beside their resources, which no item type carries, so the import says
+// how each comes back rather than leave it out unsaid.
+func containersOf(req capabilities.ArchiveImport) []capabilities.SkippedItem {
+	var out []capabilities.SkippedItem
+	for _, d := range req.Data {
+		r, ok := req.Resources[d.Resource]
+		if !ok || d.Item != "" || d.Type != capabilities.ContentAppData || r.Kind != Machine.Name() {
+			continue
+		}
+		var s MachineSpec
+		if json.Unmarshal(r.Spec, &s) != nil || s.Type != TypeContainer {
+			continue
+		}
+		out = append(out, capabilities.SkippedItem{
+			Key:    machineKey(s.Name),
+			Reason: "the system container " + s.Name + " comes back from its backup, " + path.Base(d.Path) + ": upload it with Start from a backup on a new machine",
+		})
+	}
+	return out
 }
 
 // specOf is the machine an item becomes: its settings as they were
