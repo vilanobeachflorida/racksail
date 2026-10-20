@@ -213,9 +213,11 @@ func renderSambaShare(b *bytes.Buffer, g sambaGlobal, s sambaShare) {
 }
 
 // sambaValue keeps a value on its line: smb.conf has no quoting, so line
-// breaks are what would let a value add settings.
+// breaks are what would let a value add settings, and a trailing backslash
+// would continue the value onto the next setting's line.
 func sambaValue(s string) string {
-	return strings.NewReplacer("\r", " ", "\n", " ").Replace(strings.TrimSpace(s))
+	s = strings.NewReplacer("\r", " ", "\n", " ").Replace(strings.TrimSpace(s))
+	return strings.TrimSpace(strings.TrimRight(s, "\\"))
 }
 
 // sambaSize writes a size the way vfs_fruit reads it.

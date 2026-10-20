@@ -79,7 +79,12 @@ func TestApplySambaKeepsTheRunningConfigWhenTestparmRefuses(t *testing.T) {
 	if _, err := ApplySamba.Call(ctx, c, good, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	bad := SambaConfigInput{Config: append(renderSamba(sambaConfig{}), []byte("not a setting\n")...), UserMap: good.UserMap}
+	// Without its package testparm can't run, which it reports as any
+	// other refusal would.
+	if _, err := agent.RemovePackages.Call(ctx, c, agent.RemovePackagesInput{Names: []string{"samba"}}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	bad := SambaConfigInput{Config: renderSamba(sambaConfig{Global: sambaGlobal{Workgroup: "OFFICE"}}), UserMap: good.UserMap}
 	if _, err := ApplySamba.Call(ctx, c, bad, agent.CallOptions{}); err == nil || !strings.Contains(err.Error(), "testparm") {
 		t.Fatalf("err = %v, want testparm's refusal", err)
 	}
@@ -184,6 +189,68 @@ func TestSambaUserInputs(t *testing.T) {
 	} {
 		if in.Validate() == nil {
 			t.Errorf("%+v was accepted", in)
+		}
+	}
+}
+
+func TestExportsInputValidate(t *testing.T) {
+	rendered := renderExports([]nfsExport{{ID: "shr_1", Path: "/mnt/racksail/pool/shares/media files",
+		Clients: []NFSClient{{Network: "192.168.1.0/24"}, {Network: "10.0.0.5", ReadOnly: true}}}})
+	if err := (ExportsInput{Content: rendered}).Validate(); err != nil {
+		t.Fatalf("the module's own exports were refused: %v\n%s", err, rendered)
+	}
+	fsid := exportFSID("shr_1")
+	for name, line := range map[string]string{
+		"traversal":      "/mnt/racksail/../.. 192.168.1.0/24(rw,sync,no_subtree_check,sec=sys,root_squash,fsid=" + fsid + ")",
+		"escaped dots":   `/mnt/racksail/\056\056/etc 192.168.1.0/24(rw,sync,no_subtree_check,sec=sys,root_squash,fsid=` + fsid + ")",
+		"outside":        "/etc 192.168.1.0/24(rw,sync,no_subtree_check,sec=sys,root_squash,fsid=" + fsid + ")",
+		"insecure":       "/mnt/racksail/pool/a 192.168.1.0/24(rw,insecure,sync,no_subtree_check,sec=sys,root_squash,fsid=" + fsid + ")",
+		"any host":       "/mnt/racksail/pool/a *(rw,sync,no_subtree_check,sec=sys,root_squash,fsid=" + fsid + ")",
+		"hostname":       "/mnt/racksail/pool/a example.com(rw,sync,no_subtree_check,sec=sys,root_squash,fsid=" + fsid + ")",
+		"no fsid":        "/mnt/racksail/pool/a 192.168.1.0/24(rw,sync,no_subtree_check,sec=sys,root_squash)",
+		"no clients":     "/mnt/racksail/pool/a",
+		"broken escape":  `/mnt/racksail/pool/a\04 192.168.1.0/24(rw,sync,no_subtree_check,sec=sys,root_squash,fsid=` + fsid + ")",
+		"host bits":      "/mnt/racksail/pool/a 192.168.1.7/24(rw,sync,no_subtree_check,sec=sys,root_squash,fsid=" + fsid + ")",
+		"unclean path":   "/mnt/racksail/pool//a 192.168.1.0/24(rw,sync,no_subtree_check,sec=sys,root_squash,fsid=" + fsid + ")",
+		"bare data root": "/mnt/racksail 192.168.1.0/24(rw,sync,no_subtree_check,sec=sys,root_squash,fsid=" + fsid + ")",
+	} {
+		if err := (ExportsInput{Content: []byte(line + "\n")}).Validate(); err == nil {
+			t.Errorf("%s: %q was accepted", name, line)
+		}
+	}
+}
+
+func TestSambaConfigInputRefusesWhatRacksailDoesNotWrite(t *testing.T) {
+	base := string(renderSamba(sambaConfig{Shares: []sambaShare{{Name: "media", Path: "/mnt/racksail/tank/shares/media/data", Write: []string{"alice"}}}}))
+	if err := (SambaConfigInput{Config: []byte(base), UserMap: renderUserMap([]userMapping{{Unix: unixUser("alice"), Name: "alice"}})}).Validate(); err != nil {
+		t.Fatalf("the module's own configuration was refused: %v", err)
+	}
+	for name, extra := range map[string]string{
+		"root preexec":     "   root preexec = /bin/sh -c id\n",
+		"preexec":          "   preexec = /usr/bin/touch /tmp/x\n",
+		"force user":       "   force user = root\n",
+		"add user script":  "   add user script = /usr/sbin/useradd %u\n",
+		"second global":    "[global]\n   workgroup = OTHER\n",
+		"root path":        "[root]\n   path = /\n",
+		"traversal":        "[up]\n   path = /mnt/racksail/../../etc\n",
+		"root in a list":   "[admins]\n   path = /mnt/racksail/tank/a\n   valid users = root\n",
+		"guest as root":    "   guest account = root\n",
+		"continued line":   "   comment = Scans\\\n",
+		"homes":            "[homes]\n   path = /mnt/racksail/tank/a\n",
+		"bad vfs module":   "   vfs objects = fruit audit\n",
+		"variable in path": "[vars]\n   path = /mnt/racksail/tank/%U\n",
+	} {
+		if err := (SambaConfigInput{Config: []byte(base + extra), UserMap: nil}).Validate(); err == nil {
+			t.Errorf("%s: the configuration was accepted", name)
+		}
+	}
+	for name, m := range map[string]string{
+		"onto root":    "root = alice\n",
+		"onto system":  "www-data = alice\n",
+		"someone else": unixUser("bob") + " = alice\n",
+	} {
+		if err := (SambaConfigInput{Config: []byte(base), UserMap: []byte(m)}).Validate(); err == nil {
+			t.Errorf("%s: the username map was accepted", name)
 		}
 	}
 }

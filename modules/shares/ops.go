@@ -6,7 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -44,8 +47,6 @@ const (
 )
 
 func init() {
-	agent.AllowWrite("/etc/samba")
-	agent.AllowWrite("/etc/exports.d")
 	agent.AllowUnit(smbdUnit)
 	agent.AllowUnit(nmbdUnit)
 	agent.AllowUnit(nfsUnit)
@@ -66,6 +67,12 @@ func (in SambaConfigInput) Validate() error {
 	}
 	if !bytes.Contains(in.Config, []byte("username map = "+sambaUserMap+"\n")) {
 		return fmt.Errorf("the configuration doesn't use Racksail's username map: %w", system.ErrInvalid)
+	}
+	if err := checkSambaConfig(in.Config); err != nil {
+		return fmt.Errorf("%w: %w", err, system.ErrInvalid)
+	}
+	if err := checkUserMap(in.UserMap); err != nil {
+		return fmt.Errorf("%w: %w", err, system.ErrInvalid)
 	}
 	return nil
 }
@@ -159,11 +166,82 @@ func (in ExportsInput) Validate() error {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		if !strings.HasPrefix(line, system.DataDisksDir+"/") {
-			return fmt.Errorf("an export outside %s: %w", system.DataDisksDir, system.ErrInvalid)
+		if err := checkExportLine(line); err != nil {
+			return fmt.Errorf("%w: %w", err, system.ErrInvalid)
 		}
 	}
 	return nil
+}
+
+// exportOptions are the only options the module writes; anything else,
+// such as insecure or crossmnt, would widen an export past its settings.
+var exportOptions = map[string]bool{
+	"rw": true, "ro": true, "sync": true, "no_subtree_check": true, "sec=sys": true,
+	"root_squash": true, "no_root_squash": true, "all_squash": true,
+}
+
+var exportClient = regexp.MustCompile(`^([0-9A-Fa-f.:/]+)\(([a-z_=0-9,-]+)\)$`)
+
+// checkExportLine takes only lines the way renderExports writes them: a
+// clean path inside the data disks and clients named by address or network.
+func checkExportLine(line string) error {
+	fields := strings.Fields(line)
+	if len(fields) < 2 {
+		return fmt.Errorf("an export without clients")
+	}
+	p, err := unescapeExportPath(fields[0])
+	if err != nil {
+		return err
+	}
+	if path.Clean(p) != p || !strings.HasPrefix(p, system.DataDisksDir+"/") || slices.Contains(strings.Split(p, "/"), "..") {
+		return fmt.Errorf("an export outside %s", system.DataDisksDir)
+	}
+	for _, client := range fields[1:] {
+		m := exportClient.FindStringSubmatch(client)
+		if m == nil {
+			return fmt.Errorf("an export client %q the module doesn't write", client)
+		}
+		if network, err := parseNetwork(m[1]); err != nil || network != m[1] {
+			return fmt.Errorf("an export client %q the module doesn't write", client)
+		}
+		fsid := 0
+		for _, opt := range strings.Split(m[2], ",") {
+			if strings.HasPrefix(opt, "fsid=") && exportFSIDPattern.MatchString(opt[len("fsid="):]) {
+				fsid++
+				continue
+			}
+			if !exportOptions[opt] {
+				return fmt.Errorf("an export option %q the module doesn't write", opt)
+			}
+		}
+		if fsid != 1 {
+			return fmt.Errorf("an export client %q without its file system ID", client)
+		}
+	}
+	return nil
+}
+
+var exportFSIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// unescapeExportPath reverses exportPath's octal escapes.
+func unescapeExportPath(s string) (string, error) {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' {
+			b.WriteByte(s[i])
+			continue
+		}
+		if i+4 > len(s) {
+			return "", fmt.Errorf("an export path with a broken escape")
+		}
+		n, err := strconv.ParseUint(s[i+1:i+4], 8, 8)
+		if err != nil {
+			return "", fmt.Errorf("an export path with a broken escape")
+		}
+		b.WriteByte(byte(n))
+		i += 3
+	}
+	return b.String(), nil
 }
 
 // ApplyExports writes the module's exports and has the NFS server export

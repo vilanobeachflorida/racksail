@@ -136,3 +136,16 @@ func TestSambaSize(t *testing.T) {
 		}
 	}
 }
+
+func TestSambaValueTrailingBackslash(t *testing.T) {
+	for in, want := range map[string]string{
+		`Scans\`:       "Scans",
+		`Scans\\ `:     "Scans",
+		"a\nb\\\r\n":   "a b",
+		`C:\Users\Ana`: `C:\Users\Ana`,
+	} {
+		if got := sambaValue(in); got != want {
+			t.Errorf("sambaValue(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
