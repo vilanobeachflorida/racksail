@@ -360,3 +360,31 @@ func TestMirrorGivesUpADisk(t *testing.T) {
 		t.Fatalf("taking a two-disk mirror's disk out: %v", err)
 	}
 }
+
+func TestFailedBtrfsRemovalShows(t *testing.T) {
+	e := newEnv(t, modulestest.Options{Machine: fastMachine()})
+	tank := createPool(t, PoolSpec{Name: "tank", Type: TypeBtrfs, Layout: "single", Disks: []PoolDisk{{Serial: "H0001"}, {Serial: "H0002"}}})
+	e.MustApply(t, changeset.Request{Title: "Tank", Changes: []changeset.Change{tank}})
+	resync(t, e, tank.ID)
+	e.MustApply(t, changeset.Request{Title: "Take out H0002", Changes: []changeset.Change{
+		action(tank.ID, Pool.Name(), "remove_disk", RemoveDiskInput{Serial: "H0002", Confirm: "tank"}),
+	}})
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		resync(t, e, tank.ID)
+		p := getPool(t, e, tank.ID)
+		if p.Status.Rebuild == nil {
+			// Btrfs keeps two copies of a pool's metadata on two disks, so
+			// the removal fails, which the pool says rather than looking
+			// healthy with a disk short.
+			if !slices.Contains(p.Status.Problems, "remove_failed") || p.Status.Health == HealthHealthy {
+				t.Fatalf("after the removal: %+v", p.Status)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the removal didn't finish: %+v", p.Status)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}

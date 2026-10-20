@@ -233,6 +233,8 @@ const poolProblems: Record<string, MessageDescriptor> = {
   data_errors: m("storage.problem.data_errors"),
   scrub_errors: m("storage.problem.scrub_errors"),
   scrub_failed: m("storage.problem.scrub_failed"),
+  balance_failed: m("storage.problem.balance_failed"),
+  remove_failed: m("storage.problem.remove_failed"),
   mover_failed: m("storage.problem.mover_failed"),
   parity_errors: m("storage.problem.parity_errors"),
   sync_failed: m("storage.problem.sync_failed"),

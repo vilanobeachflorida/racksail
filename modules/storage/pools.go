@@ -556,6 +556,10 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 			st.Rebuild = &RebuildState{Action: "fix"}
 		case u.Name == system.PoolTaskUnit(s.Name, "scrub", "") && u.Failed():
 			problems = append(problems, "scrub_failed")
+		case u.Name == system.PoolTaskUnit(s.Name, "balance", "") && u.Failed():
+			problems = append(problems, "balance_failed")
+		case u.Name == system.PoolTaskUnit(s.Name, "remove", "") && u.Failed():
+			problems = append(problems, "remove_failed")
 		}
 	}
 	if st.Mover == "failed" {
@@ -583,7 +587,9 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 	case missing > 0 || slices.ContainsFunc(problems, func(p string) bool {
 		// Files a failed mover leaves on the cache are only as safe as the
 		// cache until it runs again.
-		return slices.Contains([]string{"degraded", "data_errors", "sync_failed", "parity_errors", "scrub_errors", "mover_failed"}, p)
+		// A removal that failed leaves data on a disk the pool no longer
+		// lists.
+		return slices.Contains([]string{"degraded", "data_errors", "sync_failed", "parity_errors", "scrub_errors", "mover_failed", "remove_failed"}, p)
 	}):
 		st.Health = HealthDegraded
 	default:
@@ -677,18 +683,20 @@ func unitRun(u system.UnitState) string {
 
 // poolProblems say what a pool's problems are, in English.
 var poolProblems = map[string]string{
-	"not_mounted":   "The pool isn't mounted.",
-	"faulted":       "The pool has lost its data's redundancy and can't keep it.",
-	"degraded":      "The pool runs without all its redundancy.",
-	"disks_missing": "Disks of the pool are missing or failed.",
-	"data_errors":   "The pool found errors in its data.",
-	"sync_failed":   "The last parity sync failed.",
-	"parity_errors": "The parity found errors in the data.",
-	"scrub_errors":  "The last scrub found errors.",
-	"scrub_failed":  "The last scrub failed.",
-	"mover_failed":  "The cache's mover failed, so new files stay on the cache until it runs again.",
-	"nearly_full":   "The pool is nearly full.",
-	"read_only":     "The pool is read-only until you make it writable.",
+	"not_mounted":    "The pool isn't mounted.",
+	"faulted":        "The pool has lost its data's redundancy and can't keep it.",
+	"degraded":       "The pool runs without all its redundancy.",
+	"disks_missing":  "Disks of the pool are missing or failed.",
+	"data_errors":    "The pool found errors in its data.",
+	"sync_failed":    "The last parity sync failed.",
+	"parity_errors":  "The parity found errors in the data.",
+	"scrub_errors":   "The last scrub found errors.",
+	"scrub_failed":   "The last scrub failed.",
+	"balance_failed": "The last change of the pool's layout failed, so part of its data keeps the old one.",
+	"remove_failed":  "Taking a disk out failed, so the disk still holds part of the pool's data.",
+	"mover_failed":   "The cache's mover failed, so new files stay on the cache until it runs again.",
+	"nearly_full":    "The pool is nearly full.",
+	"read_only":      "The pool is read-only until you make it writable.",
 }
 
 func poolProblemMessage(st PoolStatus) string {

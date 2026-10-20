@@ -388,6 +388,8 @@
   "storage.problem.reallocated_sectors": "It moved sectors that failed.",
   "storage.problem.scrub_errors": "The last scrub found errors.",
   "storage.problem.scrub_failed": "The last scrub failed.",
+  "storage.problem.balance_failed": "The last change of the pool's layout failed, so part of its data keeps the old one.",
+  "storage.problem.remove_failed": "Taking a disk out failed, so the disk still holds part of the pool's data.",
   "storage.problem.self_test_failed": "Its latest self-test failed.",
   "storage.problem.smart_failed": "The disk says it is failing.",
   "storage.problem.sync_failed": "The last parity sync failed.",
