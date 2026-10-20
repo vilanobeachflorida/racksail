@@ -1,5 +1,6 @@
-// Icons the shell or other modules load already cost the first screen
-// nothing, so the module's actions use those where one fits.
+// Every icon here is part of what the shell loads before it renders, so
+// the module's actions use icons the shell or other modules load already,
+// or small ones.
 import {
   Bell,
   BriefcaseBusiness,
