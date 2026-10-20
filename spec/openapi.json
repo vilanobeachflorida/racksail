@@ -8728,7 +8728,7 @@
             "type": "string"
           },
           "score": {
-            "description": "The share of checks that pass, from 0 to 100",
+            "description": "The share of checks that pass, from 0 to 100; those that couldn't run don't",
             "format": "int64",
             "type": "integer"
           }
@@ -8976,7 +8976,7 @@
             ]
           },
           "blockList": {
-            "description": "Senders, as addresses or @domains, whose mail to the domain is refused",
+            "description": "Senders, as addresses or @domains, whose mail to the domain is dropped without being delivered",
             "items": {
               "type": "string"
             },
@@ -9610,6 +9610,10 @@
             "maximum": 65535,
             "minimum": 1,
             "type": "integer"
+          },
+          "privateNetwork": {
+            "description": "The other server is on a private network, such as one beside this server; only the server's admins may copy from one",
+            "type": "boolean"
           },
           "security": {
             "description": "tls when left out",
@@ -11708,7 +11712,7 @@
             ]
           },
           "blockList": {
-            "description": "Senders, as addresses or @domains, whose mail to this mailbox is refused",
+            "description": "Senders, as addresses or @domains, whose mail to this mailbox is dropped without being delivered",
             "items": {
               "type": "string"
             },

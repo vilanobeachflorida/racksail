@@ -2424,6 +2424,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "private": {
+            "type": "boolean"
+          },
           "security": {
             "type": "string"
           },
@@ -18938,7 +18941,7 @@
     },
     "/v1/ops/mail.PruneFiles": {
       "post": {
-        "description": "Removes the files of a directory of the mail module's configuration whose names start with a prefix, apart from those to keep.",
+        "description": "Removes the files of a directory of the mail module's configuration named by a prefix, one label without dots and a suffix, apart from those to keep.",
         "operationId": "mail.PruneFiles",
         "parameters": [
           {

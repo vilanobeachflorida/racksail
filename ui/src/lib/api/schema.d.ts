@@ -9412,7 +9412,7 @@ export interface components {
             domain: string;
             /**
              * Format: int64
-             * @description The share of checks that pass, from 0 to 100
+             * @description The share of checks that pass, from 0 to 100; those that couldn't run don't
              */
             score: number;
         };
@@ -9518,7 +9518,7 @@ export interface components {
         MailDomainSpam: {
             /** @description Senders, as addresses or @domains, whose mail to the domain is never spam */
             allowList?: string[] | null;
-            /** @description Senders, as addresses or @domains, whose mail to the domain is refused */
+            /** @description Senders, as addresses or @domains, whose mail to the domain is dropped without being delivered */
             blockList?: string[] | null;
         };
         /** @description The settings: what should exist, which Racksail puts in place */
@@ -9820,6 +9820,8 @@ export interface components {
              * @description Its IMAP port: 993 when left out
              */
             port?: number;
+            /** @description The other server is on a private network, such as one beside this server; only the server's admins may copy from one */
+            privateNetwork?: boolean;
             /**
              * @description tls when left out
              * @enum {string}
@@ -10775,7 +10777,7 @@ export interface components {
         MailboxSpam: {
             /** @description Senders, as addresses or @domains, whose mail is never spam for this mailbox */
             allowList?: string[] | null;
-            /** @description Senders, as addresses or @domains, whose mail to this mailbox is refused */
+            /** @description Senders, as addresses or @domains, whose mail to this mailbox is dropped without being delivered */
             blockList?: string[] | null;
             /**
              * @description off lets every message through as it is; on when left out
