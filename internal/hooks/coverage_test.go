@@ -34,6 +34,7 @@ var outsidePipeline = map[string]string{
 	"dismissInboxItem":     "hides an item from the signed-in person's own inbox; nothing Racksail manages changes",
 	"restoreInboxItem":     "shows a dismissed item in the signed-in person's own inbox again; nothing Racksail manages changes",
 	"uploadThemePackage":   "keeps the files of a theme's package; the theme changes when its core.theme resource does, through the pipeline",
+	"enrollStorageZFSKey":  "asks the firmware to enroll the key ZFS's module is signed with, at the next start, with a one-time password, a credential; the audit log records it",
 
 	// How people sign in is kept apart from their users, in the identity
 	// service's own tables, and never goes through change sets; the audit

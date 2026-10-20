@@ -533,7 +533,8 @@ func validatePool(ctx context.Context, obj, old *store.Object[PoolSpec, PoolStat
 		}
 	} else if minimum, ok := minDisks(s.Type, s.Layout); !ok {
 		bad("spec.layout", "the layout isn't one a "+s.Type+" pool has")
-	} else if data < minimum {
+	} else if data < minimum && s.Import == nil {
+		// A pool taken in is what it is on its disks, even without one.
 		bad("spec.disks", fmt.Sprintf("the %s layout needs at least %d disks", s.Layout, minimum))
 	}
 	if data == 0 {

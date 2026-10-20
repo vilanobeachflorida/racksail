@@ -460,7 +460,16 @@ func observePool(st *PoolStatus, s PoolSpec, state agent.PoolState, disks []syst
 		}
 		st.Devices = append(st.Devices, ds)
 	}
-	st.Redundancy = redundancy(s.Type, s.Layout, data, parity)
+	// What the pool can lose is what it is on its disks, when the server
+	// says: a pool taken in keeps the layout it came with.
+	switch {
+	case state.Zpool != nil && len(state.Zpool.Vdevs) > 0:
+		st.Redundancy = zpoolRedundancy(state.Zpool)
+	case state.Btrfs != nil && state.Btrfs.Profiles.Data != "":
+		st.Redundancy = btrfsRedundancy(state.Btrfs.Profiles)
+	default:
+		st.Redundancy = redundancy(s.Type, s.Layout, data, parity)
+	}
 	st.Rebuild = nil
 	switch {
 	case state.Btrfs != nil:

@@ -164,10 +164,7 @@ function Disks() {
                             {watched ? diskName(watched.spec) : (d.model ?? d.name)}
                           </span>
                           <span className="text-muted-foreground text-xs">
-                            {intl.formatMessage(m("storage.disks.device"), {
-                              name: d.name,
-                              model: d.model ?? "",
-                            })}
+                            {intl.formatMessage(m("storage.disks.device"), { name: d.name })}
                           </span>
                         </span>
                         <DiskKind disk={d} />

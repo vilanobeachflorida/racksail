@@ -100,9 +100,7 @@ function VolumeDetail() {
   const spec = volume.spec;
   const s = volume.status;
   const pool = pools.items.find((p) => p.id === spec.pool);
-  const snapshots = pool
-    ? pool.spec.type === "zfs" || pool.spec.type === "btrfs" || pool.spec.fileSystem === "btrfs"
-    : false;
+  const snapshots = pool ? pool.spec.type === "zfs" || pool.spec.type === "btrfs" : false;
   const owner = volume.resource.labels?.[ownerLabel];
   const canAct = allowed("storage.volume.update");
   const act =

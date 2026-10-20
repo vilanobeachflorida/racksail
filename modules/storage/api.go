@@ -79,7 +79,7 @@ type ImportCandidate struct {
 	Source  string         `json:"source" enum:"mdadm,zfs,btrfs,disk" doc:"What it is: an mdadm array, a ZFS pool, a Btrfs filesystem or a disk with a filesystem of its own"`
 	Name    string         `json:"name,omitempty" doc:"Its name, where it has one"`
 	UUID    string         `json:"uuid,omitempty" doc:"An array's or filesystem's UUID"`
-	Level   string         `json:"level,omitempty" doc:"An array's RAID level"`
+	Level   string         `json:"level,omitempty" doc:"An array's RAID level, or a ZFS pool's layout when all its groups of devices share one"`
 	FSType  string         `json:"fsType,omitempty" doc:"The filesystem on it"`
 	State   string         `json:"state,omitempty" doc:"Whether all of it is here: complete or degraded"`
 	Members []ImportMember `json:"members" doc:"Its disks"`
@@ -342,7 +342,7 @@ func importCandidates(disks []system.Disk, foreign []system.MDArray, zpools []sy
 		}
 	}
 	for _, z := range zpools {
-		c := ImportCandidate{Source: "zfs", Name: z.Name, UUID: z.GUID, State: "complete"}
+		c := ImportCandidate{Source: "zfs", Name: z.Name, UUID: z.GUID, Level: zpoolLayout(z), State: "complete"}
 		if z.State != "ONLINE" {
 			c.State = "degraded"
 		}

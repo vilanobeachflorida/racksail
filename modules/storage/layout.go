@@ -82,6 +82,66 @@ func redundancy(poolType, layout string, data, parity int) int {
 	return 0
 }
 
+// zpoolRedundancy is how many disks a ZFS pool can lose: as many as its
+// weakest group of devices can.
+func zpoolRedundancy(z *system.ZPool) int {
+	least := -1
+	for _, v := range z.Vdevs {
+		n := 0
+		switch v.Type {
+		case "mirror":
+			n = len(v.Devices) - 1
+		case "raidz1":
+			n = 1
+		case "raidz2":
+			n = 2
+		case "raidz3":
+			n = 3
+		}
+		if least < 0 || n < least {
+			least = n
+		}
+	}
+	return max(least, 0)
+}
+
+// zpoolLayout is the layout a ZFS pool's groups of devices make, as a pool
+// here names it, or empty when they differ.
+func zpoolLayout(z system.ZPool) string {
+	layout := ""
+	for _, v := range z.Vdevs {
+		t := v.Type
+		if t == "disk" {
+			t = "single"
+		}
+		if layout != "" && layout != t {
+			return ""
+		}
+		layout = t
+	}
+	return layout
+}
+
+// btrfsRedundancy is how many disks a Btrfs filesystem can lose: as many
+// as the weaker of its data's and its metadata's profiles can.
+func btrfsRedundancy(p system.BtrfsProfiles) int {
+	of := func(profile string) int {
+		switch profile {
+		case "raid1", "raid10", "raid5":
+			return 1
+		case "raid1c3", "raid6":
+			return 2
+		case "raid1c4":
+			return 3
+		}
+		return 0
+	}
+	if p.Metadata == "" {
+		return of(p.Data)
+	}
+	return min(of(p.Data), of(p.Metadata))
+}
+
 // btrfsProfiles are the data and metadata profiles of a Btrfs layout.
 func btrfsProfiles(layout string, disks int) system.BtrfsProfiles {
 	switch layout {

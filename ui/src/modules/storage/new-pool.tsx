@@ -47,7 +47,7 @@ export const poolNamePattern = /^[a-z][a-z0-9_]{0,31}$/;
 
 const fileSystems: Record<PoolType, string[]> = {
   btrfs: [],
-  mdadm: ["xfs", "ext4", "btrfs"],
+  mdadm: ["xfs", "ext4"],
   zfs: [],
   parity: ["xfs", "ext4", "btrfs"],
 };

@@ -32,7 +32,7 @@ A pool joins disks into one place, mounted at `/mnt/racksail/<name>`. **Storage 
 | Type | Layouts | Good for |
 |---|---|---|
 | Btrfs | single, RAID 1, RAID 1C3, RAID 10 | General use. Checksums, snapshots and quotas; disks of different sizes; disks added or taken out later. |
-| RAID array (mdadm) | RAID 1, 5, 6, 10 | Fast, well-known Linux RAID with XFS, ext4 or Btrfs on top, and spares that take a failed disk's place. Disks of one size. |
+| RAID array (mdadm) | RAID 1, 5, 6, 10 | Fast, well-known Linux RAID with XFS or ext4 on top, and spares that take a failed disk's place. Disks of one size. |
 | ZFS | single, mirror, RAIDZ1 to RAIDZ3 | Checksums, snapshots and quotas, for those who know ZFS. Optional; see [ZFS](#zfs). |
 | Parity pool | data and parity disks | Media and large files that change little. Disks of any size, each with its own filesystem; only the disk in use spins; a lost disk's files are rebuilt from parity. |
 

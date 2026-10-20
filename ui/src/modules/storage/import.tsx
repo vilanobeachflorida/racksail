@@ -40,6 +40,8 @@ function suggestedName(name: string | undefined, fallback: string): string {
 
 const fileSystems = new Set(["xfs", "ext4", "btrfs"]);
 const arrayLevels = new Set(["raid1", "raid5", "raid6", "raid10"]);
+const arrayFileSystems = new Set(["xfs", "ext4"]);
+const zfsLayouts = new Set(["single", "mirror", "raidz1", "raidz2", "raidz3"]);
 
 /** The pool that takes in an array, a ZFS pool or a Btrfs filesystem, as it is. */
 function poolFor(candidate: ImportCandidate, name: string): PoolSpec | null {
@@ -52,7 +54,7 @@ function poolFor(candidate: ImportCandidate, name: string): PoolSpec | null {
       if (
         !candidate.uuid ||
         !arrayLevels.has(candidate.level ?? "") ||
-        !fileSystems.has(candidate.fsType ?? "")
+        !arrayFileSystems.has(candidate.fsType ?? "")
       ) {
         return null;
       }
@@ -69,6 +71,9 @@ function poolFor(candidate: ImportCandidate, name: string): PoolSpec | null {
       return {
         name,
         type: "zfs",
+        ...(zfsLayouts.has(candidate.level ?? "")
+          ? { layout: candidate.level as PoolSpec["layout"] }
+          : {}),
         disks,
         import: { source: "zfs", zpool: candidate.name ?? name },
         readOnly: true,

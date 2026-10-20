@@ -101,6 +101,26 @@ func TestRedundancy(t *testing.T) {
 	if v := zfsVdevs("single", []string{"a", "b"}); len(v) != 2 || v[0].Type != "disk" {
 		t.Errorf("single disks: %+v", v)
 	}
+	// A pool taken in can lose what its groups of devices can.
+	mirrors := &system.ZPool{Vdevs: []system.ZVdev{
+		{Type: "mirror", Devices: make([]system.ZDevice, 3)},
+		{Type: "mirror", Devices: make([]system.ZDevice, 2)},
+	}}
+	if n := zpoolRedundancy(mirrors); n != 1 {
+		t.Errorf("two mirrors keep their data through %d failures", n)
+	}
+	if l := zpoolLayout(*mirrors); l != "mirror" {
+		t.Errorf("two mirrors are laid out as %q", l)
+	}
+	if l := zpoolLayout(system.ZPool{Vdevs: []system.ZVdev{{Type: "raidz2"}, {Type: "mirror"}}}); l != "" {
+		t.Errorf("mixed groups are laid out as %q", l)
+	}
+	if n := btrfsRedundancy(system.BtrfsProfiles{Data: "single", Metadata: "raid1"}); n != 0 {
+		t.Errorf("single data keeps through %d failures", n)
+	}
+	if n := btrfsRedundancy(system.BtrfsProfiles{Data: "raid1c3", Metadata: "raid1c3"}); n != 2 {
+		t.Errorf("three copies keep through %d failures", n)
+	}
 }
 
 func TestAdoptedName(t *testing.T) {
