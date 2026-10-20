@@ -864,3 +864,35 @@ func TestPublishingWhatWasPublished(t *testing.T) {
 		t.Errorf("a certificate of the server's services for its hostname = %v", err)
 	}
 }
+
+// onePerPage reads a page of one resource at a time, as a store with more
+// certificates than a page holds would.
+type onePerPage struct{ store.Reader }
+
+func (r onePerPage) List(ctx context.Context, q store.Query) (*store.Page, error) {
+	q.Limit = 1
+	return r.Reader.List(ctx, q)
+}
+
+// The edge's renewals reach every certificate for a service, however many
+// pages of them there are.
+func TestFollowingEveryCertificate(t *testing.T) {
+	ctx := context.Background()
+	te := newEnv(t, "server.example.test", nil)
+	var ids []store.ID
+	for _, name := range []string{"mail", "dns", "ldap"} {
+		app := te.newApp(t, store.ServerScope(), appSpec{Certificate: &appCertificate{Name: name, Hosts: []string{name + ".example.org"}}})
+		have, _ := owned(ctx, te.Store, CertificateKind, app, func(c ServiceCertificateSpec) string { return c.Name })
+		ids = append(ids, have[name].ID)
+		te.edge.issue(t, have[name].ID, time.Now().Add(90*24*time.Hour), name+".example.org")
+	}
+	te.service.opts.Store = onePerPage{te.Store}
+	te.service.followCertificates(ctx)
+	te.mu.Lock()
+	defer te.mu.Unlock()
+	for _, id := range ids {
+		if !slices.Contains(te.enqueued, id) {
+			t.Errorf("the renewal of %s wasn't followed: %v", id, te.enqueued)
+		}
+	}
+}

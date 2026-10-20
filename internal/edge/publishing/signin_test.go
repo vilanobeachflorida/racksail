@@ -391,3 +391,65 @@ func readBody(t *testing.T, resp *http.Response) string {
 	}
 	return string(b)
 }
+
+// Each person has a few one-time codes under way at most, their newest, so
+// one person's many sign-ins don't keep everyone else from signing in;
+// the server's share still bounds them all.
+func TestCodesPerPerson(t *testing.T) {
+	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
+	c := newCodes()
+	alice, bob := store.NewID("user"), store.NewID("user")
+	grantOf := func(who store.ID) grant {
+		return grant{publication: "pub_01h455vb4pex5vsknk084sn02q", actor: SessionActor{Type: auth.ActorUser, ID: who}, expires: now.Add(codeLife)}
+	}
+	var hashes []string
+	for i := range 1000 {
+		h := hashOf(newSecret(""))
+		if !c.put(h, grantOf(alice), now) {
+			t.Fatalf("code %d of one person was refused", i)
+		}
+		hashes = append(hashes, h)
+	}
+	if len(c.by) != maxCodesEach || len(c.of[alice]) != maxCodesEach {
+		t.Fatalf("one person keeps %d codes under way, %d listed", len(c.by), len(c.of[alice]))
+	}
+	if _, ok := c.take(hashes[0], now); ok {
+		t.Error("a person's oldest code still works once they have many newer ones")
+	}
+	if _, ok := c.take(hashes[len(hashes)-1], now); !ok {
+		t.Error("a person's newest code doesn't work")
+	}
+	if !c.put(hashOf(newSecret("")), grantOf(bob), now) {
+		t.Error("someone else can't sign in while one person signs in a lot")
+	}
+	// Someone impersonating others counts as themselves.
+	admin := store.NewID("user")
+	for range maxCodesEach + 4 {
+		g := grantOf(store.NewID("user"))
+		g.actor.Impersonator = admin
+		c.put(hashOf(newSecret("")), g, now)
+	}
+	if len(c.of[admin]) != maxCodesEach {
+		t.Errorf("codes under way by someone impersonating others = %d", len(c.of[admin]))
+	}
+
+	// The server's share is bounded, until the codes expire.
+	full := newCodes()
+	for i := range maxCodes {
+		if !full.put(hashOf(newSecret("")), grantOf(store.NewID("user")), now) {
+			t.Fatalf("code %d of the server's share was refused", i)
+		}
+	}
+	if full.put(hashOf(newSecret("")), grantOf(bob), now) {
+		t.Error("a code past the server's share was kept")
+	}
+	if len(full.of[bob]) != 0 {
+		t.Error("a refused code is listed as under way")
+	}
+	if !full.put(hashOf(newSecret("")), grantOf(bob), now.Add(codeLife)) {
+		t.Error("expired codes kept a new one out")
+	}
+	if len(full.by) != 1 || len(full.of) != 1 {
+		t.Errorf("after the codes expired, %d codes of %d people are kept", len(full.by), len(full.of))
+	}
+}

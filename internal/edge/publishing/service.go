@@ -187,6 +187,7 @@ const (
 	codeLife     = time.Minute
 	verdictLife  = 30 * time.Second
 	maxCodes     = 10000
+	maxCodesEach = 16
 	maxVerdicts  = 50000
 	certRouteID  = "certificate"
 	webRouteID   = "web"
@@ -223,34 +224,52 @@ func (s *Service) followCertificates(ctx context.Context) {
 	if !ok || s.opts.Enqueue == nil || s.opts.Store == nil {
 		return
 	}
-	page, err := s.opts.Store.List(ctx, store.Query{Kind: CertificateKind.Name(), Limit: store.MaxLimit})
-	if err != nil || len(page.Items) == 0 {
+	var edgeOf map[string]edge.Certificate
+	q := store.Query{Kind: CertificateKind.Name(), Limit: store.MaxLimit}
+	for {
+		page, err := s.opts.Store.List(ctx, q)
+		if err != nil || len(page.Items) == 0 {
+			return
+		}
+		// The edge's certificates are read once, when there is something
+		// to compare them with.
+		if edgeOf == nil {
+			certs, err := keeper.Certificates(ctx)
+			if err != nil {
+				return
+			}
+			edgeOf = map[string]edge.Certificate{}
+			for _, c := range certs {
+				if c.Bundle != "" {
+					edgeOf[c.Bundle] = c
+				}
+			}
+		}
+		for _, r := range page.Items {
+			s.follow(r, edgeOf)
+		}
+		if page.Next == "" {
+			return
+		}
+		q.Cursor = page.Next
+	}
+}
+
+// follow has a certificate for a service reconciled again when what the
+// edge has of it differs from what is installed.
+func (s *Service) follow(r *store.Resource, edgeOf map[string]edge.Certificate) {
+	obj, err := CertificateKind.Decode(r)
+	if err != nil || r.Deleted() {
 		return
 	}
-	certs, err := keeper.Certificates(ctx)
-	if err != nil {
+	c, ok := edgeOf[string(r.ID)+"/"+certRouteID]
+	if !ok {
 		return
 	}
-	edgeOf := map[string]edge.Certificate{}
-	for _, c := range certs {
-		if c.Bundle != "" {
-			edgeOf[c.Bundle] = c
-		}
-	}
-	for _, r := range page.Items {
-		obj, err := CertificateKind.Decode(r)
-		if err != nil {
-			continue
-		}
-		c, ok := edgeOf[string(r.ID)+"/"+certRouteID]
-		if !ok {
-			continue
-		}
-		switch {
-		case c.Status == edge.CertValid && !c.NotAfter.Equal(obj.Status.NotAfter):
-			s.opts.Enqueue(r.ID, "the edge has a new certificate")
-		case c.Status == edge.CertFailed && c.Error != obj.Status.Error:
-			s.opts.Enqueue(r.ID, "the edge couldn't obtain the certificate")
-		}
+	switch {
+	case c.Status == edge.CertValid && !c.NotAfter.Equal(obj.Status.NotAfter):
+		s.opts.Enqueue(r.ID, "the edge has a new certificate")
+	case c.Status == edge.CertFailed && c.Error != obj.Status.Error:
+		s.opts.Enqueue(r.ID, "the edge couldn't obtain the certificate")
 	}
 }

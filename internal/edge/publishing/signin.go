@@ -97,31 +97,74 @@ type grant struct {
 
 // codes keeps one-time codes until they are used or expire. They live a
 // minute, so the panel's memory is enough: one lost to a restart is asked
-// for again.
+// for again. Each person has a few under way at most, their newest, so
+// nobody fills the server's share with sign-ins of their own and keeps
+// everyone else from signing in.
 type codes struct {
 	mu sync.Mutex
 	by map[string]grant
+	// of are each person's codes under way, oldest first.
+	of map[store.ID][]string
 }
 
-func newCodes() *codes { return &codes{by: map[string]grant{}} }
+func newCodes() *codes { return &codes{by: map[string]grant{}, of: map[store.ID][]string{}} }
 
-// put keeps a code's grant, and reports false while too many sign-ins are
-// under way.
+// person is who stands behind a grant: whoever impersonates someone, or
+// the person themselves.
+func (g grant) person() store.ID {
+	if g.actor.Impersonator != "" {
+		return g.actor.Impersonator
+	}
+	return g.actor.ID
+}
+
+// put keeps a code's grant, replacing the person's oldest once they have
+// maxCodesEach under way, and reports false while too many sign-ins are
+// under way on the server.
 func (c *codes) put(hash string, g grant, now time.Time) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	who := g.person()
+	mine := slices.DeleteFunc(c.of[who], func(h string) bool {
+		other, ok := c.by[h]
+		if ok && !now.Before(other.expires) {
+			delete(c.by, h)
+		}
+		return !ok || !now.Before(other.expires)
+	})
+	for len(mine) >= maxCodesEach {
+		delete(c.by, mine[0])
+		mine = mine[1:]
+	}
+	c.of[who] = mine
 	if len(c.by) >= maxCodes {
 		for h, other := range c.by {
 			if !now.Before(other.expires) {
-				delete(c.by, h)
+				c.drop(h, other)
 			}
 		}
 		if len(c.by) >= maxCodes {
+			if len(mine) == 0 {
+				delete(c.of, who)
+			}
 			return false
 		}
 	}
 	c.by[hash] = g
+	c.of[who] = append(c.of[who], hash)
 	return true
+}
+
+// drop forgets a code.
+func (c *codes) drop(hash string, g grant) {
+	delete(c.by, hash)
+	who := g.person()
+	mine := slices.DeleteFunc(c.of[who], func(h string) bool { return h == hash })
+	if len(mine) == 0 {
+		delete(c.of, who)
+		return
+	}
+	c.of[who] = mine
 }
 
 // take returns a code's grant once.
@@ -129,7 +172,9 @@ func (c *codes) take(hash string, now time.Time) (grant, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	g, ok := c.by[hash]
-	delete(c.by, hash)
+	if ok {
+		c.drop(hash, g)
+	}
 	return g, ok && now.Before(g.expires)
 }
 
