@@ -720,11 +720,16 @@ type transferKey struct {
 // name each zone or secondary signs with. Knot DNS signs with a key's ID
 // as the key's name, so the ID is the name the other server knows, and a
 // name holds one key on a server: whoever has used it the longest keeps
-// it. A key that can't be used is a problem of its own zone or secondary
-// alone, whose transfers are left out of the configuration.
-func (c *KnotConfig) declareKeys(ctx context.Context, sr secrets.Reader, users []transferKey, problems map[store.ID]error) map[store.ID]string {
+// it, and the resource being changed, current, never takes it from
+// another, so its change is the one refused. A key that can't be used is
+// a problem of its own zone or secondary alone, whose transfers are left
+// out of the configuration.
+func (c *KnotConfig) declareKeys(ctx context.Context, sr secrets.Reader, users []transferKey, current store.ID, problems map[store.ID]error) map[store.ID]string {
 	// What a change is about to create has no time yet, and comes last.
 	slices.SortStableFunc(users, func(a, b transferKey) int {
+		if (a.owner == current) != (b.owner == current) {
+			return cmp.Compare(btoi(a.owner == current), btoi(b.owner == current))
+		}
 		if a.created.IsZero() != b.created.IsZero() {
 			return cmp.Compare(btoi(a.created.IsZero()), btoi(b.created.IsZero()))
 		}
@@ -775,7 +780,8 @@ func keyProblem(path, reason string) error {
 // cluster secondary placed there reads. A zone or secondary whose own
 // settings can't be configured doesn't hold up the others: its problem
 // is returned by its ID, and the configuration leaves out its transfers.
-func (m *Module) knotConfig(ctx context.Context, rd store.Reader, sr secrets.Reader, server store.ID, env environment) (KnotConfig, map[store.ID]error, error) {
+// current is the resource a change is planned for, if any.
+func (m *Module) knotConfig(ctx context.Context, rd store.Reader, sr secrets.Reader, server, current store.ID, env environment) (KnotConfig, map[store.ID]error, error) {
 	var c KnotConfig
 	problems := map[store.ID]error{}
 	zones, err := allZones(ctx, rd)
@@ -813,7 +819,7 @@ func (m *Module) knotConfig(ctx context.Context, rd store.Reader, sr secrets.Rea
 			users = append(users, transferKey{owner: z.ID, created: z.CreatedAt, field: "spec.transfers.", name: z.Spec.Transfers.TSIGName, algorithm: z.Spec.Transfers.Algorithm, ref: z.Spec.TSIGKey})
 		}
 	}
-	keys := c.declareKeys(ctx, sr, users, problems)
+	keys := c.declareKeys(ctx, sr, users, current, problems)
 	// signed reports the key an owner's transfers are signed with, and
 	// whether they can be configured at all.
 	signed := func(owner store.ID, ref string) (string, bool) {

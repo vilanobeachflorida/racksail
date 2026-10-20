@@ -408,7 +408,7 @@ func TestClusterSecondaryConfigs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	primary, _, err := m.knotConfig(ctx, e.Store, e.Services.Secrets, "", env)
+	primary, _, err := m.knotConfig(ctx, e.Store, e.Services.Secrets, "", "", env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -425,7 +425,7 @@ func TestClusterSecondaryConfigs(t *testing.T) {
 		}
 	}
 
-	secondary, _, err := m.knotConfig(ctx, e.Store, e.Services.Secrets, other, env)
+	secondary, _, err := m.knotConfig(ctx, e.Store, e.Services.Secrets, other, "", env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -535,4 +535,27 @@ func TestKnotIDs(t *testing.T) {
 	if !validKeyName("he_key.example") || validKeyName("key.") || validKeyName("a..b") || validKeyName("Key") {
 		t.Error("key names")
 	}
+}
+
+// Zones may share a key name with one key; changing the key of one of
+// them is refused rather than leaving the other's transfers unconfigured.
+func TestZonesShareAKeyNameWithOneKey(t *testing.T) {
+	e, _ := newEnv(t, nil)
+	scope := e.Account(t)
+	key := map[string]string{"tsigKey": "c2hhcmVkLXNoYXJlZC1zaGFyZWQtc2hhcmVk"}
+	transfers := ZoneTransfers{Addresses: []string{"216.218.133.2"}, TSIGName: "shared-key"}
+	a := zoneChange(t, scope, ZoneSpec{Name: "a.example", Transfers: transfers})
+	a.Secrets = key
+	b := zoneChange(t, scope, ZoneSpec{Name: "b.example", Transfers: transfers})
+	b.Secrets = key
+	e.MustApply(t, changeset.Request{Title: "Create a.example", Changes: []changeset.Change{a}})
+	e.MustApply(t, changeset.Request{Title: "Create b.example", Changes: []changeset.Change{b}})
+	if conf := readFile(t, e, KnotConfigFile); strings.Count(conf, "- id: shared-key") != 1 || strings.Count(conf, "key: shared-key") != 4 {
+		t.Errorf("the shared key isn't declared once and used by both zones:\n%s", conf)
+	}
+	_, err := e.Submit(t, changeset.Request{Title: "Change a's key", Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: Zone.Name(), ID: a.ID, Spec: modulestest.JSON(t, ZoneSpec{Name: "a.example", Transfers: transfers}),
+		Secrets: map[string]string{"tsigKey": "b3RoZXItb3RoZXItb3RoZXItb3RoZXItb3RoZXI="},
+	}}})
+	refused(t, err, "another key under a name another zone uses", "has a key of this name")
 }

@@ -41,7 +41,7 @@ func (m *Module) installSteps(ctx context.Context, rd store.Reader, resolver boo
 // services and the local resolver. When the server has nothing left to
 // serve, it stops them.
 func (m *Module) serverPlan(ctx context.Context, req reconcile.Request, server store.ID, env environment, publish, remove []agent.Step) (reconcile.Plan, error) {
-	cfg, problems, err := m.knotConfig(ctx, req.Read, req.Secrets, server, env)
+	cfg, problems, err := m.knotConfig(ctx, req.Read, req.Secrets, server, req.Resource.ID, env)
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
