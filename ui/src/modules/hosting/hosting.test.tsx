@@ -891,3 +891,10 @@ describe("the plan and reseller editors", () => {
     expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
   });
 });
+
+describe("the shell's new customer", () => {
+  it("opens an account on a plan rather than a customer named new", async () => {
+    show("/hosting/customers/new");
+    expect(await screen.findByRole("heading", { name: "Open an account" })).toBeInTheDocument();
+  });
+});

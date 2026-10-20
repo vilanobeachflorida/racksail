@@ -55,6 +55,8 @@ export default defineModule({
       ["/", "customers", "customers"],
       ["/customers", "customers", "customers"],
       ["/open", "customers", "open"],
+      // The shell's own "New customer" comes here, ahead of the screen of one.
+      ["/customers/new", "customers", "open"],
       ["/customers/$customerId", "customers", "customer"],
       ["/customers/$customerId/edit", "customers", "customerEdit"],
       ["/usage", "customers", "usage"],
