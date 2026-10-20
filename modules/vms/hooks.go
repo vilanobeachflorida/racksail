@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
@@ -307,9 +308,14 @@ func forwardAddresses(ctx context.Context, caps *capabilities.Registry, rd store
 }
 
 // serverPorts are the ports the server serves itself, by protocol and
-// port, with what for: SSH, websites, the panel and every module's.
+// port, with what for: SSH, websites, the panel, the hub servers reach
+// the panel through, Incus's moves between servers and every module's.
 func serverPorts() map[string]string {
-	out := map[string]string{"tcp/22": "SSH", "tcp/80": "websites", "tcp/443": "websites", "udp/443": "websites", "tcp/8443": "the panel"}
+	out := map[string]string{
+		"tcp/22": "SSH", "tcp/80": "websites", "tcp/443": "websites", "udp/443": "websites", "tcp/8443": "the panel",
+		"tcp/" + strconv.Itoa(agent.DefaultHubPort): "the panel's hub",
+		"tcp/" + strconv.Itoa(system.MigrationPort): "moving machines between servers",
+	}
 	for _, mod := range modules.Default().All() {
 		man := mod.Manifest()
 		for _, p := range man.Ports {
