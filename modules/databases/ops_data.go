@@ -580,6 +580,12 @@ var DumpDatabase = agent.Register(agent.Def[DumpOpInput, DumpResult]{
 			}
 			return DumpResult{}, err
 		}
+		if to.Place == placeDir {
+			// A dump never takes the place of a file that isn't one.
+			if info, err := env.System.Files.Beneath(root).Stat(ctx, file); err == nil && (info.Owner != "root" || !info.Mode.IsRegular()) {
+				return DumpResult{}, ErrBadPath.New("path", file, "reason", "a file that isn't a dump is there")
+			}
+		}
 		staged, err := dumpTo(ctx, env, s, in.Database)
 		if err != nil {
 			return DumpResult{}, err
@@ -695,6 +701,11 @@ var LoadDump = agent.Register(agent.Def[LoadInput, agent.Result]{
 		}
 		if !info.Mode.IsRegular() {
 			return agent.Result{}, ErrBadPath.New("path", file, "reason", "it isn't a regular file")
+		}
+		if in.From.Place == placeDir && info.Owner != "root" {
+			// Archives and backups are unpacked and dumped by the agent, as
+			// root; anything else there is someone's own file.
+			return agent.Result{}, ErrBadPath.New("path", file, "reason", "it isn't a file of an archive or a backup")
 		}
 		if env.Check {
 			return agent.Changed(effect), nil

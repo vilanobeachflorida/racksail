@@ -124,3 +124,20 @@ func TestPostgresRestricted(t *testing.T) {
 		t.Errorf("a long line: %d bytes, %v", out.Len(), err)
 	}
 }
+
+func TestArchivePlaces(t *testing.T) {
+	for p, ok := range map[string]bool{
+		"/var/lib/racksail/archives/a1/data/databases/shop.sql": true,
+		"/srv/racksail/transfer/shop.sql":                       true,
+		"/mnt/racksail/pool/backups/shop.sql":                   true,
+		"/var/lib/racksail/secrets/racksail-secrets-key":        false,
+		"/var/lib/racksail/state.db":                            false,
+		"/var/lib/racksail/state.db-wal":                        false,
+		"/etc/racksail/databases/main/my.cnf":                   false,
+		"/var/lib/racksail/../racksail-agent/ledger":            false,
+	} {
+		if _, got := rootOf(p); got != ok {
+			t.Errorf("%s may hold dumps: %v", p, got)
+		}
+	}
+}

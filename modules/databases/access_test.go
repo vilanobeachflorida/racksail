@@ -4,9 +4,11 @@ import (
 	"context"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // ownerOf is an account's owner, who signs in to manage the account alone.
@@ -121,5 +123,33 @@ func TestAccountsUseSharedServers(t *testing.T) {
 	}
 	if _, ok := te.state(t, "reports").Users[slug+"_stats"]; !ok {
 		t.Error("the user isn't on the server")
+	}
+}
+
+// TestDumpsKeepToArchives loads only the agent's own files from where
+// archives and backups are made, and dumps over nothing else there.
+func TestDumpsKeepToArchives(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	_, slug := te.account(t)
+	te.server(t, "main", engineMariaDB, "")
+	ref := ServerRef{Name: "main", Engine: engineMariaDB, Version: "11.8"}
+	if err := te.Machine.Backend().Files.Mkdir(ctx, transferDir, 0o755, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	te.writeFile(t, transferDir+"/theirs.sql", "SELECT 1;\n", system.Owner{User: slug, Group: slug})
+	te.writeFile(t, transferDir+"/ours.sql", "SELECT 1;\n", system.Owner{})
+	check := agent.CallOptions{Check: true}
+	if _, err := LoadDump.Call(ctx, te.Agent, LoadInput{Server: ref, Database: "shop", From: FilePlace{Place: placeDir, Path: transferDir + "/theirs.sql"}}, check); !ErrBadPath.Is(err) {
+		t.Errorf("loading an account's file from where archives are made: %v", err)
+	}
+	if _, err := LoadDump.Call(ctx, te.Agent, LoadInput{Server: ref, Database: "shop", From: FilePlace{Place: placeDir, Path: transferDir + "/ours.sql"}}, check); err != nil {
+		t.Errorf("loading a dump of the agent's: %v", err)
+	}
+	if _, err := DumpDatabase.Call(ctx, te.Agent, DumpOpInput{Server: ref, Database: "shop", To: FilePlace{Place: placeDir, Path: transferDir + "/theirs.sql"}}, agent.CallOptions{}); !ErrBadPath.Is(err) {
+		t.Errorf("dumping over an account's file: %v", err)
+	}
+	if _, err := LoadDump.Call(ctx, te.Agent, LoadInput{Server: ref, Database: "shop", From: FilePlace{Place: placeDir, Path: "/var/lib/racksail/secrets/key"}}, check); err == nil {
+		t.Error("loading the panel's secrets")
 	}
 }

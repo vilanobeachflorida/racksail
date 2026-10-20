@@ -229,13 +229,23 @@ func cleanRelative(p string) (string, error) {
 }
 
 // archiveRoots are where archives and backups are made, which dumps may be
-// written to and loaded from.
+// written to and loaded from. Loads there take only files of root's, as the
+// agent unpacks and dumps them, and dumps replace nothing else.
 var archiveRoots = []string{system.StateDir, "/srv/racksail", system.DataDisksDir}
+
+// keptFromDumps are what no dump goes near: the panel's secrets and its
+// database.
+var keptFromDumps = []string{system.StateDir + "/secrets", system.StateDir + "/state.db"}
 
 // rootOf returns the archive root a path is in.
 func rootOf(p string) (string, bool) {
 	if !path.IsAbs(p) || path.Clean(p) != p {
 		return "", false
+	}
+	for _, k := range keptFromDumps {
+		if p == k || strings.HasPrefix(p, k) {
+			return "", false
+		}
 	}
 	for _, r := range archiveRoots {
 		if strings.HasPrefix(p, r+"/") {
