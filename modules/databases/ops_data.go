@@ -183,7 +183,8 @@ var DropDatabase = agent.Register(agent.Def[DatabaseInput, agent.Result]{
 		if env.Check {
 			return agent.Changed(effect), nil
 		}
-		script := mysqlScriptHeader + "DROP DATABASE IF EXISTS `" + in.Database + "`;\n"
+		script := mysqlScriptHeader + "DROP DATABASE IF EXISTS `" + in.Database + "`;\n" +
+			"DROP USER IF EXISTS " + mustString(loaderName(s, in.Database)) + "@'localhost';\n"
 		if s.Engine == enginePostgreSQL {
 			script = postgresScriptHeader + postgresDropDatabase(in.Database)
 		}
@@ -654,19 +655,6 @@ func (in LoadInput) Validate() error {
 // maxSQLBytes bounds the SQL a load takes in.
 const maxSQLBytes = 64 << 30
 
-// loadCommand loads a staged SQL file into a database. PostgreSQL's
-// objects are made as the database's owner role, as its users' are.
-func loadCommand(s ServerRef, database, file string) system.Command {
-	cmd := clientCommand(s, database, nil)
-	cmd.Timeout = bulkTimeout
-	if s.engine().mysqlFamily() {
-		cmd.Args = append(cmd.Args, "--execute=source "+file)
-		return cmd
-	}
-	cmd.Args = append(cmd.Args, "--command=SET ROLE "+pgIdent(postgresRole(database, roleOwner)), "--file="+file)
-	return cmd
-}
-
 // emptyDatabase makes a database again with nothing in it.
 func emptyDatabase(ctx context.Context, env *agent.Env, s ServerRef, database, charset, collation string) error {
 	if s.engine().mysqlFamily() {
@@ -685,21 +673,14 @@ func emptyDatabase(ctx context.Context, env *agent.Env, s ServerRef, database, c
 	return err
 }
 
-// load runs a staged SQL file into a database.
-func load(ctx context.Context, env *agent.Env, s ServerRef, database, staged string) error {
-	if _, err := env.System.Exec.Run(ctx, loadCommand(s, database, staged)); err != nil {
-		return fmt.Errorf("loading into %s: %w", database, sqlError(s, err))
-	}
-	return nil
-}
-
 // LoadDump loads an SQL file into a database: one of the server's dumps, a
 // file in an account's directory, or one of an archive being imported.
 var LoadDump = agent.Register(agent.Def[LoadInput, agent.Result]{
 	Name:    "databases.LoadDump",
 	Summary: "Load an SQL file into a database",
 	Description: "Copies an SQL file, plain or gzip-compressed, from where it is to a place of root's alone, never following a link on " +
-		"the way, and loads it into a database, emptying the database first when asked.",
+		"the way, and loads it into a database, emptying the database first when asked. The engine's client runs as a user with no " +
+		"privileges on the machine, signed in as the database's loader, which reaches that database alone, with the client's own commands turned off.",
 	Effects: func(in LoadInput) []system.Effect {
 		_, file, _ := in.From.resolve(in.Server, in.Database)
 		return []system.Effect{{Type: system.EffectStorage, Action: "load", Target: "database " + in.Database, Detail: file, Destructive: in.Replace}}
@@ -724,20 +705,23 @@ var LoadDump = agent.Register(agent.Def[LoadInput, agent.Result]{
 			}
 			return agent.Result{}, err
 		}
-		if err := ensureStaging(ctx, env, s); err != nil {
+		src, err := openSQL(ctx, env, root, file)
+		if err != nil {
 			return agent.Result{}, err
 		}
-		staged := stagingFile(s, "load")
-		defer env.System.Files.Remove(ctx, staged)
-		if _, err := copyIn(ctx, env, root, file, staged, maxSQLBytes); err != nil {
-			return agent.Result{}, err
+		staged, _, err := stageLoad(ctx, env, s, src, maxSQLBytes)
+		src.Close()
+		if err != nil {
+			return agent.Result{}, fmt.Errorf("reading %s: %w", path.Base(file), err)
 		}
+		defer env.System.Files.Remove(context.WithoutCancel(ctx), staged)
+		// The database is emptied only once the file has been read whole.
 		if in.Replace {
 			if err := emptyDatabase(ctx, env, s, in.Database, in.Charset, in.Collation); err != nil {
 				return agent.Result{}, err
 			}
 		}
-		return agent.Changed(effect), load(ctx, env, s, in.Database, staged)
+		return agent.Changed(effect), loadStaged(ctx, env, s, in.Database, staged)
 	},
 })
 
@@ -792,8 +776,8 @@ var CopyDatabase = agent.Register(agent.Def[CopyInput, agent.Result]{
 		if err != nil {
 			return agent.Result{}, err
 		}
-		defer env.System.Files.Remove(ctx, staged)
-		return agent.Changed(effect), load(ctx, env, in.To, in.ToDatabase, staged)
+		defer env.System.Files.Remove(context.WithoutCancel(ctx), staged)
+		return agent.Changed(effect), loadFile(ctx, env, in.To, in.ToDatabase, staged)
 	},
 })
 

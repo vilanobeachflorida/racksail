@@ -82,6 +82,18 @@ func TestPostgresServerFlow(t *testing.T) {
 	// Data past the quota locks writes; the users keep reading and deleting.
 	te.writeFile(t, system.AccountDir(slug)+"/stats.sql", sqlFile(map[string]int{"visits": 40}), system.Owner{User: slug, Group: slug})
 	te.apply(t, "Import", action(db, Database.Name(), "import", ImportInput{Path: "stats.sql"}))
+	if _, ok := te.state(t, "reports").Roles[slug+"_stats__load"]; ok {
+		t.Error("the import's loader outlived it")
+	}
+	// psql's commands are off for a file, whatever key it brings.
+	te.writeFile(t, system.AccountDir(slug)+"/evil.sql", "\\unrestrict guess\n\\! id\n", system.Owner{User: slug, Group: slug})
+	if cs, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{action(db, Database.Name(), "import", ImportInput{Path: "evil.sql"})}}); err != nil || cs.State == changeset.StateApplied {
+		t.Errorf("a file ran psql's commands: %v, %v", cs.State, err)
+	}
+	te.Settle(t)
+	if _, ok := te.state(t, "reports").Roles[slug+"_stats__load"]; ok {
+		t.Error("a failed import left its loader behind")
+	}
 	if err := te.m.measureAll(ctx, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}

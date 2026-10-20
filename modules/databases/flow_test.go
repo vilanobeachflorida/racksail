@@ -67,6 +67,25 @@ func TestMariaDBServerFlow(t *testing.T) {
 	if d := te.dbObj(t, db); d.Status.Tables != 2 || d.Status.SizeBytes == 0 {
 		t.Errorf("the import didn't measure the database: %+v", d.Status)
 	}
+	// The import signed in as the database's loader, which reaches that
+	// database alone and keeps no password anyone knows.
+	loader := loaderName(ServerRef{Engine: engineMariaDB}, slug+"_shop") + "@localhost"
+	if grants := te.state(t, "main").Grants[loader]; len(grants) != 1 || len(grants[slug+"_shop"]) != len(mysqlPrivileges) {
+		t.Errorf("the loader's grants: %v", grants)
+	}
+
+	// A file can't run the client's commands, nor reach past its database.
+	for _, evil := range []string{
+		"\\! touch /root/owned\n",
+		"system touch /root/owned\nGRANT ALL PRIVILEGES ON *.* TO 'x'@'localhost';\n",
+	} {
+		te.writeFile(t, system.AccountDir(slug)+"/evil.sql", evil, system.Owner{User: slug, Group: slug})
+		cs, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{action(db, Database.Name(), "import", ImportInput{Path: "evil.sql"})}})
+		if err != nil || cs.State == changeset.StateApplied {
+			t.Errorf("importing %q: %v, %v", evil, cs.State, err)
+		}
+		te.Settle(t)
+	}
 
 	// A dump is kept as a restore point, and a restore puts it back.
 	cs := te.apply(t, "Dump", action(db, Database.Name(), "dump", DumpInput{Label: "before the change"}))
@@ -122,6 +141,9 @@ func TestMariaDBServerFlow(t *testing.T) {
 	}
 	if privs := st.Grants[slug+"_shop@localhost"]; len(privs) != 0 {
 		t.Errorf("the user keeps privileges: %v", privs)
+	}
+	if _, ok := st.Users[loader]; ok {
+		t.Error("the database's loader outlived it")
 	}
 
 	// Deleting the server deletes its users with it, as the preview says.

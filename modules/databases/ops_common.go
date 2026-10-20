@@ -147,35 +147,31 @@ func ensureDirs(ctx context.Context, files system.Files, root, dir string, mode 
 // gzipMagic starts every gzip stream.
 var gzipMagic = []byte{0x1f, 0x8b}
 
-// copyIn copies an SQL file from below root, never following a link, to a
-// staging file of root's alone, unpacking it on the way when it is
-// compressed. It returns the staged file's size.
-func copyIn(ctx context.Context, env *agent.Env, root, src, staged string, limit int64) (int64, error) {
+// openSQL opens an SQL file below root, never following a link, unpacking
+// it on the way when it is compressed.
+func openSQL(ctx context.Context, env *agent.Env, root, src string) (io.ReadCloser, error) {
 	in, err := env.System.Files.Beneath(root).Open(ctx, src)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	defer in.Close()
 	br := bufio.NewReader(in)
-	var r io.Reader = br
 	if head, _ := br.Peek(2); bytes.Equal(head, gzipMagic) {
 		zr, err := gzip.NewReader(br)
 		if err != nil {
-			return 0, fmt.Errorf("%s isn't a gzip file it looks like: %w", path.Base(src), err)
+			in.Close()
+			return nil, fmt.Errorf("%s isn't a gzip file it looks like: %w", path.Base(src), err)
 		}
-		defer zr.Close()
-		r = zr
+		return readCloser{Reader: zr, close: func() error { zr.Close(); return in.Close() }}, nil
 	}
-	counted := &countingReader{r: io.LimitReader(r, limit+1)}
-	if err := env.System.Files.WriteFrom(ctx, staged, counted, 0o600, system.Owner{}); err != nil {
-		return 0, err
-	}
-	if counted.n > limit {
-		_ = env.System.Files.Remove(ctx, staged)
-		return 0, fmt.Errorf("%s holds more than %d bytes of SQL: %w", path.Base(src), limit, system.ErrTooLarge)
-	}
-	return counted.n, nil
+	return readCloser{Reader: br, close: in.Close}, nil
 }
+
+type readCloser struct {
+	io.Reader
+	close func() error
+}
+
+func (r readCloser) Close() error { return r.close() }
 
 // copyOut compresses a staged dump into place below root, owned by owner,
 // never following a link on the way, and returns the written size.

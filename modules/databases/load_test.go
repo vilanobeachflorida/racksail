@@ -1,0 +1,126 @@
+package databases
+
+import (
+	"bytes"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestLoadCommandNeverRunsAsTheSuperuser(t *testing.T) {
+	for _, tc := range []struct {
+		ref    ServerRef
+		osUser string
+		guard  string
+	}{
+		{ServerRef{Name: "main", Engine: engineMariaDB, Version: "11.8"}, "nobody", "--sandbox"},
+		{ServerRef{Name: "old", Engine: engineMariaDB, Version: "10.11"}, "nobody", "--sandbox"},
+		{ServerRef{Name: "my", Engine: engineMySQL, Version: "8.4"}, "nobody", "--system-command=OFF"},
+		{ServerRef{Name: "pc", Engine: enginePercona, Version: "8.0", Account: "acme"}, "acme", "--system-command=OFF"},
+		{ServerRef{Name: "pg", Engine: enginePostgreSQL, Version: "17"}, "nobody", ""},
+	} {
+		cmd := loadCommand(tc.ref, "acme_shop", "/var/lib/racksail/databases/main/staging/load.sql", "pw")
+		args := strings.Join(cmd.Args, " ")
+		if cmd.User != tc.osUser || cmd.StdinFile == "" || len(cmd.Stdin) > 0 {
+			t.Errorf("%s runs as %q reading %q", tc.ref.Engine, cmd.User, cmd.StdinFile)
+		}
+		if strings.Contains(args, "root") || strings.Contains(args, tc.ref.Superuser()) || strings.Contains(args, "source") || strings.Contains(args, "--file") {
+			t.Errorf("%s signs in as %s", tc.ref.Engine, args)
+		}
+		if !strings.Contains(args, loaderName(tc.ref, "acme_shop")) {
+			t.Errorf("%s doesn't sign in as the loader: %s", tc.ref.Engine, args)
+		}
+		if tc.ref.engine().mysqlFamily() && (!slices.Contains(cmd.Args, "--binary-mode") || !slices.Contains(cmd.Args, tc.guard)) {
+			t.Errorf("%s leaves the client's commands on: %s", tc.ref.Engine, args)
+		}
+		if err := cmd.Validate(); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+func TestLoaderNames(t *testing.T) {
+	my := loaderName(ServerRef{Engine: engineMySQL}, "acme_a_rather_long_database_name_for_a_shop_xyz")
+	if len(my) > 32 || !strings.HasPrefix(my, "racksail_") || checkUserName(my) == nil {
+		t.Errorf("MySQL-family loader %q", my)
+	}
+	if other := loaderName(ServerRef{Engine: engineMySQL}, "acme_other"); other == my {
+		t.Error("two databases share a loader")
+	}
+	if pg := loaderName(ServerRef{Engine: enginePostgreSQL}, "acme_stats"); pg != "acme_stats__load" || isDatabaseRole(pg) {
+		t.Errorf("PostgreSQL loader %q", pg)
+	}
+}
+
+func TestMySQLDefiners(t *testing.T) {
+	in := strings.Join([]string{
+		"/*!50001 CREATE ALGORITHM=UNDEFINED */",
+		"/*!50013 DEFINER=`acme_wp`@`localhost` SQL SECURITY DEFINER */",
+		"/*!50001 VIEW `v` AS select 1 */;",
+		"/*!50003 CREATE*/ /*!50017 DEFINER=`root`@`%`*/ /*!50003 TRIGGER t BEFORE INSERT ON x FOR EACH ROW SET NEW.a = 1 */;;",
+		"CREATE DEFINER='admin'@'10.0.0.%' PROCEDURE p() SELECT 1;",
+		"CREATE definer = root@localhost FUNCTION f() RETURNS INT RETURN 1;",
+		"CREATE DEFINER=CURRENT_USER() EVENT e ON SCHEDULE EVERY 1 DAY DO SELECT 1;",
+		"INSERT INTO posts VALUES ('see DEFINER=`root`@`localhost` here', \"DEFINER=root\", 'it\\'s DEFINER=x');",
+		"-- DEFINER=`root`@`localhost` stays in a comment",
+		"# DEFINER=root too",
+		"/* DEFINER=root and this */ SELECT 1;",
+		"SELECT `DEFINER=root` FROM t; SELECT undefiner=1;",
+	}, "\n")
+	want := strings.Join([]string{
+		"/*!50001 CREATE ALGORITHM=UNDEFINED */",
+		"/*!50013 DEFINER=CURRENT_USER SQL SECURITY DEFINER */",
+		"/*!50001 VIEW `v` AS select 1 */;",
+		"/*!50003 CREATE*/ /*!50017 DEFINER=CURRENT_USER*/ /*!50003 TRIGGER t BEFORE INSERT ON x FOR EACH ROW SET NEW.a = 1 */;;",
+		"CREATE DEFINER=CURRENT_USER PROCEDURE p() SELECT 1;",
+		"CREATE DEFINER=CURRENT_USER FUNCTION f() RETURNS INT RETURN 1;",
+		"CREATE DEFINER=CURRENT_USER EVENT e ON SCHEDULE EVERY 1 DAY DO SELECT 1;",
+		"INSERT INTO posts VALUES ('see DEFINER=`root`@`localhost` here', \"DEFINER=root\", 'it\\'s DEFINER=x');",
+		"-- DEFINER=`root`@`localhost` stays in a comment",
+		"# DEFINER=root too",
+		"/* DEFINER=root and this */ SELECT 1;",
+		"SELECT `DEFINER=root` FROM t; SELECT undefiner=1;",
+	}, "\n")
+	var out bytes.Buffer
+	if err := mysqlDefiners(strings.NewReader(in), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.String() != want {
+		t.Errorf("definers rewritten as\n%s", out.String())
+	}
+}
+
+func TestPostgresRestricted(t *testing.T) {
+	in := strings.Join([]string{
+		`\restrict AbC123`,
+		"SET statement_timeout = 0;",
+		"COPY public.t (a) FROM stdin;",
+		`\restrict notmine`,
+		`\.`,
+		`\unrestrict AbC123`,
+		`\! id`,
+		"",
+	}, "\n")
+	var out bytes.Buffer
+	if err := postgresRestricted(strings.NewReader(in), &out, "Key42"); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Join([]string{
+		`\restrict Key42`,
+		"SET statement_timeout = 0;",
+		"COPY public.t (a) FROM stdin;",
+		`\restrict notmine`,
+		`\.`,
+		`\! id`,
+		"",
+	}, "\n")
+	if out.String() != want {
+		t.Errorf("readied for psql as\n%s", out.String())
+	}
+	// A line longer than the reader's buffer goes through whole.
+	long := strings.Repeat("x", 3<<20)
+	out.Reset()
+	if err := postgresRestricted(strings.NewReader("SELECT '"+long+"';\n"), &out, "k"); err != nil || out.String() != "\\restrict k\nSELECT '"+long+"';\n" {
+		t.Errorf("a long line: %d bytes, %v", out.Len(), err)
+	}
+}

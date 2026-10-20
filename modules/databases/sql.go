@@ -403,6 +403,8 @@ const (
 	roleWrite  = "write"
 	roleRead   = "read"
 	roleLocked = "locked"
+	// roleLoad signs loads in, starting as the owner; see loaderName.
+	roleLoad = "load"
 )
 
 var postgresRoles = []string{roleOwner, roleWrite, roleRead, roleLocked}
@@ -472,6 +474,8 @@ func postgresDropDatabase(database string) string {
 	for _, r := range postgresRoles {
 		b.WriteString("DROP ROLE IF EXISTS " + pgIdent(postgresRole(database, r)) + ";\n")
 	}
+	// A load cut short can leave its loader behind.
+	b.WriteString("DROP ROLE IF EXISTS " + pgIdent(postgresRole(database, roleLoad)) + ";\n")
 	return b.String()
 }
 

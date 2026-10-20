@@ -278,7 +278,7 @@ var LoadAll = agent.Register(agent.Def[SwitchInput, agent.Result]{
 			if _, err := files.Stat(ctx, done); err == nil {
 				continue
 			}
-			if err := load(ctx, env, s, db, dir+"/"+db+".sql"); err != nil {
+			if err := loadFile(ctx, env, s, db, dir+"/"+db+".sql"); err != nil {
 				return agent.Result{}, err
 			}
 			if err := files.WriteFile(ctx, done, nil, 0o600, system.Owner{}); err != nil {

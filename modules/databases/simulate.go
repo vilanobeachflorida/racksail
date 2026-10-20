@@ -391,16 +391,37 @@ func simMySQLClient(ctx context.Context, m *sim.Machine, cmd system.Command) (sy
 	}
 	defer lock.Unlock()
 	script := string(cmd.Stdin)
-	if exec := option(cmd.Args, "execute"); exec != "" {
-		file, ok := strings.CutPrefix(exec, "source ")
-		if !ok {
-			return fail(1, "unexpected --execute")
+	user := option(cmd.Args, "user")
+	if user == "root" {
+		// root signs in by who runs the client, as the socket tells.
+		if cmd.User != "" && cmd.User != "root" {
+			return fail(1, "ERROR 1698 (28000): Access denied for user 'root'@'localhost'")
 		}
-		data, err := m.Backend().Files.ReadFile(ctx, file, 0)
-		if err != nil {
-			return fail(1, "Failed to open file '%s', error: 2", file)
+	} else if u := s.st.Users[user+"@localhost"]; u == nil || u.Password != envOf(cmd, "MYSQL_PWD") {
+		return fail(1, "ERROR 1045 (28000): Access denied for user '%s'@'localhost' (using password: YES)", user)
+	} else if len(s.st.Grants[user+"@localhost"][s.database]) == 0 {
+		return fail(1, "ERROR 1044 (42000): Access denied for user '%s'@'localhost' to database '%s'", user, s.database)
+	}
+	if option(cmd.Args, "execute") != "" {
+		return fail(1, "unexpected --execute")
+	}
+	if slices.Contains(cmd.Args, "--binary-mode") {
+		// In binary mode the client hands everything but delimiters to the
+		// server, which takes the client's commands for bad SQL.
+		for _, line := range strings.Split(script, "\n") {
+			line = strings.TrimSpace(line)
+			upper := strings.ToUpper(line)
+			word, _, _ := strings.Cut(upper, " ")
+			switch {
+			case strings.HasPrefix(line, "\\"), slices.Contains([]string{"SYSTEM", "SOURCE", "TEE", "CONNECT", "PAGER"}, word):
+				return fail(1, "ERROR 1064 (42000): You have an error in your SQL syntax near '%s'", line)
+			case user != "root" && slices.ContainsFunc([]string{"GRANT ", "REVOKE ", "SET PASSWORD", "CREATE USER", "ALTER USER", "DROP USER", "RENAME USER"},
+				func(p string) bool { return strings.HasPrefix(upper, p) }):
+				// A loader has privileges on its database alone.
+				return fail(1, "ERROR 1227 (42000): Access denied; you need (at least one of) the CREATE USER privilege(s) for this operation")
+			}
 		}
-		if err := s.load(string(data)); err != nil {
+		if err := s.load(script); err != nil {
 			return fail(1, "ERROR 1064 (42000): %v", err)
 		}
 		return system.Output{}, saveState(ctx, m, s.dir, s.st)
@@ -764,13 +785,30 @@ func simPsql(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Ou
 		return system.Output{}, err
 	}
 	defer lock.Unlock()
-	if file := option(cmd.Args, "file"); file != "" {
-		data, err := m.Backend().Files.ReadFile(ctx, file, 0)
-		if err != nil {
-			return fail(1, "psql: error: %s: No such file or directory", file)
+	user := option(cmd.Args, "username")
+	if u := s.st.Users[user]; u != nil {
+		if u.Password != envOf(cmd, "PGPASSWORD") {
+			return fail(2, "psql: error: FATAL:  password authentication failed for user \"%s\"", user)
 		}
-		if err := s.load(string(data)); err != nil {
-			return fail(3, "psql:%s: ERROR:  %v", file, err)
+		if database != "" && database != "postgres" && !slices.Contains(s.st.Members[user], postgresRole(database, roleOwner)) &&
+			!slices.Contains(s.st.Members[user], postgresRole(database, roleWrite)) && !slices.Contains(s.st.Members[user], postgresRole(database, roleRead)) &&
+			!slices.Contains(s.st.Members[user], postgresRole(database, roleLocked)) {
+			return fail(2, "psql: error: FATAL:  permission denied for database \"%s\"", database)
+		}
+	} else if cmd.User != "" && cmd.User != "root" && !strings.HasPrefix(cmd.User, "racksail-db-") {
+		// The superuser signs in by who runs the client.
+		return fail(2, "psql: error: FATAL:  Peer authentication failed for user \"%s\"", user)
+	}
+	if option(cmd.Args, "file") != "" {
+		return fail(1, "unexpected --file")
+	}
+	if key, ok := strings.CutPrefix(string(cmd.Stdin), "\\restrict "); ok {
+		key, rest, _ := strings.Cut(key, "\n")
+		if err := simRestricted(rest, key); err != nil {
+			return fail(3, "psql:<stdin>: error: %v", err)
+		}
+		if err := s.load(rest); err != nil {
+			return fail(3, "psql:<stdin>: ERROR:  %v", err)
 		}
 		return system.Output{}, saveState(ctx, m, s.dir, s.st)
 	}
@@ -783,6 +821,35 @@ func simPsql(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Ou
 		return system.Output{}, err
 	}
 	return system.Output{Stdout: []byte(s.out.String())}, nil
+}
+
+// envOf returns a variable a program was started with.
+func envOf(cmd system.Command, name string) string {
+	for _, e := range cmd.Env {
+		if v, ok := strings.CutPrefix(e, name+"="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+// simRestricted refuses what psql refuses in restricted mode: every
+// command but \unrestrict with the key, outside the rows of a COPY.
+func simRestricted(sql, key string) error {
+	inCopy := false
+	for _, line := range strings.Split(sql, "\n") {
+		switch {
+		case inCopy:
+			inCopy = line != `\.`
+		case copyFromStdin.MatchString(line):
+			inCopy = true
+		case line == `\unrestrict `+key:
+			return nil
+		case strings.HasPrefix(strings.TrimSpace(line), `\`):
+			return fmt.Errorf("backslash commands are restricted; only \\unrestrict is allowed")
+		}
+	}
+	return nil
 }
 
 var (

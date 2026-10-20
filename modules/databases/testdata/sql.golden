@@ -82,6 +82,7 @@ DROP ROLE IF EXISTS "acme_stats__owner";
 DROP ROLE IF EXISTS "acme_stats__write";
 DROP ROLE IF EXISTS "acme_stats__read";
 DROP ROLE IF EXISTS "acme_stats__locked";
+DROP ROLE IF EXISTS "acme_stats__load";
 ==> postgresql release user
 SET client_encoding = 'UTF8';
 SET standard_conforming_strings = on;
