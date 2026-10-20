@@ -443,11 +443,13 @@ func (m *Module) buildEnded(ctx context.Context, job *jobs.Job) {
 			code = job.Error.Code
 		}
 		restart := m.stopping.Load() || code == jobs.ErrInterrupted.Code
-		e := i18n.From(ErrBuildFailed.New("what", job.Title, "reason", "it stopped before it finished"))
+		// Build jobs are titled Build and what they build.
+		what := strings.TrimPrefix(job.Title, "Build ")
+		e := i18n.From(ErrBuildFailed.New("what", what, "reason", "it stopped before it finished"))
 		switch {
 		case restart:
 		case job.State == jobs.StateCanceled || code == i18n.ErrCanceled.Code:
-			e = i18n.From(ErrBuildCanceled.New("what", strings.TrimPrefix(job.Title, "Build ")))
+			e = i18n.From(ErrBuildCanceled.New("what", what))
 		case job.Error != nil && job.Error.Message != "":
 			e.Message, e.Code = job.Error.Message, job.Error.Code
 		}
