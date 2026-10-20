@@ -80,7 +80,7 @@ The catalog has an item for each PHP line, from PHP 5.4 to 8.5, whose recipe is 
 
 A site runs on a build when its runtime names one: copy the hash from the recipe's page into **Custom build** in the site's runtime settings. Web hosting then runs the site's PHP from `/opt/racksail/runtimes/builds/<hash>`, read-only inside the site's sandbox, with the site's own `php.ini` and the build's extensions, and the site waits until the build is on the server. A site keeps the build it names when its recipe changes, so a new build reaches a site only when you choose it: make the change, wait for the build, then put the new hash in the site's settings, and the previous hash back if something is wrong. The site's page has a **Runtime build** tab with the recipe its build comes from, the build in use and the latest build's log.
 
-Keep a recipe while a site uses its build: a build no recipe uses is removed once the cache's days for unused builds are up.
+A build a site runs stays while the site runs it, even when no recipe uses it any more: the cache's cleanup leaves alone every build a Racksail service runs from. Other builds no recipe uses are removed once the cache's days for unused builds are up, so keep the recipe of a build you may want to go back to.
 
 Modules can also ask the builder for a recipe of their own, through its `builder.runtimes` capability, and run what they make from the recipe's link, so a change of the recipe switches them to the new build with its checks and rollback, as described above. Such a recipe follows what it is made for, so its page in the builder shows it without a way to change it.
 
@@ -98,7 +98,7 @@ Modules can also ask the builder for a recipe of their own, through its `builder
 | Compile jobs, memory and time | half the processors, 2 GB, 4 hours | The limits of a build on this server |
 | Builds at once | 1 | How many builds compile at once, at most 2; the others wait their turn |
 
-The cache cleans itself up every hour, and as soon as you save new settings. **Clean up now** removes every build, root and downloaded source nothing uses at once, with what builds that stopped halfway left, after a preview of what goes, and then says what it removed and freed. Nothing a running build uses is removed.
+The cache cleans itself up every hour, and as soon as you save new settings. **Clean up now** removes every build, root and downloaded source nothing uses at once, with what builds that stopped halfway left, after a preview of what goes, and then says what it removed and freed. Nothing a running build uses is removed, and no build a service runs from.
 
 ## Command line and API
 

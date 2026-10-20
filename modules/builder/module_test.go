@@ -386,3 +386,38 @@ func TestLifecycle(t *testing.T) {
 		},
 	}, modulestest.StandIn("network"), modulestest.StandIn("web"))
 }
+
+// A site runs the build its settings name, which may be one no recipe
+// uses any more: no cleanup removes it while a unit names it.
+func TestCleanupKeepsBuildsSitesRun(t *testing.T) {
+	ctx := context.Background()
+	m := newModule()
+	e := newEnv(t, m)
+	id := createRecipe(t, e, RecipeSpec{Runtime: PHP, Version: "8.4.26", Extensions: []RecipeExtension{{Name: "intl"}}})
+	hash := getRecipe(t, e, id).Spec.Hash()
+	bundle := BundlePath(hash)
+	units := e.Machine.Backend().Units
+	site := "racksail-site-acme-shop-php.service"
+	if err := units.WriteUnit(ctx, site, []byte("[Service]\nType=notify\nExecStart="+bundle+"/sbin/php-fpm --nodaemonize\n")); err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Remove", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Recipe.Name(), ID: id}}})
+	e.Settle(t)
+	clean := func() {
+		t.Helper()
+		if _, err := m.Clean(ctx, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clean()
+	if _, err := e.Machine.Backend().Files.Stat(ctx, bundle); err != nil {
+		t.Fatal("a cleanup removed the build a site's unit runs")
+	}
+	if err := units.RemoveUnit(ctx, site); err != nil {
+		t.Fatal(err)
+	}
+	clean()
+	if _, err := e.Machine.Backend().Files.Stat(ctx, bundle); err == nil {
+		t.Error("the build stayed once nothing ran it")
+	}
+}

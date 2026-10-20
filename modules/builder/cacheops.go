@@ -3,8 +3,10 @@ package builder
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -59,6 +61,10 @@ type CachedBundle struct {
 	Source   string    `json:"source,omitempty" doc:"prebuilt, local or cache"`
 	LastUsed time.Time `json:"lastUsed,omitzero" doc:"When a recipe last used it"`
 	InUse    bool      `json:"inUse" doc:"Whether a recipe uses it"`
+	// Running says a Racksail unit or a running process uses it, as a
+	// site does that names a build no recipe uses any more, so no cleanup
+	// removes it.
+	Running bool `json:"running,omitempty" doc:"Whether a service on the server runs from it"`
 }
 
 // CachedRoot is a build root.
@@ -169,6 +175,10 @@ func inventory(ctx context.Context, env *agent.Env, keep []string, now time.Time
 			}
 		}
 	}
+	running, err := runningBuilds(ctx, env)
+	if err != nil {
+		return CacheOutput{}, err
+	}
 	referenced := map[string]bool{}
 	if entries, err := runtimes.ReadDir(ctx, buildsDir); err == nil {
 		for _, e := range entries {
@@ -188,7 +198,8 @@ func inventory(ctx context.Context, env *agent.Env, keep []string, now time.Time
 			if json.Unmarshal(data, &m) != nil || m.Hash != name || !slices.Contains(runtimeNames, m.Recipe.Runtime) {
 				continue
 			}
-			b := CachedBundle{Hash: m.Hash, Runtime: m.Recipe.Runtime, Version: m.Recipe.Version, Path: BundlePath(m.Hash), Size: m.Size, Source: m.Source, InUse: slices.Contains(keep, m.Hash)}
+			b := CachedBundle{Hash: m.Hash, Runtime: m.Recipe.Runtime, Version: m.Recipe.Version, Path: BundlePath(m.Hash), Size: m.Size, Source: m.Source, InUse: slices.Contains(keep, m.Hash),
+				Running: running[m.Hash]}
 			b.LastUsed = m.Installed
 			if t, ok := readTime(ctx, cache, usedStamp(m.Hash)); ok && t.After(b.LastUsed) {
 				b.LastUsed = t
@@ -265,6 +276,47 @@ func inventory(ctx context.Context, env *agent.Env, keep []string, now time.Time
 	return out, nil
 }
 
+// buildReference finds the builds a unit file or a command line names.
+var buildReference = regexp.MustCompile(regexp.QuoteMeta(buildsDir+"/") + `([0-9a-f]{64})`)
+
+// runningBuilds are the builds Racksail's units name or running processes
+// run from. Sites run the build their settings name, which may be one no
+// recipe uses any more; removing it would stop the site at its next
+// restart. A cleanup that can't tell removes no build.
+func runningBuilds(ctx context.Context, env *agent.Env) (map[string]bool, error) {
+	out := map[string]bool{}
+	mark := func(s string) {
+		for _, m := range buildReference.FindAllStringSubmatch(s, -1) {
+			out[m[1]] = true
+		}
+	}
+	units, err := env.System.Units.List(ctx, "racksail-*")
+	if err != nil {
+		return nil, fmt.Errorf("listing the units that may run builds: %w", err)
+	}
+	for _, u := range units {
+		data, err := env.System.Units.ReadUnit(ctx, u.Name)
+		switch {
+		case errors.Is(err, system.ErrNotFound):
+		case err != nil:
+			return nil, fmt.Errorf("reading %s: %w", u.Name, err)
+		default:
+			mark(string(data))
+		}
+	}
+	procs, err := env.System.Processes.List(ctx, system.ProcessFilter{})
+	if err != nil {
+		return nil, fmt.Errorf("listing the processes that may run builds: %w", err)
+	}
+	for _, p := range procs {
+		mark(p.Command)
+		for _, a := range p.Args {
+			mark(a)
+		}
+	}
+	return out, nil
+}
+
 // cleanup is what a cleanup removes.
 type cleanup struct {
 	Bundles   []CachedBundle
@@ -285,7 +337,7 @@ func planCleanup(inv CacheOutput, in CacheInput, now time.Time) cleanup {
 	for _, b := range inv.Bundles {
 		switch {
 		case in.Purge:
-		case slices.Contains(in.Keep, b.Hash):
+		case slices.Contains(in.Keep, b.Hash), b.Running:
 			continue
 		case in.All || now.Sub(b.LastUsed) >= days(in.KeepUnusedDays):
 		default:
