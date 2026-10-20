@@ -6,7 +6,7 @@ After=network.target
 
 [Service]
 Type=exec
-ExecStart=/usr/bin/php8.4 -d session.save_path=/var/lib/racksail-db/adminer/sessions -d session.use_strict_mode=1 -d upload_max_filesize=64M -d post_max_size=64M -d memory_limit=256M -d max_execution_time=300 -d display_errors=0 -d expose_php=0 -S 127.0.0.1:8732 -t /var/lib/racksail-db/adminer/www /var/lib/racksail-db/adminer/www/router.php
+ExecStart=/usr/bin/php8.4 -d session.save_path=/var/lib/racksail-db/adminer/sessions -d session.use_strict_mode=1 -d session.gc_probability=1 -d session.gc_divisor=20 -d session.gc_maxlifetime=1800 -d upload_max_filesize=64M -d post_max_size=64M -d memory_limit=256M -d max_execution_time=300 -d display_errors=0 -d expose_php=0 -S 127.0.0.1:8732 -t /var/lib/racksail-db/adminer/www /var/lib/racksail-db/adminer/www/router.php
 Environment="PHP_CLI_SERVER_WORKERS=4"
 User=racksail-adminer
 Group=racksail-adminer

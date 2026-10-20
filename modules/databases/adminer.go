@@ -32,6 +32,10 @@ const (
 	adminerPHP     = "/usr/bin/php8.4"
 	// ticketLifetime is how long a link from the panel can be used, once.
 	ticketLifetime = 2 * time.Minute
+	// sessionLifetime is how long an Adminer session lasts unused. Its
+	// file holds the database password it signed in with, so PHP removes
+	// it after that, and so does every new ticket.
+	sessionLifetime = 30 * time.Minute
 )
 
 var hostPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
@@ -155,6 +159,8 @@ func adminerUnitFile() ([]byte, error) {
 	start, err := system.QuoteExec([]string{
 		adminerPHP,
 		"-d", "session.save_path=" + adminerSession, "-d", "session.use_strict_mode=1",
+		"-d", "session.gc_probability=1", "-d", "session.gc_divisor=20",
+		"-d", "session.gc_maxlifetime=" + strconv.Itoa(int(sessionLifetime.Seconds())),
 		"-d", "upload_max_filesize=64M", "-d", "post_max_size=64M", "-d", "memory_limit=256M",
 		"-d", "max_execution_time=300", "-d", "display_errors=0", "-d", "expose_php=0",
 		"-S", "127.0.0.1:" + strconv.Itoa(adminerPort), "-t", adminerWWW, adminerWWW + "/router.php",
@@ -332,7 +338,7 @@ var IssueAdminerTicket = agent.Register(agent.Def[TicketInput, agent.Result]{
 	Summary:   "Leave a one-time sign-in for Adminer",
 	Sensitive: true,
 	Description: "Writes a ticket only Adminer reads, naming the server, user and database it signs someone in to, which Adminer uses once " +
-		"and refuses after two minutes. Tickets nobody used are removed.",
+		"and refuses after two minutes. Tickets nobody used, and sessions unused for half an hour, are removed.",
 	Effects: func(in TicketInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: adminerTickets + "/" + in.ID + ".json"}}
 	},
@@ -341,14 +347,17 @@ var IssueAdminerTicket = agent.Register(agent.Def[TicketInput, agent.Result]{
 		if env.Check {
 			return agent.Changed(effect), nil
 		}
-		files := env.System.Files.Beneath(adminerTickets)
-		if old, err := files.ReadDir(ctx, adminerTickets); err == nil {
-			for _, f := range old {
-				if time.Since(f.ModTime) > 2*ticketLifetime {
-					_ = files.Remove(ctx, f.Path)
+		for dir, lifetime := range map[string]time.Duration{adminerTickets: 2 * ticketLifetime, adminerSession: sessionLifetime} {
+			files := env.System.Files.Beneath(dir)
+			if old, err := files.ReadDir(ctx, dir); err == nil {
+				for _, f := range old {
+					if time.Since(f.ModTime) > lifetime {
+						_ = files.Remove(ctx, f.Path)
+					}
 				}
 			}
 		}
+		files := env.System.Files.Beneath(adminerTickets)
 		data, err := json.Marshal(map[string]any{
 			"driver": in.Driver, "server": in.Server, "username": in.Username, "password": in.Password, "db": in.Database, "expires": in.Expires,
 		})
