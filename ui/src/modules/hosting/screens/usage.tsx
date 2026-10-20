@@ -1,6 +1,7 @@
 import { Gauge } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useIntl } from "react-intl";
+import { usePageTitle } from "@/app/page-title";
 import { Progress } from "@/design/components/ui/display";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState, ErrorState, StatusDot } from "@/design/components/ui/states";
@@ -24,6 +25,7 @@ import { m } from "../ids";
 export default function Usage() {
   const intl = useIntl();
   const t = intl.formatMessage;
+  usePageTitle(t(m("hosting.usage.title")));
   const f = useFormat();
   const meterWords = useMeterWords();
   const customers = useCustomers();

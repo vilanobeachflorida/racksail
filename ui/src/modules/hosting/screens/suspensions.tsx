@@ -1,6 +1,7 @@
 import { CircleCheck } from "lucide-react";
 import { type MessageDescriptor, useIntl } from "react-intl";
 import { usePermission } from "@/app/modules";
+import { usePageTitle } from "@/app/page-title";
 import { useResourceChanges } from "@/app/screens/resources/actions";
 import type { Resource } from "@/app/screens/resources/kinds";
 import { When } from "@/app/screens/resources/values";
@@ -62,6 +63,7 @@ function why(
 export default function Suspensions() {
   const intl = useIntl();
   const t = intl.formatMessage;
+  usePageTitle(t(m("hosting.suspensions.title")));
   const meterWords = useMeterWords();
   const f = useFormat();
   const can = usePermission();

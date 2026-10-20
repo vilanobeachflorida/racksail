@@ -9,9 +9,12 @@ const m = messageIds<typeof messages>();
 
 type Screens = typeof import("./parts").screens;
 
+/** Loads what loads the module's parts, from one place so the entry names it once. */
+const loaders = () => import("./loaders");
+
 /** Loads one of the module's screens or settings pages, which load together. */
 function screen<K extends keyof Screens>(name: K): () => Promise<{ default: Screens[K] }> {
-  return async () => ({ default: (await (await import("./loaders")).parts()).screens[name] });
+  return async () => ({ default: (await (await loaders()).parts()).screens[name] });
 }
 
 export default defineModule({
@@ -45,30 +48,35 @@ export default defineModule({
       permission: "hosting.reseller.read",
     },
   ],
-  // Each route's path, the words of its title and the screen it shows.
+  // Each route's path, the section its title names and the screen it
+  // shows; screens of one thing name it themselves.
   routes: (
     [
-      ["/", "nav.customers", "customers"],
-      ["/customers", "nav.customers", "customers"],
-      ["/open", "open.title", "open"],
-      ["/customers/$customerId", "nav.customers", "customer"],
-      ["/customers/$customerId/edit", "routes.customerEdit", "customerEdit"],
-      ["/plans", "nav.plans", "plans"],
-      ["/plans/new", "plans.new", "plan"],
-      ["/plans/$planId", "nav.plans", "plan"],
-      ["/resellers", "nav.resellers", "resellers"],
-      ["/resellers/new", "resellers.new", "resellerEdit"],
-      ["/resellers/$resellerId", "nav.resellers", "reseller"],
-      ["/resellers/$resellerId/edit", "routes.resellerEdit", "resellerEdit"],
-      ["/usage", "usage.title", "usage"],
-      ["/suspensions", "suspensions.title", "suspensions"],
+      ["/", "customers", "customers"],
+      ["/customers", "customers", "customers"],
+      ["/open", "customers", "open"],
+      ["/customers/$customerId", "customers", "customer"],
+      ["/customers/$customerId/edit", "customers", "customerEdit"],
+      ["/usage", "customers", "usage"],
+      ["/suspensions", "customers", "suspensions"],
+      ["/plans", "plans", "plans"],
+      ["/plans/new", "plans", "plan"],
+      ["/plans/$planId", "plans", "plan"],
+      ["/resellers", "resellers", "resellers"],
+      ["/resellers/new", "resellers", "resellerEdit"],
+      ["/resellers/$resellerId", "resellers", "reseller"],
+      ["/resellers/$resellerId/edit", "resellers", "resellerEdit"],
     ] as const
-  ).map(([path, title, name]) => ({ path, title: m(`hosting.${title}`), screen: screen(name) })),
+  ).map(([path, title, name]) => ({
+    path,
+    title: m(`hosting.nav.${title}`),
+    screen: screen(name),
+  })),
   homeCards: [
     {
       id: "business",
       title: m("hosting.cards.title"),
-      card: async () => ({ default: await (await import("./loaders")).businessCard() }),
+      card: async () => ({ default: await (await loaders()).businessCard() }),
       size: "small",
       order: 20,
       permission: "hosting.customer.read",
@@ -105,7 +113,7 @@ export default defineModule({
       id: "account",
       kinds: ["core.account"],
       title: m("hosting.tab.title"),
-      tab: async () => ({ default: await (await import("./loaders")).accountTab() }),
+      tab: async () => ({ default: await (await loaders()).accountTab() }),
       order: 10,
       permission: "hosting.customer.read",
     },
