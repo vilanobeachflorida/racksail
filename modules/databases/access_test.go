@@ -2,11 +2,13 @@ package databases
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -151,5 +153,57 @@ func TestDumpsKeepToArchives(t *testing.T) {
 	}
 	if _, err := LoadDump.Call(ctx, te.Agent, LoadInput{Server: ref, Database: "shop", From: FilePlace{Place: placeDir, Path: "/var/lib/racksail/secrets/key"}}, check); err == nil {
 		t.Error("loading the panel's secrets")
+	}
+}
+
+// TestCrossScopeGrantsNeverWiden keeps an account's owner from widening a
+// grant the server's admin gave on a database of the server's own, and
+// someone who may only read such a database from letting users change it.
+func TestCrossScopeGrantsNeverWiden(t *testing.T) {
+	te := newEnv(t)
+	scope, slug := te.account(t)
+	srv := te.server(t, "main", engineMariaDB, "")
+	secret := store.NewID("db")
+	te.apply(t, "Databases", create(t, Database.Name(), secret, store.ServerScope(), DatabaseSpec{Server: srv, Name: "platform_secrets"}, nil))
+	user := store.NewID("dbuser")
+	login := slug + "_x@localhost"
+	te.apply(t, "Create the user", create(t, User.Name(), user, scope,
+		UserSpec{Server: srv, Username: slug + "_x", Grants: []Grant{{Database: secret, Access: accessReadWrite}}},
+		map[string]string{"password": "a-long-password-1"}))
+	readWrite := slices.Clone(te.state(t, "main").Grants[login]["platform_secrets"])
+
+	owner := ownerOf(scope)
+	update := func(actor *auth.Actor, access string) (*changeset.ChangeSet, error) {
+		u := te.userObj(t, user)
+		spec := u.Spec
+		spec.Grants = []Grant{{Database: secret, Access: access}}
+		return te.Submit(t, changeset.Request{Actor: actor, Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: User.Name(), ID: user, Revision: u.Revision, Spec: mustJSON(spec)}}})
+	}
+	if cs, err := update(owner, accessAll); err == nil && cs.State == changeset.StateApplied {
+		t.Fatal("an account's owner widened a grant on a database of the server's own")
+	}
+	if got := te.state(t, "main").Grants[login]["platform_secrets"]; !slices.Equal(got, readWrite) {
+		t.Fatalf("the server granted %v, want %v", got, readWrite)
+	}
+	if cs, err := update(owner, accessReadOnly); err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("narrowing the grant: %v", err)
+	}
+	if cs, err := update(owner, accessReadWrite); err == nil && cs.State == changeset.StateApplied {
+		t.Fatal("an account's owner widened a narrowed grant back")
+	}
+
+	// Someone who may read the server's databases but not change them may
+	// give read access alone.
+	reader := ownerOf(scope)
+	reader.Grants = append(reader.Grants, auth.Grant{Role: auth.RoleReadOnly, Scope: store.ServerScope()})
+	other := store.NewID("dbuser")
+	spec := UserSpec{Server: srv, Username: slug + "_y", Grants: []Grant{{Database: secret, Access: accessReadWrite}}}
+	_, err := te.Submit(t, changeset.Request{Actor: reader, Changes: []changeset.Change{create(t, User.Name(), other, scope, spec, map[string]string{"password": "a-long-password-2"})}})
+	if e := i18n.From(err); err == nil || !slices.ContainsFunc(e.Fields, func(f i18n.FieldError) bool { return f.Code == ErrGrantTooWide.Code }) {
+		t.Fatalf("a reader let a user change a database of the server's own: %v", err)
+	}
+	spec.Grants[0].Access = accessReadOnly
+	if cs, err := te.Submit(t, changeset.Request{Actor: reader, Changes: []changeset.Change{create(t, User.Name(), other, scope, spec, map[string]string{"password": "a-long-password-2"})}}); err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("a reader giving read access: %v", err)
 	}
 }

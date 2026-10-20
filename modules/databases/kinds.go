@@ -818,6 +818,12 @@ func checkSource(ctx context.Context, rd store.Reader, target *store.Object[Serv
 // mayRead reports whether whoever makes a change may read a resource it
 // names. Changes the panel makes itself, with no one signed in, may.
 func mayRead(ctx context.Context, m store.Meta) bool {
+	return mayDo(ctx, m, "read")
+}
+
+// mayDo reports whether the person behind a change may take an action on an
+// object; changes made by the platform itself carry no actor.
+func mayDo(ctx context.Context, m store.Meta, verb string) bool {
 	actor, ok := auth.ActorFrom(ctx)
 	if !ok {
 		return true
@@ -826,7 +832,7 @@ func mayRead(ctx context.Context, m store.Meta) bool {
 	if !ok {
 		return true
 	}
-	return authz.Authorize(ctx, actor, auth.KindPermission(m.Kind, "read"), auth.Target{Scope: m.Scope, Object: m.ID}) == nil
+	return authz.Authorize(ctx, actor, auth.KindPermission(m.Kind, verb), auth.Target{Scope: m.Scope, Object: m.ID}) == nil
 }
 
 func validateUser(ctx context.Context, obj, old *store.Object[UserSpec, UserStatus]) error {
@@ -910,18 +916,44 @@ func validateUser(ctx context.Context, obj, old *store.Object[UserSpec, UserStat
 			return i18n.Invalid(i18n.Field(path, i18n.ErrNotFound, "what", string(g.Database)))
 		}
 		// Access to a database of another scope, such as one of the
-		// server's own, is given only by someone who may read it; a grant
-		// the user had already stays through changes to the rest.
-		if db.Scope != obj.Scope && !hadGrant(old, g.Database) && !mayRead(ctx, db.Meta) {
-			return i18n.Invalid(i18n.Field(path, i18n.ErrNotFound, "what", string(g.Database)))
+		// server's own, is given only by someone who may read it, and the
+		// right to change its rows or tables only by someone who may change
+		// it. A grant the user had already stays through changes to the
+		// rest as long as it doesn't widen.
+		if db.Scope != obj.Scope && !keepsGrant(old, g) {
+			if !mayRead(ctx, db.Meta) {
+				return i18n.Invalid(i18n.Field(path, i18n.ErrNotFound, "what", string(g.Database)))
+			}
+			if g.Access != accessReadOnly && !mayDo(ctx, db.Meta, "update") {
+				return i18n.Invalid(i18n.Field(fmt.Sprintf("spec.grants[%d].access", i), ErrGrantTooWide, "name", db.Spec.Name))
+			}
 		}
 	}
 	return nil
 }
 
-// hadGrant reports whether a user had access to a database before a change.
-func hadGrant(old *store.Object[UserSpec, UserStatus], db store.ID) bool {
-	return old != nil && slices.ContainsFunc(old.Spec.Grants, func(g Grant) bool { return g.Database == db })
+// keepsGrant reports whether a user already had a grant at least as wide
+// before a change.
+func keepsGrant(old *store.Object[UserSpec, UserStatus], g Grant) bool {
+	if old == nil {
+		return false
+	}
+	return slices.ContainsFunc(old.Spec.Grants, func(o Grant) bool {
+		return o.Database == g.Database && accessRank(g.Access) <= accessRank(o.Access)
+	})
+}
+
+// accessRank orders access levels from the narrowest to the widest.
+func accessRank(access string) int {
+	switch access {
+	case accessReadOnly:
+		return 1
+	case accessReadWrite:
+		return 2
+	case accessAll:
+		return 3
+	}
+	return 4
 }
 
 func validateAdminer(ctx context.Context, obj, old *store.Object[AdminerSpec, AdminerStatus]) error {

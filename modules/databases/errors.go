@@ -31,4 +31,5 @@ var (
 	ErrNotRunning       = i18n.Define("databases.not_running", http.StatusConflict, "The database server {server} isn't answering. Check that it runs, then try again.")
 	ErrCacheNoSignIn    = i18n.Define("databases.cache_no_sign_in", http.StatusUnprocessableEntity, "Memcached runs without a sign-in, which few of its clients could use, so a cache for {owner} would be open to every account on this server. Use Valkey for it.")
 	ErrNoBuild          = i18n.Define("databases.no_build", http.StatusUnprocessableEntity, "{engine} has no build for {arch} servers. Choose another version.")
+	ErrGrantTooWide     = i18n.Define("databases.grant_too_wide", http.StatusForbidden, "You may let users read {name}, but not change it, because you can't change it yourself.")
 )

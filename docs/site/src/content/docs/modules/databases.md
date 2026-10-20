@@ -80,7 +80,7 @@ The **Connect** tab says where clients connect, lists the users who may use the 
 
 ## Users
 
-A user signs in to one server and gets access to the databases its grants name. A new user that names no server goes on the server of the first database it may use. An account's user can only be given databases the person giving them may see, so an account's people can't give their users the server's own databases; a grant the server's admin gave stays when the account's people change the user.
+A user signs in to one server and gets access to the databases its grants name. A new user that names no server goes on the server of the first database it may use. An account's user can only be given databases the person giving them may see, so an account's people can't give their users the server's own databases, and read access alone to a database they may see but not change. A grant the server's admin gave stays when the account's people change the user, and they may narrow it, but not widen it again.
 
 | Access | What the user may do |
 |---|---|
