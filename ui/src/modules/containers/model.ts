@@ -239,8 +239,45 @@ export interface AppDraft {
   health: HealthDraft;
   /** The warnings accepted. */
   accepted: Risk[];
+  /** A database on the server's database servers, made by the Databases module. */
+  database: DatabaseDraft;
   /** Settings the form doesn't show, as a template set them, kept as they are. */
   base?: AppSpec;
+}
+
+/**
+ * An app's database as the form edits it: what it speaks, none when
+ * empty, its name, and the app's variables for the connection, one
+ * NAME=what per line.
+ */
+export interface DatabaseDraft {
+  family: string;
+  name: string;
+  env: string;
+}
+
+/** What an app's database variables can hold. */
+export const databaseFields = ["host", "port", "database", "username", "password", "url"] as const;
+
+/** The families the form offers; an app's other one stays as it is. */
+export const databaseFamilies = ["mysql", "postgresql"] as const;
+
+const databaseNamePattern = /^[a-z][a-z0-9_]{0,31}$/;
+
+/** The family an app's database speaks, from its settings. */
+function familyOf(db: NonNullable<AppSpec["database"]>): string {
+  if (db.family) {
+    return db.family;
+  }
+  switch (db.engine) {
+    case "postgresql":
+      return "postgresql";
+    case "valkey":
+    case "memcached":
+      return "keyvalue";
+    default:
+      return "mysql";
+  }
 }
 
 let rowCount = 0;
@@ -275,6 +312,7 @@ export function emptyDraft(): AppDraft {
     memoryMB: "",
     health: { mode: "image", shell: "", interval: "" },
     accepted: [],
+    database: { family: "", name: "", env: "" },
   };
 }
 
@@ -351,6 +389,13 @@ export function draftFromSpec(spec: AppSpec, secrets: Record<string, string> = {
     memoryMB: spec.resources?.memoryMB ? String(spec.resources.memoryMB) : "",
     health: healthDraft(spec.healthCheck),
     accepted: (spec.acceptRisks ?? []).filter((r): r is Risk => risks.includes(r as Risk)),
+    database: spec.database
+      ? {
+          family: familyOf(spec.database),
+          name: spec.database.name,
+          env: varLines(spec.database.env),
+        }
+      : base.database,
     base: spec,
   };
 }
@@ -435,6 +480,9 @@ export interface DraftProblems {
   cpus?: boolean;
   memoryMB?: boolean;
   health?: "missing" | "interval";
+  /** A database name that can't be one, or variables' lines that don't say what they hold. */
+  database?: "name";
+  databaseEnv: number[];
   risks: Risk[];
 }
 
@@ -451,8 +499,28 @@ export function draftOK(p: DraftProblems): boolean {
     !p.cpus &&
     !p.memoryMB &&
     !p.health &&
+    !p.database &&
+    p.databaseEnv.length === 0 &&
     p.risks.length === 0
   );
+}
+
+/** The lines of an app's database variables that don't name what they hold. */
+function databaseEnvProblems(text: string): number[] {
+  const { values, bad } = parseVars(text);
+  const wrong = new Set(bad);
+  text.split(/\r?\n/).forEach((raw, i) => {
+    const line = raw.trim();
+    const cut = line.indexOf("=");
+    if (line === "" || line.startsWith("#") || cut < 0) {
+      return;
+    }
+    const name = line.slice(0, cut).trim();
+    if (name in values && !(databaseFields as readonly string[]).includes(values[name] ?? "")) {
+      wrong.add(i + 1);
+    }
+  });
+  return [...wrong].sort((a, b) => a - b);
 }
 
 /** Checks a draft as far as the form can: the panel checks the rest. */
@@ -495,6 +563,10 @@ export function checkDraft(draft: AppDraft): DraftProblems {
           wholeNumber(draft.health.interval) === undefined
         ? { health: "interval" as const }
         : {}),
+    ...(draft.database.family !== "" && !databaseNamePattern.test(draft.database.name.trim())
+      ? { database: "name" as const }
+      : {}),
+    databaseEnv: draft.database.family === "" ? [] : databaseEnvProblems(draft.database.env),
     risks: appRisks(spec).filter((r) => !draft.accepted.includes(r)),
   };
 }
@@ -641,6 +713,24 @@ export function specFromDraft(
     }
   } else {
     delete spec.web;
+  }
+  const db = draft.database;
+  if (db.family !== "") {
+    const old = kept.database;
+    const env = parseVars(db.env).values;
+    // The database made already stays the app's while it keeps its name
+    // and what it speaks.
+    spec.database = {
+      ...(old && old.name === db.name.trim() && familyOf(old) === db.family ? old : {}),
+      name: db.name.trim(),
+      family: db.family as NonNullable<AppSpec["database"]>["family"],
+      env,
+    };
+    if (Object.keys(env).length === 0) {
+      delete spec.database.env;
+    }
+  } else {
+    delete spec.database;
   }
   const out = compact(spec);
   out.ports = spec.ports?.map(compact);

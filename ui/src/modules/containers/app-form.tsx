@@ -36,6 +36,7 @@ import {
   type AppSpec,
   appRisks,
   checkDraft,
+  databaseFamilies,
   draftFromSpec,
   draftOK,
   type Owner,
@@ -384,6 +385,16 @@ export function AppForm({
     ? kinds.data?.find((k) => k.name === "shares.share")
     : undefined;
   const shareList = useResourceList(shareKind);
+  const databasesOn = isOn(states, "databases");
+  // The families the form offers, and the app's own when it is another.
+  const databaseChoices = [
+    "",
+    ...databaseFamilies,
+    ...(draft.database.family !== "" &&
+    !(databaseFamilies as readonly string[]).includes(draft.database.family)
+      ? [draft.database.family]
+      : []),
+  ];
   // An account's apps mount the account's own shares; the server's any.
   const shareChoices = shareKind
     ? (shareList.data?.items ?? [])
@@ -799,6 +810,71 @@ export function AppForm({
               </Field>
             </div>
           ) : null}
+          <Group
+            title={intl.formatMessage(m.database)}
+            description={intl.formatMessage(m.databaseHelp)}
+          >
+            {databasesOn || draft.database.family !== "" ? (
+              <ChoiceField
+                label={intl.formatMessage(m.databaseEngine)}
+                value={draft.database.family}
+                values={databaseChoices}
+                onChange={(family) => set({ database: { ...draft.database, family } })}
+                name={(family) =>
+                  intl.formatMessage(m.databaseFamily, { family: family || "none" })
+                }
+              />
+            ) : (
+              <p className="text-muted-foreground text-sm">{intl.formatMessage(m.databaseOff)}</p>
+            )}
+            {draft.database.family !== "" ? (
+              <>
+                <Field
+                  label={intl.formatMessage(m.databaseName)}
+                  description={intl.formatMessage(m.databaseNameHelp)}
+                  error={
+                    tried && problems.database === "name"
+                      ? intl.formatMessage(m.databaseNameBad)
+                      : undefined
+                  }
+                >
+                  <Input
+                    value={draft.database.name}
+                    onChange={(e) => set({ database: { ...draft.database, name: e.target.value } })}
+                    spellCheck={false}
+                    translate="no"
+                    className="max-w-xs font-mono"
+                    placeholder="nextcloud"
+                  />
+                </Field>
+                <Field
+                  label={intl.formatMessage(m.databaseEnv)}
+                  description={intl.formatMessage(m.databaseEnvHelp)}
+                  error={
+                    problems.databaseEnv.length > 0
+                      ? intl.formatMessage(m.databaseEnvBad, {
+                          count: problems.databaseEnv.length,
+                          lines: intl.formatList(problems.databaseEnv.map(String), {
+                            type: "conjunction",
+                          }),
+                        })
+                      : undefined
+                  }
+                >
+                  <Textarea
+                    value={draft.database.env}
+                    onChange={(e) => set({ database: { ...draft.database, env: e.target.value } })}
+                    spellCheck={false}
+                    autoComplete="off"
+                    translate="no"
+                    className="font-mono"
+                    rows={3}
+                    placeholder={"NEXTCLOUD_DB_HOST=host\nNEXTCLOUD_DB_PASSWORD=password"}
+                  />
+                </Field>
+              </>
+            ) : null}
+          </Group>
           {account ? null : (
             <>
               <Field

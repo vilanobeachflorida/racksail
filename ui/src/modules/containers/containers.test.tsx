@@ -393,6 +393,44 @@ describe("installing an app from an image", () => {
     });
   });
 
+  it("gives it a database the Databases module makes", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel({
+      "POST /api/v1/containers/apps": () => preview("chg_install"),
+    });
+    render("/containers/install", api);
+    await user.type(
+      await screen.findByRole("textbox", { name: /^Image/ }),
+      "ghcr.io/paperless-ngx/paperless-ngx:2",
+    );
+    await user.click(screen.getByRole("button", { name: "More settings" }));
+    await user.click(screen.getByRole("combobox", { name: "What it speaks" }));
+    await user.click(await screen.findByRole("option", { name: "PostgreSQL" }));
+    await user.type(screen.getByRole("textbox", { name: /^Database name/ }), "paperless");
+    await user.type(
+      screen.getByRole("textbox", { name: /^Variables for the connection/ }),
+      "PAPERLESS_DBHOST=host{enter}PAPERLESS_DBPASS=secret",
+    );
+    expect(screen.getByText(/Line 2 doesn't say what it holds/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    expect(bodies(sent, "POST", "/api/v1/containers/apps")).toEqual([]);
+    const vars = screen.getByRole("textbox", { name: /^Variables for the connection/ });
+    await user.clear(vars);
+    await user.type(vars, "PAPERLESS_DBHOST=host{enter}PAPERLESS_DBPASS=password");
+    await user.click(screen.getByRole("button", { name: "Review" }));
+    await waitFor(() => expect(bodies(sent, "POST", "/api/v1/containers/apps")).toHaveLength(1));
+    expect(bodies(sent, "POST", "/api/v1/containers/apps")[0]?.body).toMatchObject({
+      spec: {
+        name: "paperless-ngx",
+        database: {
+          name: "paperless",
+          family: "postgresql",
+          env: { PAPERLESS_DBHOST: "host", PAPERLESS_DBPASS: "password" },
+        },
+      },
+    });
+  });
+
   it("asks for a name and an image before anything is sent", async () => {
     const user = userEvent.setup();
     const { api, sent } = panel();

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { appendLines } from "./logs-tab";
 import { selectKey } from "./messages";
 import {
+  type AppSpec,
   appRisks,
   checkDraft,
   composeRisks,
@@ -186,6 +187,7 @@ describe("the app form's draft", () => {
       env: [2],
       secretEnv: [],
       webPort: true,
+      databaseEnv: [],
       risks: ["privileged"],
     });
     expect(draftOK(problems)).toBe(false);
@@ -430,5 +432,56 @@ describe("the app form's draft", () => {
       secretEnvNames: ["PLEX_CLAIM"],
     });
     expect(secretEnv).toBe("PLEX_CLAIM=claim-1");
+  });
+});
+
+describe("an app's database in the form", () => {
+  const spec = {
+    name: "nextcloud",
+    image: "nextcloud:30",
+    database: {
+      name: "nextcloud",
+      family: "mysql",
+      engine: "mariadb",
+      id: "db_01jq0000000000000000000001",
+      env: { MYSQL_HOST: "host" },
+    },
+  } as AppSpec;
+
+  it("keeps the database made while its name and what it speaks stay", () => {
+    const draft = draftFromSpec(spec);
+    expect(draft.database).toEqual({ family: "mysql", name: "nextcloud", env: "MYSQL_HOST=host" });
+    expect(specFromDraft(draft).spec.database).toEqual(spec.database);
+    const renamed = specFromDraft({ ...draft, database: { ...draft.database, name: "cloud" } });
+    expect(renamed.spec.database).toEqual({
+      name: "cloud",
+      family: "mysql",
+      env: { MYSQL_HOST: "host" },
+    });
+    expect(
+      specFromDraft({ ...draft, database: { ...draft.database, family: "" } }).spec.database,
+    ).toBeUndefined();
+  });
+
+  it("keeps a database of a kind the form doesn't offer", () => {
+    const cache = { ...spec, database: { name: "cache", engine: "valkey" } } as AppSpec;
+    const draft = draftFromSpec(cache);
+    expect(draft.database.family).toBe("keyvalue");
+    expect(specFromDraft(draft).spec.database).toEqual({
+      name: "cache",
+      engine: "valkey",
+      family: "keyvalue",
+    });
+  });
+
+  it("checks the name and what each variable holds", () => {
+    const draft = {
+      ...draftFromSpec(spec),
+      database: { family: "postgresql", name: "9lives", env: "A=host\nB=socket\nnot a line" },
+    };
+    const problems = checkDraft(draft);
+    expect(problems.database).toBe("name");
+    expect(problems.databaseEnv).toEqual([2, 3]);
+    expect(draftOK(problems)).toBe(false);
   });
 });

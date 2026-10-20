@@ -326,5 +326,16 @@
   "containers.kinds.stack.actions.restart.title": "Restart",
   "containers.kinds.stack.actions.apply_update.title": "Update",
   "containers.kinds.stack.actions.roll_back.title": "Roll back",
-  "containers.kinds.engine.actions.prune.title": "Remove unused images"
+  "containers.kinds.engine.actions.prune.title": "Remove unused images",
+  "containers.form.database": "Database",
+  "containers.form.databaseHelp": "A database on the server's database servers, which the Databases module makes with a user and a password it keeps. The app reaches it over the network through its variables.",
+  "containers.form.databaseEngine": "What it speaks",
+  "containers.form.databaseFamily": "{family, select, mysql {MariaDB or MySQL} postgresql {PostgreSQL} keyvalue {Valkey} other {None}}",
+  "containers.form.databaseName": "Database name",
+  "containers.form.databaseNameHelp": "Names the database, such as nextcloud; the server's name for it starts with its owner's.",
+  "containers.form.databaseNameBad": "Use small letters, digits and underscores, starting with a letter, 32 at most.",
+  "containers.form.databaseEnv": "Variables for the connection",
+  "containers.form.databaseEnvHelp": "One NAME=what per line, as the image reads them, what being host, port, database, username, password or url. When left empty: DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD and DATABASE_URL.",
+  "containers.form.databaseEnvBad": "{count, plural, one {Line {lines} doesn't say} other {Lines {lines} don't say}} what it holds: host, port, database, username, password or url.",
+  "containers.form.databaseOff": "Turn on the Databases module to give the app a database of its own."
 }
