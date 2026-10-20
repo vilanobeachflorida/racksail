@@ -18,11 +18,17 @@ import { shortHash } from "../editor";
 import { m } from "../messages";
 import { usePhaseLabel } from "../status";
 
+/** The recipe hash of the build a site's runtime names, if any. */
+export function siteBuild(resource: ResourceContext["resource"]): string | undefined {
+  const spec = resource.spec as { runtime?: { build?: unknown } } | undefined;
+  const build = spec?.runtime?.build;
+  return typeof build === "string" && build !== "" ? build : undefined;
+}
+
 /**
- * A site's runtime builds: the recipe the web module asked the builder for,
- * what is in use and how its latest build went. The site's own settings
- * choose its extensions, since its module asks the builder again for what
- * the site asks for whenever the site changes.
+ * A site's runtime builds: the recipe whose build the site names in its
+ * runtime settings, or that its module asked the builder for, what is in
+ * use and how its latest build went.
  */
 export default function SiteRuntimeTab({ resource }: ResourceContext) {
   const intl = useIntl();
@@ -37,9 +43,22 @@ export default function SiteRuntimeTab({ resource }: ResourceContext) {
       <ErrorState title={intl.formatMessage(m("builder.builds.failed"))} error={recipes.error} />
     );
   }
+  const build = siteBuild(resource);
   const own = recipesFor(recipes.data, resource.id);
-  if (own.length === 0) {
-    return (
+  const named = build
+    ? recipes.data.filter(
+        (r) => !own.includes(r) && (r.status?.hash === build || r.status?.active?.hash === build),
+      )
+    : [];
+  const shown = [...own, ...named];
+  if (shown.length === 0) {
+    return build ? (
+      <EmptyState
+        icon={Hammer}
+        title={intl.formatMessage(m("builder.site.orphan"))}
+        description={intl.formatMessage(m("builder.site.orphanHelp"), { hash: shortHash(build) })}
+      />
+    ) : (
       <EmptyState
         icon={Hammer}
         title={intl.formatMessage(m("builder.site.none"))}
@@ -49,7 +68,7 @@ export default function SiteRuntimeTab({ resource }: ResourceContext) {
   }
   return (
     <div className="flex flex-col gap-4">
-      {own.map((r) => (
+      {shown.map((r) => (
         <Card key={r.id}>
           <CardHeader>
             <CardTitle>
@@ -77,16 +96,33 @@ export default function SiteRuntimeTab({ resource }: ResourceContext) {
                   })
                 : intl.formatMessage(m("builder.builds.noExtensions"))}
             </p>
-            {r.status?.active ? (
-              <p>
-                {intl.formatMessage(m("builder.site.inUse"), {
-                  hash: shortHash(r.status.active.hash),
-                })}
-              </p>
-            ) : null}
-            <p className="text-muted-foreground">
-              {intl.formatMessage(m("builder.site.extensionsHere"))}
-            </p>
+            {own.includes(r) ? (
+              <>
+                {r.status?.active ? (
+                  <p>
+                    {intl.formatMessage(m("builder.site.inUse"), {
+                      hash: shortHash(r.status.active.hash),
+                    })}
+                  </p>
+                ) : null}
+                <p className="text-muted-foreground">
+                  {intl.formatMessage(m("builder.site.extensionsHere"))}
+                </p>
+              </>
+            ) : (
+              <>
+                <p>
+                  {intl.formatMessage(m("builder.site.inUse"), { hash: shortHash(build ?? "") })}
+                </p>
+                <p className="text-muted-foreground">
+                  {r.status?.hash === build
+                    ? intl.formatMessage(m("builder.site.named"))
+                    : intl.formatMessage(m("builder.site.newer"), {
+                        hash: shortHash(r.status?.hash ?? ""),
+                      })}
+                </p>
+              </>
+            )}
             <div className="flex flex-wrap gap-2">
               <Button asChild variant="outline">
                 <Link to={`/builder/recipes/${r.id}`}>

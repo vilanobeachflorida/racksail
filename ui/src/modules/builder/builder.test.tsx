@@ -1,12 +1,22 @@
 import { parse, TYPE } from "@formatjs/icu-messageformat-parser";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
+import type { ApiClient } from "@/lib/api/client";
 import { shellMessages } from "@/lib/i18n";
 import { pseudoMessage } from "@/lib/pseudo";
+import type { ResourceContext } from "@/modules/types";
 import { axeTimeout, axeViolations } from "@/test/axe";
-import { fakeApi, json, renderShell } from "@/test/render";
+import { fakeApi, json, renderShell, renderWithProviders } from "@/test/render";
 import type { Recipe } from "./api";
+import BuildsCard from "./cards/builds";
 import {
   changeVersion,
   draftOf,
@@ -23,6 +33,7 @@ import builder from "./index";
 import messages from "./messages/en.json";
 import { loadOptionMessages } from "./options";
 import optionMessages from "./options/messages/en.json";
+import SiteRuntimeTab from "./tabs/site-runtime";
 
 const offers: Offer[] = [
   {
@@ -111,7 +122,7 @@ const recipe: Recipe = {
     link: "/opt/racksail/runtimes/current/brcp_01jz0000000000000000000001",
     active: {
       hash: "aa".repeat(32),
-      path: "/opt/racksail/runtimes/php/8.5.11-aaaaaaaaaaaa",
+      path: `/opt/racksail/runtimes/builds/${"aa".repeat(32)}`,
       source: "prebuilt",
       size: 58_000_000,
       since: "2026-10-14T12:00:00Z",
@@ -119,7 +130,7 @@ const recipe: Recipe = {
     },
     previous: {
       hash: "bb".repeat(32),
-      path: "/opt/racksail/runtimes/php/8.5.11-bbbbbbbbbbbb",
+      path: `/opt/racksail/runtimes/builds/${"bb".repeat(32)}`,
       recipe: { runtime: "php", version: "8.5.11" },
     },
     build: { hash, job: "job_build", state: "running", source: "local", root: "trixie" },
@@ -201,7 +212,7 @@ describe("the build form's logic", () => {
 
 const catalog = { ...shellMessages, ...messages };
 
-function panel(extra: Record<string, (request: Request) => Response> = {}) {
+function panel(extra: Record<string, (request: Request) => Response | Promise<Response>> = {}) {
   const sent: { method: string; path: string; query: string; body?: unknown }[] = [];
   const routes: Record<string, (request: Request) => Response | Promise<Response>> = {
     "GET /api/v1/builder/recipes": () => json({ items: [recipe] }),
@@ -437,7 +448,7 @@ describe("the build cache", () => {
                     hash,
                     runtime: "php",
                     version: "8.5.11",
-                    path: "/opt/racksail/runtimes/php/8.5.11-1aa4210709c2",
+                    path: `/opt/racksail/runtimes/builds/${hash}`,
                     size: 58_000_000,
                     inUse: true,
                   },
@@ -462,5 +473,198 @@ describe("the build cache", () => {
     expect(within(builds).getByText("PHP 8.5.11")).toBeInTheDocument();
     expect(screen.getByText("Downloaded sources")).toBeInTheDocument();
     expect(screen.getByLabelText("Builds at once")).toBeInTheDocument();
+  });
+});
+
+/** Renders a component of the module at a route of its own, as the shell would. */
+function renderAlone(ui: ReactNode, api: ApiClient) {
+  const root = createRootRoute({ component: () => <>{ui}</> });
+  const router = createRouter({ routeTree: root, history: createMemoryHistory() });
+  return renderWithProviders(<RouterProvider router={router} />, { api, messages: catalog });
+}
+
+function preview(title: string) {
+  return json({
+    id: "chg_preview",
+    title,
+    actor: { type: "user", name: "developer", source: "ui" },
+    changes: [],
+    effects: [],
+    risk: "low",
+    estimate: { downloadBytes: 0, diskBytes: 0, memoryBytes: 0 },
+    state: "planned",
+    dryRun: true,
+    createdAt: "2026-10-15T12:00:00Z",
+  });
+}
+
+describe("the home card", () => {
+  it("counts what is building and what needs attention", async () => {
+    const failed: Recipe = {
+      ...recipe,
+      id: "brcp_01jz0000000000000000000002",
+      status: { phase: "failed", hash: "cc".repeat(32) },
+    };
+    const { api } = panel({
+      "GET /api/v1/builder/recipes": () => json({ items: [recipe, failed] }),
+    });
+    renderAlone(<BuildsCard />, api);
+    expect(await screen.findByText("2 build recipes.")).toBeInTheDocument();
+    expect(screen.getByText("1 building")).toBeInTheDocument();
+    expect(screen.getByText("1 needs attention")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open the builds" })).toHaveAttribute(
+      "href",
+      "/builder",
+    );
+  });
+});
+
+describe("a site's Runtime build tab", () => {
+  const site = (spec: Record<string, unknown>) =>
+    ({
+      id: "site_01jz0000000000000000000009",
+      kind: "web.site",
+      scope: { level: "account", id: "acct_01jz0000000000000000000001" },
+      generation: 1,
+      revision: 1,
+      createdAt: "2026-10-15T12:00:00Z",
+      updatedAt: "2026-10-15T12:00:00Z",
+      spec,
+    }) as ResourceContext["resource"];
+
+  it("shows the recipe whose build the site names", async () => {
+    const { api } = panel();
+    renderAlone(
+      <SiteRuntimeTab kind="web.site" resource={site({ runtime: { build: hash } })} />,
+      api,
+    );
+    expect(await screen.findByText("PHP 8.5.11")).toBeInTheDocument();
+    expect(screen.getByText(`The site runs on build ${hash.slice(0, 12)}.`)).toBeInTheDocument();
+    expect(screen.getByText(/This recipe makes the build the site names/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open the recipe" })).toHaveAttribute(
+      "href",
+      `/builder/recipes/${recipe.id}`,
+    );
+  });
+
+  it("says when the recipe has moved on to another build", async () => {
+    const older = "dd".repeat(32);
+    const { api } = panel({
+      "GET /api/v1/builder/recipes": () =>
+        json({
+          items: [
+            {
+              ...recipe,
+              status: { ...recipe.status, active: { ...recipe.status?.active, hash: older } },
+            },
+          ],
+        }),
+    });
+    renderAlone(
+      <SiteRuntimeTab kind="web.site" resource={site({ runtime: { build: older } })} />,
+      api,
+    );
+    expect(
+      await screen.findByText(
+        `The recipe has changed since: its build is now ${hash.slice(0, 12)}. Choose it in the site's runtime settings to move the site to it.`,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("warns when no recipe makes the site's build", async () => {
+    const { api } = panel();
+    renderAlone(
+      <SiteRuntimeTab kind="web.site" resource={site({ runtime: { build: "ee".repeat(32) } })} />,
+      api,
+    );
+    expect(await screen.findByText("No recipe makes this site's build")).toBeInTheDocument();
+    expect(screen.getByText(/The site runs on build eeeeeeeeeeee\./)).toBeInTheDocument();
+  });
+
+  it("shows a recipe made for the site, which its settings change", async () => {
+    const id = "site_01jz0000000000000000000009";
+    const { api } = panel({
+      "GET /api/v1/builder/recipes": () =>
+        json({ items: [{ ...recipe, labels: { "racksail.com/owner": id } }] }),
+    });
+    renderAlone(
+      <SiteRuntimeTab kind="web.site" resource={site({ runtime: { version: "8.5" } })} />,
+      api,
+    );
+    expect(await screen.findByText("PHP 8.5.11")).toBeInTheDocument();
+    expect(screen.getByText(/The site's own settings choose its extensions/)).toBeInTheDocument();
+  });
+
+  it("says a site on a packaged runtime has no build", async () => {
+    const { api } = panel();
+    renderAlone(
+      <SiteRuntimeTab kind="web.site" resource={site({ runtime: { version: "8.4" } })} />,
+      api,
+    );
+    expect(await screen.findByText("This site runs on a packaged runtime")).toBeInTheDocument();
+  });
+});
+
+describe("changing a recipe", () => {
+  it("previews the new recipe as an update of the old", async () => {
+    const user = userEvent.setup();
+    const sent: { query: string; body: unknown }[] = [];
+    const { api } = panel({
+      [`PUT /api/v1/builder/recipes/${recipe.id}`]: async (request) => {
+        sent.push({ query: new URL(request.url).search, body: await request.json() });
+        return preview("Change build recipe");
+      },
+    });
+    renderShell({
+      modules: [builder],
+      messages: catalog,
+      path: `/builder/recipes/${recipe.id}/edit`,
+      api,
+    });
+    const form = await screen.findByRole("form", { name: "Preview the change" });
+    await user.click(await within(form).findByRole("checkbox", { name: /intl/ }));
+    await user.click(within(form).getByRole("button", { name: "Preview the change" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.query).toBe("?dryRun=true");
+    expect(sent[0]?.body).toMatchObject({
+      revision: recipe.revision,
+      spec: { runtime: "php", extensions: [{ name: "redis", version: "6.3.0" }] },
+    });
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+});
+
+describe("cleaning the build cache up", () => {
+  it("previews what goes before anything is removed", async () => {
+    const user = userEvent.setup();
+    const sent: { query: string; body: unknown }[] = [];
+    const id = "bcch_01jz0000000000000000000001";
+    const { api } = panel({
+      "GET /api/v1/builder/caches": () =>
+        json({
+          items: [
+            {
+              id,
+              kind: "builder.cache",
+              scope: { level: "server" },
+              generation: 1,
+              revision: 1,
+              createdAt: "2026-10-15T12:00:00Z",
+              updatedAt: "2026-10-15T12:00:00Z",
+              spec: { keepUnusedDays: 14, keepRootsDays: 30 },
+              status: { bytes: 0 },
+            },
+          ],
+        }),
+      [`POST /api/v1/builder/caches/${id}/actions/clean`]: async (request) => {
+        sent.push({ query: new URL(request.url).search, body: await request.json() });
+        return preview("Clean up the build cache");
+      },
+    });
+    renderShell({ modules: [builder], messages: catalog, path: "/settings/builder/cache", api });
+    await user.click(await screen.findByRole("button", { name: "Clean up now" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({ query: "?dryRun=true", body: { all: true } });
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 });
