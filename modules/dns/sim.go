@@ -560,6 +560,11 @@ func simKeymgr(ctx context.Context, m *sim.Machine, cmd system.Command) (system.
 }
 
 func simKzonecheck(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+	// The module checks files as Knot DNS's user, never as root; a call
+	// that doesn't fails here, so the tests notice.
+	if cmd.User != knotUser {
+		return simFail("kzonecheck runs as %s here, not as %q", knotUser, cmd.User)
+	}
 	origin, file := "", ""
 	for i := 0; i < len(cmd.Args); i++ {
 		switch cmd.Args[i] {

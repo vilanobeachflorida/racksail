@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
@@ -621,16 +623,23 @@ func (m *Module) patchZone(ctx context.Context, b *built) error {
 	return nil
 }
 
-// checkZoneDoc is system.knot.zone's own check: every record a hook leaves
-// is valid, and the zone's records pass the linter's errors.
+// checkZoneDoc is system.knot.zone's own check: every field of every
+// record a hook leaves is valid, since each ends up in the zone's file,
+// and the zone's records pass the linter's errors.
 func checkZoneDoc(ctx context.Context, doc map[string]any) error {
 	var z zoneDoc
 	if err := fromMap(doc, &z); err != nil {
 		return err
 	}
+	if z.TTL == 0 || z.TTL > maxTTL {
+		return fmt.Errorf("the zone's TTL %d isn't between 1 and %d seconds", z.TTL, maxTTL)
+	}
 	name, _ := doc["zone"].(string)
 	var list []LintRecord
 	for i, r := range z.Records {
+		if err := checkFileRecord(r); err != nil {
+			return fmt.Errorf("record %d: %w", i, err)
+		}
 		if r.Type == TypeALIAS {
 			continue
 		}
@@ -888,6 +897,37 @@ func checkKnotDoc(ctx context.Context, doc map[string]any) error {
 		return err
 	}
 	return c.Validate()
+}
+
+// maxTTL is the longest TTL a record can have, as RFC 2181 says.
+const maxTTL = 1<<31 - 1
+
+// checkFileRecord checks what the linter doesn't: the fields that aren't
+// the record's data, and the addresses an ALIAS record was flattened to.
+func checkFileRecord(r FileRecord) error {
+	switch {
+	case !validRelativeName(r.Name):
+		return fmt.Errorf("%q isn't a name in the zone", r.Name)
+	case !slices.Contains(capabilities.DNSRecordTypes, r.Type):
+		return fmt.Errorf("%q isn't a record type zones here hold", r.Type)
+	case r.TTL > maxTTL:
+		return fmt.Errorf("the TTL %d is longer than %d seconds", r.TTL, maxTTL)
+	case len(r.Comment) > 255 || strings.ContainsFunc(r.Comment, unicode.IsControl):
+		return errors.New("a comment is one line of at most 255 characters")
+	case r.Type != TypeALIAS && len(r.Addresses) > 0:
+		return errors.New("only an ALIAS record has addresses")
+	}
+	if r.Type == TypeALIAS {
+		if _, err := NormalizeValue(r.Type, r.Value); err != nil {
+			return err
+		}
+		for _, a := range r.Addresses {
+			if ip, err := netip.ParseAddr(a); err != nil || ip.Zone() != "" || ip.String() != a {
+				return fmt.Errorf("%q isn't an address", a)
+			}
+		}
+	}
+	return nil
 }
 
 func strictFromMap(m map[string]any, v any) error {

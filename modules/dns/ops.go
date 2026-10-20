@@ -286,6 +286,26 @@ func (in PublishZoneInput) Validate() error {
 	case strings.ContainsRune(in.Content, 0):
 		return errors.New("the zone file holds a NUL byte")
 	}
+	return checkDirectives(in.Content)
+}
+
+// checkDirectives refuses every directive of a zone file but $ORIGIN and
+// $TTL, the only ones Racksail writes: kzonecheck and Knot DNS follow
+// $INCLUDE to any file they can open, and the panel isn't trusted to name
+// files. A directive is a line's first word, with or without blanks before
+// it, which is stricter than zone file parsers are.
+func checkDirectives(content string) error {
+	for n, line := range strings.Split(content, "\n") {
+		words := strings.Fields(line)
+		if len(words) == 0 || !strings.HasPrefix(words[0], "$") {
+			continue
+		}
+		switch strings.ToUpper(words[0]) {
+		case "$ORIGIN", "$TTL":
+		default:
+			return fmt.Errorf("line %d of the zone file has the directive %.20q, which zone files here don't use", n+1, words[0])
+		}
+	}
 	return nil
 }
 
@@ -366,7 +386,10 @@ var PublishZone = agent.Register(agent.Def[PublishZoneInput, agent.Result]{
 		if err := f.WriteFile(ctx, tmp, content, 0o640, knotOwner); err != nil {
 			return agent.Result{}, err
 		}
-		if out, err := runProgram(ctx, env, kzonecheckPath, "-o", in.Zone, "-d", "off", tmp); err != nil {
+		// kzonecheck runs as Knot DNS's own user, which may read only what
+		// Knot DNS may.
+		check := system.Command{Path: kzonecheckPath, Args: []string{"-o", in.Zone, "-d", "off", tmp}, User: knotUser, Timeout: 2 * time.Minute}
+		if out, err := env.System.Exec.Run(ctx, check); err != nil {
 			_ = f.Remove(ctx, tmp)
 			return agent.Result{}, ErrZoneRefused.New("zone", in.Zone, "reason", reason(out, err))
 		}

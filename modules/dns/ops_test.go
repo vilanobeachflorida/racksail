@@ -232,6 +232,9 @@ func TestOperationInputsAreChecked(t *testing.T) {
 		"a backup at the root":      BackupInput{Zone: "example.com", Dir: "/var/lib/racksail"},
 		"an unknown control":        ZoneControlInput{Zone: "example.com", Action: "purge"},
 		"a zone file with a NUL":    PublishZoneInput{Zone: "example.com", Content: "a\x00b"},
+		"a zone file that includes": PublishZoneInput{Zone: "example.com", Content: "$ORIGIN example.com.\n$INCLUDE /etc/shadow\n"},
+		"an include after blanks":   PublishZoneInput{Zone: "example.com", Content: "@ 3600 IN A 192.0.2.1\n \t$include /etc/shadow example.com.\n"},
+		"a generated range":         PublishZoneInput{Zone: "example.com", Content: "$GENERATE 1-255 host$ A 192.0.2.$\n"},
 		"a resolver's bad stub":     ResolverConfigInput{Config: ResolverConfig{Stubs: []string{"x"}}},
 	} {
 		if err := in.Validate(); err == nil {
@@ -240,6 +243,37 @@ func TestOperationInputsAreChecked(t *testing.T) {
 	}
 	if err := (BackupInput{Zone: "example.com", Dir: "/srv/racksail/backups/run1"}).Validate(); err != nil {
 		t.Error(err)
+	}
+	if err := (PublishZoneInput{Zone: "example.com", Content: string(smallZone())}).Validate(); err != nil {
+		t.Errorf("a zone file Racksail writes was refused: %v", err)
+	}
+}
+
+func TestZoneHooksLeaveOnlyValidRecords(t *testing.T) {
+	ctx := context.Background()
+	doc := func(records ...FileRecord) map[string]any {
+		m, err := toMap(zoneDoc{TTL: 3600, Records: records})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m["zone"] = "example.com"
+		return m
+	}
+	for name, r := range map[string]FileRecord{
+		"a comment that ends its line":   {Name: "www", Type: TypeA, Value: "192.0.2.1", Comment: "x\n$INCLUDE /etc/shadow"},
+		"an ALIAS to an address of text": {Name: Apex, Type: TypeALIAS, Value: "example.net", Addresses: []string{"192.0.2.1\n$INCLUDE /etc/shadow"}},
+		"an ALIAS to a bad name":         {Name: Apex, Type: TypeALIAS, Value: "example.net\n$INCLUDE /etc/shadow"},
+		"addresses on an A record":       {Name: "www", Type: TypeA, Value: "192.0.2.1", Addresses: []string{"192.0.2.2"}},
+		"a name with a line break":       {Name: "www\n$INCLUDE", Type: TypeA, Value: "192.0.2.1"},
+		"a type zones don't hold":        {Name: "www", Type: "SOA", Value: "a b 1 2 3 4 5"},
+	} {
+		if err := checkZoneDoc(ctx, doc(r)); err == nil {
+			t.Errorf("%s was taken", name)
+		}
+	}
+	ok := doc(FileRecord{Name: Apex, Type: TypeALIAS, Value: "example.net", Addresses: []string{"192.0.2.1", "2001:db8::1"}, Comment: "kept by the site"})
+	if err := checkZoneDoc(ctx, ok); err != nil {
+		t.Errorf("a valid ALIAS was refused: %v", err)
 	}
 }
 

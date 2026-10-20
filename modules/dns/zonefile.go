@@ -3,8 +3,10 @@ package dns
 import (
 	"cmp"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 // ZoneFile is everything a zone's file holds, ready to be written: the SOA
@@ -87,6 +89,17 @@ func contactName(email string) string {
 	return strings.ReplaceAll(local, ".", `\.`) + "." + fqdn(cleanName(domain))
 }
 
+// oneLine keeps a comment on its line: a line break in it would make
+// the rest of it part of the file.
+func oneLine(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
+}
+
 // Render writes the zone file. It is deterministic: the same zone always
 // gives the same bytes, so writing it again changes nothing.
 func (z ZoneFile) Render() []byte {
@@ -112,19 +125,25 @@ func (z ZoneFile) Render() []byte {
 			ttl = z.TTL
 		}
 		if r.Comment != "" {
-			fmt.Fprintf(&b, "; %s\n", r.Comment)
+			fmt.Fprintf(&b, "; %s\n", oneLine(r.Comment))
 		}
 		if r.Type == TypeALIAS {
-			fmt.Fprintf(&b, "; %s ALIAS %s\n", r.Name, r.Value)
-			if len(r.Addresses) == 0 {
+			fmt.Fprintf(&b, "; %s ALIAS %s\n", r.Name, oneLine(r.Value))
+			var addrs []netip.Addr
+			for _, a := range r.Addresses {
+				if ip, err := netip.ParseAddr(a); err == nil && ip.Zone() == "" {
+					addrs = append(addrs, ip)
+				}
+			}
+			if len(addrs) == 0 {
 				b.WriteString("; not resolved yet, so it has no addresses\n")
 			}
-			for _, a := range r.Addresses {
+			for _, ip := range addrs {
 				t := TypeA
-				if strings.Contains(a, ":") {
+				if ip.Is6() && !ip.Is4In6() {
 					t = TypeAAAA
 				}
-				fmt.Fprintf(&b, "%s\t%d\tIN\t%s\t%s\n", r.Name, ttl, t, a)
+				fmt.Fprintf(&b, "%s\t%d\tIN\t%s\t%s\n", r.Name, ttl, t, ip.Unmap())
 			}
 			continue
 		}

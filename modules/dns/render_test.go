@@ -213,3 +213,17 @@ func TestResolvConf(t *testing.T) {
 		t.Error("the resolver settings Racksail writes aren't told apart")
 	}
 }
+
+func TestRenderKeepsCommentsAndAddressesOnTheirLines(t *testing.T) {
+	z := ZoneFile{Name: "example.com", TTL: 3600, SOA: SOA{Primary: "ns1.example.com", Contact: "hostmaster@example.com"}, Records: []FileRecord{
+		{Name: "www", Type: TypeA, Value: "192.0.2.1", Comment: "first\n$INCLUDE /etc/shadow"},
+		{Name: Apex, Type: TypeALIAS, Value: "example.net", Addresses: []string{"192.0.2.2", "not\n$INCLUDE /etc/shadow"}},
+	}}
+	out := string(z.Render())
+	if err := checkDirectives(out); err != nil {
+		t.Errorf("%v:\n%s", err, out)
+	}
+	if !strings.Contains(out, "@\t3600\tIN\tA\t192.0.2.2\n") || strings.Count(out, "\tA\t") != 2 {
+		t.Errorf("the ALIAS's address is missing or a bad one was written:\n%s", out)
+	}
+}
