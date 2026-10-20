@@ -252,7 +252,9 @@ func (p FirewallPolicy) Render() ([]byte, error) {
 		marks[o.Mark] = true
 		if o.Cgroups != "" {
 			seen[o.Cgroups] = true
-			fmt.Fprintf(&b, "\tset %s {\n\t\ttypeof socket cgroupv2 level %d\n\t}\n", o.Cgroups, o.CgroupLevel)
+			// The type systemd's NFTSet= fills; the rule says at which
+			// level of the tree a socket's cgroup is looked up.
+			fmt.Fprintf(&b, "\tset %s {\n\t\ttype cgroupsv2\n\t}\n", o.Cgroups)
 		}
 	}
 

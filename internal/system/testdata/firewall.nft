@@ -66,7 +66,7 @@ table inet racksail {
 		timeout 1h
 	}
 	set out_blog {
-		typeof socket cgroupv2 level 3
+		type cgroupsv2
 	}
 	chain incoming {
 		ip saddr @deny_v4 drop

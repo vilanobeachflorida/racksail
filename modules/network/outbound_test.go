@@ -75,28 +75,30 @@ func TestOutboundAddressesMarkTheAccountsSlice(t *testing.T) {
 		Op: changeset.OpCreate, Kind: Address.Name(), Scope: store.ServerScope(),
 		Spec: spec(t, AddressSpec{Address: "203.0.113.20", Prefix: 24, Interface: "enp1s0", External: true, Role: capabilities.AddressDedicated, Owner: acct, Outbound: true}),
 	}}})
-	ruleset, _ := e.Machine.Backend().Firewall.Ruleset(ctx)
 	set := "out_" + slug
-	for _, want := range []string{
-		"set " + set + " {\n\t\ttypeof socket cgroupv2 level 3",
-		"meta skuid 20001 meta mark set 0x52004e21",
-		"socket cgroupv2 level 3 @" + set + " meta mark set 0x52004e21",
-		`meta mark 0x52004e21 oifname "enp1s0" snat ip to 203.0.113.20`,
-	} {
-		if !strings.Contains(string(ruleset), want) {
-			t.Errorf("the ruleset lacks %q:\n%s", want, ruleset)
-		}
-	}
 	dropIn := path.Join(system.UnitDir, slice+".d", outboundDropIn+".conf")
-	content, err := e.Machine.Backend().Files.ReadFile(ctx, dropIn, 1<<10)
-	if err != nil || !strings.Contains(string(content), "NFTSet=cgroup:inet:racksail:"+set) {
-		t.Errorf("the slice's drop-in = %q, %v", content, err)
-	}
 	cg, _ := slicePath(slice)
-	elems, err := e.Machine.Backend().Firewall.Elements(ctx, system.SetRef{Family: "inet", Table: system.FirewallTable, Set: set})
-	if err != nil || len(elems) != 1 || elems[0].Value != cg {
-		t.Errorf("the set holds %+v, %v; want the running slice %s", elems, err, cg)
-	}
+	// The firewall's own reconcile may still apply what it planned before
+	// the address was there; the address's change has it run again.
+	waitFor(t, "the account's slice to be marked", func() bool {
+		ruleset, _ := e.Machine.Backend().Firewall.Ruleset(ctx)
+		for _, want := range []string{
+			"set " + set + " {\n\t\ttype cgroupsv2",
+			"meta skuid 20001 meta mark set 0x52004e21",
+			"socket cgroupv2 level 3 @" + set + " meta mark set 0x52004e21",
+			`meta mark 0x52004e21 oifname "enp1s0" snat ip to 203.0.113.20`,
+		} {
+			if !strings.Contains(string(ruleset), want) {
+				return false
+			}
+		}
+		content, err := e.Machine.Backend().Files.ReadFile(ctx, dropIn, 1<<10)
+		if err != nil || !strings.Contains(string(content), "NFTSet=cgroup:inet:racksail:"+set) {
+			return false
+		}
+		elems, err := e.Machine.Backend().Firewall.Elements(ctx, system.SetRef{Family: "inet", Table: system.FirewallTable, Set: set})
+		return err == nil && len(elems) == 1 && elems[0].Value == cg
+	})
 	// Nothing of it goes in the copy that loads at boot, when the slice
 	// isn't there yet.
 	saved, _ := e.Machine.Backend().Files.ReadFile(ctx, system.FirewallBootFile, 1<<20)
@@ -110,13 +112,11 @@ func TestOutboundAddressesMarkTheAccountsSlice(t *testing.T) {
 	next := out.Spec
 	next.Outbound = false
 	e.MustApply(t, changeset.Request{Title: "Shared again", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Address.Name(), ID: out.ID, Spec: spec(t, next)}}})
-	if _, err := e.Machine.Backend().Files.Stat(ctx, dropIn); !errors.Is(err, system.ErrNotFound) {
-		t.Errorf("the slice's drop-in is still there: %v", err)
-	}
-	ruleset, _ = e.Machine.Backend().Firewall.Ruleset(ctx)
-	if strings.Contains(string(ruleset), set) {
-		t.Error("the ruleset still marks the account")
-	}
+	waitFor(t, "the account's slice to be marked no longer", func() bool {
+		_, err := e.Machine.Backend().Files.Stat(ctx, dropIn)
+		ruleset, _ := e.Machine.Backend().Firewall.Ruleset(ctx)
+		return errors.Is(err, system.ErrNotFound) && !strings.Contains(string(ruleset), set)
+	})
 }
 
 // Forwarding IPv6 for a NAT bridge keeps the interfaces that take router
