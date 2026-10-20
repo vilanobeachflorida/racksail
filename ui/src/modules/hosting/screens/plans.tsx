@@ -61,7 +61,7 @@ export default function Plans() {
     <div className="flex flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
-          <h1 className="font-semibold text-2xl">{t(m("hosting.plans.title"))}</h1>
+          <h1 className="font-semibold text-2xl">{t(m("hosting.nav.plans"))}</h1>
           <p className="text-muted-foreground text-sm">{t(m("hosting.plans.description"))}</p>
         </div>
         {can("hosting.plan.create") ? (

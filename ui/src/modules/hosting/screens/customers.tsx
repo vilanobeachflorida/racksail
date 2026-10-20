@@ -103,7 +103,7 @@ export function CustomersScreen({ opening: openAtStart = false }: { opening?: bo
     <div className="flex flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
-          <h1 className="font-semibold text-2xl">{t(m("hosting.customers.title"))}</h1>
+          <h1 className="font-semibold text-2xl">{t(m("hosting.nav.customers"))}</h1>
           <p className="text-muted-foreground text-sm">{t(m("hosting.customers.description"))}</p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -176,7 +176,7 @@ export function CustomersScreen({ opening: openAtStart = false }: { opening?: bo
           description={t(m("hosting.customers.emptyHelp"))}
           action={
             <Button asChild variant="outline">
-              <Link to="/hosting/plans">{t(m("hosting.plans.title"))}</Link>
+              <Link to="/hosting/plans">{t(m("hosting.nav.plans"))}</Link>
             </Button>
           }
         />

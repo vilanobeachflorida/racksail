@@ -30,7 +30,7 @@ export default function Resellers() {
     <div className="flex flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
-          <h1 className="font-semibold text-2xl">{t(m("hosting.resellers.title"))}</h1>
+          <h1 className="font-semibold text-2xl">{t(m("hosting.nav.resellers"))}</h1>
           <p className="text-muted-foreground text-sm">{t(m("hosting.resellers.description"))}</p>
         </div>
         {can("hosting.reseller.create") ? (
