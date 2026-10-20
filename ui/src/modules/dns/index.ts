@@ -1,4 +1,4 @@
-import { Globe, Plus, ShieldCheck, Signpost } from "lucide-react";
+import { Plus, ShieldCheck, Signpost } from "lucide-react";
 import { messageIds } from "@/lib/messages";
 import { defineModule, type ResourceCommandContext } from "../types";
 import type messages from "./messages/en.json";
@@ -98,13 +98,6 @@ export default defineModule({
       label: m("dns.command.import"),
       permission: "dns.zone.create",
       run: ({ navigate }) => navigate("/dns/import"),
-    },
-    {
-      id: "reverse-zone",
-      label: m("dns.command.reverse"),
-      icon: Globe,
-      permission: "dns.zone.create",
-      run: ({ navigate }) => navigate("/dns/zones/reverse"),
     },
   ],
   tabs: [
