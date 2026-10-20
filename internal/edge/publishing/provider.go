@@ -12,6 +12,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -56,16 +57,45 @@ func (s *Service) temporaryHost(name string, owner store.ID) string {
 	return name + "-" + strings.ToLower(id[len(id)-8:]) + "." + s.opts.Hostname
 }
 
+// claimant is what asks for host names: a publication at its path, or a
+// certificate for a service, which shares its names with everything else
+// of its scope. mine tells the owner's own resources apart, which never
+// stand in its way.
+type claimant struct {
+	owner       capabilities.Owner
+	what        string
+	path        string
+	certificate bool
+	mine        func(*store.Resource) bool
+	// routes are the edge's, read once for every host claimed.
+	routes []edge.Route
+	read   bool
+}
+
+// edgeRoutes returns the routes the edge serves, read the first time.
+func (s *Service) edgeRoutes(ctx context.Context, c *claimant) ([]edge.Route, error) {
+	if !c.read && s.opts.Router != nil {
+		routes, err := s.opts.Router.Routes(ctx)
+		if err != nil {
+			return nil, err
+		}
+		c.routes, c.read = routes, true
+	}
+	return c.routes, nil
+}
+
 // claim checks that a host is one an owner may use: not the server's own,
 // unless what claims it is the server's, not published or certified for
-// another scope, nor at the same path by another owner of the scope, and
-// not in a DNS zone this server serves for someone else. mine tells the
-// owner's own resources apart, which never stand in its way.
-func (s *Service) claim(ctx context.Context, rd store.Reader, owner capabilities.Owner, host, pathPrefix, what string, mine func(*store.Resource) bool) error {
-	server := owner.Scope.Level == store.ScopeServer
+// another scope, nor at the same path by another owner of the scope, not
+// served by the edge for another scope, such as a website's, nor at the
+// same path for another owner of the scope, and not in a DNS zone this
+// server serves for someone else.
+func (s *Service) claim(ctx context.Context, rd store.Reader, c *claimant, host string) error {
+	server := c.owner.Scope.Level == store.ScopeServer
 	if s.reserved(host) && !server {
-		return capabilities.ErrHostReserved.New("host", host, "what", what)
+		return capabilities.ErrHostReserved.New("host", host, "what", c.what)
 	}
+	taken := capabilities.ErrHostTaken.New("host", host, "what", c.what)
 	for _, kind := range []string{PublicationKind.Name(), CertificateKind.Name()} {
 		q := store.Query{Kind: kind, Index: map[string]string{"host": host}, Limit: store.MaxLimit}
 		for {
@@ -74,19 +104,19 @@ func (s *Service) claim(ctx context.Context, rd store.Reader, owner capabilities
 				return err
 			}
 			for _, r := range page.Items {
-				if mine(r) {
+				if c.mine(r) {
 					continue
 				}
-				if r.Scope != owner.Scope {
-					return capabilities.ErrHostTaken.New("host", host, "what", what)
+				if r.Scope != c.owner.Scope {
+					return taken
 				}
-				if kind == PublicationKind.Name() {
+				if kind == PublicationKind.Name() && !c.certificate {
 					obj, err := PublicationKind.Decode(r)
 					if err != nil {
 						return err
 					}
-					if obj.Spec.Path == pathPrefix {
-						return capabilities.ErrHostTaken.New("host", host, "what", what)
+					if obj.Spec.Path == c.path {
+						return taken
 					}
 				}
 			}
@@ -96,16 +126,63 @@ func (s *Service) claim(ctx context.Context, rd store.Reader, owner capabilities
 			q.Cursor = page.Next
 		}
 	}
+	if err := s.claimRoutes(ctx, rd, c, host); err != nil {
+		return err
+	}
 	if dns, err := capabilities.DNS.Get(s.opts.Capabilities); err == nil && !server {
 		zone, ok, err := dns.Zone(ctx, rd, host)
 		if err != nil {
 			return err
 		}
-		if ok && zone.Scope != owner.Scope {
-			return capabilities.ErrHostTaken.New("host", host, "what", what)
+		if ok && zone.Scope != c.owner.Scope {
+			return taken
 		}
 	}
 	return nil
+}
+
+// claimRoutes refuses a host the edge serves for what another module
+// keeps, such as a website, when that is another scope's, or another
+// owner's of the scope at the same path, so nobody takes over the traffic
+// of a name someone else's resources answer on. Publications and
+// certificates were looked at in the store already, and routes whose
+// owners aren't resources, such as the panel's, are the server's own.
+func (s *Service) claimRoutes(ctx context.Context, rd store.Reader, c *claimant, host string) error {
+	routes, err := s.edgeRoutes(ctx, c)
+	if err != nil {
+		return err
+	}
+	for _, r := range routes {
+		if r.Owner == c.owner.ID || !slices.ContainsFunc(r.Hosts, func(h string) bool { return covers(h, host) }) {
+			continue
+		}
+		res, err := rd.Get(ctx, r.Owner)
+		if store.ErrNotFound.Is(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if res.Deleted() || c.mine(res) || res.Kind == PublicationKind.Name() || res.Kind == CertificateKind.Name() {
+			continue
+		}
+		if res.Scope != c.owner.Scope || !c.certificate && strings.TrimSuffix(r.Path, "/") == c.path {
+			return capabilities.ErrHostTaken.New("host", host, "what", c.what)
+		}
+	}
+	return nil
+}
+
+// covers reports whether a route's host serves name: the name itself, or
+// a wildcard one label above it. A catch-all route serves only names no
+// other route has, so it covers none.
+func covers(routeHost, name string) bool {
+	if routeHost == name {
+		return true
+	}
+	suffix, ok := strings.CutPrefix(routeHost, "*")
+	label, under := strings.CutSuffix(name, suffix)
+	return ok && strings.HasPrefix(suffix, ".") && under && label != "" && !strings.Contains(label, ".")
 }
 
 // specChange returns the change that makes an owner's resource of a kind
@@ -153,6 +230,7 @@ func (s *Service) Publish(ctx context.Context, rd store.Reader, req capabilities
 	plan := capabilities.PublishPlan{URLs: map[string]string{}}
 	var kept []*publication
 	ours := func(r *store.Resource) bool { return r.Labels[capabilities.OwnerLabel] == string(req.Owner.ID) }
+	claims := &claimant{owner: req.Owner, mine: ours}
 	var fields []i18n.FieldError
 	for i, p := range req.Publications {
 		prefix := fmt.Sprintf("publications[%d].", i)
@@ -170,7 +248,8 @@ func (s *Service) Publish(ctx context.Context, rd store.Reader, req capabilities
 		old := have[p.Name]
 		switch {
 		case spec.Host != "":
-			if err := s.claim(ctx, rd, req.Owner, spec.Host, spec.Path, p.Name, ours); err != nil {
+			claims.what, claims.path = p.Name, spec.Path
+			if err := s.claim(ctx, rd, claims, spec.Host); err != nil {
 				return capabilities.PublishPlan{}, err
 			}
 		case old != nil && old.Spec.Temporary:
@@ -364,9 +443,10 @@ func (s *Service) Request(ctx context.Context, rd store.Reader, req capabilities
 		}
 	}
 	ours := func(r *store.Resource) bool { return r.Labels[capabilities.OwnerLabel] == string(req.Owner.ID) }
+	claims := &claimant{owner: req.Owner, what: "certificate " + spec.Name, certificate: true, mine: ours}
 	for _, h := range spec.Hosts {
 		// The server's own services answer on its hostname, as mail does.
-		if err := s.claim(ctx, rd, req.Owner, h, "", "certificate "+spec.Name, ours); err != nil {
+		if err := s.claim(ctx, rd, claims, h); err != nil {
 			return capabilities.CertificatePlan{}, err
 		}
 	}

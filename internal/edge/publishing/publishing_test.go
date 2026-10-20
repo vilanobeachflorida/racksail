@@ -427,6 +427,59 @@ func TestPublishingThroughTheEdge(t *testing.T) {
 	}
 }
 
+// Hosts the edge serves for what other modules keep, such as an account's
+// website, are that account's: another account can neither publish at
+// them, nor at a name a wildcard of theirs covers, nor have a certificate
+// for them, and the account itself publishes there only at another path,
+// though its services may have certificates for them.
+func TestHostsOtherModulesServe(t *testing.T) {
+	ctx := context.Background()
+	te := newEnv(t, "server.example.test", nil)
+	owner, stranger := te.Account(t), te.Account(t)
+	site := te.newApp(t, owner, appSpec{})
+	if err := te.edge.SetRoutes(ctx, site, []edge.Route{{
+		ID: "main", Owner: site, Hosts: []string{"shop.example.org", "*.shop.example.org"}, TLS: edge.TLS{Mode: edge.TLSAuto},
+		Handler: edge.Handler{Type: edge.HandleRespond, Body: "the shop"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	at := func(host, path string) appSpec {
+		p := web("web", capabilities.EdgePublic)
+		p.Host, p.Path = host, path
+		return appSpec{Publications: []capabilities.EdgePublication{p}}
+	}
+	for name, spec := range map[string]appSpec{
+		"the site's name":         at("shop.example.org", ""),
+		"below the site's path":   at("shop.example.org", "/admin"),
+		"a name its wildcard has": at("cart.shop.example.org", ""),
+		"a certificate for it":    {Certificate: &appCertificate{Name: "shop", Hosts: []string{"shop.example.org"}}},
+	} {
+		if err := te.refused(appIn(stranger), spec); !capabilities.ErrHostTaken.Is(err) {
+			t.Errorf("another account's app at %s = %v", name, err)
+		}
+	}
+	if err := te.refused(appIn(owner), at("shop.example.org", "")); !capabilities.ErrHostTaken.Is(err) {
+		t.Errorf("another resource of the account at the site's path = %v", err)
+	}
+	for name, spec := range map[string]appSpec{
+		"another path":                at("shop.example.org", "/admin"),
+		"a name two labels below":     at("a.b.shop.example.org", ""),
+		"a certificate for its names": {Certificate: &appCertificate{Name: "shop", Hosts: []string{"shop.example.org", "cart.shop.example.org"}}},
+	} {
+		if err := te.refused(appIn(owner), spec); err != nil {
+			t.Errorf("the account's own app at %s = %v", name, err)
+		}
+	}
+	if err := te.refused(appIn(stranger), at("a.b.shop.example.org", "")); err != nil {
+		t.Errorf("a name the wildcard doesn't cover = %v", err)
+	}
+	// What the edge serves for something that is gone is nobody's.
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: appKind.Name(), ID: site}}})
+	if err := te.refused(appIn(stranger), at("shop.example.org", "")); err != nil {
+		t.Errorf("a host whose owner is gone = %v", err)
+	}
+}
+
 // What Publish refuses: upstreams that are Racksail's own, bad names and
 // paths, and publications without a host on a server without a hostname.
 func TestPublishRefuses(t *testing.T) {
