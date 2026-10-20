@@ -115,6 +115,10 @@ func (r *databaseReconciler) PlanAction(ctx context.Context, req reconcile.Actio
 		return reconcile.ActionPlan{}, err
 	}
 	name := obj.Spec.Name
+	// Loads would write past the quota that locked the database.
+	if (req.Action == "import" || req.Action == "restore") && obj.Status.WriteLocked && !obj.Spec.KeepWritable {
+		return reconcile.ActionPlan{}, ErrWriteLocked.New("database", name)
+	}
 	switch req.Action {
 	case "import":
 		var in ImportInput

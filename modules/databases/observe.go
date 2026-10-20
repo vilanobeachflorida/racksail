@@ -225,7 +225,7 @@ func (m *Module) checkQuota(ctx context.Context, db *store.Object[DatabaseSpec, 
 	evt := events.Event{Subject: db.ID, Kind: Database.Name(), Scope: db.Scope}
 	switch {
 	case lock != was.WriteLocked:
-		if err := m.applyLock(ctx, db, ref); err != nil {
+		if err := m.applyLock(ctx, db, ref, lock); err != nil {
 			return err
 		}
 		evt.Type, evt.Severity, evt.Message = EventWriteUnlocked, events.SeverityNotice, db.Spec.Name+" is under its quota again; writes to it are unlocked."
@@ -240,8 +240,9 @@ func (m *Module) checkQuota(ctx context.Context, db *store.Object[DatabaseSpec, 
 	return nil
 }
 
-// applyLock gives a database's users the access its lock leaves them.
-func (m *Module) applyLock(ctx context.Context, db *store.Object[DatabaseSpec, DatabaseStatus], ref ServerRef) error {
+// applyLock gives a database's users and its loader the access its lock
+// leaves them.
+func (m *Module) applyLock(ctx context.Context, db *store.Object[DatabaseSpec, DatabaseStatus], ref ServerRef, locked bool) error {
 	svc := m.services()
 	users, err := usersOf(ctx, svc.Store, db.ID)
 	if err != nil {
@@ -256,7 +257,9 @@ func (m *Module) applyLock(ctx context.Context, db *store.Object[DatabaseSpec, D
 			return err
 		}
 	}
-	return nil
+	lock := LoaderLockInput{Server: ref, Database: db.Spec.Name, Locked: locked}
+	_, err = LockLoader.Call(ctx, svc.Agent, lock, agent.CallOptions{Owner: db.ID})
+	return err
 }
 
 // collectSlow reads every server's slow queries into its digests, with

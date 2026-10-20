@@ -337,6 +337,10 @@ func cloneRequest(ctx context.Context, svc *modules.Services, id store.ID, name 
 	if server == "" {
 		server = src.Spec.Server
 	}
+	// The copy takes the quota of a database already over it.
+	if src.Status.WriteLocked && !src.Spec.KeepWritable {
+		return changeset.Request{}, ErrWriteLocked.New("database", src.Spec.Name)
+	}
 	copyID := store.NewID(Database.Info().Prefix)
 	spec := DatabaseSpec{
 		Server: server, Name: name, Charset: src.Spec.Charset, Collation: src.Spec.Collation, QuotaBytes: src.Spec.QuotaBytes,

@@ -103,6 +103,69 @@ func setLoader(ctx context.Context, env *agent.Env, s ServerRef, database, passw
 	return err
 }
 
+// LoaderLockInput applies a database's write lock to its loader.
+type LoaderLockInput struct {
+	Server   ServerRef `json:"server" doc:"The server"`
+	Database string    `json:"database" doc:"The database's name on the server"`
+	Locked   bool      `json:"locked,omitempty" doc:"Whether the database's writes are locked because it is over its quota"`
+}
+
+// Validate implements agent.Input.
+func (in LoaderLockInput) Validate() error {
+	return DatabaseInput{Server: in.Server, Database: in.Database}.Validate()
+}
+
+// LockLoader narrows a MySQL-family database's loader while its writes are
+// locked. Views, routines, triggers and events loaded from SQL files run as
+// the loader, which keeps all access to the database between loads, so
+// without this they would go on writing past the quota. PostgreSQL's loader
+// goes once a load ends, handing what it made to the database's owner role.
+var LockLoader = agent.Register(agent.Def[LoaderLockInput, agent.Result]{
+	Name:    "databases.LockLoader",
+	Summary: "Apply a database's write lock to its loader",
+	Description: "Narrows the access of the user SQL files are loaded as, which loaded views, routines, triggers and events run as, " +
+		"while a MySQL-family database's writes are locked over its quota, and gives it all access again once they're unlocked.",
+	Effects: func(in LoaderLockInput) []system.Effect {
+		return []system.Effect{loaderLockEffect(in)}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in LoaderLockInput) (agent.Result, error) {
+		s := in.Server
+		if !s.engine().mysqlFamily() {
+			return agent.Unchanged(), nil
+		}
+		if env.Check {
+			return agent.Changed(loaderLockEffect(in)), nil
+		}
+		name := loaderName(s, in.Database)
+		out, err := runSQL(ctx, env, s, "", mysqlUserQuery(s.Engine, name))
+		if err != nil {
+			return agent.Result{}, err
+		}
+		have, err := parseMySQLUser(out)
+		if err != nil || len(have.Hosts) == 0 {
+			return agent.Unchanged(), err
+		}
+		script, changed, err := mysqlUserScript(s.Engine, mysqlUserSpec{
+			Name: name, Hosts: []string{"localhost"}, Grants: map[string]string{in.Database: accessAll}, Locked: map[string]bool{in.Database: in.Locked},
+		}, have)
+		if err != nil || !changed {
+			return agent.Unchanged(), err
+		}
+		if _, err := runSQL(ctx, env, s, "", script); err != nil {
+			return agent.Result{}, err
+		}
+		return agent.Changed(loaderLockEffect(in)), nil
+	},
+})
+
+func loaderLockEffect(in LoaderLockInput) system.Effect {
+	action := "unlock"
+	if in.Locked {
+		action = "lock"
+	}
+	return system.Effect{Type: system.EffectUser, Action: action, Target: "loader of database " + in.Database}
+}
+
 // releaseLoader ends a load: the MySQL-family loader gets a password
 // nobody keeps, and PostgreSQL's hands what it made to the owner and goes.
 func releaseLoader(ctx context.Context, env *agent.Env, s ServerRef, database string) error {

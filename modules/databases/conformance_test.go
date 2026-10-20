@@ -289,6 +289,17 @@ var suites = []suite{
 		if !f.dbObj(t, f.db).Status.WriteLocked || f.access(t, f.userName(), f.dbName()) != "locked" {
 			t.Fatalf("over its quota the user has %q", f.access(t, f.userName(), f.dbName()))
 		}
+		// What was loaded runs as the loader, which the lock narrows too.
+		loader := loaderName(ServerRef{Engine: f.engine}, f.dbName())
+		if mysqlLike(f.engine) && f.access(t, loader, f.dbName()) != "locked" {
+			t.Errorf("over its quota the loader has %q", f.access(t, loader, f.dbName()))
+		}
+		if _, err := f.Submit(t, changeset.Request{Title: "Import", Changes: []changeset.Change{action(f.db, Database.Name(), "import", ImportInput{Path: "app.sql"})}}); !ErrWriteLocked.Is(err) {
+			t.Errorf("importing into a locked database: %v", err)
+		}
+		if _, err := cloneRequest(f.ctx, f.Services, f.db, f.slug+"_copy", "", false); !ErrWriteLocked.Is(err) {
+			t.Errorf("copying a locked database: %v", err)
+		}
 		spec.KeepWritable = true
 		f.apply(t, "Keep it writable", changeset.Change{Op: changeset.OpUpdate, Kind: Database.Name(), ID: f.db, Spec: modulestest.JSON(t, spec)})
 		if err := f.m.measureAll(f.ctx, time.Now().UTC()); err != nil {
@@ -297,6 +308,9 @@ var suites = []suite{
 		d = f.dbObj(t, f.db)
 		if d.Status.WriteLocked || !d.Status.Warning || f.access(t, f.userName(), f.dbName()) != accessAll {
 			t.Errorf("kept writable over its quota: %+v, the user has %q", d.Status, f.access(t, f.userName(), f.dbName()))
+		}
+		if mysqlLike(f.engine) && f.access(t, loader, f.dbName()) != accessAll {
+			t.Errorf("kept writable, the loader has %q", f.access(t, loader, f.dbName()))
 		}
 	}},
 	{"provisioning", sqlEngine, func(t *testing.T, f *fixture) {
