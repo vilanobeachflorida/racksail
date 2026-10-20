@@ -13,6 +13,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // ServerSpec is a database server: an engine and version running as a unit
@@ -419,14 +420,15 @@ func defaultServer(ctx context.Context, obj *store.Object[ServerSpec, ServerStat
 	// A dedicated cache is reached on its socket alone; everything else
 	// gets a port.
 	if s.Port == 0 && (e.sql() || obj.Scope.Level != store.ScopeAccount) {
+		start := portStart(e.Port, obj.Scope)
 		if rd, ok := store.ReaderFrom(ctx); ok {
-			port, err := freePort(ctx, rd, e.Port, obj.ID)
+			port, err := freePort(ctx, rd, start, obj.ID)
 			if err != nil {
 				return err
 			}
 			s.Port = port
 		} else {
-			s.Port = e.Port
+			s.Port = start
 		}
 	}
 	if s.Engine == engineValkey && s.Persistence == "" {
@@ -435,7 +437,41 @@ func defaultServer(ctx context.Context, obj *store.Object[ServerSpec, ServerStat
 	return nil
 }
 
-// freePort returns the first port from start that no other server has.
+// Ports of an account's own servers. Their units may bind them, and they
+// start at boot alongside everything else, so they keep to a range of
+// their own rather than taking ports other services use.
+const (
+	accountPortFirst = 20000
+	accountPortLast  = 29999
+)
+
+// portStart is the port a new server of an engine is offered first: the
+// engine's own, or for an account's server its place in the accounts'
+// range, such as 23306 for MySQL.
+func portStart(enginePort int, scope store.Scope) int {
+	if scope.Level == store.ScopeAccount {
+		return accountPortFirst + enginePort%(accountPortLast-accountPortFirst+1)
+	}
+	return enginePort
+}
+
+// portProblem says what is wrong with a server's port, if anything.
+func portProblem(port int, scope store.Scope) string {
+	switch {
+	case port == 0:
+		return ""
+	case port < 1024:
+		return "use a port from 1024 up"
+	case system.ReservedPort(port):
+		return "the port is one of Racksail's own"
+	case scope.Level == store.ScopeAccount && (port < accountPortFirst || port > accountPortLast):
+		return fmt.Sprintf("a server of an account's own takes a port from %d to %d", accountPortFirst, accountPortLast)
+	}
+	return ""
+}
+
+// freePort returns the first port from start that no other server has,
+// keeping to the accounts' range when it starts there.
 func freePort(ctx context.Context, rd store.Reader, start int, self store.ID) (int, error) {
 	used := map[int]bool{}
 	if err := eachServer(ctx, rd, func(s *store.Object[ServerSpec, ServerStatus]) {
@@ -445,8 +481,18 @@ func freePort(ctx context.Context, rd store.Reader, start int, self store.ID) (i
 	}); err != nil {
 		return 0, err
 	}
-	for p := start; p < 65535; p++ {
-		if !used[p] {
+	first, last := 1024, 65535
+	if start >= accountPortFirst && start <= accountPortLast {
+		first, last = accountPortFirst, accountPortLast
+	}
+	free := func(p int) bool { return !used[p] && !system.ReservedPort(p) }
+	for p := start; p <= last; p++ {
+		if free(p) {
+			return p, nil
+		}
+	}
+	for p := first; p < start; p++ {
+		if free(p) {
 			return p, nil
 		}
 	}
@@ -508,8 +554,10 @@ func validateServer(ctx context.Context, obj, old *store.Object[ServerSpec, Serv
 	if err != nil {
 		bad("version", err.Error())
 	}
-	if s.Port != 0 && s.Port < 1024 {
-		bad("port", "use a port from 1024 up")
+	// A port a server has already stays, as servers made before the
+	// accounts' range had theirs chosen freely.
+	if reason := portProblem(s.Port, obj.Scope); reason != "" && (old == nil || old.Spec.Port != s.Port) {
+		bad("port", reason)
 	}
 	if err == nil {
 		if s.Default && obj.Scope.Level != store.ScopeServer {

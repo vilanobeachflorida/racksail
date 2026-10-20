@@ -115,7 +115,7 @@ func TestCacheSignIn(t *testing.T) {
 	// An account's own Valkey server on TCP makes its clients sign in, and
 	// its own Memcached server stays on its socket.
 	dedicated := store.NewID(Server.Info().Prefix)
-	te.apply(t, "A Valkey server on TCP", create(t, Server.Name(), dedicated, scope, ServerSpec{Name: slug + "-kv", Engine: engineValkey, Port: 6390}, nil))
+	te.apply(t, "A Valkey server on TCP", create(t, Server.Name(), dedicated, scope, ServerSpec{Name: slug + "-kv", Engine: engineValkey, Port: 26390}, nil))
 	if requirePass(slug+"-kv") == "" {
 		t.Error("an account's Valkey server on TCP takes clients without a password")
 	}

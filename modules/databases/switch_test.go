@@ -118,13 +118,26 @@ func TestDedicatedServer(t *testing.T) {
 	srv := store.NewID(Server.Info().Prefix)
 	te.apply(t, "A server of the account's own", create(t, Server.Name(), srv, scope, ServerSpec{Name: slug + "-sql", Engine: engineMySQL, Version: "8.4"}, nil))
 	unit := te.readFile(t, "/etc/systemd/system/racksail-db-"+slug+"-sql.service")
-	for _, want := range []string{"User=" + slug, "Slice=racksail-accounts-" + slug + ".slice", "BindPaths=/var/lib/racksail-db/" + slug + "-sql", "SocketBindAllow=tcp:3306", "--defaults-file=/etc/racksail/databases/" + slug + "-sql/my.cnf"} {
+	for _, want := range []string{"User=" + slug, "Slice=racksail-accounts-" + slug + ".slice", "BindPaths=/var/lib/racksail-db/" + slug + "-sql", "SocketBindAllow=tcp:23306", "--defaults-file=/etc/racksail/databases/" + slug + "-sql/my.cnf"} {
 		if !strings.Contains(unit, want) {
 			t.Errorf("the unit lacks %s:\n%s", want, unit)
 		}
 	}
 	if !te.exists("/opt/racksail/runtimes/mysql/8.4.6") {
 		t.Error("MySQL 8.4's release isn't installed")
+	}
+	// Its port keeps to the accounts' range, away from Racksail's own.
+	for _, port := range []int{8443, 3307} {
+		if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{
+			create(t, Server.Name(), "", scope, ServerSpec{Name: slug + "-other", Engine: engineMariaDB, Port: port}, nil),
+		}}); !refusedAt(err, "spec.port") {
+			t.Errorf("an account's server on port %d: %v", port, err)
+		}
+	}
+	if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{
+		create(t, Server.Name(), "", store.ServerScope(), ServerSpec{Name: "panel", Engine: engineMariaDB, Port: 8444}, nil),
+	}}); !refusedAt(err, "spec.port") {
+		t.Errorf("a server on the hub's port: %v", err)
 	}
 	if info, err := te.Machine.Backend().Files.Stat(context.Background(), "/opt/racksail/runtimes/mysql/8.4"); err != nil || info.Target != "8.4.6" {
 		t.Errorf("the version's link: %+v %v", info, err)
