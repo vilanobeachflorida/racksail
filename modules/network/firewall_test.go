@@ -144,14 +144,20 @@ func patched(t *testing.T, override bool, fn func(p *system.FirewallPolicy)) (*h
 // needs core.override.
 func TestFirewallHooksCantOpenItWithoutOverride(t *testing.T) {
 	looser := map[string]func(p *system.FirewallPolicy){
-		"opens a port":           func(p *system.FirewallPolicy) { p.Open = append(p.Open, system.PortRule{Protocol: "tcp", Ports: []string{"3306"}}) },
-		"allows an address":      func(p *system.FirewallPolicy) { p.AllowFrom = append(p.AllowFrom, "192.0.2.9") },
-		"forgives a denied one":  func(p *system.FirewallPolicy) { p.DenyFrom = nil },
-		"drops a ban set":        func(p *system.FirewallPolicy) { p.Bans = p.Bans[1:] },
-		"stops blocking":         func(p *system.FirewallPolicy) { p.BlockSets = nil },
-		"forwards a port":        func(p *system.FirewallPolicy) { p.Forwards = append(p.Forwards, system.PortForward{Protocol: "tcp", Ports: "3389", Address: "10.64.0.9"}) },
-		"routes an interface":    func(p *system.FirewallPolicy) { p.Forward = append(p.Forward, system.ForwardRule{In: "wg0"}) },
-		"adds an accepting rule": func(p *system.FirewallPolicy) { p.Rules = append(p.Rules, system.CustomRule{Action: "accept", Comment: "all"}) },
+		"opens a port": func(p *system.FirewallPolicy) {
+			p.Open = append(p.Open, system.PortRule{Protocol: "tcp", Ports: []string{"3306"}})
+		},
+		"allows an address":     func(p *system.FirewallPolicy) { p.AllowFrom = append(p.AllowFrom, "192.0.2.9") },
+		"forgives a denied one": func(p *system.FirewallPolicy) { p.DenyFrom = nil },
+		"drops a ban set":       func(p *system.FirewallPolicy) { p.Bans = p.Bans[1:] },
+		"stops blocking":        func(p *system.FirewallPolicy) { p.BlockSets = nil },
+		"forwards a port": func(p *system.FirewallPolicy) {
+			p.Forwards = append(p.Forwards, system.PortForward{Protocol: "tcp", Ports: "3389", Address: "10.64.0.9"})
+		},
+		"routes an interface": func(p *system.FirewallPolicy) { p.Forward = append(p.Forward, system.ForwardRule{In: "wg0"}) },
+		"adds an accepting rule": func(p *system.FirewallPolicy) {
+			p.Rules = append(p.Rules, system.CustomRule{Action: "accept", Comment: "all"})
+		},
 		"drops a dropping rule": func(p *system.FirewallPolicy) {
 			p.Rules = slices.DeleteFunc(p.Rules, func(r system.CustomRule) bool { return r.Action == "drop" })
 		},
@@ -178,12 +184,18 @@ func TestFirewallHooksCantOpenItWithoutOverride(t *testing.T) {
 		}
 	}
 	stricter := map[string]func(p *system.FirewallPolicy){
-		"denies an address":      func(p *system.FirewallPolicy) { p.DenyFrom = append(p.DenyFrom, "192.0.2.10") },
-		"adds a dropping rule":   func(p *system.FirewallPolicy) { p.Rules = append(p.Rules, system.CustomRule{Action: "drop", Comment: "x", From: []string{"192.0.2.11"}}) },
-		"lowers a rate limit":    func(p *system.FirewallPolicy) { p.RateLimits[0].Rate = 1 },
-		"adds a rate limit":      func(p *system.FirewallPolicy) { p.RateLimits = append(p.RateLimits, system.RateLimit{Protocol: "tcp", Port: 25, Rate: 5, Per: "minute"}) },
-		"closes a port":          func(p *system.FirewallPolicy) { p.Open = p.Open[:len(p.Open)-1] },
-		"takes an accepting one": func(p *system.FirewallPolicy) { p.Rules = slices.DeleteFunc(p.Rules, func(r system.CustomRule) bool { return r.Action == "accept" }) },
+		"denies an address": func(p *system.FirewallPolicy) { p.DenyFrom = append(p.DenyFrom, "192.0.2.10") },
+		"adds a dropping rule": func(p *system.FirewallPolicy) {
+			p.Rules = append(p.Rules, system.CustomRule{Action: "drop", Comment: "x", From: []string{"192.0.2.11"}})
+		},
+		"lowers a rate limit": func(p *system.FirewallPolicy) { p.RateLimits[0].Rate = 1 },
+		"adds a rate limit": func(p *system.FirewallPolicy) {
+			p.RateLimits = append(p.RateLimits, system.RateLimit{Protocol: "tcp", Port: 25, Rate: 5, Per: "minute"})
+		},
+		"closes a port": func(p *system.FirewallPolicy) { p.Open = p.Open[:len(p.Open)-1] },
+		"takes an accepting one": func(p *system.FirewallPolicy) {
+			p.Rules = slices.DeleteFunc(p.Rules, func(r system.CustomRule) bool { return r.Action == "accept" })
+		},
 	}
 	for name, fn := range stricter {
 		res, err := patched(t, false, fn)

@@ -90,7 +90,7 @@ func TestChangesMadeForOwners(t *testing.T) {
 	// request doesn't change.
 	theirs := made.Changes[0].ID
 	for name, rewrite := range map[string]func(cs *ChangeSet, changes []int){
-		"an add-on's":         slotFor(Source{Type: "addon", Name: "mirror"}, thePage),
+		"an add-on's":        slotFor(Source{Type: "addon", Name: "mirror"}, thePage),
 		"another resource's": slotFor(module, func(*ChangeSet, int) store.ID { return theirs }),
 	} {
 		e.hooks.rewrite = rewrite
