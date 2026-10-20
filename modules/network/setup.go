@@ -366,29 +366,10 @@ func (m *Module) recordOutcome(ctx context.Context, end changeEnded) {
 }
 
 // desiredFingerprint is the fingerprint of the networkd configuration the
-// resources describe.
+// resources describe, as what was kept and rolled back are recorded by.
 func (m *Module) desiredFingerprint(ctx context.Context, rd store.Reader) (string, error) {
-	cfg, err := loadConfig(ctx, rd)
-	if err != nil {
-		return "", err
-	}
-	accounts, err := accountUsers(ctx, rd)
-	if err != nil {
-		return "", err
-	}
-	nc, err := cfg.networkd(accounts)
-	if err != nil {
-		return "", err
-	}
-	nc, _, err = m.patchNetworkd(ctx, nc)
-	if err != nil {
-		return "", err
-	}
-	files, err := nc.Render()
-	if err != nil {
-		return "", err
-	}
-	return fingerprint(files), nil
+	r, err := m.renderNetworkd(ctx, rd)
+	return r.hash, err
 }
 
 // dailyFirst is how long after the module starts the daily checks first

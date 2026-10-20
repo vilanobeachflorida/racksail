@@ -130,6 +130,10 @@ var (
 // NetworkdFileName returns the name of a file Racksail renders.
 func NetworkdFileName(stem, ext string) string { return "50-racksail-" + stem + "." + ext }
 
+// ValidNetworkdFileName reports whether name is one a file Racksail renders
+// could have.
+func ValidNetworkdFileName(name string) bool { return networkdFilePattern.MatchString(name) }
+
 // Render returns the files keyed by name, ready for Network.ApplyConfig.
 func (c NetworkConfig) Render() (map[string][]byte, error) {
 	out := map[string][]byte{}

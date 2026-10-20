@@ -134,6 +134,65 @@ func TestTheChangeWaitingIsNamedAndAppliedOnce(t *testing.T) {
 	}
 }
 
+// A bridge nothing is bridged into can't cut the server off, so it comes
+// and goes at once, even while another change waits, which keeps it when
+// it goes back.
+func TestStandaloneFilesApplyAtOnce(t *testing.T) {
+	ctx := context.Background()
+	m, c := newLocal(t)
+	uplink := map[string]string{"50-racksail-enp1s0.network": "[Match]\nName=enp1s0\n[Network]\nAddress=203.0.113.9/24\n"}
+	bridge := map[string]string{
+		"50-racksail-rsbr0.netdev":  "[NetDev]\nName=rsbr0\nKind=bridge\n",
+		"50-racksail-rsbr0.network": "[Match]\nName=rsbr0\n[Network]\nAddress=10.64.0.1/24\n",
+	}
+	standalone := []string{"50-racksail-rsbr0.netdev", "50-racksail-rsbr0.network"}
+	with := func(sets ...map[string]string) map[string]string {
+		out := map[string]string{}
+		for _, s := range sets {
+			for k, v := range s {
+				out[k] = v
+			}
+		}
+		return out
+	}
+	res, err := ApplyNetworkConfig.Call(ctx, c, NetworkConfigInput{Files: bridge, Standalone: standalone, ConfirmWithin: 60}, CallOptions{})
+	if err != nil || !res.Changed || res.Pending != nil {
+		t.Fatalf("a bridge alone = %+v, %v", res, err)
+	}
+	// The uplink waits; a bridge removed and another added meanwhile don't.
+	res, err = ApplyNetworkConfig.Call(ctx, c, NetworkConfigInput{Files: with(uplink, bridge), Standalone: standalone, ConfirmWithin: 60}, CallOptions{})
+	if err != nil || res.Pending == nil {
+		t.Fatalf("the uplink = %+v, %v", res, err)
+	}
+	token := res.Pending.Token
+	other := map[string]string{"50-racksail-rsbr1.netdev": "[NetDev]\nName=rsbr1\nKind=bridge\n"}
+	res, err = ApplyNetworkConfig.Call(ctx, c, NetworkConfigInput{Files: with(uplink, other), Standalone: append(standalone, "50-racksail-rsbr1.netdev"), ConfirmWithin: 60}, CallOptions{})
+	if err != nil || !res.Changed || res.Pending == nil || res.Pending.Token != token {
+		t.Fatalf("bridges while the uplink waits = %+v, %v", res, err)
+	}
+	// Only the bridges, leaving the rest as it is.
+	res, err = ApplyNetworkConfig.Call(ctx, c, NetworkConfigInput{Files: bridge, Standalone: standalone, StandaloneOnly: true, ConfirmWithin: 60}, CallOptions{})
+	if err != nil || !res.Changed {
+		t.Fatalf("only the bridges = %+v, %v", res, err)
+	}
+	if cfg, _ := m.Backend().Network.Config(ctx); len(cfg) != 4 {
+		t.Errorf("config = %v", cfg)
+	}
+	if _, err := RollBackNetworkConfig.Call(ctx, c, RollBackNetworkInput{Token: token}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := m.Backend().Network.Config(ctx)
+	if _, ok := cfg["50-racksail-enp1s0.network"]; ok || len(cfg) != 3 {
+		t.Errorf("after going back = %v", cfg)
+	}
+	if err := (NetworkConfigInput{Files: uplink, Standalone: standalone, StandaloneOnly: true}).Validate(); err == nil {
+		t.Error("standaloneOnly with other files is taken")
+	}
+	if err := (NetworkConfigInput{Standalone: []string{"/etc/passwd"}}).Validate(); err == nil {
+		t.Error("a standalone file that isn't one is taken")
+	}
+}
+
 func TestPersistFirewall(t *testing.T) {
 	ctx := context.Background()
 	m, c := newLocal(t)

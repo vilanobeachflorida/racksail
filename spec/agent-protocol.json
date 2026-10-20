@@ -2642,6 +2642,20 @@
           "fingerprint": {
             "description": "The caller's fingerprint of the files, which the change waiting for confirmation and the events of how it ended carry",
             "type": "string"
+          },
+          "standalone": {
+            "description": "Files whose change alone can't cut the server off, such as a bridge's that nothing is bridged into. When nothing else differs from what is there, the change applies at once, without waiting for confirmation, and a change waiting meanwhile keeps them when it goes back",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "standaloneOnly": {
+            "description": "Apply only the standalone files: those in files are written, those missing from it removed, and every other file left as it is",
+            "type": "boolean"
           }
         },
         "required": [

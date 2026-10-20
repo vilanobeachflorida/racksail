@@ -41,7 +41,9 @@ func TestLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.MustApply(t, changeset.Request{Title: "A VM's network", Changes: append(plan.Changes, openings...)})
-	keep(t, e, m)
+	if p := pending(t, e); p != nil {
+		t.Errorf("a VM's NAT bridge waits to be kept: %+v", p)
+	}
 	if files, _ := e.Machine.Backend().Network.Config(ctx); len(files) < 3 {
 		t.Fatalf("networkd files = %v", files)
 	}

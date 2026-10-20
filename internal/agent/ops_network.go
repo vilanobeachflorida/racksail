@@ -179,6 +179,31 @@ type NetworkConfigInput struct {
 	// Fingerprint names the files for the caller. A change on probation
 	// keeps it, and the events of how it ended carry it.
 	Fingerprint string `json:"fingerprint,omitempty" doc:"The caller's fingerprint of the files, which the change waiting for confirmation and the events of how it ended carry"`
+	// Standalone names files whose change alone can't cut the server off,
+	// such as those of a bridge nothing is bridged into.
+	Standalone []string `json:"standalone,omitempty" doc:"Files whose change alone can't cut the server off, such as a bridge's that nothing is bridged into. When nothing else differs from what is there, the change applies at once, without waiting for confirmation, and a change waiting meanwhile keeps them when it goes back"`
+	// StandaloneOnly applies only the standalone files, leaving the others
+	// as they are.
+	StandaloneOnly bool `json:"standaloneOnly,omitempty" doc:"Apply only the standalone files: those in files are written, those missing from it removed, and every other file left as it is"`
+}
+
+// target is the files the input leaves in place of current.
+func (in NetworkConfigInput) target(current map[string][]byte) map[string][]byte {
+	if !in.StandaloneOnly {
+		return networkFiles(in.Files)
+	}
+	out := maps.Clone(current)
+	if out == nil {
+		out = map[string][]byte{}
+	}
+	for _, name := range in.Standalone {
+		if data, ok := in.Files[name]; ok {
+			out[name] = []byte(data)
+		} else {
+			delete(out, name)
+		}
+	}
+	return out
 }
 
 var fingerprintPattern = regexp.MustCompile(`^[0-9a-f]{0,64}$`)
@@ -203,6 +228,21 @@ func (in NetworkConfigInput) Validate() error {
 	if !fingerprintPattern.MatchString(in.Fingerprint) {
 		return fmt.Errorf("the fingerprint must be at most 64 lowercase hexadecimal digits")
 	}
+	if len(in.Standalone) > 256 {
+		return fmt.Errorf("name at most 256 standalone files")
+	}
+	for _, name := range in.Standalone {
+		if !system.ValidNetworkdFileName(name) {
+			return fmt.Errorf("standalone file %q must be named 50-racksail-<name>.network or .netdev", name)
+		}
+	}
+	if in.StandaloneOnly {
+		for name := range in.Files {
+			if !slices.Contains(in.Standalone, name) {
+				return fmt.Errorf("with standaloneOnly, %s must be one of the standalone files", name)
+			}
+		}
+	}
 	return nil
 }
 
@@ -226,13 +266,13 @@ var ApplyNetworkConfig = Register(Def[NetworkConfigInput, NetworkApplyResult]{
 		return networkEffects(in.Files)
 	},
 	Run: func(ctx context.Context, env *Env, in NetworkConfigInput) (NetworkApplyResult, error) {
-		want := networkFiles(in.Files)
 		effects := networkEffects(in.Files)
 		if env.Check || env.Runtime == nil {
 			current, err := env.System.Network.Config(ctx)
 			if err != nil {
 				return NetworkApplyResult{}, err
 			}
+			want := in.target(current)
 			switch {
 			case maps.EqualFunc(current, want, bytes.Equal):
 				return NetworkApplyResult{}, nil
@@ -246,19 +286,10 @@ var ApplyNetworkConfig = Register(Def[NetworkConfigInput, NetworkApplyResult]{
 		// The files are compared with what is there under the runtime's
 		// lock, so a change waiting for confirmation is told apart from the
 		// same files applied again.
-		if in.ConfirmWithin == 0 {
-			changed, err := env.Runtime.applyNetworkForGood(ctx, want)
-			if err != nil || !changed {
-				return NetworkApplyResult{}, err
-			}
-			return NetworkApplyResult{Result: Changed(effects...)}, nil
-		}
-		change, changed, err := env.Runtime.applyNetwork(ctx, want, time.Duration(in.ConfirmWithin)*time.Second, in.Fingerprint)
-		if err != nil {
-			return NetworkApplyResult{}, err
-		}
-		if !changed {
-			return NetworkApplyResult{Pending: change}, nil
+		within := time.Duration(in.ConfirmWithin) * time.Second
+		change, changed, err := env.Runtime.applyNetwork(ctx, in, within)
+		if err != nil || !changed {
+			return NetworkApplyResult{Pending: change}, err
 		}
 		return NetworkApplyResult{Result: Changed(effects...), Pending: change}, nil
 	},

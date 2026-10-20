@@ -5,7 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
+	"slices"
 	"time"
 )
 
@@ -91,12 +91,16 @@ func (rt *Runtime) loadPending(ctx context.Context) (*pendingNetwork, error) {
 	return &p, nil
 }
 
-// applyNetwork applies files and arms the rollback, reporting whether
-// anything changed. Files already in place change nothing, whether they
-// wait for confirmation or were kept, so applying the same configuration
-// twice, as concurrent reconciles do, never conflicts with itself; the
-// change waiting, if any, is reported either way.
-func (rt *Runtime) applyNetwork(ctx context.Context, files map[string][]byte, within time.Duration, label string) (*NetworkChange, bool, error) {
+// applyNetwork applies a configuration, reporting whether anything
+// changed and the change waiting for confirmation, if any. Files already in
+// place change nothing, whether they wait for confirmation or were kept, so
+// applying the same configuration twice, as concurrent reconciles do, never
+// conflicts with itself. A change of standalone files alone applies at
+// once, and a change waiting meanwhile keeps them when it goes back. Any
+// other change waits for confirmation when within isn't zero, and is
+// refused while an earlier change still waits, since that change's rollback
+// would otherwise undo it later.
+func (rt *Runtime) applyNetwork(ctx context.Context, in NetworkConfigInput, within time.Duration) (*NetworkChange, bool, error) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	pending, err := rt.loadPending(ctx)
@@ -107,22 +111,42 @@ func (rt *Runtime) applyNetwork(ctx context.Context, files map[string][]byte, wi
 	if err != nil {
 		return nil, false, err
 	}
-	if maps.EqualFunc(previous, files, bytes.Equal) {
+	files := in.target(previous)
+	diff := differing(previous, files)
+	switch {
+	case len(diff) == 0:
 		return pending.change(), false, nil
-	}
-	if pending != nil {
+	case !slices.ContainsFunc(diff, func(name string) bool { return !slices.Contains(in.Standalone, name) }):
+		if err := rt.backend.Network.ApplyConfig(ctx, files); err != nil {
+			if rerr := rt.backend.Network.ApplyConfig(ctx, previous); rerr != nil {
+				rt.log.Error("putting the previous network configuration back", "error", rerr)
+			}
+			return nil, false, err
+		}
+		if pending != nil {
+			for _, name := range diff {
+				if data, ok := files[name]; ok {
+					pending.Previous[name] = string(data)
+				} else {
+					delete(pending.Previous, name)
+				}
+			}
+			if err := rt.savePending(ctx, pending); err != nil {
+				return nil, false, err
+			}
+		}
+		return pending.change(), true, nil
+	case pending != nil:
 		return nil, false, ErrConflict.New("op", "ApplyNetworkConfig", "reason", "a network change is waiting to be confirmed until "+pending.Deadline.Format(time.RFC3339))
+	case within == 0:
+		return nil, true, rt.backend.Network.ApplyConfig(ctx, files)
 	}
-	p := pendingNetwork{Token: newToken(), Deadline: rt.now().Add(within).UTC(), Previous: map[string]string{}, Fingerprint: label}
+	p := &pendingNetwork{Token: newToken(), Deadline: rt.now().Add(within).UTC(), Previous: map[string]string{}, Fingerprint: in.Fingerprint}
 	for name, data := range previous {
 		p.Previous[name] = string(data)
 	}
-	data, err := json.Marshal(p)
-	if err != nil {
-		return nil, false, err
-	}
 	// The way back is saved before anything changes.
-	if err := rt.writeState(ctx, networkPendingFile, data); err != nil {
+	if err := rt.savePending(ctx, p); err != nil {
 		return nil, false, err
 	}
 	if err := rt.backend.Network.ApplyConfig(ctx, files); err != nil {
@@ -136,28 +160,30 @@ func (rt *Runtime) applyNetwork(ctx context.Context, files map[string][]byte, wi
 	return p.change(), true, nil
 }
 
-// applyNetworkForGood applies files without a rollback timer, reporting
-// whether anything changed. It refuses while an earlier change still waits
-// for confirmation, since that change's rollback would otherwise fire later
-// and silently undo this one, unless the files are in place already.
-func (rt *Runtime) applyNetworkForGood(ctx context.Context, files map[string][]byte) (bool, error) {
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	pending, err := rt.loadPending(ctx)
+func (rt *Runtime) savePending(ctx context.Context, p *pendingNetwork) error {
+	data, err := json.Marshal(p)
 	if err != nil {
-		return false, err
+		return err
 	}
-	current, err := rt.backend.Network.Config(ctx)
-	if err != nil {
-		return false, err
+	return rt.writeState(ctx, networkPendingFile, data)
+}
+
+// differing lists the files that differ between two configurations, by
+// name, including those only one of them has.
+func differing(a, b map[string][]byte) []string {
+	var out []string
+	for name, data := range a {
+		if other, ok := b[name]; !ok || !bytes.Equal(data, other) {
+			out = append(out, name)
+		}
 	}
-	if maps.EqualFunc(current, files, bytes.Equal) {
-		return false, nil
+	for name := range b {
+		if _, ok := a[name]; !ok {
+			out = append(out, name)
+		}
 	}
-	if pending != nil {
-		return false, ErrConflict.New("op", "ApplyNetworkConfig", "reason", "a network change is waiting to be confirmed until "+pending.Deadline.Format(time.RFC3339))
-	}
-	return true, rt.backend.Network.ApplyConfig(ctx, files)
+	slices.Sort(out)
+	return out
 }
 
 // maxRollbackRetry is the longest wait between attempts at putting the

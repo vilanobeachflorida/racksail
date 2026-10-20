@@ -6,7 +6,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
@@ -85,7 +87,11 @@ func TestBridgeAllocation(t *testing.T) {
 		t.Errorf("the IPv6 network = %s", plan.Bridge.Subnets[1])
 	}
 	e.MustApply(t, changeset.Request{Title: "Bridge for vm1", Changes: plan.Changes})
-	keep(t, e, m)
+	// Nothing is bridged into a NAT bridge, so it can't cut the server off
+	// and doesn't wait to be kept.
+	if p := pending(t, e); p != nil {
+		t.Errorf("a NAT bridge waits to be kept: %+v", p)
+	}
 	files, _ := e.Machine.Backend().Network.Config(ctx)
 	if !strings.Contains(string(files["50-racksail-rsbr0.network"]), "DHCPServer=yes") {
 		t.Errorf("networkd files = %v", files)
@@ -227,5 +233,70 @@ func TestAddressDNSRecords(t *testing.T) {
 	e.MustApply(t, changeset.Request{Title: "Remove it", Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Address.Name(), ID: a.ID}}})
 	if left := dns.Owned(a.ID); len(left) != 0 {
 		t.Errorf("records left = %+v", left)
+	}
+}
+
+// A VM's or a container's bridge can't cut the server off, so it never
+// waits for anyone to keep it: not on its own, not while another change
+// waits, which keeps it when it goes back, and not while a change that
+// went back is held.
+func TestBridgesForVMsDontWaitForAnyone(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	ctx := context.Background()
+	bridges, err := capabilities.Bridges.Get(e.Capabilities)
+	if err != nil {
+		t.Fatal(err)
+	}
+	has := func(name string) bool {
+		files, _ := e.Machine.Backend().Network.Config(ctx)
+		_, ok := files["50-racksail-"+name+".netdev"]
+		return ok
+	}
+	takeOver(t, e)
+	first := pending(t, e)
+	if first == nil {
+		t.Fatal("nothing waits")
+	}
+	vm := capabilities.Owner{ID: store.NewID("vm"), Kind: "vms.machine", Scope: store.ServerScope()}
+	plan, err := bridges.Ensure(ctx, e.Store, capabilities.BridgeRequest{Owner: vm, Mode: capabilities.BridgeNAT})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "A VM's bridge", Changes: plan.Changes})
+	waitFor(t, "the bridge", func() bool { return has(plan.Bridge.Name) })
+	if p := pending(t, e); p == nil || p.Token != first.Token {
+		t.Fatalf("pending = %+v, want the first change still", p)
+	}
+
+	if _, err := agent.RollBackNetworkConfig.Call(ctx, e.Agent, agent.RollBackNetworkInput{Token: first.Token}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	m.recordOutcome(ctx, changeEnded{How: endTimedOut, Fingerprint: first.Fingerprint, At: time.Now()})
+	e.Settle(t)
+	if !has(plan.Bridge.Name) {
+		t.Error("the bridge went back with the change")
+	}
+	if files, _ := e.Machine.Backend().Network.Config(ctx); files["50-racksail-enp1s0.network"] != nil {
+		t.Error("the change that went back is still there")
+	}
+
+	vm2 := capabilities.Owner{ID: store.NewID("vm"), Kind: "vms.machine", Scope: store.ServerScope()}
+	plan2, err := bridges.Ensure(ctx, e.Store, capabilities.BridgeRequest{Owner: vm2, Mode: capabilities.BridgeIsolated})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.MustApply(t, changeset.Request{Title: "Another VM's bridge", Changes: plan2.Changes})
+	waitFor(t, "the second bridge", func() bool { return has(plan2.Bridge.Name) })
+	waitFor(t, "the second bridge to be ready", func() bool {
+		list, _ := listAll(ctx, e.Store, Bridge)
+		return slices.ContainsFunc(list, func(b *store.Object[BridgeSpec, BridgeStatus]) bool {
+			return b.Spec.Name == plan2.Bridge.Name && b.Status.Phase == store.PhaseReady && b.Status.Present
+		})
+	})
+	if p := pending(t, e); p != nil {
+		t.Errorf("a bridge waits to be kept: %+v", p)
+	}
+	if files, _ := e.Machine.Backend().Network.Config(ctx); files["50-racksail-enp1s0.network"] != nil {
+		t.Error("the change that went back was applied again with the bridge")
 	}
 }

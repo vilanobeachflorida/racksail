@@ -19,7 +19,7 @@ The interfaces and routes stay as the installer left them until you configure th
 
 ## Changes on probation
 
-A change to interfaces, addresses, routes or bridges can cut the server off, so it applies on probation. Once the new configuration is in place, a countdown opens in front of whatever screen you are on, wherever the change was made: on a network screen, on a resource's own screen, from the command bar, by the assistant or from the command line. Keep the change within 60 seconds, from the browser, or the server goes back to the configuration before it by itself. Keeping it from the browser is how the panel knows the server can still be reached the new way. Everyone who may change the network settings sees the countdown.
+A change to interfaces, addresses, routes or bridges can cut the server off, so it applies on probation. A NAT or isolated bridge, which nothing is bridged into, can't, so the bridges VMs and containers get come and go at once, without a countdown, even while another change waits or is held after going back; a change that goes back keeps them. Once the new configuration is in place, a countdown opens in front of whatever screen you are on, wherever the change was made: on a network screen, on a resource's own screen, from the command bar, by the assistant or from the command line. Keep the change within 60 seconds, from the browser, or the server goes back to the configuration before it by itself. Keeping it from the browser is how the panel knows the server can still be reached the new way. Everyone who may change the network settings sees the countdown.
 
 - **Keep the change** keeps it.
 - **Go back now** puts the configuration from before back at once.

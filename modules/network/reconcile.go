@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
@@ -52,60 +54,123 @@ func held(plan reconcile.Plan) bool {
 	return slices.ContainsFunc(plan.Effects, func(e system.Effect) bool { return e.Type == system.EffectNetwork && e.Action == holdAction })
 }
 
-// planNetworkd renders the whole networkd configuration as the request
-// sees it and plans applying it: on probation unless it is the one someone
-// last kept, as when the resync puts back files someone edited. A
-// configuration that was rolled back plans nothing but saying so, unless
-// again asks for it.
-func (m *Module) planNetworkd(ctx context.Context, rd store.Reader, again bool) (netPlan, error) {
+// renderedNetworkd is the networkd configuration the resources describe.
+type renderedNetworkd struct {
+	files map[string][]byte
+	// standalone names the files of bridges nothing is bridged into, whose
+	// change alone can't cut the server off.
+	standalone []string
+	// hash fingerprints the other files, which a change of waits to be
+	// kept: what was kept and what was rolled back are recorded by it, so
+	// bridges coming and going for VMs and containers change neither.
+	hash         string
+	patchEffects []system.Effect
+	cfg          *netConfig
+}
+
+// renderNetworkd renders the whole networkd configuration as rd sees it.
+func (m *Module) renderNetworkd(ctx context.Context, rd store.Reader) (renderedNetworkd, error) {
 	cfg, err := loadConfig(ctx, rd)
 	if err != nil {
-		return netPlan{}, err
+		return renderedNetworkd{}, err
 	}
 	accounts, err := accountUsers(ctx, rd)
 	if err != nil {
-		return netPlan{}, err
+		return renderedNetworkd{}, err
 	}
 	nc, err := cfg.networkd(accounts)
 	if err != nil {
-		return netPlan{}, err
+		return renderedNetworkd{}, err
 	}
 	nc, patchEffects, err := m.patchNetworkd(ctx, nc)
 	if err != nil {
-		return netPlan{}, err
+		return renderedNetworkd{}, err
 	}
 	files, err := nc.Render()
 	if err != nil {
+		return renderedNetworkd{}, err
+	}
+	standalone, err := standaloneFiles(ctx, rd)
+	if err != nil {
+		return renderedNetworkd{}, err
+	}
+	rest := maps.Clone(files)
+	for _, name := range standalone {
+		delete(rest, name)
+	}
+	return renderedNetworkd{files: files, standalone: standalone, hash: fingerprint(rest), patchEffects: patchEffects, cfg: cfg}, nil
+}
+
+// standaloneFiles names the files of nat and isolated bridges, those being
+// deleted included, so removing one is a change of them alone.
+func standaloneFiles(ctx context.Context, rd store.Reader) ([]string, error) {
+	var out []string
+	q := store.Query{Limit: store.MaxLimit}
+	for {
+		page, next, err := Bridge.List(ctx, rd, q)
+		if err != nil {
+			return nil, err
+		}
+		for _, b := range page {
+			if b.Spec.Mode != capabilities.BridgeLAN && b.Spec.Uplink == "" {
+				out = append(out, system.NetworkdFileName(b.Spec.Name, "netdev"), system.NetworkdFileName(b.Spec.Name, "network"))
+			}
+		}
+		if next == "" {
+			slices.Sort(out)
+			return slices.Compact(out), nil
+		}
+		q.Cursor = next
+	}
+}
+
+// planNetworkd plans applying the whole networkd configuration as the
+// request sees it: on probation unless it is the one someone last kept, as
+// when the resync puts back files someone edited, or only bridges nothing
+// is bridged into changed. A configuration that was rolled back plans
+// nothing more than those bridges and saying so, unless again asks for it.
+func (m *Module) planNetworkd(ctx context.Context, rd store.Reader, again bool) (netPlan, error) {
+	r, err := m.renderNetworkd(ctx, rd)
+	if err != nil {
 		return netPlan{}, err
 	}
-	hash := fingerprint(files)
 	var st SettingsStatus
-	if cfg.settings != nil {
-		st = cfg.settings.Status
+	if r.cfg.settings != nil {
+		st = r.cfg.settings.Status
 	}
-	if !again && st.RolledBack != "" && st.RolledBack == hash {
-		return netPlan{hash: hash, effects: []system.Effect{holdEffect}}, nil
+	if !again && st.RolledBack != "" && st.RolledBack == r.hash {
+		p := netPlan{hash: r.hash, effects: []system.Effect{holdEffect}}
+		if len(r.standalone) > 0 {
+			input := agent.NetworkConfigInput{Files: map[string]string{}, Standalone: r.standalone, StandaloneOnly: true}
+			for _, name := range r.standalone {
+				if data, ok := r.files[name]; ok {
+					input.Files[name] = string(data)
+				}
+			}
+			p.steps = append(p.steps, agent.ApplyNetworkConfig.Titled("Apply the bridges VMs and containers use", input))
+		}
+		return p, nil
 	}
 	within := ConfirmSeconds
-	if st.Confirmed == hash {
+	if st.Confirmed == r.hash {
 		within = 0
 	}
 	// The fingerprint goes with the files, so how a change on probation
 	// ends is recorded against what was applied.
-	input := agent.NetworkConfigInput{Files: map[string]string{}, ConfirmWithin: within, Fingerprint: hash}
-	for name, data := range files {
+	input := agent.NetworkConfigInput{Files: map[string]string{}, ConfirmWithin: within, Fingerprint: r.hash, Standalone: r.standalone}
+	for name, data := range r.files {
 		input.Files[name] = string(data)
 	}
-	p := netPlan{hash: hash, confirm: within > 0, effects: patchEffects}
+	p := netPlan{hash: r.hash, confirm: within > 0, effects: r.patchEffects}
 	p.steps = append(p.steps, agent.ApplyNetworkConfig.Titled("Apply the network configuration", input))
-	if fwd := forwarding(cfg); fwd.IPv4 || fwd.IPv6 {
+	if fwd := forwarding(r.cfg); fwd.IPv4 || fwd.IPv6 {
 		p.steps = append(p.steps, EnableForwarding.Titled("Let the server forward traffic for its NAT bridges", fwd))
 	}
 	p.steps = append(p.steps, agent.GetNetworkState.Titled("Read the interfaces back", agent.Empty{}))
 	if within > 0 {
 		p.effects = append(p.effects, system.Effect{
 			Type: system.EffectNetwork, Action: "confirm", Target: "systemd-networkd",
-			Detail: fmt.Sprintf("kept only if confirmed from the panel within %d seconds", within),
+			Detail: fmt.Sprintf("kept only if confirmed from the panel within %d seconds, unless only bridges nothing is bridged into change", within),
 		})
 	}
 	return p, nil
@@ -419,6 +484,12 @@ func (r bridgeReconciler) Plan(ctx context.Context, obj *store.Object[BridgeSpec
 func (r bridgeReconciler) Apply(ctx context.Context, obj *store.Object[BridgeSpec, BridgeStatus], plan reconcile.Plan, ex reconcile.Executor) (BridgeStatus, error) {
 	st := obj.Status
 	state, applied, err := r.m.applyNetworkd(ctx, plan, ex, obj.Generation, &st.Status)
+	if err == nil && !applied && held(plan) && obj.Spec.Mode != capabilities.BridgeLAN && obj.Spec.Uplink == "" {
+		// Nothing is bridged into it, so it was applied all the same.
+		st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
+		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: obj.Generation}, time.Now())
+		state, applied = r.m.networkState(ctx), true
+	}
 	if applied {
 		ifc := findInterface(state, obj.Spec.Name)
 		st.Present, st.Carrier = ifc != nil, ifc != nil && ifc.Carrier
