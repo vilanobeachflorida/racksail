@@ -2,6 +2,7 @@ package builder
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"os"
@@ -227,5 +228,33 @@ func TestDefaultsOfANewRecipe(t *testing.T) {
 	}
 	if err := validateRecipe(context.Background(), obj, nil); err != nil {
 		t.Error(err)
+	}
+}
+
+// Settings that leave the days out keep the defaults, while a zero
+// someone wrote stays.
+func TestCacheSettingsDefaults(t *testing.T) {
+	for _, c := range []struct {
+		json          string
+		unused, roots int
+	}{
+		{`{}`, 14, 30},
+		{`{"localOnly":true}`, 14, 30},
+		{`{"keepUnusedDays":0}`, 0, 30},
+		{`{"keepUnusedDays":0,"keepRootsDays":0}`, 0, 0},
+		{`{"keepUnusedDays":3,"keepRootsDays":7}`, 3, 7},
+	} {
+		r := &store.Resource{Spec: json.RawMessage(c.json)}
+		r.Kind = Cache.Name()
+		if err := Cache.Default(context.Background(), r); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Cache.Decode(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Spec.KeepUnusedDays != c.unused || got.Spec.KeepRootsDays != c.roots {
+			t.Errorf("%s: keeps %d and %d days", c.json, got.Spec.KeepUnusedDays, got.Spec.KeepRootsDays)
+		}
 	}
 }

@@ -39,6 +39,24 @@ type CacheSpec struct {
 	// the panel's job queue room for everything else; the rest wait, the
 	// accounts that have builds waiting taking turns.
 	BuildsAtOnce int `json:"buildsAtOnce,omitempty" minimum:"0" maximum:"2" doc:"How many builds compile on this server at once; 0 for one. The others wait their turn, each account with builds waiting in turn"`
+
+	// given says the spec was read from settings someone wrote, in which
+	// a zero is what they asked for.
+	given bool
+}
+
+// UnmarshalJSON reads settings, giving the fields they leave out their
+// defaults: a cache made with only some settings, such as localOnly,
+// keeps unused builds and roots their default days rather than none.
+func (s *CacheSpec) UnmarshalJSON(data []byte) error {
+	type plain CacheSpec
+	p := plain(DefaultCacheSpec())
+	if err := json.Unmarshal(data, &p); err != nil {
+		return err
+	}
+	*s = CacheSpec(p)
+	s.given = true
+	return nil
 }
 
 // CacheStatus is what the build cache holds.
@@ -87,6 +105,7 @@ var Cache = store.Define[CacheSpec, CacheStatus](store.KindInfo{
 	},
 	Backup: store.Backup{Exclude: true, Reason: "The cache holds builds, which are made again from their recipes; its settings are in the store."},
 }).WithDefaults(func(_ context.Context, obj *store.Object[CacheSpec, CacheStatus]) error {
+	// A cache made without settings at all keeps the defaults.
 	if obj.Spec == (CacheSpec{}) {
 		obj.Spec = DefaultCacheSpec()
 	}
