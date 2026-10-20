@@ -126,6 +126,7 @@ describe("messages", () => {
         "../app/screens/inbox/messages/*.json",
         "../app/screens/kinds/messages/*.json",
         "../modules/*/messages/*.json",
+        "../modules/*/screens/messages/*.json",
       ],
       { eager: true, import: "default" },
     );

@@ -11,10 +11,11 @@ import { isPseudoLocale } from "@/lib/pseudo-locales";
  * loads the first time one of its screens, cards or tabs shows, the way
  * the panel's own screens have theirs: the shell loads every module's
  * messages before it renders, so only what the shell shows itself, the
- * module's name, navigation, commands and kinds, is in messages/en.json.
+ * module's name, navigation, commands and kinds, is in messages/en.json;
+ * the screens' words are in screens/messages/en.json.
  */
 
-const catalogs = import.meta.glob<Messages>("./messages/screens/*.json", {
+const catalogs = import.meta.glob<Messages>("./screens/messages/*.json", {
   import: "default",
 });
 
@@ -29,7 +30,7 @@ export async function loadVmsMessages(locale: string): Promise<Messages> {
   }
   const layers = locale === defaultLocale ? [defaultLocale] : [defaultLocale, locale];
   const loaded = await Promise.all(
-    layers.map((layer) => catalogs[`./messages/screens/${layer}.json`]?.() ?? Promise.resolve({})),
+    layers.map((layer) => catalogs[`./screens/messages/${layer}.json`]?.() ?? Promise.resolve({})),
   );
   return Object.assign({}, ...loaded);
 }

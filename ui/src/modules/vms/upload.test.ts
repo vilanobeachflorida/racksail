@@ -96,6 +96,34 @@ describe("an upload", () => {
     expect(progress).toEqual([8 * MiB, 16 * MiB, 20 * MiB]);
   });
 
+  it("waits when the panel says it comes too often, and carries on", async () => {
+    let tries = 0;
+    const api = fakeApi({
+      "PUT /api/v1/vms/uploads/0123456789abcdef01234567/chunks/0": () => {
+        tries++;
+        if (tries === 1) {
+          return json({ status: 429, code: "core.rate_limited", params: { retryAfter: 7 } }, 429);
+        }
+        return json(upload({ received: [0, 1, 2], complete: true }));
+      },
+    });
+    const waits: number[] = [];
+    const done = await sendFile(
+      api,
+      "server",
+      upload({ received: [1, 2] }),
+      new Blob([new Uint8Array(20 * MiB)]),
+      {
+        sleep: async (ms) => {
+          waits.push(ms);
+        },
+      },
+    );
+    expect(done.complete).toBe(true);
+    expect(tries).toBe(2);
+    expect(waits).toEqual([7000]);
+  });
+
   it("stops when it is asked to", async () => {
     const api = fakeApi();
     const stop = new AbortController();

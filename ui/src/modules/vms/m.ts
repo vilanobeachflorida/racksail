@@ -1,6 +1,6 @@
 import { messageIds } from "@/lib/messages";
 import type messages from "./messages/en.json";
-import type screens from "./messages/screens/en.json";
+import type screens from "./screens/messages/en.json";
 
 /**
  * The module's messages, by id, checked against its English catalogs: the

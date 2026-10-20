@@ -1,4 +1,4 @@
-import { type ApiClient, unwrap } from "@/lib/api/client";
+import { ApiError, type ApiClient, unwrap } from "@/lib/api/client";
 import type { Upload } from "./api";
 
 /*
@@ -85,6 +85,41 @@ export interface SendOptions {
   signal?: AbortSignal;
   /** How many pieces go at once. */
   parallel?: number;
+  /** Waits before a piece the panel refused for coming too often goes again. */
+  sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
+}
+
+/** The longest an upload waits for the panel to take pieces again. */
+const longestWait = 60_000;
+
+/**
+ * How long to wait before sending a piece the panel refused for coming
+ * too often: what the refusal says, or a few seconds when it doesn't say;
+ * undefined for any other refusal.
+ */
+export function retryWait(error: unknown): number | undefined {
+  if (!(error instanceof ApiError) || error.status !== 429) {
+    return undefined;
+  }
+  const seconds = Number(error.problem.params?.retryAfter);
+  if (!Number.isFinite(seconds) || seconds < 0) {
+    return 5_000;
+  }
+  return Math.min(seconds * 1000, longestWait);
+}
+
+function wait(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        reject(signal.reason ?? new DOMException("The upload was stopped.", "AbortError"));
+      },
+      { once: true },
+    );
+  });
 }
 
 /**
@@ -96,7 +131,7 @@ export async function sendFile(
   owner: string,
   upload: Upload,
   file: Blob,
-  { onProgress, signal, parallel = 3 }: SendOptions = {},
+  { onProgress, signal, parallel = 3, sleep = wait }: SendOptions = {},
 ): Promise<Upload> {
   const queue = missingChunks(upload);
   const size = (i: number) => {
@@ -112,7 +147,20 @@ export async function sendFile(
         throw signal.reason ?? new DOMException("The upload was stopped.", "AbortError");
       }
       const [start, end] = chunkRange(upload, i);
-      last = await sendChunk(api, owner, upload.id, i, file.slice(start, end));
+      // A large image sent quickly can outrun the panel's limit on
+      // requests; the piece goes again once the panel says it may.
+      for (;;) {
+        try {
+          last = await sendChunk(api, owner, upload.id, i, file.slice(start, end));
+          break;
+        } catch (err) {
+          const ms = retryWait(err);
+          if (ms === undefined) {
+            throw err;
+          }
+          await sleep(ms, signal);
+        }
+      }
       sent += end - start;
       onProgress?.(sent, upload.sizeBytes);
     }

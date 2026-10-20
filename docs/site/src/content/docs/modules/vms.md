@@ -17,7 +17,7 @@ Virtual machines need hardware virtualization, Intel VT-x or AMD-V, switched on 
 
 **New machine** walks through it:
 
-1. **Start from** a template, a copy of another machine, an import from another hypervisor, or a backup file Racksail wrote.
+1. **Start from** a template, a copy of another machine, an import from another hypervisor, or a backup file of a virtual machine or system container, Racksail's or another Incus server's.
 2. **Hardware**: its name, whether it is the server's or an account's, CPUs, memory, disks, firmware, installation media and network cards, whether it starts now and with the server, and under **Advanced** what needs care: pinned CPUs, huge pages, live migration, containers inside a system container and the storage pool its disks are on.
 3. **Set up**: for a cloud image, the user, SSH keys, packages and time zone cloud-init sets up on first boot. **Add my SSH key** adds the SSH keys you keep under **Settings**.
 4. **Review** what the machine will be, then the change before it is made, as every change in Racksail is. The preview says what is installed and downloaded: Incus and QEMU the first time, and the image with its size unless the server has it already.
@@ -51,7 +51,7 @@ Changes that a running virtual machine only takes when it boots, such as its fir
 
 **Virtual machines → ISO images** keeps the images machines install from:
 
-- **Download by URL** over https. The image is checked against its SHA-256 or SHA-512, which you paste, or which is read from the list of checksums published beside it, such as Debian's `SHA256SUMS`. An image that doesn't match is thrown away. The preview says how big the download is when the server it comes from says.
+- **Download by URL** over https. The image is checked against its SHA-256 or SHA-512, which you paste, or which is read from the list of checksums published beside it, such as Debian's `SHA256SUMS`. An image that doesn't match is thrown away. The preview says how big the download is when the server it comes from says. The image is checked once: after that Racksail only makes sure it is still the file it checked, so a list of checksums that has moved on to a newer release, or a server without internet, doesn't matter. An account's images come only from addresses on the public internet, never from the server's own network.
 - **Upload** from your computer. The browser sends the file in pieces of 8 MiB, so an upload that was cut off carries on where it stopped, and the server puts them together and checks the SHA-256 once every piece is there. Pieces of an upload nobody finished are removed after a day.
 
 Put an image in a machine's CD drive, and mark it to boot from it while you install. An image can't be deleted while a machine has it in a CD drive.
@@ -62,7 +62,7 @@ Windows Setup doesn't see the virtual disk or network card without the virtio dr
 
 ### Cloud-init
 
-Machines made from cloud images are set up by cloud-init on first boot: their host name, a user who may use sudo with your SSH keys, packages to install and the time zone. Paste more cloud-config to have it merged in after Racksail's: its lists are added to Racksail's and its other settings replace them. A NAT or isolated card with a fixed address gets it through cloud-init too.
+Machines made from cloud images are set up by cloud-init on first boot: their host name, a user who may use sudo with your SSH keys, packages to install and the time zone. Paste more cloud-config to have it merged in after Racksail's: its lists are added to Racksail's and its other settings replace them. A NAT or isolated card with a fixed address gets it through cloud-init too, found by its MAC address and given the card's name.
 
 ## Passthrough
 
@@ -78,17 +78,19 @@ The **Console** tab opens the machine's console in the browser: the screen of a 
 
 ## Snapshots, clones and backups
 
-- **Snapshots** keep a machine's disks as they are, and the memory of a running virtual machine too when live migration is on for it. Take one before an upgrade, or on a schedule (hourly, daily, weekly, monthly or a cron schedule) that deletes them after the days you choose. **Restore** puts the machine back as a snapshot has it.
+- **Snapshots** keep a machine's disks as they are, every one of them, and the memory of a running virtual machine too when live migration is on for it. Take one before an upgrade, or on a schedule (hourly, daily, weekly, monthly or a cron schedule) that deletes them after the days you choose. **Restore** puts the machine back as a snapshot has it.
 - **Clone** makes a new machine as a copy of another, as it is now or as one of its snapshots has it.
-- **Backups**: the [Backups](../backups/) module backs up machines as Incus writes them, while they run, and restores them over what they became. A virtual machine goes into an account's portable archive with its disks as raw images, which import on another Racksail server.
+- **Backups**: the [Backups](../backups/) module backs up machines as Incus writes them, with every disk, while they run, and restores them over what they became. A virtual machine goes into an account's portable archive with its disks as raw images, copied from a snapshot while it keeps running, which import on another Racksail server.
+
+A machine made from a backup keeps only what Racksail gives machines itself, since a backup can come from anywhere: privileged mode, raw settings, the server's directories and devices, profiles and the backup's snapshots are left out, and the change says which. A backup without a root disk, or of a container that would run as the server's root user, is refused.
 
 ## Starting with the server
 
-Machines set to start with the server start in their order, lowest first, each after the delay you set after the one before, and stop in the opposite order when the server shuts down. Turning the module off stops every machine and keeps them; turning it on again starts those that should run.
+Machines set to start with the server start in their order, lowest first, each after the delay you set after the one before, and stop in the opposite order when the server shuts down. Machines that don't start with the server stay stopped after it restarts, even those that ran before, until you start them; their page says why. A machine that stops by itself while the server runs is started again, and the inbox says so. Turning the module off stops every machine and keeps them; turning it on again starts those that should run.
 
 ## Moving machines between servers
 
-With the [Multi-server](../cluster/) module, **Move to another server** moves a machine to another server of the cluster with its disks. It lists the cluster's servers, whether each answers, and why the machine can't move to one or moves there stopped. A virtual machine with live migration on moves while it runs, between servers with the same processor; anything else stops, moves and starts again there. A machine whose disks are on a storage pool, which has disks besides its root disk, ISO images in its CD drives or devices of its server passed through stays where it is until those are taken out, and the move says which.
+With the [Multi-server](../cluster/) module, **Move to another server** moves a machine to another server of the cluster with its disks. It lists the cluster's servers, whether each answers, and why the machine can't move to one or moves there stopped. A virtual machine with live migration on moves while it runs, between servers with the same processor; anything else stops, moves and starts again there. A machine whose disks are on a storage pool, which has disks besides its root disk, ISO images in its CD drives or devices of its server passed through stays where it is until those are taken out, and the move says which; so does one the other server has no room for, its pinned CPUs, memory or huge pages. While a machine moves, the receiving server reaches the sending server's Incus on port 8446, which Incus listens on only until the move is done.
 
 ## Importing from Unraid and libvirt
 
