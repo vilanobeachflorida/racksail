@@ -103,3 +103,40 @@ func TestUnitSlices(t *testing.T) {
 		t.Errorf("missing = %+v", missing)
 	}
 }
+
+// A module that registers a systemd-run of its own after this package's
+// doesn't take the units other modules simulate: those still reach their
+// simulation, while every other unit runs the module's program.
+func TestTransientUnitsOutliveAnotherSystemdRun(t *testing.T) {
+	ctx := context.Background()
+	_, b := newMachine(t)
+	programsMu.RLock()
+	generic := programs[systemdRunPath]
+	programsMu.RUnlock()
+	RegisterProgram(systemdRunPath, func(context.Context, *Machine, system.Command) (system.Output, error) {
+		return system.Output{Stdout: []byte("replaced\n")}, nil
+	})
+	RegisterTransient("racksail-other-", func(context.Context, *Machine, TransientUnit) (system.Output, error) {
+		return system.Output{Stdout: []byte("simulated\n")}, nil
+	})
+	defer func() {
+		RegisterProgram(systemdRunPath, generic)
+		transientsMu.Lock()
+		delete(transients, "racksail-other-")
+		transientsMu.Unlock()
+	}()
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := b.Exec.Run(ctx, system.Command{Path: systemdRunPath, Args: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out.Stdout)
+	}
+	if got := run("--wait", "--unit=racksail-other-1.service", "--", "/bin/true"); got != "simulated\n" {
+		t.Errorf("a simulated unit ran %q", got)
+	}
+	if got := run("--wait", "--unit=racksail-deploy-1.service", "--", "/bin/true"); got != "replaced\n" {
+		t.Errorf("another unit ran %q", got)
+	}
+}

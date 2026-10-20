@@ -79,8 +79,29 @@ func transientFor(unit string) (Transient, bool) {
 	return found, found != nil
 }
 
+const systemdRunPath = "/usr/bin/systemd-run"
+
 func init() {
-	RegisterProgram("/usr/bin/systemd-run", systemdRun)
+	RegisterProgram(systemdRunPath, systemdRun)
+}
+
+// transientProgram returns the simulated systemd-run for a command that
+// runs a unit some module simulates with RegisterTransient. Modules may
+// register their own systemd-run for the units they start, and the last
+// one registered wins; units with a simulation of their own must reach it
+// whichever that is.
+func transientProgram(cmd system.Command) (Program, bool) {
+	if cmd.Path != systemdRunPath {
+		return nil, false
+	}
+	u, err := parseSystemdRun(cmd.Args)
+	if err != nil || len(u.Timer) > 0 {
+		return nil, false
+	}
+	if _, ok := transientFor(u.Unit); !ok {
+		return nil, false
+	}
+	return systemdRun, true
 }
 
 // parseSystemdRun reads systemd-run's arguments: its options, then the
