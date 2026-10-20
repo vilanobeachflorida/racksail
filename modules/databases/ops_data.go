@@ -184,7 +184,8 @@ var DropDatabase = agent.Register(agent.Def[DatabaseInput, agent.Result]{
 			return agent.Changed(effect), nil
 		}
 		script := mysqlScriptHeader + "DROP DATABASE IF EXISTS `" + in.Database + "`;\n" +
-			"DROP USER IF EXISTS " + mustString(loaderName(s, in.Database)) + "@'localhost';\n"
+			"DROP USER IF EXISTS " + mustString(loaderName(s, in.Database)) + "@'localhost';\n" +
+			mysqlForgetDatabase(in.Database)
 		if s.Engine == enginePostgreSQL {
 			script = postgresScriptHeader + postgresDropDatabase(in.Database)
 		}

@@ -472,6 +472,12 @@ func (s *simSession) mysql(stmt string) error {
 		}
 	case strings.HasPrefix(stmt, "DROP DATABASE IF EXISTS"):
 		delete(st.Databases, reBacktick.FindStringSubmatch(stmt)[1])
+	case strings.HasPrefix(stmt, "DELETE FROM mysql.db WHERE Db IN"):
+		for _, q := range reQuoted.FindAllStringSubmatch(stmt, -1) {
+			for _, privs := range st.Grants {
+				delete(privs, strings.ReplaceAll(unquote(q[1]), `\_`, "_"))
+			}
+		}
 	case strings.HasPrefix(stmt, "SELECT 'user', Host"):
 		user := unquote(reQuoted.FindAllStringSubmatch(stmt, -1)[1][1])
 		for _, key := range sortedKeys(st.Users) {

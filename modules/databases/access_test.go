@@ -207,3 +207,33 @@ func TestCrossScopeGrantsNeverWiden(t *testing.T) {
 		t.Fatalf("a reader giving read access: %v", err)
 	}
 }
+
+// TestOwnersDeleteDatabasesTheServerUses lets an account's owner delete a
+// database of the account that a user of the server's own may use, which
+// keeps no access to it on the server.
+func TestOwnersDeleteDatabasesTheServerUses(t *testing.T) {
+	te := newEnv(t)
+	scope, slug := te.account(t)
+	srv := te.server(t, "main", engineMariaDB, "")
+	own := store.NewID("db")
+	te.apply(t, "A database", create(t, Database.Name(), own, scope, DatabaseSpec{Server: srv, Name: slug + "_shop"}, nil))
+	reporting := store.NewID("dbuser")
+	te.apply(t, "A user of the server's", create(t, User.Name(), reporting, store.ServerScope(),
+		UserSpec{Server: srv, Username: "reporting", Grants: []Grant{{Database: own, Access: accessReadOnly}}}, map[string]string{"password": "reporting-password"}))
+	if privs := te.state(t, "main").Grants["reporting@localhost"][slug+"_shop"]; len(privs) == 0 {
+		t.Fatal("the server's user has no access to the database")
+	}
+	db := te.dbObj(t, own)
+	cs, err := te.Submit(t, changeset.Request{Actor: ownerOf(scope), Changes: []changeset.Change{{Op: changeset.OpDelete, Kind: Database.Name(), ID: own, Revision: db.Revision}}})
+	if err != nil || cs.State != changeset.StateApplied {
+		t.Fatalf("the owner deleting the database: %v", err)
+	}
+	if privs := te.state(t, "main").Grants["reporting@localhost"][slug+"_shop"]; len(privs) > 0 {
+		t.Errorf("the server kept %v for the deleted database", privs)
+	}
+	// The server's admin can still change the user.
+	u := te.userObj(t, reporting)
+	spec := u.Spec
+	spec.MaxConnections = 3
+	te.apply(t, "Limit the user", changeset.Change{Op: changeset.OpUpdate, Kind: User.Name(), ID: reporting, Revision: u.Revision, Spec: mustJSON(spec)})
+}

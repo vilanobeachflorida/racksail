@@ -257,7 +257,11 @@ func (m *Module) adminerEdge(ctx context.Context, c *hooks.Context) error {
 
 // dropGrants takes a deleted database out of its users' grants, in the
 // same change set, so no user keeps access to a database that is gone and
-// undoing the delete puts both back.
+// undoing the delete puts both back. Users the person deleting it may not
+// change, such as the server's own when an account's owner deletes one of
+// the account's databases, keep the grant in their settings, where it does
+// nothing while the database is gone: the server forgets the database's
+// privileges as it drops it.
 func (m *Module) dropGrants(ctx context.Context, c *hooks.Context) error {
 	rd, ok := store.ReaderFrom(ctx)
 	if !ok {
@@ -271,6 +275,9 @@ func (m *Module) dropGrants(ctx context.Context, c *hooks.Context) error {
 			return err
 		}
 		for _, u := range users {
+			if !mayDo(ctx, u.Meta, "update") {
+				continue
+			}
 			spec := u.Spec
 			spec.Grants = slices.DeleteFunc(slices.Clone(spec.Grants), func(g Grant) bool { return g.Database == db })
 			raw, err := json.Marshal(spec)

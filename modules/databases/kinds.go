@@ -904,6 +904,11 @@ func validateUser(ctx context.Context, obj, old *store.Object[UserSpec, UserStat
 		db, err := Database.Get(ctx, rd, g.Database)
 		path := fmt.Sprintf("spec.grants[%d].database", i)
 		if store.ErrNotFound.Is(err) || (err == nil && db.Deleted()) {
+			// A grant kept on a database someone else deleted does
+			// nothing until the delete is undone.
+			if keepsGrant(old, g) {
+				continue
+			}
 			return i18n.Invalid(i18n.Field(path, i18n.ErrNotFound, "what", string(g.Database)))
 		}
 		if err != nil {

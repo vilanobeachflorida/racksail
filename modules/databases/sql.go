@@ -657,6 +657,14 @@ func postgresDropUser(name string) string {
 		"DROP ROLE IF EXISTS " + pgIdent(name) + ";\n"
 }
 
+// mysqlForgetDatabase removes every user's privileges on a database. The
+// server keeps them when the database is dropped, and a database made
+// later under the same name would otherwise come with them.
+func mysqlForgetDatabase(database string) string {
+	return "DELETE FROM mysql.db WHERE Db IN (" + mustString(database) + ", " + mustString(strings.ReplaceAll(database, "_", `\_`)) + ");\n" +
+		"FLUSH PRIVILEGES;\n"
+}
+
 // mysqlDropUser removes every host of a user.
 func mysqlDropUser(name string, hosts []string) string {
 	var b strings.Builder
