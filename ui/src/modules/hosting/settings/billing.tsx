@@ -91,8 +91,13 @@ export default function BillingSettings() {
                   <TableCell>
                     <PhaseBadge phase={b.status?.phase ?? "pending"} />
                     {b.status?.lastError ? (
-                      <p className="mt-1 max-w-sm text-muted-foreground text-xs">
-                        {b.status.lastError}
+                      // What the billing system answered is its own, so
+                      // it stays out of the sentence, for whoever needs it.
+                      <p
+                        className="mt-1 max-w-sm text-muted-foreground text-xs"
+                        title={b.status.lastError}
+                      >
+                        {t(m("hosting.billing.lastFailed"))}
                       </p>
                     ) : null}
                   </TableCell>

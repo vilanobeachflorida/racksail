@@ -21,7 +21,7 @@ import {
   useReseller,
 } from "../api";
 import { ChangeDialog } from "../change-dialog";
-import { CustomerLink, Fact, Section, StateBadge, UsageList } from "../components";
+import { CustomerLink, Fact, Section, StateBadge, UsageList, useServerAdmin } from "../components";
 import { m } from "../ids";
 import { PlanHighlights } from "./plans";
 
@@ -35,6 +35,9 @@ export default function ResellerScreen() {
   const t = intl.formatMessage;
   const f = useFormat();
   const can = usePermission();
+  // Only the server's admins remove resellers; a reseller's own people
+  // hold its permissions too, and would be refused.
+  const admin = useServerAdmin();
   const { resellerId } = useParams({ strict: false }) as { resellerId: string };
   const reseller = useReseller(resellerId);
   const plans = usePlans(`reseller:${resellerId}`);
@@ -75,7 +78,7 @@ export default function ResellerScreen() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {can("hosting.reseller.delete") ? (
+          {admin ? (
             <Button
               variant="outline"
               disabled={(st?.accounts ?? 0) > 0}
@@ -106,7 +109,13 @@ export default function ResellerScreen() {
           ) : null}
         </div>
       </header>
-      {st?.phase === "degraded" && st.message ? <Alert tone="warning">{st.message}</Alert> : null}
+      {st?.phase === "degraded" ? (
+        <Alert tone="warning">
+          {st.panel?.reason
+            ? t(m("hosting.reseller.panelReason"), { reason: st.panel.reason })
+            : t(m("hosting.reseller.degraded"))}
+        </Alert>
+      ) : null}
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="flex flex-col gap-6 lg:col-span-2">
           <Section
@@ -183,7 +192,9 @@ export default function ResellerScreen() {
                       label={
                         st?.panel?.routed
                           ? t(m("hosting.reseller.routed"))
-                          : (st?.panel?.note ?? t(m("hosting.reseller.notRouted")))
+                          : t(m("hosting.reseller.panelReason"), {
+                              reason: st?.panel?.reason ?? "pending",
+                            })
                       }
                     />
                   </span>

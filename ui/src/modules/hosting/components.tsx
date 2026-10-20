@@ -1,6 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
+import { useSession } from "@/app/identity/session";
+import { usePermission } from "@/app/modules";
 import { type Kind, useKinds } from "@/app/screens/resources/kinds";
 import { Sparkline } from "@/design/components/charts/sparkline";
 import { Checkbox, Switch } from "@/design/components/ui/choice";
@@ -271,16 +273,18 @@ export function Section({
 export function LabelledSwitch({
   checked,
   onCheckedChange,
+  disabled,
   children,
 }: {
   checked: boolean;
   onCheckedChange: (checked: boolean) => void;
+  disabled?: boolean;
   children: ReactNode;
 }) {
   const id = useId();
   return (
     <div className="flex items-center gap-3">
-      <Switch id={id} checked={checked} onCheckedChange={onCheckedChange} />
+      <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />
       <Label htmlFor={id} className="font-normal">
         {children}
       </Label>
@@ -317,4 +321,15 @@ export function Fact({ label, children }: { label: string; children: ReactNode }
       <dd className="text-sm">{children}</dd>
     </div>
   );
+}
+
+/**
+ * Whether the person is one of the server's admins, who give resellers
+ * what they may sell and remove them. A reseller's own people hold the
+ * same permissions on their reseller, so their home says who they are.
+ */
+export function useServerAdmin(): boolean {
+  const can = usePermission();
+  const { session } = useSession();
+  return session?.user.home?.level !== "reseller" && can("hosting.reseller.create");
 }

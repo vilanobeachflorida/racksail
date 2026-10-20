@@ -720,3 +720,174 @@ describe("changing a customer's plan or limits", () => {
     );
   });
 });
+
+describe("the plan and reseller editors", () => {
+  const kindOf = (name: string, plural: string, scope: string) => ({
+    ...webhookKind,
+    name,
+    module: "hosting",
+    title: name,
+    plural,
+    prefix: plural.slice(0, 3),
+    scope,
+    path: `/api/v1/hosting/${plural}`,
+    actions: [],
+  });
+  const kinds = () =>
+    json({
+      kinds: [
+        kindOf("hosting.plan", "plans", "server"),
+        kindOf("hosting.reseller", "resellers", "reseller"),
+      ],
+    });
+  const meters = [
+    { name: "hosting.disk", title: "Disk space", unit: "bytes", module: "hosting", count: false },
+    { name: "web.sites", title: "Sites", unit: "count", module: "web", count: true },
+  ];
+  const preview = (title: string, kind: string) =>
+    json(
+      changeSet({
+        title,
+        changes: [
+          {
+            op: "create",
+            kind,
+            id: "x_new",
+            scope: { level: "server" },
+            source: { type: "request" },
+          },
+        ],
+      } as Parameters<typeof changeSet>[0]),
+    );
+
+  it("makes a plan with the limits typed, after a preview", async () => {
+    const sent: { dryRun: string | null; body: { spec: Record<string, unknown> } }[] = [];
+    const api = panel({
+      "GET /api/v1/kinds": kinds,
+      "GET /api/v1/hosting/meters": () => json({ meters }),
+      "POST /api/v1/hosting/plans": async (request) => {
+        sent.push({
+          dryRun: new URL(request.url).searchParams.get("dryRun"),
+          body: await request.json(),
+        });
+        return preview("Add the plan Starter", "hosting.plan");
+      },
+    });
+    renderShell({ modules: [hosting], messages: allMessages, path: "/hosting/plans/new", api });
+    await userEvent.type(await screen.findByRole("textbox", { name: /^Name/ }), "Starter");
+    await userEvent.type(await screen.findByRole("spinbutton", { name: "Disk space (GiB)" }), "10");
+    await userEvent.click(screen.getByRole("button", { name: "Save the plan" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("Add the plan Starter")).toBeInTheDocument();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.dryRun).toBe("true");
+    expect(sent[0]?.body.spec).toMatchObject({
+      name: "Starter",
+      limits: { "hosting.disk": 10 * gib },
+    });
+  });
+
+  const reseller = {
+    id: "rsl_bright",
+    kind: "hosting.reseller",
+    scope: { level: "reseller", id: "rsl_bright" },
+    spec: {
+      name: "Brightweb",
+      allocation: { accounts: 50, limits: { "hosting.disk": 8 * gib }, resources: { cpu: 400 } },
+      branding: { panelHostname: "panel.brightweb.example" },
+      addresses: ["203.0.113.20"],
+    },
+    status: { phase: "ready", accounts: 3 },
+    createdAt: now,
+    updatedAt: now,
+    generation: 1,
+    revision: 4,
+  };
+
+  it("gives a reseller its allocation, as an admin types it, after a preview", async () => {
+    const sent: { dryRun: string | null; body: { spec: Record<string, unknown> } }[] = [];
+    const api = panel({
+      "GET /api/v1/kinds": kinds,
+      "GET /api/v1/hosting/meters": () => json({ meters }),
+      "GET /api/v1/hosting/resellers/rsl_bright": () => json(reseller),
+      "PUT /api/v1/hosting/resellers/rsl_bright": async (request) => {
+        sent.push({
+          dryRun: new URL(request.url).searchParams.get("dryRun"),
+          body: await request.json(),
+        });
+        return preview("Change the reseller Brightweb", "hosting.reseller");
+      },
+    });
+    renderShell({
+      modules: [hosting],
+      messages: allMessages,
+      path: "/hosting/resellers/rsl_bright/edit",
+      api,
+    });
+    const disk = await screen.findByRole("spinbutton", { name: "Disk space (GiB)" });
+    await waitFor(() => expect(disk).toHaveValue(8));
+    await userEvent.clear(disk);
+    await userEvent.type(disk, "20");
+    await userEvent.click(screen.getByRole("button", { name: "Save the reseller" }));
+    expect(
+      await within(await screen.findByRole("dialog")).findByText("Change the reseller Brightweb"),
+    ).toBeInTheDocument();
+    expect(sent[0]?.body.spec).toMatchObject({
+      allocation: { accounts: 50, limits: { "hosting.disk": 20 * gib }, resources: { cpu: 400 } },
+      addresses: ["203.0.113.20"],
+    });
+  });
+
+  it("lets a reseller's own people change its brand, keeping the allocation as it is", async () => {
+    const sent: { body: { spec: Record<string, unknown> } }[] = [];
+    let askedMeters = false;
+    const api = panel({
+      "GET /api/v1/kinds": kinds,
+      "GET /api/v1/hosting/meters": () => {
+        askedMeters = true;
+        return json({ title: "Forbidden", status: 403 }, 403);
+      },
+      "GET /api/v1/hosting/resellers/rsl_bright": () => json(reseller),
+      "PUT /api/v1/hosting/resellers/rsl_bright": async (request) => {
+        sent.push({ body: await request.json() });
+        return preview("Change the reseller Brightweb", "hosting.reseller");
+      },
+    });
+    renderShell({
+      modules: [hosting],
+      messages: allMessages,
+      path: "/hosting/resellers/rsl_bright/edit",
+      api,
+      // A reseller's people hold its permissions, but not the server's.
+      can: (permission) => permission !== "hosting.reseller.create",
+    });
+    const email = await screen.findByRole("textbox", { name: "Support email" });
+    expect(screen.getByRole("spinbutton", { name: "Accounts" })).toBeDisabled();
+    expect(screen.queryByRole("spinbutton", { name: "Disk space (GiB)" })).toBeNull();
+    await userEvent.type(email, "help@brightweb.example");
+    await userEvent.click(screen.getByRole("button", { name: "Save the reseller" }));
+    await screen.findByRole("dialog");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body.spec).toMatchObject({
+      allocation: reseller.spec.allocation,
+      addresses: ["203.0.113.20"],
+      branding: {
+        panelHostname: "panel.brightweb.example",
+        supportEmail: "help@brightweb.example",
+      },
+    });
+    expect(askedMeters).toBe(false);
+  });
+
+  it("offers removing a reseller only to the server's admins", async () => {
+    renderShell({
+      modules: [hosting],
+      messages: allMessages,
+      path: "/hosting/resellers/rsl_bright",
+      api: panel({ "GET /api/v1/hosting/resellers/rsl_bright": () => json(reseller) }),
+      can: (permission) => permission !== "hosting.reseller.create",
+    });
+    expect(await screen.findByRole("link", { name: "Edit" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove" })).toBeNull();
+  });
+});

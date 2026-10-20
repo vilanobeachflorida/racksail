@@ -12,9 +12,15 @@ import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
 import type { Schemas } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
-import { useMeters, useReseller } from "../api";
+import { type Unit, useMeters, useReseller } from "../api";
 import { ChangeDialog } from "../change-dialog";
-import { LabelledSwitch, Section, useHostingKind, useMeterWords } from "../components";
+import {
+  LabelledSwitch,
+  Section,
+  useHostingKind,
+  useMeterWords,
+  useServerAdmin,
+} from "../components";
 import { m } from "../ids";
 import { fromInput, toInput } from "./plan";
 
@@ -42,7 +48,10 @@ export default function ResellerEditor() {
   const isNew = !params.resellerId;
   const reseller = useResellerMaybe(params.resellerId);
   const kind = useHostingKind("hosting.reseller");
-  const meters = useMeters("server");
+  // What a reseller may sell and its addresses are the server's admins'
+  // to give; its own people see them and change the rest.
+  const admin = useServerAdmin();
+  const meters = useMeters("server", admin);
   const meterWords = useMeterWords();
   const [draft, setDraft] = useState<ResellerSpec>({ name: "" });
   const [limits, setLimits] = useState<Record<string, string>>({});
@@ -53,7 +62,8 @@ export default function ResellerEditor() {
   const [id] = useState(() => params.resellerId ?? newResourceID("rsl"));
   usePageTitle(isNew ? t(m("hosting.resellers.new")) : reseller.data?.spec.name);
   const loaded = reseller.data?.spec;
-  const meterList = meters.data ?? [];
+  // The query's own list, which keeps between renders, or none yet.
+  const meterList = meters.data;
   useEffect(() => {
     if (!loaded) {
       return;
@@ -63,6 +73,9 @@ export default function ResellerEditor() {
     setAddresses((loaded.addresses ?? []).join("\n"));
   }, [loaded]);
   useEffect(() => {
+    if (!meterList) {
+      return;
+    }
     const next: Record<string, string> = {};
     for (const meter of meterList) {
       next[meter.name] = toInput(loaded?.allocation?.limits?.[meter.name], meter.unit);
@@ -96,21 +109,14 @@ export default function ResellerEditor() {
     if (!kind) {
       return;
     }
-    const capped: Record<string, number> = {};
-    for (const meter of meterList) {
-      const v = fromInput(limits[meter.name] ?? "", meter.unit);
-      if (v !== undefined) {
-        capped[meter.name] = v;
-      }
-    }
     // Lists left empty are left out, as the reseller's spec reads best.
     const { nameservers: _nameservers, addresses: _addresses, ...rest } = draft;
     const ns = words(nameservers);
-    const ips = words(addresses);
+    const ips = admin ? words(addresses) : (loaded?.addresses ?? []);
     const spec: ResellerSpec = {
       ...rest,
       name: draft.name.trim(),
-      allocation: { ...allocation, limits: capped },
+      allocation: admin ? allocationOf(allocation, limits, meterList) : loaded?.allocation,
       ...(ns.length > 0 ? { nameservers: ns } : {}),
       ...(ips.length > 0 ? { addresses: ips } : {}),
     };
@@ -168,13 +174,16 @@ export default function ResellerEditor() {
         </Section>
         <Section
           title={t(m("hosting.reseller.allocation"))}
-          description={t(m("hosting.reseller.allocationHelp"))}
+          description={t(
+            m(admin ? "hosting.reseller.allocationHelp" : "hosting.reseller.allocationGiven"),
+          )}
         >
           <div className="grid gap-4 md:grid-cols-3">
             <Field label={t(m("hosting.reseller.accounts"))}>
               <Input
                 type="number"
                 min={0}
+                disabled={!admin}
                 value={allocation.accounts === undefined ? "" : String(allocation.accounts)}
                 onChange={(e) =>
                   set({
@@ -186,7 +195,7 @@ export default function ResellerEditor() {
                 }
               />
             </Field>
-            {meterList.map((meter) => (
+            {(meterList ?? []).map((meter) => (
               <Field
                 key={meter.name}
                 label={
@@ -207,6 +216,7 @@ export default function ResellerEditor() {
               </Field>
             ))}
             <LabelledSwitch
+              disabled={!admin}
               checked={Boolean(allocation.oversell)}
               onCheckedChange={(oversell) => set({ allocation: { ...allocation, oversell } })}
             >
@@ -228,6 +238,7 @@ export default function ResellerEditor() {
                 <Input
                   type="number"
                   min={0}
+                  disabled={!admin}
                   value={caps.cpu === undefined ? "" : String(caps.cpu)}
                   onChange={(e) => setCaps({ cpu: count(e.target.value) })}
                 />
@@ -237,6 +248,7 @@ export default function ResellerEditor() {
                   type="number"
                   min={0}
                   step="0.25"
+                  disabled={!admin}
                   value={toInput(caps.memory, "bytes")}
                   onChange={(e) => setCaps({ memory: fromInput(e.target.value, "bytes") })}
                 />
@@ -245,6 +257,7 @@ export default function ResellerEditor() {
                 <Input
                   type="number"
                   min={0}
+                  disabled={!admin}
                   value={caps.processes === undefined ? "" : String(caps.processes)}
                   onChange={(e) => setCaps({ processes: count(e.target.value) })}
                 />
@@ -302,6 +315,7 @@ export default function ResellerEditor() {
               <Textarea
                 rows={2}
                 className="font-mono"
+                disabled={!admin}
                 value={addresses}
                 onChange={(e) => setAddresses(e.target.value)}
               />
@@ -317,6 +331,29 @@ export default function ResellerEditor() {
       />
     </div>
   );
+}
+
+/**
+ * The allocation an admin saves: the limits typed for each meter, or the
+ * ones it had while the meters haven't loaded, so a failed load never
+ * wipes them.
+ */
+export function allocationOf(
+  allocation: NonNullable<ResellerSpec["allocation"]>,
+  limits: Record<string, string>,
+  meters: readonly { name: string; unit: Unit }[] | undefined,
+): NonNullable<ResellerSpec["allocation"]> {
+  if (!meters) {
+    return allocation;
+  }
+  const capped: Record<string, number> = {};
+  for (const meter of meters) {
+    const v = fromInput(limits[meter.name] ?? "", meter.unit);
+    if (v !== undefined) {
+      capped[meter.name] = v;
+    }
+  }
+  return { ...allocation, limits: capped };
 }
 
 /** A reseller being edited, or nothing for a new one. */

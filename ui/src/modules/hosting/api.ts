@@ -157,9 +157,10 @@ export function useReseller(id: string, enabled = true) {
 }
 
 /** The meters plans can limit, for plans of the server or of a reseller. */
-export function useMeters(scope = "server") {
+export function useMeters(scope = "server", enabled = true) {
   const api = useApi();
   return useQuery({
+    enabled,
     queryKey: hostingKeys.meters(scope),
     queryFn: async () =>
       (await unwrap(api.GET("/api/v1/hosting/meters", { params: { query: { scope } } }))).meters ??
