@@ -56,8 +56,8 @@ type FailoverData struct {
 // Events implements modules.EventProvider.
 func (m *Module) Events() []events.Type {
 	return []events.Type{
-		{Name: EventChangePending, Severity: events.SeverityWarning, Data: PendingData{},
-			Description: "A network change was applied on probation: unless someone keeps it from the panel in time, the server goes back to the configuration before it."},
+		{Name: EventChangePending, Severity: events.SeverityNotice, Data: PendingData{},
+			Description: "A network change was applied on probation: unless someone keeps it from the panel in time, the server goes back to the configuration before it. The attention inbox shows it while it waits."},
 		{Name: EventBanAdded, Severity: events.SeverityNotice, Data: BanData{},
 			Description: "An address was banned, by a brute-force watcher after failed sign-ins or by hand."},
 		{Name: EventBanLifted, Severity: events.SeverityInfo, Data: BanData{},

@@ -6,7 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"net/netip"
+	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -126,6 +129,27 @@ func (c *netConfig) bridge(name string) *store.Object[BridgeSpec, BridgeStatus] 
 	return nil
 }
 
+// serverNetworks are the networks the server is on, as its addresses and
+// routes record them, which a bridge's network must stay clear of.
+func (c *netConfig) serverNetworks() []netip.Prefix {
+	var out []netip.Prefix
+	for _, a := range c.addresses {
+		if ip, err := netip.ParseAddr(a.Spec.Address); err == nil {
+			if p, err := ip.Unmap().Prefix(a.Spec.Prefix); err == nil {
+				out = append(out, p)
+			}
+		}
+	}
+	for _, r := range c.routes {
+		for _, s := range []string{r.Spec.Destination, r.Spec.Source} {
+			if p, err := netip.ParsePrefix(s); err == nil && p.Bits() > 0 {
+				out = append(out, p.Masked())
+			}
+		}
+	}
+	return out
+}
+
 // configures reports whether Racksail configures an interface or bridge of
 // that name, so addresses and routes can go on it.
 func (c *netConfig) configures(name string) bool {
@@ -205,10 +229,50 @@ const outboundMarkBase uint32 = 0x52000000
 
 func outboundMark(uid int) uint32 { return outboundMarkBase + uint32(uid) }
 
+// mainTable is the kernel's main routing table.
+const mainTable = 254
+
+// outboundRulePriority is where the routing rules of accounts' marked
+// traffic start, ahead of the rules the kernel numbers itself.
+const outboundRulePriority = 20000
+
+// accountUser is what routing and the firewall need of an account: its
+// Linux user and its name, which its slice is named by.
+type accountUser struct {
+	UID  int
+	Slug string
+}
+
+// accountSlugPattern is how accounts are named, which outbound sets are
+// named after.
+var accountSlugPattern = regexp.MustCompile(`^[a-z][a-z0-9]{2,15}$`)
+
+// outboundSet names the set an account's slice adds its control group to,
+// so the firewall marks what runs in it.
+func outboundSet(slug string) string {
+	if !accountSlugPattern.MatchString(slug) {
+		return ""
+	}
+	return "out_" + slug
+}
+
+// slicePath is where a slice is in the cgroup tree: inside the slice each
+// dash of its name extends, as systemd places it, such as
+// racksail.slice/racksail-accounts.slice for racksail-accounts.slice.
+func slicePath(name string) (path string, level int) {
+	stem := strings.TrimSuffix(name, ".slice")
+	parts := strings.Split(stem, "-")
+	out := make([]string, len(parts))
+	for i := range parts {
+		out[i] = strings.Join(parts[:i+1], "-") + ".slice"
+	}
+	return strings.Join(out, "/"), len(out)
+}
+
 // networkd renders the systemd-networkd configuration of the interfaces,
 // bonds, VLANs, bridges, addresses and routes, with the policy routing
 // that sends each account's marked traffic out of its own gateway.
-func (c *netConfig) networkd(accounts map[store.ID]int) (system.NetworkConfig, error) {
+func (c *netConfig) networkd(accounts map[store.ID]accountUser) (system.NetworkConfig, error) {
 	var cfg system.NetworkConfig
 	files := map[string]*system.NetworkFile{}
 	file := func(name string) *system.NetworkFile {
@@ -251,7 +315,14 @@ func (c *netConfig) networkd(accounts map[store.ID]int) (system.NetworkConfig, e
 		case DHCPBoth:
 			target.DHCP = "yes"
 		}
-		target.IPv6AcceptRA = s.AcceptRA
+		// Said either way, since networkd stops taking router advertisements
+		// by default once the server forwards IPv6, as a NAT bridge with an
+		// IPv6 network has it do, and the interface would lose its routes.
+		acceptRA := true
+		if s.AcceptRA != nil {
+			acceptRA = *s.AcceptRA
+		}
+		target.IPv6AcceptRA = &acceptRA
 		target.DNS = append(target.DNS, s.DNS...)
 		target.Domains = append(target.Domains, s.Domains...)
 	}
@@ -327,19 +398,31 @@ func (c *netConfig) networkd(accounts map[store.ID]int) (system.NetworkConfig, e
 		f.Routes = append(f.Routes, system.NetworkRoute{Destination: dst, Gateway: gw.String(), GatewayOnLink: s.OnLink, Metric: s.Metric})
 	}
 	// An account's marked traffic leaves through the gateway of the network
-	// its outbound address is in, when that network has one of its own.
+	// its outbound address is in, when that network has one of its own. A
+	// rule before it looks in the main table first for every route but the
+	// default one, so what goes to the server's own networks and the routes
+	// it has to others still goes the way it would.
+	sources := slices.Sorted(maps.Keys(tables))
+	priority := outboundRulePriority
 	for _, o := range c.outbound(accounts) {
-		for _, src := range []string{o.SNAT4, o.SNAT6} {
-			if src == "" {
+		for _, out := range []struct{ src, family string }{{o.SNAT4, "ipv4"}, {o.SNAT6, "ipv6"}} {
+			if out.src == "" {
 				continue
 			}
-			addr := netip.MustParseAddr(src)
-			for source, table := range tables {
-				if p := netip.MustParsePrefix(source); p.Contains(addr) {
-					if f := c.tableFile(files, table); f != nil {
-						f.Rules = append(f.Rules, system.RoutingPolicy{FwMark: o.Mark, Table: table})
-					}
+			addr := netip.MustParseAddr(out.src)
+			for _, source := range sources {
+				table := tables[source]
+				if !netip.MustParsePrefix(source).Contains(addr) {
+					continue
 				}
+				if f := c.tableFile(files, table); f != nil {
+					zero := 0
+					f.Rules = append(f.Rules,
+						system.RoutingPolicy{FwMark: o.Mark, Table: mainTable, SuppressPrefixLength: &zero, Family: out.family, Priority: priority},
+						system.RoutingPolicy{FwMark: o.Mark, Table: table, Family: out.family, Priority: priority + 1})
+					priority += 2
+				}
+				break
 			}
 		}
 	}
@@ -360,9 +443,10 @@ func (c *netConfig) networkd(accounts map[store.ID]int) (system.NetworkConfig, e
 			return cmp.Or(cmp.Compare(a.Table, b.Table), cmp.Compare(a.Destination, b.Destination), cmp.Compare(a.Gateway, b.Gateway))
 		})
 		slices.SortFunc(f.Rules, func(a, b system.RoutingPolicy) int {
-			return cmp.Or(cmp.Compare(a.Table, b.Table), cmp.Compare(a.From, b.From), cmp.Compare(a.FwMark, b.FwMark))
+			return cmp.Or(cmp.Compare(a.Priority, b.Priority), cmp.Compare(a.Table, b.Table), cmp.Compare(a.From, b.From),
+				cmp.Compare(a.FwMark, b.FwMark), cmp.Compare(a.Family, b.Family))
 		})
-		f.Rules = slices.Compact(f.Rules)
+		f.Rules = slices.CompactFunc(f.Rules, func(a, b system.RoutingPolicy) bool { return reflect.DeepEqual(a, b) })
 		cfg.Networks = append(cfg.Networks, *f)
 	}
 	slices.SortFunc(cfg.NetDevs, func(a, b system.NetDev) int { return cmp.Compare(a.Name, b.Name) })
@@ -401,27 +485,34 @@ func defaultRoute(v4 bool) string {
 func isDefault(dst string) bool { return dst == "0.0.0.0/0" || dst == "::/0" }
 
 // outbound lists the outbound addresses of accounts: their dedicated
-// addresses marked outbound, one per family, by the account's UID.
-func (c *netConfig) outbound(accounts map[store.ID]int) []system.OutboundRule {
+// addresses marked outbound, one per family, with the interface each is on.
+// What an account sends is marked by its user, and by its slice's control
+// group, so what runs in the slice as other users is marked too.
+func (c *netConfig) outbound(accounts map[store.ID]accountUser) []system.OutboundRule {
 	byUID := map[int]*system.OutboundRule{}
 	for _, a := range c.addresses {
-		uid, ok := accounts[a.Spec.Owner]
-		if !a.Spec.Outbound || !ok || uid < system.AccountUIDMin || uid > system.AccountUIDMax {
+		acct, ok := accounts[a.Spec.Owner]
+		if !a.Spec.Outbound || !ok || acct.UID < system.AccountUIDMin || acct.UID > system.AccountUIDMax {
 			continue
 		}
 		addr, err := netip.ParseAddr(a.Spec.Address)
 		if err != nil {
 			continue
 		}
-		o := byUID[uid]
+		o := byUID[acct.UID]
 		if o == nil {
-			o = &system.OutboundRule{UID: uid, Mark: outboundMark(uid)}
-			byUID[uid] = o
+			o = &system.OutboundRule{UID: acct.UID, Mark: outboundMark(acct.UID)}
+			if set := outboundSet(acct.Slug); set != "" {
+				_, level := slicePath(system.AccountSlice(acct.Slug))
+				o.Cgroups, o.CgroupLevel = set, level
+			}
+			byUID[acct.UID] = o
 		}
+		out := c.l3(a.Spec.Interface)
 		if addr.Unmap().Is4() && o.SNAT4 == "" {
-			o.SNAT4 = addr.Unmap().String()
+			o.SNAT4, o.Out4 = addr.Unmap().String(), out
 		} else if addr.Is6() && !addr.Is4In6() && o.SNAT6 == "" {
-			o.SNAT6 = addr.String()
+			o.SNAT6, o.Out6 = addr.String(), out
 		}
 	}
 	out := make([]system.OutboundRule, 0, len(byUID))
@@ -473,4 +564,20 @@ func portSpec(port, to uint16) string {
 		return strconv.Itoa(int(port)) + "-" + strconv.Itoa(int(to))
 	}
 	return strconv.Itoa(int(port))
+}
+
+// onInterface reports whether a network is one of an interface's own, as
+// an address recorded on it gives it.
+func (c *netConfig) onInterface(p netip.Prefix, name string) bool {
+	for _, a := range c.addresses {
+		if a.Spec.Interface != name {
+			continue
+		}
+		if ip, err := netip.ParseAddr(a.Spec.Address); err == nil {
+			if q, err := ip.Unmap().Prefix(a.Spec.Prefix); err == nil && q == p {
+				return true
+			}
+		}
+	}
+	return false
 }

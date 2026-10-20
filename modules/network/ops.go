@@ -28,9 +28,33 @@ const (
 	countryDir        = system.AgentStateDir + "/network"
 	countryCacheFile  = countryDir + "/countries.json"
 	countryLoadedFile = countryDir + "/countries-loaded.json"
+	// countryVersionFile says when the cache was written, and
+	// countryBlockedFile holds the blocked countries' networks worked out
+	// from it, so blocking them again, as every time the firewall is
+	// applied, reads neither the cache nor merges its networks.
+	countryVersionFile = countryDir + "/countries-version.json"
+	countryBlockedFile = countryDir + "/countries-blocked.json"
 	// maxCountryCache bounds reading the cache back.
 	maxCountryCache = 256 << 20
+	// maxCountryBlocked bounds reading the blocked networks back.
+	maxCountryBlocked = 64 << 20
 )
+
+// countryVersion is when the cache was written.
+type countryVersion struct {
+	UpdatedAt string `json:"updatedAt"`
+}
+
+// countryBlocked is what blocking some countries takes, as worked out from
+// one version of the cache.
+type countryBlocked struct {
+	Countries []string       `json:"countries"`
+	UpdatedAt string         `json:"updatedAt"`
+	V4        []string       `json:"v4,omitempty"`
+	V6        []string       `json:"v6,omitempty"`
+	Blocked   map[string]int `json:"blocked,omitempty"`
+	Missing   []string       `json:"missing,omitempty"`
+}
 
 // RefreshCountryDataResult is what refreshing the country lists found.
 type RefreshCountryDataResult struct {
@@ -92,6 +116,9 @@ var RefreshCountryData = agent.Register(agent.Def[agent.Empty, RefreshCountryDat
 			return res, err
 		}
 		if err := env.System.Files.WriteFile(ctx, countryCacheFile, data, 0o600, system.Owner{}); err != nil {
+			return res, err
+		}
+		if err := writeJSON(ctx, env.System.Files, countryVersionFile, countryVersion{UpdatedAt: cache.UpdatedAt}); err != nil {
 			return res, err
 		}
 		res.Result = agent.Changed(system.Effect{Type: system.EffectFile, Action: "write", Target: countryCacheFile})
@@ -160,6 +187,65 @@ func readCountryCache(ctx context.Context, files system.Files) (*CountryCache, e
 	return cache, nil
 }
 
+// writeJSON keeps a small file of the agent's network state.
+func writeJSON(ctx context.Context, files system.Files, path string, v any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	if err := ensureDir(ctx, files, countryDir); err != nil {
+		return err
+	}
+	return files.WriteFile(ctx, path, data, 0o600, system.Owner{})
+}
+
+// readJSON reads a small file of the agent's network state; ok is false
+// when it isn't there or doesn't read.
+func readJSON(ctx context.Context, files system.Files, path string, limit int64, v any) bool {
+	data, err := files.ReadFile(ctx, path, limit)
+	return err == nil && json.Unmarshal(data, v) == nil
+}
+
+// blockedNetworks works out the networks of the countries given, from the
+// blocked networks kept when they were worked out from the same version of
+// the cache, or else from the cache, which is kept for the next time.
+func blockedNetworks(ctx context.Context, files system.Files, countries []string, check bool) (countryBlocked, error) {
+	var version countryVersion
+	var kept countryBlocked
+	if readJSON(ctx, files, countryVersionFile, 4<<10, &version) && version.UpdatedAt != "" &&
+		readJSON(ctx, files, countryBlockedFile, maxCountryBlocked, &kept) &&
+		kept.UpdatedAt == version.UpdatedAt && slices.Equal(kept.Countries, countries) {
+		return kept, nil
+	}
+	cache, err := readCountryCache(ctx, files)
+	if err != nil {
+		return countryBlocked{}, err
+	}
+	out := countryBlocked{Countries: countries, UpdatedAt: cache.UpdatedAt, Blocked: map[string]int{}}
+	var want4, want6 []string
+	for _, cc := range countries {
+		v4, v6 := cache.Networks(cc)
+		if len(v4)+len(v6) == 0 {
+			out.Missing = append(out.Missing, cc)
+			continue
+		}
+		out.Blocked[cc] = len(v4) + len(v6)
+		want4, want6 = append(want4, v4...), append(want6, v6...)
+	}
+	out.V4, out.V6 = mergeAll4(want4), mergeAll6(want6)
+	if !check && cache.UpdatedAt != "" {
+		if version.UpdatedAt != cache.UpdatedAt {
+			if err := writeJSON(ctx, files, countryVersionFile, countryVersion{UpdatedAt: cache.UpdatedAt}); err != nil {
+				return out, err
+			}
+		}
+		if err := writeJSON(ctx, files, countryBlockedFile, out); err != nil {
+			return out, err
+		}
+	}
+	return out, nil
+}
+
 func ensureDir(ctx context.Context, files system.Files, dir string) error {
 	if _, err := files.Stat(ctx, dir); err == nil {
 		return nil
@@ -223,27 +309,6 @@ var SyncCountrySets = agent.Register(agent.Def[SyncCountrySetsInput, SyncCountry
 		countries := slices.Clone(in.Countries)
 		slices.Sort(countries)
 		countries = slices.Compact(countries)
-		cache, err := readCountryCache(ctx, env.System.Files)
-		if err != nil {
-			return res, err
-		}
-		res.UpdatedAt = cache.UpdatedAt
-		var want4, want6 []string
-		res.Blocked = map[string]int{}
-		for _, cc := range countries {
-			v4, v6 := cache.Networks(cc)
-			if len(v4)+len(v6) == 0 {
-				res.Missing = append(res.Missing, cc)
-				continue
-			}
-			res.Blocked[cc] = len(v4) + len(v6)
-			want4, want6 = append(want4, v4...), append(want6, v6...)
-		}
-		want4, want6 = mergeAll4(want4), mergeAll6(want6)
-		h := sha256.New()
-		fmt.Fprintf(h, "%s\n%s\n", strings.Join(want4, ","), strings.Join(want6, ","))
-		hash := hex.EncodeToString(h.Sum(nil))
-
 		fw := env.System.Firewall
 		current := [2][]system.SetElement{}
 		for i, ref := range countrySets {
@@ -260,6 +325,15 @@ var SyncCountrySets = agent.Register(agent.Def[SyncCountrySetsInput, SyncCountry
 			}
 			current[i] = elems
 		}
+		blocked, err := blockedNetworks(ctx, env.System.Files, countries, env.Check)
+		if err != nil {
+			return res, err
+		}
+		res.UpdatedAt, res.Blocked, res.Missing = blocked.UpdatedAt, blocked.Blocked, blocked.Missing
+		want4, want6 := blocked.V4, blocked.V6
+		h := sha256.New()
+		fmt.Fprintf(h, "%s\n%s\n", strings.Join(want4, ","), strings.Join(want6, ","))
+		hash := hex.EncodeToString(h.Sum(nil))
 		var loaded countryLoaded
 		if data, err := env.System.Files.ReadFile(ctx, countryLoadedFile, 4<<10); err == nil {
 			_ = json.Unmarshal(data, &loaded)
@@ -365,12 +439,13 @@ func banSetsOf(v6 bool) []system.SetRef {
 }
 
 // Unban removes an address from every ban set it is in, whichever watcher
-// put it there.
+// put it there, with the bans of the networks it is in and of what it
+// covers, so an IPv6 address banned with its network gets in again.
 var Unban = agent.Register(agent.Def[UnbanAddressInput, agent.Result]{
 	Name:    "network.Unban",
 	Summary: "Lift a ban",
-	Description: "Removes an address or network from every ban set of the firewall it is in, so it gets in again. An address that isn't banned " +
-		"changes nothing.",
+	Description: "Removes an address or network from every ban set of the firewall it is in, with the banned networks it is in and the " +
+		"banned addresses it covers, so it gets in again. An address that isn't banned changes nothing.",
 	Effects: func(in UnbanAddressInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFirewall, Action: "unban", Target: in.Address}}
 	},
@@ -381,7 +456,8 @@ var Unban = agent.Register(agent.Def[UnbanAddressInput, agent.Result]{
 			value = p.Addr().String()
 		}
 		fw := env.System.Firewall
-		var found []system.SetRef
+		found := map[system.SetRef][]system.SetElement{}
+		var refs []system.SetRef
 		for _, ref := range banSetsOf(p.Addr().Is6()) {
 			elems, err := fw.Elements(ctx, ref)
 			if errors.Is(err, system.ErrNotFound) {
@@ -390,25 +466,60 @@ var Unban = agent.Register(agent.Def[UnbanAddressInput, agent.Result]{
 			if err != nil {
 				return agent.Result{}, err
 			}
-			if slices.ContainsFunc(elems, func(e system.SetElement) bool { return e.Value == value }) {
-				found = append(found, ref)
+			for _, e := range elems {
+				if elementOverlaps(e.Value, p) {
+					found[ref] = append(found[ref], system.SetElement{Value: e.Value})
+				}
+			}
+			if len(found[ref]) > 0 {
+				refs = append(refs, ref)
 			}
 		}
-		if len(found) == 0 {
+		if len(refs) == 0 {
 			return agent.Unchanged(), nil
 		}
 		effect := system.Effect{Type: system.EffectFirewall, Action: "unban", Target: value}
 		if env.Check {
 			return agent.Changed(effect), nil
 		}
-		for _, ref := range found {
-			if err := fw.DeleteElements(ctx, ref, system.SetElement{Value: value}); err != nil {
+		for _, ref := range refs {
+			if err := fw.DeleteElements(ctx, ref, found[ref]...); err != nil {
 				return agent.Result{}, err
 			}
 		}
 		return agent.Changed(effect), nil
 	},
 })
+
+// elementOverlaps reports whether an element of a set, an address, a
+// network or a range, has an address in common with a network.
+func elementOverlaps(v string, p netip.Prefix) bool {
+	if q, ok := parseAddrOrPrefix(v); ok {
+		return q.Overlaps(p)
+	}
+	first, last, ok := strings.Cut(v, "-")
+	if !ok {
+		return false
+	}
+	a, errA := netip.ParseAddr(first)
+	b, errB := netip.ParseAddr(last)
+	if errA != nil || errB != nil {
+		return false
+	}
+	lo := p.Masked().Addr()
+	hi := lastAddr(p)
+	return a.Unmap().Compare(hi) <= 0 && lo.Compare(b.Unmap()) <= 0
+}
+
+// lastAddr is the last address of a network.
+func lastAddr(p netip.Prefix) netip.Addr {
+	b := p.Masked().Addr().AsSlice()
+	for i := p.Bits(); i < len(b)*8; i++ {
+		b[i/8] |= 0x80 >> (i % 8)
+	}
+	a, _ := netip.AddrFromSlice(b)
+	return a.Unmap()
+}
 
 // hostsFile is the file the fully qualified name is set in, as Debian's
 // installer does: 127.0.1.1 followed by the full name and the host name.
@@ -501,5 +612,59 @@ var SetHostsName = agent.Register(agent.Def[SetHostsNameInput, agent.Result]{
 			return agent.Changed(effect), nil
 		}
 		return agent.Changed(effect), files.WriteFile(ctx, hostsFile, next, 0o644, system.Owner{})
+	},
+})
+
+// CountriesOfInput lists addresses to find the countries of.
+type CountriesOfInput struct {
+	Addresses []netip.Addr `json:"addresses" doc:"The addresses" example:"[\"198.51.100.7\"]"`
+}
+
+// Validate implements agent.Input.
+func (in CountriesOfInput) Validate() error {
+	if len(in.Addresses) == 0 || len(in.Addresses) > 16 {
+		return fmt.Errorf("give between 1 and 16 addresses")
+	}
+	for _, a := range in.Addresses {
+		if !a.IsValid() {
+			return fmt.Errorf("give addresses")
+		}
+	}
+	return nil
+}
+
+// AddressCountry is the country an address is in.
+type AddressCountry struct {
+	Address netip.Addr `json:"address" doc:"The address"`
+	Country string     `json:"country,omitempty" doc:"The country whose networks it is in, by ISO 3166 code; empty when the lists have it in none"`
+}
+
+// CountriesOfResult is the countries of some addresses.
+type CountriesOfResult struct {
+	// Known is false before the registries' lists were first downloaded,
+	// when no address is in any country.
+	Known     bool             `json:"known" doc:"Whether the countries' address lists were downloaded"`
+	UpdatedAt string           `json:"updatedAt,omitempty" doc:"When they were"`
+	Countries []AddressCountry `json:"countries,omitempty" doc:"Each address with its country"`
+}
+
+// CountriesOf finds which countries addresses are in, by the lists
+// RefreshCountryData keeps, as blocking those countries would.
+var CountriesOf = agent.Register(agent.Def[CountriesOfInput, CountriesOfResult]{
+	Name:    "network.CountriesOf",
+	Summary: "Find the countries of addresses",
+	Description: "Answers with the country whose networks each address is in, by the regional internet registries' lists " +
+		"network.RefreshCountryData keeps, as blocking that country would drop it. Before the lists were first downloaded, known is false.",
+	ReadOnly: true,
+	Run: func(ctx context.Context, env *agent.Env, in CountriesOfInput) (CountriesOfResult, error) {
+		cache, err := readCountryCache(ctx, env.System.Files)
+		if err != nil {
+			return CountriesOfResult{}, err
+		}
+		res := CountriesOfResult{Known: len(cache.Registries) > 0, UpdatedAt: cache.UpdatedAt}
+		for _, a := range in.Addresses {
+			res.Countries = append(res.Countries, AddressCountry{Address: a.Unmap(), Country: cache.CountryOf(a)})
+		}
+		return res, nil
 	},
 })

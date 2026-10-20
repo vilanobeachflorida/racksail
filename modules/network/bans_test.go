@@ -3,6 +3,8 @@ package network
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"log/slog"
 	"net/netip"
 	"slices"
 	"strings"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/edge"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -44,7 +47,7 @@ func TestParseSSH(t *testing.T) {
 	}
 }
 
-func TestParseMailAndWordPress(t *testing.T) {
+func TestParseMail(t *testing.T) {
 	for msg, want := range map[string]string{
 		"warning: unknown[203.0.113.80]: SASL LOGIN authentication failed: UGFzc3dvcmQ6":                                            "203.0.113.80",
 		"warning: mail.example.net[2001:db8::80]: SASL PLAIN authentication failed: authentication failure":                         "2001:db8::80",
@@ -58,32 +61,13 @@ func TestParseMailAndWordPress(t *testing.T) {
 	if _, ok := ParseMail("connect from unknown[203.0.113.80]"); ok {
 		t.Error("a connection counted as a failure")
 	}
-	for msg, want := range map[string]string{
-		`{"level":"info","msg":"handled request","request":{"remote_ip":"203.0.113.90","method":"POST","uri":"/wp-login.php"},"status":200}`: "203.0.113.90",
-		`level=INFO msg="handled request" client_ip=203.0.113.91 method=POST uri=/blog/xmlrpc.php status=200`:                                "203.0.113.91",
-		`{"msg":"handled request","request":{"client_ip":"2001:db8::92","method":"POST","uri":"/xmlrpc.php"},"status":405}`:                  "2001:db8::92",
-	} {
-		if addr, ok := ParseWordPress(msg); !ok || addr.String() != want {
-			t.Errorf("ParseWordPress(%q) = %v, %v", msg, addr, ok)
-		}
-	}
-	for _, msg := range []string{
-		`{"msg":"handled request","request":{"remote_ip":"203.0.113.90","method":"POST","uri":"/wp-login.php"},"status":302}`,
-		`{"msg":"handled request","request":{"remote_ip":"203.0.113.90","method":"GET","uri":"/wp-login.php"},"status":200}`,
-		`{"msg":"handled request","request":{"remote_ip":"203.0.113.90","method":"POST","uri":"/contact"},"status":200}`,
-	} {
-		if _, ok := ParseWordPress(msg); ok {
-			t.Errorf("ParseWordPress(%q) found a failure", msg)
-		}
-	}
 }
 
 func FuzzParsers(f *testing.F) {
 	f.Add("Failed password for root from 203.0.113.66 port 4242 ssh2")
-	f.Add(`{"request":{"remote_ip":"203.0.113.90","method":"POST","uri":"/wp-login.php"},"status":200}`)
 	f.Add("warning: unknown[203.0.113.80]: SASL LOGIN authentication failed")
 	f.Fuzz(func(t *testing.T, msg string) {
-		for _, addr := range []netip.Addr{parsedSSH(msg), parsedMail(msg), parsedWP(msg)} {
+		for _, addr := range []netip.Addr{parsedSSH(msg), parsedMail(msg)} {
 			if addr.IsValid() && addr.Is4In6() {
 				t.Fatalf("%q gave an IPv4 address written as IPv6: %v", msg, addr)
 			}
@@ -93,7 +77,19 @@ func FuzzParsers(f *testing.F) {
 
 func parsedSSH(msg string) netip.Addr  { a, _, _ := ParseSSH(msg); return a }
 func parsedMail(msg string) netip.Addr { a, _ := ParseMail(msg); return a }
-func parsedWP(msg string) netip.Addr   { a, _ := ParseWordPress(msg); return a }
+
+// edgeLine is a line the edge logs for a request whose WordPress sign-ins
+// failed, as its log writes it, as text or JSON.
+func edgeLine(t *testing.T, client string, failures int, asJSON bool) string {
+	t.Helper()
+	var b strings.Builder
+	var h slog.Handler = slog.NewTextHandler(&b, nil)
+	if asJSON {
+		h = slog.NewJSONHandler(&b, nil)
+	}
+	slog.New(h).Warn(edge.SignInFailedMessage, "app", edge.AppWordPress, "client", client, "host", "blog.test", "failures", failures)
+	return strings.TrimSpace(b.String())
+}
 
 func banned(t *testing.T, e *modulestest.Env, jail, addr string) bool {
 	t.Helper()
@@ -149,10 +145,12 @@ func TestWatchersBanAddressesThatKeepFailing(t *testing.T) {
 	for range 10 {
 		e.Machine.Log("postfix@-.service", system.PriorityWarning, "warning: unknown[203.0.113.80]: SASL LOGIN authentication failed: x")
 	}
-	for range 10 {
-		e.Machine.Log("racksail-edge.service", system.PriorityInfo,
-			`{"msg":"handled request","request":{"remote_ip":"203.0.113.90","method":"POST","uri":"/wp-login.php"},"status":200}`)
+	// What the edge logs of failed WordPress sign-ins: one request at a
+	// time, and an XML-RPC request that tried several.
+	for range 4 {
+		e.Machine.Log("racksail-edge.service", system.PriorityWarning, edgeLine(t, "203.0.113.90", 1, false))
 	}
+	e.Machine.Log("racksail-edge.service", system.PriorityWarning, edgeLine(t, "203.0.113.90", 6, true))
 	waitFor(t, "the WordPress ban", func() bool { return banned(t, e, JailWordPress, "203.0.113.90") })
 	if banned(t, e, JailMail, "203.0.113.80") {
 		t.Error("a watcher that is off banned an address")
@@ -217,5 +215,87 @@ func TestRepeatOffendersAreBannedLonger(t *testing.T) {
 	elems, _ := e.Machine.Backend().Firewall.Elements(ctx, system.FirewallSet("ban_ssh", false))
 	if len(elems) != 1 || elems[0].Timeout < 15*time.Minute || elems[0].Timeout > 20*time.Minute {
 		t.Errorf("a second ban within a day = %+v, want twice as long", elems)
+	}
+}
+
+// The watchers forget what is too old to count, and keep no more than so
+// many addresses at once, so addresses that each fail once can't fill the
+// panel's memory.
+func TestWatchersForgetWhatNoLongerCounts(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	ctx := context.Background()
+	b := m.bans
+	start := time.Now()
+	b.mu.Lock()
+	b.maxTracked = 100
+	b.mu.Unlock()
+	for i := range 300 {
+		addr := netip.AddrFrom4([4]byte{198, 18, byte(i / 256), byte(i % 256)})
+		b.fail(ctx, JailSSH, addr, start)
+	}
+	if n := b.failuresNow(); n > 100 {
+		t.Errorf("%d addresses are counted, more than the 100 kept", n)
+	}
+	// IPv6 addresses that keep changing count as one network.
+	for i := range 10 {
+		b.fail(ctx, JailPanel, netip.AddrFrom16([16]byte{0x20, 0x01, 0x0d, 0xb8, 0, 1, 0, 0, 0, 0, 0, 0, byte(i >> 8), byte(i), 0, 1}), start)
+	}
+	if !banned(t, e, JailPanel, "2001:db8:1::/64") {
+		t.Error("rotating addresses of one /64 weren't banned together")
+	}
+	// Past the time failures count for, they are forgotten, and so are
+	// offenses older than a day and bans that ended.
+	b.mu.Lock()
+	b.offenses["203.0.113.1"] = []time.Time{start}
+	b.active["203.0.113.1"] = banRecord{Address: "203.0.113.1", Until: start.Add(time.Hour)}
+	b.mu.Unlock()
+	b.prune(start.Add(25 * time.Hour))
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if len(b.failures) != 0 || len(b.offenses) != 0 || len(b.active) != 0 {
+		t.Errorf("after pruning: %d failures, %d offenses, %d bans kept", len(b.failures), len(b.offenses), len(b.active))
+	}
+}
+
+func TestIPv6BansCoverTheNetwork(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	ctx := context.Background()
+	fw := firewallOf(t, e)
+	next := fw.Spec
+	next.Bans.Jails = []Jail{{Name: JailSSH, MaxRetry: 3}}
+	next.Bans.IPv6Network = 56
+	e.MustApply(t, changeset.Request{Title: "Ban by /56", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Firewall.Name(), ID: fw.ID, Spec: spec(t, next)}}})
+	for i := range 3 {
+		m.bans.fail(ctx, JailSSH, netip.MustParseAddr(fmt.Sprintf("2001:db8:0:%x::1", i)), time.Now())
+	}
+	if !banned(t, e, JailSSH, "2001:db8::/56") {
+		t.Fatal("the /56 wasn't banned")
+	}
+	// Lifting the ban of one of its addresses lifts the network's.
+	e.MustApply(t, changeset.Request{Title: "Unban", Changes: []changeset.Change{{
+		Op: changeset.OpAction, Kind: Firewall.Name(), ID: fw.ID, Action: ActionUnban, Input: spec(t, UnbanInput{Address: "2001:db8:0:2::1"}),
+	}}})
+	if banned(t, e, JailSSH, "2001:db8::/56") {
+		t.Error("lifting an address's ban left its network banned")
+	}
+	bad := next
+	bad.Bans.IPv6Network = 32
+	if _, err := e.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Firewall.Name(), ID: fw.ID, Spec: spec(t, bad)}}}); err == nil {
+		t.Error("banning IPv6 by /32 was taken")
+	}
+}
+
+func TestElementOverlaps(t *testing.T) {
+	p := netip.MustParsePrefix("2001:db8::5/128")
+	for v, want := range map[string]bool{
+		"2001:db8::/64": true, "2001:db8::5": true, "2001:db8:1::/64": false, "2001:db8::1-2001:db8::9": true,
+		"2001:db8::6-2001:db8::9": false, "not a value": false,
+	} {
+		if got := elementOverlaps(v, p); got != want {
+			t.Errorf("elementOverlaps(%q) = %v", v, got)
+		}
+	}
+	if got := lastAddr(netip.MustParsePrefix("198.51.100.0/24")); got != netip.MustParseAddr("198.51.100.255") {
+		t.Errorf("lastAddr = %v", got)
 	}
 }

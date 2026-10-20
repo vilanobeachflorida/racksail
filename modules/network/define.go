@@ -653,6 +653,7 @@ func validateBridge(ctx context.Context, obj, old *store.Object[BridgeSpec, Brid
 			fields = append(fields, i18n.Field("spec.uplink", ErrInterfaceInUse, "interface", s.Uplink, "by", owner))
 		}
 	}
+	own := cfg.serverNetworks()
 	for i, sub := range s.Subnets {
 		p, _ := netip.ParsePrefix(sub)
 		for _, b := range cfg.bridges {
@@ -663,6 +664,14 @@ func validateBridge(ctx context.Context, obj, old *store.Object[BridgeSpec, Brid
 				if q, err := netip.ParsePrefix(other); err == nil && q.Overlaps(p) {
 					fields = append(fields, i18n.Field(fmt.Sprintf("spec.subnets[%d]", i), ErrSubnetTaken, "subnet", sub, "bridge", b.Spec.Name))
 				}
+			}
+		}
+		// The server's own addresses on this bridge are in its network,
+		// as they should be; any other network of the server's is a clash.
+		for _, q := range own {
+			if q.Overlaps(p) && !cfg.onInterface(q, s.Name) {
+				fields = append(fields, i18n.Field(fmt.Sprintf("spec.subnets[%d]", i), ErrSubnetInUse, "subnet", sub, "network", q.String()))
+				break
 			}
 		}
 	}
@@ -726,9 +735,22 @@ func validateFirewall(ctx context.Context, obj, old *store.Object[FirewallSpec, 
 		}
 		if a, err := netip.ParseAddr(f.Address); err != nil || a.Zone() != "" || !a.IsPrivate() {
 			fields = append(fields, i18n.Field(path+".address", i18n.ErrBadValue, "reason", "use a private address behind the server, such as a VM's"))
+		} else {
+			// What it takes in is of the family it sends on.
+			for _, side := range []struct {
+				name string
+				list []string
+			}{{"from", f.From}, {"to", f.To}} {
+				if len(side.list) > 0 && !sameFamilies(side.list, []string{f.Address}) {
+					fields = append(fields, i18n.Field(path+"."+side.name, i18n.ErrBadValue, "reason", "name addresses of the family of the address the traffic goes to"))
+				}
+			}
 		}
 		fields = checkNetworks(fields, path+".from", f.From)
 		fields = checkNetworks(fields, path+".to", f.To)
+	}
+	if n := s.Bans.IPv6Network; n != 0 && (n < 48 || n > 128) {
+		fields = append(fields, i18n.Field("spec.bans.ipv6Network", i18n.ErrBadValue, "reason", "use a network from /48 to /128"))
 	}
 	jails := map[string]bool{}
 	for i, j := range s.Bans.Jails {

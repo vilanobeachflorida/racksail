@@ -3,6 +3,8 @@ package network
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/netip"
 	"slices"
 	"strings"
@@ -19,9 +21,11 @@ import (
 )
 
 // ensureSetUp makes the firewall and the network settings the first time
-// the module starts, with a record of the addresses the server has, in one
-// change set. The addresses are recorded as configured elsewhere, so
-// nothing about the network changes until someone asks for it.
+// the module starts, with a record of the addresses the server has. The
+// firewall comes in a change set of its own, so nothing about the server's
+// names or addresses can keep it from being set up. The addresses are
+// recorded as configured elsewhere, so nothing about the network changes
+// until someone asks for it.
 func (m *Module) ensureSetUp(ctx context.Context, svc *modules.Services) error {
 	fw, err := singleton(ctx, svc.Store, Firewall)
 	if err != nil {
@@ -31,53 +35,118 @@ func (m *Module) ensureSetUp(ctx context.Context, svc *modules.Services) error {
 	if err != nil {
 		return err
 	}
-	if fw != nil && settings != nil {
-		return nil
-	}
-	var changes []changeset.Change
+	var errs []error
 	if fw == nil {
-		spec, err := json.Marshal(FirewallSpec{SSH: SSHAccess{Port: defaultSSHPort}})
-		if err != nil {
-			return err
+		if err := m.setUpFirewall(ctx, svc); err != nil {
+			errs = append(errs, fmt.Errorf("setting up the firewall: %w", err))
 		}
-		changes = append(changes, changeset.Change{Op: changeset.OpCreate, Kind: Firewall.Name(), Scope: store.ServerScope(), Spec: spec})
 	}
 	if settings == nil {
-		facts, err := agent.GetFacts.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
+		if err := m.setUpSettings(ctx, svc); err != nil {
+			errs = append(errs, fmt.Errorf("recording the server's names and addresses: %w", err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// setUpFirewall makes the firewall, which lets SSH in on the port sshd
+// listens on.
+func (m *Module) setUpFirewall(ctx context.Context, svc *modules.Services) error {
+	ssh, err := SSHPorts.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
+	if err != nil {
+		return err
+	}
+	port := defaultSSHPort
+	if len(ssh.Ports) > 0 {
+		port = ssh.Ports[0]
+	}
+	spec, err := json.Marshal(FirewallSpec{SSH: SSHAccess{Port: port}})
+	if err != nil {
+		return err
+	}
+	_, err = svc.Pipeline.Submit(ctx, changeset.Request{Actor: systemActor, Title: "Set up the firewall", Changes: []changeset.Change{
+		{Op: changeset.OpCreate, Kind: Firewall.Name(), Scope: store.ServerScope(), Spec: spec},
+	}})
+	return err
+}
+
+// setUpSettings records the server's names and, unless some were recorded
+// already, the addresses it has.
+func (m *Module) setUpSettings(ctx context.Context, svc *modules.Services) error {
+	facts, err := agent.GetFacts.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
+	if err != nil {
+		return err
+	}
+	host, domain := hostNames(facts.Hostname, facts.FQDN)
+	raw, err := json.Marshal(SettingsSpec{Hostname: host, Domain: domain, Blocklists: defaultBlocklists, MailProbe: defaultMailProbe})
+	if err != nil {
+		return err
+	}
+	changes := []changeset.Change{{Op: changeset.OpCreate, Kind: Settings.Name(), Scope: store.ServerScope(), Spec: raw}}
+	existing, err := listAll(ctx, svc.Store, Address)
+	if err != nil {
+		return err
+	}
+	if len(existing) == 0 {
+		state, err := agent.GetNetworkState.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
 		if err != nil {
 			return err
 		}
-		spec := SettingsSpec{Hostname: facts.Hostname, Blocklists: defaultBlocklists, MailProbe: defaultMailProbe}
-		if domain, ok := strings.CutPrefix(facts.FQDN, facts.Hostname+"."); ok && validDomain(domain) {
-			spec.Domain = domain
-		}
-		raw, err := json.Marshal(spec)
-		if err != nil {
-			return err
-		}
-		changes = append(changes, changeset.Change{Op: changeset.OpCreate, Kind: Settings.Name(), Scope: store.ServerScope(), Spec: raw})
-		// The first start also records the server's addresses, unless some
-		// were recorded already.
-		existing, err := listAll(ctx, svc.Store, Address)
-		if err != nil {
-			return err
-		}
-		if len(existing) == 0 {
-			state, err := agent.GetNetworkState.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
+		for _, spec := range discoveredAddresses(state) {
+			raw, err := json.Marshal(spec)
 			if err != nil {
 				return err
 			}
-			for _, spec := range discoveredAddresses(state) {
-				raw, err := json.Marshal(spec)
-				if err != nil {
-					return err
-				}
-				changes = append(changes, changeset.Change{Op: changeset.OpCreate, Kind: Address.Name(), Scope: store.ServerScope(), Spec: raw})
-			}
+			changes = append(changes, changeset.Change{Op: changeset.OpCreate, Kind: Address.Name(), Scope: store.ServerScope(), Spec: raw})
 		}
 	}
-	_, err = svc.Pipeline.Submit(ctx, changeset.Request{Actor: systemActor, Title: "Set up the network", Changes: changes})
+	_, err = svc.Pipeline.Submit(ctx, changeset.Request{Actor: systemActor, Title: "Record the server's network", Changes: changes})
 	return err
+}
+
+// hostNames turns what the server is called now into the network
+// settings' names: the host name alone, in lowercase, and the domain it is
+// in, whether /etc/hostname holds the fully qualified name, as some
+// installers write it, or the host name alone. A name that isn't a host
+// name is made into one, so the settings are made whatever was there.
+func hostNames(hostname, fqdn string) (host, domain string) {
+	clean := func(s string) string { return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(s)), ".") }
+	hostname, fqdn = clean(hostname), clean(fqdn)
+	host, rest, dotted := strings.Cut(hostname, ".")
+	switch {
+	case dotted:
+		domain = rest
+	default:
+		if d, ok := strings.CutPrefix(fqdn, host+"."); ok {
+			domain = d
+		}
+	}
+	host = hostLabel(host)
+	if !validDomain(domain) || len(host)+1+len(domain) > 253 {
+		domain = ""
+	}
+	return host, domain
+}
+
+// hostLabel makes a host name of a name: lowercase letters, digits and
+// hyphens, at most 63 of them, starting and ending with a letter or digit.
+func hostLabel(name string) string {
+	var b strings.Builder
+	for _, r := range name {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('-')
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if len(out) > 63 {
+		out = strings.TrimRight(out[:63], "-")
+	}
+	if out == "" {
+		return "server"
+	}
+	return out
 }
 
 // discoveredAddresses turns the addresses the server has into records:
@@ -177,6 +246,18 @@ func (m *Module) watchStore(ctx context.Context) {
 	}
 }
 
+// changeEnd is how a network change waiting to be kept ended.
+type changeEnd int
+
+const (
+	// endKept: someone kept it from the panel.
+	endKept changeEnd = iota
+	// endTimedOut: nobody kept it in time, so the agent went back.
+	endTimedOut
+	// endUndone: someone went back to the configuration before by hand.
+	endUndone
+)
+
 // followNetworkChanges records how a network change waiting to be kept
 // ended, as the agent reports it: the configuration someone kept is put
 // back without asking again, and one that was rolled back isn't tried
@@ -196,14 +277,22 @@ func (m *Module) followNetworkChanges(ctx context.Context) {
 			if !ok {
 				return
 			}
-			m.recordOutcome(ctx, e.Type == "core.network.confirmed")
+			if e.Type == "core.network.confirmed" {
+				m.recordOutcome(ctx, endKept)
+			} else {
+				m.recordOutcome(ctx, endTimedOut)
+			}
 		}
 	}
 }
 
+// undoneLately is how long after someone undid a change by hand the agent's
+// report of it going back is taken for the same thing.
+const undoneLately = 2 * time.Minute
+
 // recordOutcome records that the configuration the resources describe now
-// was kept or rolled back.
-func (m *Module) recordOutcome(ctx context.Context, kept bool) {
+// was kept or went back.
+func (m *Module) recordOutcome(ctx context.Context, how changeEnd) {
 	svc := m.services()
 	if svc == nil {
 		return
@@ -215,18 +304,26 @@ func (m *Module) recordOutcome(ctx context.Context, kept bool) {
 	}
 	now := time.Now().UTC()
 	if err := m.setSettingsStatus(ctx, func(st *SettingsStatus) {
-		if kept {
+		switch how {
+		case endKept:
 			st.Confirmed, st.ConfirmedAt = hash, &now
 			if st.RolledBack == hash {
-				st.RolledBack, st.RolledBackAt = "", nil
+				st.RolledBack, st.RolledBackAt, st.Undone = "", nil, false
 			}
-		} else {
-			st.RolledBack, st.RolledBackAt = hash, &now
+		case endUndone:
+			st.RolledBack, st.RolledBackAt, st.Undone = hash, &now, true
+		case endTimedOut:
+			// The agent reports going back after someone undid the change
+			// too, which is what was recorded then.
+			if st.Undone && st.RolledBack == hash && st.RolledBackAt != nil && now.Sub(*st.RolledBackAt) < undoneLately {
+				return
+			}
+			st.RolledBack, st.RolledBackAt, st.Undone = hash, &now, false
 		}
 	}); err != nil {
 		svc.Log.Warn("recording how a network change ended", "error", err)
 	}
-	m.enqueueNetwork("a network change was kept or rolled back")
+	m.enqueueNetwork("a network change was kept or went back")
 }
 
 // desiredFingerprint is the fingerprint of the networkd configuration the
@@ -236,7 +333,7 @@ func (m *Module) desiredFingerprint(ctx context.Context, rd store.Reader) (strin
 	if err != nil {
 		return "", err
 	}
-	accounts, err := accountUIDs(ctx, rd)
+	accounts, err := accountUsers(ctx, rd)
 	if err != nil {
 		return "", err
 	}

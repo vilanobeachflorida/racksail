@@ -33,8 +33,11 @@ type SettingsStatus struct {
 	ConfirmedAt *time.Time `json:"confirmedAt,omitempty" doc:"When it was kept"`
 	// RolledBack is a configuration that went back because nobody kept it,
 	// which isn't tried again until it changes or someone applies it again.
-	RolledBack   string     `json:"rolledBack,omitempty" doc:"A fingerprint of the network configuration that was rolled back because nobody kept it"`
+	RolledBack   string     `json:"rolledBack,omitempty" doc:"A fingerprint of the network configuration that was rolled back because nobody kept it, or someone undid it"`
 	RolledBackAt *time.Time `json:"rolledBackAt,omitempty" doc:"When it was rolled back"`
+	// Undone says someone went back to the configuration before by hand,
+	// rather than its time running out.
+	Undone bool `json:"undone,omitempty" doc:"Whether someone undid the change from the panel, rather than its time running out"`
 	// Mail is how the last outbound mail check went.
 	Mail *MailCheck `json:"mail,omitempty" doc:"How the last check of outgoing mail went"`
 }
@@ -274,6 +277,21 @@ type BanSettings struct {
 	Ignore []string `json:"ignore,omitempty" doc:"Addresses and networks never banned, besides the allow list"`
 	// Escalate doubles a repeat offender's ban each time, up to a week.
 	Escalate *bool `json:"escalate,omitempty" doc:"Whether an address banned again within a day is banned twice as long, up to a week; yes when left out"`
+	// IPv6Network is the size of the network an IPv6 address's failures
+	// count for and its ban covers, since one customer is given a whole
+	// network to pick addresses from.
+	IPv6Network int `json:"ipv6Network,omitempty" minimum:"0" maximum:"128" doc:"How many leading bits of an IPv6 address make the network its failures count for and its ban covers, from 48 to 128; 64 when left out"`
+}
+
+// defaultIPv6Network is the network an IPv6 address is banned with.
+const defaultIPv6Network = 64
+
+// ipv6Network is the size of the network an IPv6 address is banned with.
+func (s BanSettings) ipv6Network() int {
+	if s.IPv6Network >= 48 && s.IPv6Network <= 128 {
+		return s.IPv6Network
+	}
+	return defaultIPv6Network
 }
 
 // Jail is one watcher's settings.

@@ -10,6 +10,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -124,6 +125,39 @@ func TestBridgeAllocation(t *testing.T) {
 	}
 	if files, _ := e.Machine.Backend().Network.Config(ctx); len(files) != 0 {
 		t.Errorf("networkd files after the bridges went = %v", files)
+	}
+}
+
+// A bridge's network is never one the server is on, as a provider's
+// private network or a home LAN in 10.64.0.0/10 can be.
+func TestBridgeNetworksStayClearOfTheServers(t *testing.T) {
+	e, _ := started(t, modulestest.Options{})
+	ctx := context.Background()
+	e.MustApply(t, changeset.Request{Title: "A private network", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Address.Name(), Scope: store.ServerScope(),
+		Spec: spec(t, AddressSpec{Address: "10.64.3.7", Prefix: 16, Interface: "enp7s0", External: true, Role: capabilities.AddressReserved}),
+	}}})
+	bridges, _ := capabilities.Bridges.Get(e.Capabilities)
+	vm := capabilities.Owner{ID: store.NewID("vm"), Kind: "vms.machine", Scope: store.ServerScope()}
+	plan, err := bridges.Ensure(ctx, e.Store, capabilities.BridgeRequest{Owner: vm, Mode: capabilities.BridgeNAT})
+	if err != nil || plan.Bridge.Subnets[0].String() != "10.65.0.0/24" {
+		t.Errorf("a bridge beside 10.64.0.0/16 = %+v, %v", plan.Bridge, err)
+	}
+	_, err = e.Submit(t, changeset.Request{Title: "A clashing bridge", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Bridge.Name(), Scope: store.ServerScope(),
+		Spec: spec(t, BridgeSpec{Name: "rsbr7", Mode: capabilities.BridgeNAT, Subnets: []string{"10.64.9.0/24"}}),
+	}}})
+	if e := i18n.From(err); err == nil || len(e.Fields) != 1 || e.Fields[0].Code != ErrSubnetInUse.Code || !strings.Contains(e.Fields[0].Message, "10.64.0.0/16") {
+		t.Errorf("a bridge on the server's own network = %+v", e)
+	}
+	// The ranges after 10.64.0.0/10 take over once it is all taken.
+	taken := []netip.Prefix{netip.MustParsePrefix("10.64.0.0/10")}
+	if p, ok := freeSubnet(taken); !ok || p.String() != "172.16.0.0/24" {
+		t.Errorf("freeSubnet past 10.64.0.0/10 = %v, %v", p, ok)
+	}
+	taken = append(taken, netip.MustParsePrefix("172.16.0.0/12"), netip.MustParsePrefix("192.168.0.0/16"))
+	if p, ok := freeSubnet(taken); ok {
+		t.Errorf("freeSubnet with everything taken = %v", p)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math/bits"
 	"net/netip"
 	"regexp"
@@ -283,6 +284,27 @@ func (c *CountryCache) Networks(cc string) (v4, v6 []string) {
 		v6 = mergePrefixes6(p6)
 	}
 	return v4, v6
+}
+
+// CountryOf returns the country whose networks an address is in, from the
+// first registry that has it, or "" when none does.
+func (c *CountryCache) CountryOf(addr netip.Addr) string {
+	addr = addr.Unmap()
+	for _, name := range slices.Sorted(maps.Keys(c.Registries)) {
+		d := c.Registries[name]
+		lists := d.V6
+		if addr.Is4() {
+			lists = d.V4
+		}
+		for _, cc := range slices.Sorted(maps.Keys(lists)) {
+			for _, s := range lists[cc] {
+				if p, err := netip.ParsePrefix(s); err == nil && p.Contains(addr) {
+					return cc
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // Sizes counts each country's networks.

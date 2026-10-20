@@ -8852,6 +8852,13 @@
               "null"
             ]
           },
+          "ipv6Network": {
+            "description": "How many leading bits of an IPv6 address make the network its failures count for and its ban covers, from 48 to 128; 64 when left out",
+            "format": "int64",
+            "maximum": 128,
+            "minimum": 0,
+            "type": "integer"
+          },
           "jails": {
             "description": "Each watcher's settings; the defaults for those left out",
             "items": {
@@ -11571,13 +11578,17 @@
             "type": "string"
           },
           "rolledBack": {
-            "description": "A fingerprint of the network configuration that was rolled back because nobody kept it",
+            "description": "A fingerprint of the network configuration that was rolled back because nobody kept it, or someone undid it",
             "type": "string"
           },
           "rolledBackAt": {
             "description": "When it was rolled back",
             "format": "date-time",
             "type": "string"
+          },
+          "undone": {
+            "description": "Whether someone undid the change from the panel, rather than its time running out",
+            "type": "boolean"
           }
         },
         "type": "object"
@@ -36654,9 +36665,29 @@
     },
     "/api/v1/network/addresses/{id}/check": {
       "post": {
-        "description": "Looks up the address's reverse DNS and asks the DNS blocklists the network settings name whether they list it, through the server's own resolver, as mail servers that receive its mail would. It checks the public address when NAT maps it, and records what it found. Racksail checks every address daily.",
+        "description": "Looks up the address's reverse DNS and asks the DNS blocklists the network settings name whether they list it, through the server's own resolver, as mail servers that receive its mail would. It checks the public address when NAT maps it, and records what it found, which the address's status and the attention inbox show. Racksail checks every address daily. A dry run answers with what the last check found, asking nothing.",
         "operationId": "checkNetworkAddress",
         "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          },
           {
             "description": "The address's ID",
             "in": "path",
@@ -36677,7 +36708,17 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "What the last check of the address found, without asking anything, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkAddressCheck"
+                }
+              }
+            },
+            "description": "What the check found, which the address's status now says too"
           },
           "default": {
             "content": {
@@ -36687,7 +36728,7 @@
                 }
               }
             },
-            "description": "Error"
+            "description": "A problem; its code says what went wrong"
           }
         },
         "security": [
@@ -36702,10 +36743,11 @@
         "tags": [
           "Network"
         ],
+        "x-racksail-dry-run": true,
         "x-racksail-kind": "network.address",
         "x-racksail-operation": "check",
-        "x-racksail-permission": "network.address.read",
-        "x-racksail-risk": "read"
+        "x-racksail-permission": "network.address.update",
+        "x-racksail-risk": "low"
       }
     },
     "/api/v1/network/addresses/{id}/history": {
@@ -37393,13 +37435,23 @@
         "operationId": "confirmNetworkChange",
         "parameters": [
           {
-            "description": "Check that the change waits and could be kept or undone, without doing it",
+            "description": "Check the request, who may make it included, without changing or sending anything",
             "explode": false,
             "in": "query",
             "name": "dryRun",
             "schema": {
-              "description": "Check that the change waits and could be kept or undone, without doing it",
+              "description": "Check the request, who may make it included, without changing or sending anything",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
             }
           }
         ],
@@ -37470,13 +37522,23 @@
         "operationId": "undoNetworkChange",
         "parameters": [
           {
-            "description": "Check that the change waits and could be kept or undone, without doing it",
+            "description": "Check the request, who may make it included, without changing or sending anything",
             "explode": false,
             "in": "query",
             "name": "dryRun",
             "schema": {
-              "description": "Check that the change waits and could be kept or undone, without doing it",
+              "description": "Check the request, who may make it included, without changing or sending anything",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
             }
           }
         ],
@@ -39508,8 +39570,30 @@
     },
     "/api/v1/network/mail-check": {
       "post": {
-        "description": "Connects to the mail server the network settings name, on port 25, from the server's mail address when it has one, and reads its greeting. Many providers block port 25 until asked; a connection that times out is what that looks like. Racksail checks daily.",
+        "description": "Connects to the mail server the network settings name, on port 25, from the server's mail address when it has one, and reads its greeting, and records how it went, which the network settings' status and the attention inbox show. Many providers block port 25 until asked; a connection that times out is what that looks like. Racksail checks daily. A dry run answers with what the last check found, connecting nowhere.",
         "operationId": "checkNetworkMail",
+        "parameters": [
+          {
+            "description": "Check the request, who may make it included, without changing or sending anything",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Check the request, who may make it included, without changing or sending anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a repeat with the same key answers as the first request did, for a day",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -39519,7 +39603,17 @@
                 }
               }
             },
-            "description": "OK"
+            "description": "What the last check found, without connecting anywhere, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkMailCheck"
+                }
+              }
+            },
+            "description": "What the check found, which the network settings' status now says too"
           },
           "default": {
             "content": {
@@ -39529,7 +39623,7 @@
                 }
               }
             },
-            "description": "Error"
+            "description": "A problem; its code says what went wrong"
           }
         },
         "security": [
@@ -39544,10 +39638,11 @@
         "tags": [
           "Network"
         ],
+        "x-racksail-dry-run": true,
         "x-racksail-kind": "network.settings",
         "x-racksail-operation": "mail_check",
-        "x-racksail-permission": "network.settings.read",
-        "x-racksail-risk": "read"
+        "x-racksail-permission": "network.settings.update",
+        "x-racksail-risk": "low"
       }
     },
     "/api/v1/network/openings": {

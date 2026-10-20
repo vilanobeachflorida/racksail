@@ -2518,6 +2518,24 @@
         ],
         "type": "object"
       },
+      "NetworkAddressCountry": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The address",
+            "format": "ip",
+            "type": "string"
+          },
+          "country": {
+            "description": "The country whose networks it is in, by ISO 3166 code; empty when the lists have it in none",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "type": "object"
+      },
       "NetworkApplyResult": {
         "additionalProperties": false,
         "properties": {
@@ -2584,6 +2602,72 @@
         ],
         "type": "object"
       },
+      "NetworkCountriesOfInput": {
+        "additionalProperties": false,
+        "properties": {
+          "addresses": {
+            "description": "The addresses",
+            "examples": [
+              [
+                "198.51.100.7"
+              ]
+            ],
+            "items": {
+              "format": "ip",
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "addresses"
+        ],
+        "type": "object"
+      },
+      "NetworkCountriesOfResult": {
+        "additionalProperties": false,
+        "properties": {
+          "countries": {
+            "description": "Each address with its country",
+            "items": {
+              "$ref": "#/components/schemas/NetworkAddressCountry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "known": {
+            "description": "Whether the countries' address lists were downloaded",
+            "type": "boolean"
+          },
+          "updatedAt": {
+            "description": "When they were",
+            "type": "string"
+          }
+        },
+        "required": [
+          "known"
+        ],
+        "type": "object"
+      },
+      "NetworkEnableForwardingInput": {
+        "additionalProperties": false,
+        "properties": {
+          "ipv4": {
+            "description": "Whether IPv4 is forwarded",
+            "type": "boolean"
+          },
+          "ipv6": {
+            "description": "Whether IPv6 is forwarded",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "NetworkIPCount": {
         "additionalProperties": false,
         "properties": {
@@ -2601,6 +2685,30 @@
         "required": [
           "v4",
           "v6"
+        ],
+        "type": "object"
+      },
+      "NetworkOutboundSlice": {
+        "additionalProperties": false,
+        "properties": {
+          "set": {
+            "description": "The firewall's set of control groups whose traffic leaves from the account's address",
+            "examples": [
+              "out_acme"
+            ],
+            "type": "string"
+          },
+          "slice": {
+            "description": "The account's slice",
+            "examples": [
+              "racksail-accounts-acme.slice"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "slice",
+          "set"
         ],
         "type": "object"
       },
@@ -2656,6 +2764,31 @@
           "registries",
           "sizes",
           "changed"
+        ],
+        "type": "object"
+      },
+      "NetworkSSHPortsResult": {
+        "additionalProperties": false,
+        "properties": {
+          "configured": {
+            "description": "Whether an sshd_config named the ports",
+            "type": "boolean"
+          },
+          "ports": {
+            "description": "The ports sshd listens on, as its configuration names them",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ports",
+          "configured"
         ],
         "type": "object"
       },
@@ -2790,6 +2923,22 @@
         "required": [
           "changed"
         ],
+        "type": "object"
+      },
+      "NetworkSyncOutboundSetsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "slices": {
+            "description": "The accounts' slices with their sets",
+            "items": {
+              "$ref": "#/components/schemas/NetworkOutboundSlice"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "NetworkUnbanAddressInput": {
@@ -11342,6 +11491,7 @@
     },
     "/v1/ops/LookupAddress": {
       "post": {
+        "description": "Asks the server's own resolver for the PTR records of an address, as mail servers that receive the server's mail would, and answers with the names they give. An address without PTR records isn't an error: found is false.",
         "operationId": "LookupAddress",
         "parameters": [
           {
@@ -11454,6 +11604,7 @@
     },
     "/v1/ops/LookupName": {
       "post": {
+        "description": "Resolves a name to its addresses through the server's own resolver, which DNS blocklists answer where they refuse large public resolvers. A name that doesn't exist isn't an error: found is false, which is how a blocklist says it doesn't list an address.",
         "operationId": "LookupName",
         "parameters": [
           {
@@ -16844,6 +16995,232 @@
         ]
       }
     },
+    "/v1/ops/network.CountriesOf": {
+      "post": {
+        "description": "Answers with the country whose networks each address is in, by the regional internet registries' lists network.RefreshCountryData keeps, as blocking that country would drop it. Before the lists were first downloaded, known is false.",
+        "operationId": "network.CountriesOf",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NetworkCountriesOfInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkCountriesOfResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Find the countries of addresses",
+        "tags": [
+          "network"
+        ]
+      }
+    },
+    "/v1/ops/network.EnableForwarding": {
+      "post": {
+        "description": "Turns on IPv4 or IPv6 forwarding, which stays on, and keeps it on across reboots in /etc/sysctl.d/90-racksail-network-forwarding.conf. With IPv6, every interface whose kernel takes router advertisements, and new ones, are told to go on taking them, which the kernel would stop once it forwards, so they keep their routes.",
+        "operationId": "network.EnableForwarding",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NetworkEnableForwardingInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Let the server forward traffic for its NAT bridges",
+        "tags": [
+          "network"
+        ]
+      }
+    },
     "/v1/ops/network.RefreshCountryData": {
       "post": {
         "description": "Downloads the statistics files of AFRINIC, APNIC, ARIN, LACNIC and the RIPE NCC, checks each against its published MD5 checksum, and keeps the networks each country holds in the agent's state, for SyncCountrySets. A registry that can't be reached keeps what was downloaded from it before.",
@@ -16952,6 +17329,119 @@
           }
         },
         "summary": "Download the countries' address lists",
+        "tags": [
+          "network"
+        ]
+      }
+    },
+    "/v1/ops/network.SSHPorts": {
+      "post": {
+        "description": "Reads OpenSSH's server configuration, /etc/ssh/sshd_config and the files it includes, and answers with the ports sshd listens on, from its Port and ListenAddress lines; 22 when it names none.",
+        "operationId": "network.SSHPorts",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Empty"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NetworkSSHPortsResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Find the ports SSH listens on",
         "tags": [
           "network"
         ]
@@ -17183,9 +17673,122 @@
         ]
       }
     },
+    "/v1/ops/network.SyncOutboundSets": {
+      "post": {
+        "description": "Removes the drop-in that puts an account's slice in a set of the firewall from the slices not listed, and adds the control groups of the listed slices that are running to their sets, so the firewall marks what they send. Slices that start later add themselves, as their drop-in says.",
+        "operationId": "network.SyncOutboundSets",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NetworkSyncOutboundSetsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Mark what accounts send from their own addresses",
+        "tags": [
+          "network"
+        ]
+      }
+    },
     "/v1/ops/network.Unban": {
       "post": {
-        "description": "Removes an address or network from every ban set of the firewall it is in, so it gets in again. An address that isn't banned changes nothing.",
+        "description": "Removes an address or network from every ban set of the firewall it is in, with the banned networks it is in and the banned addresses it covers, so it gets in again. An address that isn't banned changes nothing.",
         "operationId": "network.Unban",
         "parameters": [
           {

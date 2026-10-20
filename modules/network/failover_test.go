@@ -3,6 +3,7 @@ package network
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -173,4 +175,63 @@ func capabilitiestestDNS() *capabilitiestest.DNS { return capabilitiestest.NewDN
 func jsonOf(v any) string {
 	raw, _ := json.Marshal(v)
 	return string(raw)
+}
+
+// addonCaller answers the methods of provide.failover-ip as an add-on
+// would over its socket.
+type addonCaller struct {
+	mu     sync.Mutex
+	routed []hooks.FailoverRoute
+}
+
+func (c *addonCaller) Call(ctx context.Context, method string, in, out any) error {
+	var answer any = struct{}{}
+	switch method {
+	case hooks.MethodFailoverList:
+		answer = hooks.FailoverAddressList{Addresses: []hooks.FailoverAddress{{Address: "203.0.113.50", Target: "other", ID: "f1"}}}
+	case hooks.MethodFailoverRoute:
+		raw, _ := json.Marshal(in)
+		var r hooks.FailoverRoute
+		_ = json.Unmarshal(raw, &r)
+		c.mu.Lock()
+		c.routed = append(c.routed, r)
+		c.mu.Unlock()
+	default:
+		return errors.New("no method " + method)
+	}
+	raw, _ := json.Marshal(answer)
+	return json.Unmarshal(raw, out)
+}
+
+// Add-ons provide failover providers as built-in ones are, through the
+// capability's point.
+func TestFailoverProvidersFromAddOns(t *testing.T) {
+	e, _ := started(t, modulestest.Options{})
+	caller := &addonCaller{}
+	if err := e.Services.Hooks.Registry.Register(hooks.Registration{
+		Point: PointFailover, Kind: hooks.Provide, Owner: "addon:floaty", Provider: &hooks.Provider{
+			Name: "floaty", Title: "Floaty", Settings: map[string]any{},
+			Open: func(ctx context.Context, settings json.RawMessage) (any, error) { return caller, nil },
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	pid := store.NewID(FailoverProvider.Info().Prefix)
+	e.MustApply(t, changeset.Request{Title: "Connect", Changes: []changeset.Change{
+		{Op: changeset.OpCreate, Kind: FailoverProvider.Name(), ID: pid, Scope: store.ServerScope(), Spec: spec(t, FailoverProviderSpec{Provider: "floaty", Name: "Floaty", Server: "here"}), Secrets: map[string]string{"token": "t"}},
+		{Op: changeset.OpCreate, Kind: Address.Name(), Scope: store.ServerScope(), Spec: spec(t, AddressSpec{
+			Address: "203.0.113.50", Prefix: 32, Interface: "enp1s0", External: true, Role: capabilities.AddressDedicated, Failover: &FailoverSpec{Provider: pid},
+		})},
+	}})
+	p, err := FailoverProvider.Get(context.Background(), e.Store, pid)
+	if err != nil || p.Status.Phase != store.PhaseReady || len(p.Status.Addresses) != 1 || p.Status.Addresses[0].Target != "other" {
+		t.Fatalf("provider = %+v, %v", p, err)
+	}
+	a := addressOf(t, e, "203.0.113.50")
+	e.MustApply(t, changeset.Request{Title: "Move here", Changes: []changeset.Change{{Op: changeset.OpAction, Kind: Address.Name(), ID: a.ID, Action: ActionTakeOver}}})
+	caller.mu.Lock()
+	defer caller.mu.Unlock()
+	if len(caller.routed) != 1 || caller.routed[0].Server != "here" || caller.routed[0].Address != netip.MustParseAddr("203.0.113.50") {
+		t.Errorf("routed = %+v", caller.routed)
+	}
 }

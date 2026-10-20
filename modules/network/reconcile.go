@@ -12,7 +12,6 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth/account"
-	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
@@ -37,15 +36,33 @@ type netPlan struct {
 	confirm bool
 }
 
+// holdAction marks a plan that leaves the network as it is, because the
+// configuration the resources describe was rolled back or undone and isn't
+// applied again until someone asks.
+const holdAction = "hold"
+
+// holdEffect is what such a plan says it does.
+var holdEffect = system.Effect{
+	Type: system.EffectNetwork, Action: holdAction, Target: "systemd-networkd",
+	Detail: "the network change was rolled back, so nothing is applied until it is undone or applied again",
+}
+
+// held reports whether a plan leaves the network as it is.
+func held(plan reconcile.Plan) bool {
+	return slices.ContainsFunc(plan.Effects, func(e system.Effect) bool { return e.Type == system.EffectNetwork && e.Action == holdAction })
+}
+
 // planNetworkd renders the whole networkd configuration as the request
 // sees it and plans applying it: on probation unless it is the one someone
-// last kept, as when the resync puts back files someone edited.
+// last kept, as when the resync puts back files someone edited. A
+// configuration that was rolled back plans nothing but saying so, unless
+// again asks for it.
 func (m *Module) planNetworkd(ctx context.Context, rd store.Reader, again bool) (netPlan, error) {
 	cfg, err := loadConfig(ctx, rd)
 	if err != nil {
 		return netPlan{}, err
 	}
-	accounts, err := accountUIDs(ctx, rd)
+	accounts, err := accountUsers(ctx, rd)
 	if err != nil {
 		return netPlan{}, err
 	}
@@ -67,7 +84,7 @@ func (m *Module) planNetworkd(ctx context.Context, rd store.Reader, again bool) 
 		st = cfg.settings.Status
 	}
 	if !again && st.RolledBack != "" && st.RolledBack == hash {
-		return netPlan{}, ErrRolledBack.New()
+		return netPlan{hash: hash, effects: []system.Effect{holdEffect}}, nil
 	}
 	within := ConfirmSeconds
 	if st.Confirmed == hash {
@@ -79,8 +96,8 @@ func (m *Module) planNetworkd(ctx context.Context, rd store.Reader, again bool) 
 	}
 	p := netPlan{hash: hash, confirm: within > 0, effects: patchEffects}
 	p.steps = append(p.steps, agent.ApplyNetworkConfig.Titled("Apply the network configuration", input))
-	if fwd := forwarding(cfg); len(fwd) > 0 {
-		p.steps = append(p.steps, agent.SetSysctl.Titled("Let the server forward traffic for its NAT bridges", agent.SysctlInput{Name: "network-forwarding", Values: fwd}))
+	if fwd := forwarding(cfg); fwd.IPv4 || fwd.IPv6 {
+		p.steps = append(p.steps, EnableForwarding.Titled("Let the server forward traffic for its NAT bridges", fwd))
 	}
 	p.steps = append(p.steps, agent.GetNetworkState.Titled("Read the interfaces back", agent.Empty{}))
 	if within > 0 {
@@ -92,32 +109,10 @@ func (m *Module) planNetworkd(ctx context.Context, rd store.Reader, again bool) 
 	return p, nil
 }
 
-// forwarding lists the kernel settings NAT bridges need: forwarding of the
-// families they have networks of. Forwarding is never turned off again
-// here, since containers and VMs that something else runs may need it.
-func forwarding(cfg *netConfig) map[string]string {
-	out := map[string]string{}
-	for _, b := range cfg.bridges {
-		if b.Spec.Mode != capabilities.BridgeNAT {
-			continue
-		}
-		for _, s := range b.Spec.Subnets {
-			if p, err := netip.ParsePrefix(s); err == nil {
-				if p.Addr().Is4() {
-					out["net.ipv4.ip_forward"] = "1"
-				} else {
-					out["net.ipv6.conf.all.forwarding"] = "1"
-				}
-			}
-		}
-	}
-	return out
-}
-
-// accountUIDs maps accounts to their Linux users' IDs, for the outbound
-// addresses of those that have one.
-func accountUIDs(ctx context.Context, rd store.Reader) (map[store.ID]int, error) {
-	out := map[store.ID]int{}
+// accountUsers maps accounts to their Linux users and names, for the
+// outbound addresses of those that have one.
+func accountUsers(ctx context.Context, rd store.Reader) (map[store.ID]accountUser, error) {
+	out := map[store.ID]accountUser{}
 	q := store.Query{Limit: store.MaxLimit}
 	for {
 		page, next, err := account.Kind.List(ctx, rd, q)
@@ -126,7 +121,7 @@ func accountUIDs(ctx context.Context, rd store.Reader) (map[store.ID]int, error)
 		}
 		for _, a := range page {
 			if !a.Deleted() && a.Status.UID != 0 {
-				out[a.ID] = a.Status.UID
+				out[a.ID] = accountUser{UID: a.Status.UID, Slug: a.Spec.Slug}
 			}
 		}
 		if next == "" {
@@ -138,6 +133,8 @@ func accountUIDs(ctx context.Context, rd store.Reader) (map[store.ID]int, error)
 
 // applyNetworkd runs a networkd plan: the steps, then what the server
 // reported, and the event that tells the panel a change waits to be kept.
+// A plan that holds the network as it is says why in the status, which is
+// waiting for someone rather than failing, since nothing went wrong.
 func (m *Module) applyNetworkd(ctx context.Context, plan reconcile.Plan, ex reconcile.Executor, generation int64, status *store.Status) (*agent.NetworkState, error) {
 	results, err := ex.Run(ctx, plan.Steps)
 	now := time.Now()
@@ -151,6 +148,15 @@ func (m *Module) applyNetworkd(ctx context.Context, plan reconcile.Plan, ex reco
 		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, now)
 		return nil, e
 	}
+	if held(plan) {
+		e := ErrRolledBack.New()
+		if st, ok := m.settingsStatus(ctx); ok && st.Undone {
+			e = ErrWentBack.New()
+		}
+		status.Phase, status.Message, status.Code = store.PhasePending, e.Message, e.Code
+		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "RolledBack", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, now)
+		return nil, nil
+	}
 	var state *agent.NetworkState
 	for _, r := range results {
 		switch r.Step.Op {
@@ -158,7 +164,7 @@ func (m *Module) applyNetworkd(ctx context.Context, plan reconcile.Plan, ex reco
 			var out agent.NetworkApplyResult
 			if json.Unmarshal(r.Output, &out) == nil && out.Pending != nil {
 				m.publish(ctx, events.Event{
-					Type: EventChangePending, Severity: events.SeverityWarning,
+					Type: EventChangePending, Severity: events.SeverityNotice,
 					Message: "A network change waits to be kept. Unless someone keeps it from the panel in time, the server goes back to the configuration before it.",
 					Data:    eventData(PendingData{Deadline: out.Pending.Deadline}),
 				})
@@ -170,9 +176,45 @@ func (m *Module) applyNetworkd(ctx context.Context, plan reconcile.Plan, ex reco
 			}
 		}
 	}
+	m.movedOn(ctx)
 	status.Phase, status.Message, status.Code = store.PhaseReady, "", ""
 	status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: generation}, now)
 	return state, nil
+}
+
+// movedOn forgets a configuration that was rolled back once the resources
+// describe another one, as when the change was undone, so it isn't
+// reported any more.
+func (m *Module) movedOn(ctx context.Context) {
+	svc := m.services()
+	st, ok := m.settingsStatus(ctx)
+	if svc == nil || !ok || st.RolledBack == "" {
+		return
+	}
+	hash, err := m.desiredFingerprint(ctx, svc.Store)
+	if err != nil || hash == st.RolledBack {
+		return
+	}
+	if err := m.setSettingsStatus(ctx, func(st *SettingsStatus) {
+		if st.RolledBack != hash {
+			st.RolledBack, st.RolledBackAt, st.Undone = "", nil, false
+		}
+	}); err != nil && svc.Log != nil {
+		svc.Log.Warn("forgetting a network change that was rolled back", "error", err)
+	}
+}
+
+// settingsStatus reads the network settings' status as the store holds it.
+func (m *Module) settingsStatus(ctx context.Context) (SettingsStatus, bool) {
+	svc := m.services()
+	if svc == nil {
+		return SettingsStatus{}, false
+	}
+	s, err := singleton(ctx, svc.Store, Settings)
+	if err != nil || s == nil {
+		return SettingsStatus{}, false
+	}
+	return s.Status, true
 }
 
 func findInterface(state *agent.NetworkState, name string) *system.Interface {
@@ -198,7 +240,7 @@ func (r interfaceReconciler) Plan(ctx context.Context, obj *store.Object[Interfa
 func (r interfaceReconciler) Apply(ctx context.Context, obj *store.Object[InterfaceSpec, InterfaceStatus], plan reconcile.Plan, ex reconcile.Executor) (InterfaceStatus, error) {
 	st := obj.Status
 	state, err := r.m.applyNetworkd(ctx, plan, ex, obj.Generation, &st.Status)
-	if err == nil {
+	if err == nil && !held(plan) {
 		ifc := findInterface(state, obj.Spec.Name)
 		st.Present = ifc != nil
 		if ifc != nil {
@@ -219,7 +261,13 @@ func (r addressReconciler) Plan(ctx context.Context, obj *store.Object[AddressSp
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
-	fw, err := r.m.planFirewall(ctx, req.Read, false)
+	// An address configured elsewhere puts nothing in the configuration
+	// that was rolled back, unless it carries an account's traffic, so it
+	// has nothing to wait for.
+	if obj.Spec.External && !obj.Spec.Outbound && slices.Contains(p.effects, holdEffect) {
+		p = netPlan{}
+	}
+	fw, err := r.m.planFirewall(ctx, req.Read)
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
@@ -234,7 +282,10 @@ func (r addressReconciler) Apply(ctx context.Context, obj *store.Object[AddressS
 	if latest, ok := latestStatus(ctx, r.m, Address, obj.ID); ok {
 		st.ReverseNames, st.Blocklists, st.Listed, st.CheckedAt, st.RoutedHere = latest.ReverseNames, latest.Blocklists, latest.Listed, latest.CheckedAt, latest.RoutedHere
 	}
-	if err == nil {
+	if err == nil && !held(plan) {
+		if state == nil {
+			state = r.m.networkState(ctx)
+		}
 		st.Present = false
 		if addr, perr := netip.ParseAddr(obj.Spec.Address); perr == nil && state != nil {
 			for _, ifc := range state.Interfaces {
@@ -245,9 +296,25 @@ func (r addressReconciler) Apply(ctx context.Context, obj *store.Object[AddressS
 				}
 			}
 		}
+	}
+	if err == nil {
 		r.m.refreshFirewall("an address changed")
 	}
 	return st, err
+}
+
+// networkState asks the server for its interfaces and routes, for the
+// status of a resource whose plan didn't read them.
+func (m *Module) networkState(ctx context.Context) *agent.NetworkState {
+	svc := m.services()
+	if svc == nil {
+		return nil
+	}
+	st, err := agent.GetNetworkState.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
+	if err != nil {
+		return nil
+	}
+	return &st
 }
 
 func (r addressReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
@@ -289,10 +356,15 @@ func (r routeReconciler) Apply(ctx context.Context, obj *store.Object[RouteSpec,
 	if err != nil {
 		return st, err
 	}
+	if held(plan) {
+		return st, nil
+	}
 	st.Table = 0
 	if src, perr := netip.ParsePrefix(obj.Spec.Source); perr == nil {
-		if cfg, err := loadConfig(ctx, r.m.svc.Store); err == nil {
-			st.Table = cfg.sourceTables()[src.Masked().String()]
+		if svc := r.m.services(); svc != nil {
+			if cfg, err := loadConfig(ctx, svc.Store); err == nil {
+				st.Table = cfg.sourceTables()[src.Masked().String()]
+			}
 		}
 	}
 	st.Present = routePresent(state, obj.Spec, st.Table)
@@ -329,7 +401,7 @@ func (r bridgeReconciler) Plan(ctx context.Context, obj *store.Object[BridgeSpec
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
-	fw, err := r.m.planFirewall(ctx, req.Read, false)
+	fw, err := r.m.planFirewall(ctx, req.Read)
 	if err != nil {
 		return reconcile.Plan{}, err
 	}
@@ -339,9 +411,11 @@ func (r bridgeReconciler) Plan(ctx context.Context, obj *store.Object[BridgeSpec
 func (r bridgeReconciler) Apply(ctx context.Context, obj *store.Object[BridgeSpec, BridgeStatus], plan reconcile.Plan, ex reconcile.Executor) (BridgeStatus, error) {
 	st := obj.Status
 	state, err := r.m.applyNetworkd(ctx, plan, ex, obj.Generation, &st.Status)
-	if err == nil {
+	if err == nil && !held(plan) {
 		ifc := findInterface(state, obj.Spec.Name)
 		st.Present, st.Carrier = ifc != nil, ifc != nil && ifc.Carrier
+	}
+	if err == nil {
 		r.m.refreshFirewall("a bridge changed")
 	}
 	return st, err
@@ -355,10 +429,12 @@ type fwPlan struct {
 }
 
 // planFirewall renders the firewall as the request sees it and plans
-// applying it, with the countries' networks and the copy that loads at
-// boot. full also fills the set of blocked countries, which only the
-// firewall's own reconcile does, since it reads the agent's lists.
-func (m *Module) planFirewall(ctx context.Context, rd store.Reader, full bool) (fwPlan, error) {
+// applying it: nftables when it isn't there yet, the drop-ins that put
+// accounts' slices in the sets their outbound addresses are marked by, the
+// ruleset, filling the sets applying it empties, blocked countries' and
+// accounts' slices', and the copy that loads at boot, which therefore has
+// the countries in it.
+func (m *Module) planFirewall(ctx context.Context, rd store.Reader) (fwPlan, error) {
 	cfg, err := loadConfig(ctx, rd)
 	if err != nil {
 		return fwPlan{}, err
@@ -384,10 +460,17 @@ func (m *Module) planFirewall(ctx context.Context, rd store.Reader, full bool) (
 		}
 		p.steps = append(p.steps, install...)
 	}
+	slugs := map[int]string{}
+	for _, a := range in.Accounts {
+		slugs[a.UID] = a.Slug
+	}
+	dropIns, outbound := outboundSteps(policy.Outbound, slugs)
+	p.steps = append(p.steps, dropIns...)
 	p.steps = append(p.steps, agent.ApplyFirewall.Titled("Apply the firewall", agent.ApplyFirewallInput{Ruleset: string(ruleset)}))
-	if full && cfg.firewall != nil {
+	if cfg.firewall != nil && len(cfg.firewall.Spec.Countries) > 0 {
 		p.steps = append(p.steps, SyncCountrySets.Titled("Block the blocked countries", SyncCountrySetsInput{Countries: cfg.firewall.Spec.Countries}))
 	}
+	p.steps = append(p.steps, outbound)
 	p.steps = append(p.steps, agent.PersistFirewall.Titled("Keep the firewall across reboots", agent.Empty{}))
 	for _, o := range open {
 		p.effects = append(p.effects, system.Effect{Type: system.EffectPort, Action: "open", Target: o.Protocol + "/" + o.Ports, Detail: o.Description})
@@ -400,11 +483,11 @@ func (m *Module) planFirewall(ctx context.Context, rd store.Reader, full bool) (
 // listens.
 func (m *Module) firewallInputs(ctx context.Context, rd store.Reader) (firewallInputs, error) {
 	in := firewallInputs{PanelPort: 8443}
-	if m.svc != nil {
-		in.PanelPort = panelPort(m.svc.Config.Panel.Listen)
-		in.PanelFrom = m.svc.Config.Panel.AllowFrom
+	if svc := m.services(); svc != nil {
+		in.PanelPort = panelPort(svc.Config.Panel.Listen)
+		in.PanelFrom = svc.Config.Panel.AllowFrom
 	}
-	accounts, err := accountUIDs(ctx, rd)
+	accounts, err := accountUsers(ctx, rd)
 	if err != nil {
 		return in, err
 	}
@@ -438,8 +521,8 @@ func (m *Module) firewallInputs(ctx context.Context, rd store.Reader) (firewallI
 
 // registered lists the modules the panel has.
 func (m *Module) registered() []modules.Module {
-	if m.svc != nil && m.svc.Modules != nil {
-		return m.svc.Modules.Registry().All()
+	if svc := m.services(); svc != nil && svc.Modules != nil {
+		return svc.Modules.Registry().All()
 	}
 	return modules.Default().All()
 }
@@ -453,7 +536,7 @@ func (r firewallReconciler) Plan(ctx context.Context, obj *store.Object[Firewall
 		// this, so all that is left is to let the resource go.
 		return reconcile.Plan{}, nil
 	}
-	p, err := r.m.planFirewall(ctx, req.Read, true)
+	p, err := r.m.planFirewall(ctx, req.Read)
 	return reconcile.Plan{Steps: p.steps, Effects: p.effects}, err
 }
 
@@ -476,9 +559,11 @@ func (r firewallReconciler) Apply(ctx context.Context, obj *store.Object[Firewal
 	st.Jails = obj.Spec.jails()
 	// What is open is worked out again from the store, which now holds
 	// what the plan was made from.
-	if cfg, err := loadConfig(ctx, r.m.svc.Store); err == nil {
-		if in, err := r.m.firewallInputs(ctx, r.m.svc.Store); err == nil {
-			_, st.Open = cfg.firewallPolicy(in)
+	if svc := r.m.services(); svc != nil {
+		if cfg, err := loadConfig(ctx, svc.Store); err == nil {
+			if in, err := r.m.firewallInputs(ctx, svc.Store); err == nil {
+				_, st.Open = cfg.firewallPolicy(in)
+			}
 		}
 	}
 	countries := st.Countries
@@ -612,7 +697,7 @@ func protectedBy(p netip.Prefix, list []string) bool {
 type openingReconciler struct{ m *Module }
 
 func (r openingReconciler) Plan(ctx context.Context, obj *store.Object[OpeningSpec, OpeningStatus], req reconcile.Request) (reconcile.Plan, error) {
-	p, err := r.m.planFirewall(ctx, req.Read, false)
+	p, err := r.m.planFirewall(ctx, req.Read)
 	return reconcile.Plan{Steps: p.steps, Effects: p.effects}, err
 }
 
@@ -652,7 +737,7 @@ func (r settingsReconciler) Apply(ctx context.Context, obj *store.Object[Setting
 	// request's copy.
 	if latest, ok := latestStatus(ctx, r.m, Settings, obj.ID); ok {
 		st.Confirmed, st.ConfirmedAt = latest.Confirmed, latest.ConfirmedAt
-		st.RolledBack, st.RolledBackAt = latest.RolledBack, latest.RolledBackAt
+		st.RolledBack, st.RolledBackAt, st.Undone = latest.RolledBack, latest.RolledBackAt, latest.Undone
 		st.Mail = latest.Mail
 	}
 	if err == nil && !obj.Deleted() {
@@ -678,7 +763,7 @@ func (r settingsReconciler) PlanAction(ctx context.Context, req reconcile.Action
 func (r settingsReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
 	// The configuration was applied again, so it isn't the one that was
 	// rolled back any more, whatever its time to be kept brings.
-	if err := r.m.setSettingsStatus(ctx, func(st *SettingsStatus) { st.RolledBack, st.RolledBackAt = "", nil }); err != nil {
+	if err := r.m.setSettingsStatus(ctx, func(st *SettingsStatus) { st.RolledBack, st.RolledBackAt, st.Undone = "", nil, false }); err != nil {
 		return nil, err
 	}
 	r.m.enqueueNetwork("the network configuration was applied again")

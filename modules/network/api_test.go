@@ -101,12 +101,20 @@ func TestNetworkOperations(t *testing.T) {
 	}
 
 	a := addressOf(t, e, "203.0.113.20")
+	// A dry run asks nothing and records nothing.
+	resp = api.Post("/api/v1/network/addresses/" + string(a.ID) + "/check?dryRun=true")
+	if resp.Code != http.StatusOK || strings.Contains(resp.Body.String(), "blocklists") || addressOf(t, e, "203.0.113.20").Status.CheckedAt != nil {
+		t.Errorf("a dry run of the check = %d %s", resp.Code, resp.Body)
+	}
 	resp = api.Post("/api/v1/network/addresses/" + string(a.ID) + "/check")
-	if resp.Code != http.StatusOK || !strings.Contains(resp.Body.String(), `"address":"203.0.113.20"`) {
+	if resp.Code != http.StatusAccepted || !strings.Contains(resp.Body.String(), `"address":"203.0.113.20"`) {
 		t.Errorf("check = %d %s", resp.Code, resp.Body)
 	}
+	if addressOf(t, e, "203.0.113.20").Status.CheckedAt == nil {
+		t.Error("the check wasn't recorded")
+	}
 	resp = api.Post("/api/v1/network/mail-check")
-	if resp.Code != http.StatusOK || !strings.Contains(resp.Body.String(), `"open":true`) {
+	if resp.Code != http.StatusAccepted || !strings.Contains(resp.Body.String(), `"open":true`) {
 		t.Errorf("mail check = %d %s", resp.Code, resp.Body)
 	}
 	resp = api.Get("/api/v1/network/bans")
@@ -124,6 +132,19 @@ func TestNetworkOperations(t *testing.T) {
 	}
 	if resp := other.Post("/api/v1/network/addresses/" + string(a.ID) + "/check"); resp.Code != http.StatusForbidden {
 		t.Errorf("checking without a grant = %d", resp.Code)
+	}
+	// Checks ask outside servers and record what they found, which
+	// reading doesn't cover.
+	reader := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "reader", Source: auth.SourceUI,
+		Grants: []auth.Grant{{Role: auth.RoleReadOnly, Scope: store.ServerScope()}}}
+	readOnly := apiAs(t, e, New(), reader)
+	if resp := readOnly.Get("/api/v1/network/inventory"); resp.Code != http.StatusOK {
+		t.Errorf("reading the inventory read-only = %d", resp.Code)
+	}
+	for _, path := range []string{"/api/v1/network/addresses/" + string(a.ID) + "/check", "/api/v1/network/mail-check"} {
+		if resp := readOnly.Post(path); resp.Code != http.StatusForbidden {
+			t.Errorf("%s read-only = %d", path, resp.Code)
+		}
 	}
 
 }

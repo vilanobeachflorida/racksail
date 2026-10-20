@@ -46,7 +46,9 @@ upstream:
 ports:
   - port: 22
     protocol: tcp
-    description: SSH, on the port the firewall's settings name, so the server can always be reached
+    description: >-
+      SSH, on the port the firewall's settings name, which on the first start is the one sshd listens on,
+      so the server can always be reached
   - port: 8443
     protocol: tcp
     description: The panel, on the port racksail.toml names
@@ -54,15 +56,19 @@ services:
   - unit: racksail-firewall.service
     description: Loads the firewall at boot, before any network interface comes up
 capabilities:
-  provides: [network.addresses, network.bridges, network.firewall, network.routing, monitoring.targets]
+  provides: [network.addresses, network.bridges, network.firewall, monitoring.targets]
 hooks:
   - point: system.nftables.ruleset
     description: >-
-      Patches to the firewall before it is checked and applied. Hooks may make it stricter; opening
-      ports, allowing addresses, taking an address off the deny list or dropping a ban set needs core.override.
+      Patches to the firewall before it is checked and applied. Hooks may make it stricter. Whatever lets
+      more in needs core.override: opening ports, to everyone or to what is on an interface, allowing
+      addresses, forwarding ports or traffic, taking an address off the deny list, dropping a ban or
+      blocked set, adding a rule that accepts or taking away one that drops or refuses, reordering the
+      rules, taking away or raising a rate limit, and freeing an isolated bridge.
   - point: system.networkd.config
     description: Patches to the systemd-networkd files before they are applied on probation.
   - point: provide.failover-ip
     description: >-
       Providers of floating and failover addresses, which list an account's movable addresses and route
-      one to a server. Hetzner Cloud, Hetzner Robot, DigitalOcean, Vultr and Linode are built in.
+      one to a server. Hetzner Cloud, Hetzner Robot, DigitalOcean, Vultr and Linode are built in; other
+      modules provide more with hooks.FailoverIPs, and add-ons that list failover-ip under provides.

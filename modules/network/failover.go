@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
@@ -20,16 +21,10 @@ import (
 )
 
 // FailoverIPs is what a provider of floating or failover addresses offers,
-// the interface of the provide.failover-ip capability: the account's
-// movable addresses, and moving one to a server. Modules and add-ons
-// provide more providers than the ones built in here.
-type FailoverIPs interface {
-	// List returns the account's movable addresses, each with the
-	// provider's ID of the server it is routed to.
-	List(ctx context.Context) ([]FailoverAddress, error)
-	// Route routes an address to a server, by the provider's ID of it.
-	Route(ctx context.Context, address netip.Addr, server string) error
-}
+// the interface of provide.failover-ip, which hooks.FailoverIPs defines so
+// other modules provide more providers than the ones built in here, and
+// add-ons through hooks.RemoteFailoverIPs.
+type FailoverIPs = hooks.FailoverIPs
 
 // FailoverCredentials are the settings a failover provider is opened with,
 // with the secret values filled in.
@@ -123,10 +118,22 @@ func (m *Module) openFailover(ctx context.Context, p *store.Object[FailoverProvi
 	if err != nil {
 		return nil, err
 	}
-	if _, ok := svc.Hooks.Registry.Provider(PointFailover, p.Spec.Provider); !ok {
+	reg, ok := svc.Hooks.Registry.Provider(PointFailover, p.Spec.Provider)
+	if !ok {
 		return nil, ErrNoProvider.New("provider", p.Spec.Provider)
 	}
-	return hooks.Open[FailoverIPs](ctx, svc.Hooks.Registry, PointFailover, p.Spec.Provider, settings)
+	v, err := reg.Provider.Open(ctx, settings)
+	if err != nil {
+		return nil, err
+	}
+	switch impl := v.(type) {
+	case FailoverIPs:
+		return impl, nil
+	case auth.Caller:
+		// An add-on's provider, which answers the methods of the capability.
+		return hooks.RemoteFailoverIPs(impl), nil
+	}
+	return nil, fmt.Errorf("network: failover provider %s, from %s, gave %T", p.Spec.Provider, reg.Owner, v)
 }
 
 // failoverAddresses asks a provider where its addresses are routed.
@@ -135,14 +142,15 @@ func (m *Module) failoverAddresses(ctx context.Context, p *store.Object[Failover
 	if err != nil {
 		return nil, err
 	}
-	addrs, err := impl.List(ctx)
+	list, err := impl.List(ctx)
 	if err != nil {
 		return nil, err
 	}
-	for i := range addrs {
-		addrs[i].Here = addrs[i].Target != "" && addrs[i].Target == p.Spec.Server
+	out := make([]FailoverAddress, 0, len(list))
+	for _, a := range list {
+		out = append(out, FailoverAddress{Address: a.Address, Target: a.Target, ID: a.ID, Here: a.Target != "" && a.Target == p.Spec.Server})
 	}
-	return addrs, nil
+	return out, nil
 }
 
 // TakeOverResult is what moving a failover address did.
@@ -299,8 +307,8 @@ func apiError(status int, data []byte) string {
 // hetznerCloud moves floating IPs of a Hetzner Cloud project.
 type hetznerCloud struct{ c *apiClient }
 
-func (h *hetznerCloud) List(ctx context.Context) ([]FailoverAddress, error) {
-	var out []FailoverAddress
+func (h *hetznerCloud) List(ctx context.Context) ([]hooks.FailoverAddress, error) {
+	var out []hooks.FailoverAddress
 	for page := 1; page > 0 && page < 100; {
 		var doc struct {
 			FloatingIPs []struct {
@@ -318,7 +326,7 @@ func (h *hetznerCloud) List(ctx context.Context) ([]FailoverAddress, error) {
 			return nil, err
 		}
 		for _, f := range doc.FloatingIPs {
-			a := FailoverAddress{Address: f.IP, ID: strconv.FormatInt(f.ID, 10)}
+			a := hooks.FailoverAddress{Address: f.IP, ID: strconv.FormatInt(f.ID, 10)}
 			if f.Server != nil {
 				a.Target = strconv.FormatInt(*f.Server, 10)
 			}
@@ -352,7 +360,7 @@ func (h *hetznerCloud) Route(ctx context.Context, address netip.Addr, server str
 // hetznerRobot routes failover IPs of Hetzner dedicated servers.
 type hetznerRobot struct{ c *apiClient }
 
-func (h *hetznerRobot) List(ctx context.Context) ([]FailoverAddress, error) {
+func (h *hetznerRobot) List(ctx context.Context) ([]hooks.FailoverAddress, error) {
 	var doc []struct {
 		Failover struct {
 			IP             string `json:"ip"`
@@ -362,9 +370,9 @@ func (h *hetznerRobot) List(ctx context.Context) ([]FailoverAddress, error) {
 	if err := h.c.do(ctx, http.MethodGet, "/failover", nil, nil, &doc); err != nil {
 		return nil, err
 	}
-	out := make([]FailoverAddress, 0, len(doc))
+	out := make([]hooks.FailoverAddress, 0, len(doc))
 	for _, f := range doc {
-		out = append(out, FailoverAddress{Address: f.Failover.IP, Target: f.Failover.ActiveServerIP, ID: f.Failover.IP})
+		out = append(out, hooks.FailoverAddress{Address: f.Failover.IP, Target: f.Failover.ActiveServerIP, ID: f.Failover.IP})
 	}
 	return out, nil
 }
@@ -379,8 +387,8 @@ func (h *hetznerRobot) Route(ctx context.Context, address netip.Addr, server str
 // digitalOcean assigns reserved IPs to droplets.
 type digitalOcean struct{ c *apiClient }
 
-func (d *digitalOcean) List(ctx context.Context) ([]FailoverAddress, error) {
-	var out []FailoverAddress
+func (d *digitalOcean) List(ctx context.Context) ([]hooks.FailoverAddress, error) {
+	var out []hooks.FailoverAddress
 	for page := 1; page < 100; page++ {
 		var doc struct {
 			ReservedIPs []struct {
@@ -399,7 +407,7 @@ func (d *digitalOcean) List(ctx context.Context) ([]FailoverAddress, error) {
 			return nil, err
 		}
 		for _, r := range doc.ReservedIPs {
-			a := FailoverAddress{Address: r.IP, ID: r.IP}
+			a := hooks.FailoverAddress{Address: r.IP, ID: r.IP}
 			if r.Droplet != nil {
 				a.Target = strconv.FormatInt(r.Droplet.ID, 10)
 			}
@@ -424,8 +432,8 @@ func (d *digitalOcean) Route(ctx context.Context, address netip.Addr, server str
 // vultr attaches reserved IPs to instances.
 type vultr struct{ c *apiClient }
 
-func (v *vultr) List(ctx context.Context) ([]FailoverAddress, error) {
-	var out []FailoverAddress
+func (v *vultr) List(ctx context.Context) ([]hooks.FailoverAddress, error) {
+	var out []hooks.FailoverAddress
 	cursor := ""
 	for range 100 {
 		var doc struct {
@@ -453,7 +461,7 @@ func (v *vultr) List(ctx context.Context) ([]FailoverAddress, error) {
 			if p, err := netip.ParseAddr(r.Subnet); err == nil && r.SubnetSize > 0 && r.SubnetSize < p.BitLen() {
 				addr = netip.PrefixFrom(p, r.SubnetSize).String()
 			}
-			out = append(out, FailoverAddress{Address: addr, Target: r.InstanceID, ID: r.ID})
+			out = append(out, hooks.FailoverAddress{Address: addr, Target: r.InstanceID, ID: r.ID})
 		}
 		if cursor = doc.Meta.Links.Next; cursor == "" {
 			break
@@ -505,17 +513,17 @@ func (l *linode) ips(ctx context.Context) ([]linodeIP, error) {
 	return out, nil
 }
 
-func (l *linode) List(ctx context.Context) ([]FailoverAddress, error) {
+func (l *linode) List(ctx context.Context) ([]hooks.FailoverAddress, error) {
 	ips, err := l.ips(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var out []FailoverAddress
+	var out []hooks.FailoverAddress
 	for _, ip := range ips {
 		if !ip.Public || ip.Type != "ipv4" {
 			continue
 		}
-		a := FailoverAddress{Address: ip.Address, ID: ip.Address}
+		a := hooks.FailoverAddress{Address: ip.Address, ID: ip.Address}
 		if ip.LinodeID != nil {
 			a.Target = strconv.FormatInt(*ip.LinodeID, 10)
 		}

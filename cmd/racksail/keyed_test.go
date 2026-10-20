@@ -14,8 +14,6 @@ const (
 	enrollment = "a step of setting up a way to sign in, or changing your own password, which checks what only the first try has"
 	secretOnce = "its answer shows a secret once, which a retry mustn't show again"
 	noChange   = "it changes nothing"
-	probation  = "it keeps or undoes the network change its token names, which a retry finds kept or undone already"
-	checkNow   = "it checks something now and records only what it found"
 )
 
 var keyless = map[string]string{
@@ -50,11 +48,6 @@ var keyless = map[string]string{
 	"resetUser":        secretOnce,
 
 	"testRule": noChange,
-
-	"confirmNetworkChange": probation,
-	"undoNetworkChange":    probation,
-	"checkNetworkAddress":  checkNow,
-	"checkNetworkMail":     checkNow,
 }
 
 // Every call that changes something takes dryRun, which checks it without

@@ -277,13 +277,15 @@ func (a *bridgeAllocation) Ensure(ctx context.Context, rd store.Reader, req capa
 	if req.Mode == capabilities.BridgeLAN {
 		spec.Uplink = uplink
 	} else {
-		sub, ok := freeSubnet(taken.subnets)
+		// Neither another bridge's network nor one the server is on.
+		inUse := append(slices.Clone(taken.subnets), cfg.serverNetworks()...)
+		sub, ok := freeSubnet(inUse)
 		if !ok {
 			return capabilities.BridgePlan{}, ErrNoSubnet.New()
 		}
 		spec.Subnets = []string{sub.String()}
 		if req.IPv6 {
-			spec.Subnets = append(spec.Subnets, ulaSubnet(cfg, taken.subnets).String())
+			spec.Subnets = append(spec.Subnets, ulaSubnet(cfg, inUse).String())
 		}
 	}
 	raw, err := json.Marshal(spec)
@@ -394,13 +396,24 @@ func nextBridgeName(taken []string) string {
 	}
 }
 
+// bridgeRanges are where bridges get their networks, a /24 each: from
+// 10.64.0.0/10 first, then the other private ranges, for servers on
+// networks of those.
+var bridgeRanges = []netip.Prefix{
+	netip.MustParsePrefix("10.64.0.0/10"), netip.MustParsePrefix("172.16.0.0/12"), netip.MustParsePrefix("192.168.0.0/16"),
+}
+
+// freeSubnet picks the first /24 of the bridges' ranges that overlaps
+// nothing taken.
 func freeSubnet(taken []netip.Prefix) (netip.Prefix, bool) {
-	for n := 0; n < 1<<14; n++ {
-		p := netip.PrefixFrom(netip.AddrFrom4([4]byte{10, byte(64 + n/256), byte(n % 256), 0}), 24)
-		if slices.ContainsFunc(taken, func(t netip.Prefix) bool { return t.Overlaps(p) }) {
-			continue
+	for _, r := range bridgeRanges {
+		first := v4int(r.Addr())
+		for n := uint32(0); n < 1<<(24-r.Bits()); n++ {
+			p := netip.PrefixFrom(v4addr(uint64(first)+uint64(n)<<8), 24)
+			if !slices.ContainsFunc(taken, func(t netip.Prefix) bool { return t.Overlaps(p) }) {
+				return p, true
+			}
 		}
-		return p, true
 	}
 	return netip.Prefix{}, false
 }

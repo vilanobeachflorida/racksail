@@ -55,6 +55,10 @@ func started(t *testing.T, opts modulestest.Options, extra ...modules.Module) (*
 		fw, err := singleton(context.Background(), e.Store, Firewall)
 		return err == nil && fw != nil && fw.Status.Phase == store.PhaseReady
 	})
+	waitFor(t, "the server's names and addresses to be recorded", func() bool {
+		s, err := singleton(context.Background(), e.Store, Settings)
+		return err == nil && s != nil && s.Status.Phase == store.PhaseReady
+	})
 	e.Settle(t)
 	return e, m
 }

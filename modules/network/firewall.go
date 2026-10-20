@@ -108,8 +108,8 @@ type firewallInputs struct {
 	// Modules are every module with its state, for the ports of those that
 	// are active.
 	Modules []moduleState
-	// Accounts are the accounts' Linux user IDs, for outbound addresses.
-	Accounts map[store.ID]int
+	// Accounts are the accounts' Linux users, for outbound addresses.
+	Accounts map[store.ID]accountUser
 }
 
 // panelPort reads the port from where the panel listens.
@@ -235,6 +235,11 @@ func (c *netConfig) firewallPolicy(in firewallInputs) (system.FirewallPolicy, []
 	}
 
 	for _, b := range c.bridges {
+		name := b.Spec.Name
+		// What attaches to a bridge reaches what else does, also once the
+		// kernel passes bridged traffic through the firewall, as it does
+		// when br_netfilter is loaded.
+		p.Forward = append(p.Forward, system.ForwardRule{In: name, Out: name})
 		if b.Spec.Mode == capabilities.BridgeLAN {
 			continue
 		}
@@ -246,15 +251,24 @@ func (c *netConfig) firewallPolicy(in firewallInputs) (system.FirewallPolicy, []
 			}
 			hasV4 = hasV4 || pre.Addr().Is4()
 			if b.Spec.Mode == capabilities.BridgeNAT {
-				p.Masquerade = append(p.Masquerade, system.MasqueradeRule{Source: pre.Masked().String()})
+				p.Masquerade = append(p.Masquerade, system.MasqueradeRule{Source: pre.Masked().String(), Hairpin: true})
 			}
 		}
 		if b.Spec.Mode == capabilities.BridgeNAT {
-			p.Forward = append(p.Forward, system.ForwardRule{In: b.Spec.Name})
+			p.Forward = append(p.Forward, system.ForwardRule{In: name})
 		}
 		if hasV4 {
-			p.Services = append(p.Services, system.InterfaceRule{Interface: b.Spec.Name, Protocol: "udp", Ports: []string{"67"}})
+			p.Services = append(p.Services, system.InterfaceRule{Interface: name, Protocol: "udp", Ports: []string{"67"}})
 		}
+		if b.Spec.Mode == capabilities.BridgeIsolated {
+			p.Isolated = append(p.Isolated, name)
+		}
+	}
+	// Container engines and hypervisors that run beside Racksail filter
+	// their own bridges' traffic in tables of their own, which a packet
+	// has to pass too; this firewall only lets it out.
+	for _, name := range engineBridges {
+		p.Forward = append(p.Forward, system.ForwardRule{In: name})
 	}
 
 	p.Outbound = c.outbound(in.Accounts)
@@ -264,6 +278,10 @@ func (c *netConfig) firewallPolicy(in firewallInputs) (system.FirewallPolicy, []
 
 // countrySet is the name of the set blocked countries' networks go in.
 const countrySet = "countries"
+
+// engineBridges are the bridges container engines and hypervisors make for
+// themselves: Docker's, Podman's, Incus', LXD's and libvirt's.
+var engineBridges = []string{"docker0", "br-*", "podman*", "cni-podman*", "incusbr*", "lxdbr*", "virbr*"}
 
 // networks normalizes a list of addresses and networks, leaving out what
 // isn't one, which validation already refused.

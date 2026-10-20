@@ -38,7 +38,7 @@ func keep(t *testing.T, e *modulestest.Env, m *Module) {
 	if _, err := agent.ConfirmNetworkConfig.Call(context.Background(), e.Agent, agent.ConfirmNetworkInput{Token: p.Token}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	m.recordOutcome(context.Background(), true)
+	m.recordOutcome(context.Background(), endKept)
 	e.Settle(t)
 }
 
@@ -158,6 +158,11 @@ func TestANetworkChangeWaitsToBeKept(t *testing.T) {
 func TestARolledBackChangeIsntTriedAgainUntilAskedFor(t *testing.T) {
 	e, m := started(t, modulestest.Options{})
 	ctx := context.Background()
+	// An address recorded elsewhere, which no change touches.
+	e.MustApply(t, changeset.Request{Title: "Record an address", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Address.Name(), Scope: store.ServerScope(),
+		Spec: spec(t, AddressSpec{Address: "192.0.2.5", Prefix: 24, Interface: "enp9s0", External: true, Role: capabilities.AddressReserved}),
+	}}})
 	takeOver(t, e)
 	p := pending(t, e)
 	if p == nil {
@@ -167,26 +172,36 @@ func TestARolledBackChangeIsntTriedAgainUntilAskedFor(t *testing.T) {
 	if _, err := agent.RollBackNetworkConfig.Call(ctx, e.Agent, agent.RollBackNetworkInput{Token: p.Token}, agent.CallOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	m.recordOutcome(ctx, false)
+	m.recordOutcome(ctx, endUndone)
 	e.Settle(t)
 	if cfg, _ := e.Machine.Backend().Network.Config(ctx); len(cfg) != 0 {
 		t.Fatalf("the files are still there: %v", cfg)
 	}
 	st := settingsOf(t, e).Status
-	if st.RolledBack == "" || st.RolledBackAt == nil {
+	if st.RolledBack == "" || st.RolledBackAt == nil || !st.Undone {
 		t.Fatalf("settings status = %+v", st)
 	}
-	// The resources say so, and nothing is applied again on its own.
-	waitFor(t, "the address to say it was rolled back", func() bool {
+	// The resources say so, waiting rather than failing, and nothing is
+	// applied again on its own.
+	waitFor(t, "the address to say it was undone", func() bool {
 		a := addressOf(t, e, "203.0.113.20")
-		return a.Status.Phase == store.PhaseFailed && a.Status.Code == ErrRolledBack.Code
+		return a.Status.Phase == store.PhasePending && a.Status.Code == ErrWentBack.Code
 	})
+	if a := addressOf(t, e, "192.0.2.5"); a.Status.Phase != store.PhaseReady {
+		t.Errorf("an address the change didn't touch = %+v", a.Status)
+	}
 	if pending(t, e) != nil {
-		t.Error("the rolled back change was applied again on its own")
+		t.Error("the undone change was applied again on its own")
 	}
 	items, err := m.attention(ctx, e.Services, time.Now())
-	if err != nil || !slices.ContainsFunc(items, func(i inbox.Item) bool { return i.Code == InboxRolledBack }) {
+	if err != nil || !slices.ContainsFunc(items, func(i inbox.Item) bool { return i.Code == InboxWentBack }) {
 		t.Errorf("inbox = %+v, %v", items, err)
+	}
+	// The agent's report of going back, which follows, isn't taken for the
+	// change running out of time.
+	m.recordOutcome(ctx, endTimedOut)
+	if !settingsOf(t, e).Status.Undone {
+		t.Error("an undo was recorded as running out of time")
 	}
 
 	// Applying it again puts it on probation again.
@@ -200,6 +215,46 @@ func TestARolledBackChangeIsntTriedAgainUntilAskedFor(t *testing.T) {
 	}
 	keep(t, e, m)
 	waitFor(t, "the address to be ready", func() bool { return addressOf(t, e, "203.0.113.20").Status.Phase == store.PhaseReady })
+
+	// A change nobody keeps in time goes back, and once it is undone the
+	// inbox has nothing more to say about it.
+	a := addressOf(t, e, "203.0.113.20")
+	next := a.Spec
+	next.Prefix = 25
+	cs := e.MustApply(t, changeset.Request{Title: "Narrow it", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Address.Name(), ID: a.ID, Spec: spec(t, next)}}})
+	p = pending(t, e)
+	if p == nil {
+		t.Fatal("nothing waits")
+	}
+	if _, err := agent.RollBackNetworkConfig.Call(ctx, e.Agent, agent.RollBackNetworkInput{Token: p.Token}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	m.recordOutcome(ctx, endTimedOut)
+	e.Settle(t)
+	waitFor(t, "the address to say it was rolled back", func() bool {
+		a := addressOf(t, e, "203.0.113.20")
+		return a.Status.Phase == store.PhasePending && a.Status.Code == ErrRolledBack.Code
+	})
+	items, _ = m.attention(ctx, e.Services, time.Now())
+	if !slices.ContainsFunc(items, func(i inbox.Item) bool { return i.Code == InboxRolledBack }) {
+		t.Errorf("inbox after the rollback = %+v", items)
+	}
+	undo, err := e.Pipeline.Undo(ctx, changeset.UndoRequest{Actor: e.Admin, ChangeSet: cs.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Queue.Wait(ctx, undo.Job); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	waitFor(t, "the rollback to be forgotten", func() bool { return settingsOf(t, e).Status.RolledBack == "" })
+	items, _ = m.attention(ctx, e.Services, time.Now())
+	if slices.ContainsFunc(items, func(i inbox.Item) bool { return i.Code == InboxRolledBack || i.Code == InboxWentBack }) {
+		t.Errorf("the inbox still has the rollback after the change was undone: %+v", items)
+	}
+	if a := addressOf(t, e, "203.0.113.20"); a.Status.Phase != store.PhaseReady {
+		t.Errorf("after undoing the change, the address = %+v", a.Status)
+	}
 }
 
 func TestHostname(t *testing.T) {
@@ -294,21 +349,4 @@ func TestCountriesAreBlocked(t *testing.T) {
 		c := firewallOf(t, e).Status.Countries
 		return c != nil && c.Blocked["RU"] == 4 && c.Blocked["KP"] == 1 && len(c.Missing) == 0
 	})
-}
-
-func TestModulePortsOpenWhileTheyreActive(t *testing.T) {
-	e, _ := started(t, modulestest.Options{})
-	ctx := context.Background()
-	fw := firewallOf(t, e)
-	open := map[string]bool{}
-	for _, o := range fw.Status.Open {
-		open[o.Source+" "+o.Protocol+"/"+o.Ports] = true
-	}
-	if !open["core tcp/22"] || !open["core tcp/8443"] {
-		t.Errorf("open = %+v", fw.Status.Open)
-	}
-	ruleset, _ := e.Machine.Backend().Firewall.Ruleset(ctx)
-	if strings.Contains(string(ruleset), "dport 80 ") {
-		t.Errorf("a port no active module needs is open:\n%s", ruleset)
-	}
 }

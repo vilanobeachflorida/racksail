@@ -88,10 +88,12 @@ type ChangeToken struct {
 	Token string `json:"token" minLength:"32" maxLength:"32" doc:"The change's token, as the pending change says it"`
 }
 
-// pendingInput names the change to keep or undo.
+// pendingInput names the change to keep or undo. A repeat with the same
+// Idempotency-Key answers as the first request did, rather than finding
+// the change kept or undone already.
 type pendingInput struct {
-	DryRun bool `query:"dryRun" doc:"Check that the change waits and could be kept or undone, without doing it"`
-	Body   ChangeToken
+	api.KeyedParams
+	Body ChangeToken
 }
 
 // ChangeOutcome says what keeping or undoing a change did.
@@ -124,13 +126,41 @@ type BanList struct {
 
 type bansOutput struct{ Body BanList }
 
+// checkAddressInput names the address to check. A dry run answers with
+// what the last check found, asking nothing; a repeat with the same
+// Idempotency-Key answers as the first request did.
 type checkAddressInput struct {
+	api.KeyedParams
 	ID store.ID `path:"id" doc:"The address's ID"`
 }
 
-type checkAddressOutput struct{ Body AddressCheck }
+// checkMailInput asks for the outbound mail check. A dry run answers with
+// what the last check found, connecting nowhere.
+type checkMailInput struct {
+	api.KeyedParams
+}
 
-type mailCheckOutput struct{ Body MailCheck }
+// checkAddressOutput answers 200 for a dry run, with what the last check
+// found, and 202 for a check, as every change does.
+type checkAddressOutput struct {
+	Status int
+	Body   AddressCheck
+}
+
+// mailCheckOutput answers as checkAddressOutput does.
+type mailCheckOutput struct {
+	Status int
+	Body   MailCheck
+}
+
+// answerStatus is what a change outside the pipeline answers with: 200
+// for a dry run, 202 once it is done.
+func answerStatus(dryRun bool) int {
+	if dryRun {
+		return http.StatusOK
+	}
+	return http.StatusAccepted
+}
 
 var serverTarget = auth.Target{Scope: store.ServerScope()}
 
@@ -190,15 +220,17 @@ func (m *Module) registerAPI(a huma.API, svc *modules.Services) {
 		if err := api.Authorize(ctx, svc.Authorizer, "network.settings.update", serverTarget); err != nil {
 			return nil, err
 		}
-		res, err := agent.ConfirmNetworkConfig.Call(ctx, svc.Agent, agent.ConfirmNetworkInput{Token: in.Body.Token}, agent.CallOptions{Check: in.DryRun})
-		if err != nil {
-			return nil, changeError(err)
-		}
-		if !in.DryRun && res.Changed {
-			m.recordOutcome(ctx, true)
-			m.audit(ctx, "network.settings.confirm", "Keep the network change")
-		}
-		return outcome(in.DryRun, res.Changed), nil
+		return api.Keyed(ctx, "confirmNetworkChange", in.KeyedParams, func() (*pendingResult, error) {
+			res, err := agent.ConfirmNetworkConfig.Call(ctx, svc.Agent, agent.ConfirmNetworkInput{Token: in.Body.Token}, agent.CallOptions{Check: in.DryRun})
+			if err != nil {
+				return nil, changeError(err)
+			}
+			if !in.DryRun && res.Changed {
+				m.recordOutcome(ctx, endKept)
+				m.audit(ctx, "network.settings.confirm", "Keep the network change")
+			}
+			return outcome(in.DryRun, res.Changed), nil
+		})
 	})
 
 	op = huma.Operation{
@@ -215,15 +247,17 @@ func (m *Module) registerAPI(a huma.API, svc *modules.Services) {
 		if err := api.Authorize(ctx, svc.Authorizer, "network.settings.update", serverTarget); err != nil {
 			return nil, err
 		}
-		res, err := agent.RollBackNetworkConfig.Call(ctx, svc.Agent, agent.RollBackNetworkInput{Token: in.Body.Token}, agent.CallOptions{Check: in.DryRun})
-		if err != nil {
-			return nil, changeError(err)
-		}
-		if !in.DryRun && res.Changed {
-			m.recordOutcome(ctx, false)
-			m.audit(ctx, "network.settings.undo_change", "Undo the network change")
-		}
-		return outcome(in.DryRun, res.Changed), nil
+		return api.Keyed(ctx, "undoNetworkChange", in.KeyedParams, func() (*pendingResult, error) {
+			res, err := agent.RollBackNetworkConfig.Call(ctx, svc.Agent, agent.RollBackNetworkInput{Token: in.Body.Token}, agent.CallOptions{Check: in.DryRun})
+			if err != nil {
+				return nil, changeError(err)
+			}
+			if !in.DryRun && res.Changed {
+				m.recordOutcome(ctx, endUndone)
+				m.audit(ctx, "network.settings.undo_change", "Undo the network change")
+			}
+			return outcome(in.DryRun, res.Changed), nil
+		})
 	})
 
 	op = huma.Operation{
@@ -252,42 +286,73 @@ func (m *Module) registerAPI(a huma.API, svc *modules.Services) {
 	op = huma.Operation{
 		OperationID: "checkNetworkAddress", Method: http.MethodPost, Path: prefix + "/addresses/{id}/check",
 		Summary:     "Check an address's reverse DNS and blocklists",
-		Description: "Looks up the address's reverse DNS and asks the DNS blocklists the network settings name whether they list it, through the server's own resolver, as mail servers that receive its mail would. It checks the public address when NAT maps it, and records what it found. Racksail checks every address daily.",
+		Description: "Looks up the address's reverse DNS and asks the DNS blocklists the network settings name whether they list it, through the server's own resolver, as mail servers that receive its mail would. It checks the public address when NAT maps it, and records what it found, which the address's status and the attention inbox show. Racksail checks every address daily. A dry run answers with what the last check found, asking nothing.",
 		Tags:        tags, Security: api.Protected,
+		Responses: api.ChangeResponses(a, reflect.TypeFor[AddressCheck](),
+			"What the last check of the address found, without asking anything, for a dry run",
+			"What the check found, which the address's status now says too"),
 	}
-	api.Describe(&op, api.Info{Kind: Address.Name(), Operation: "check", Permission: "network.address.read", Risk: store.RiskRead})
+	api.Describe(&op, api.Info{Kind: Address.Name(), Operation: "check", Permission: "network.address.update", Risk: store.RiskLow, DryRun: true})
 	huma.Register(a, op, func(ctx context.Context, in *checkAddressInput) (*checkAddressOutput, error) {
-		if err := api.Authorize(ctx, svc.Authorizer, "network.address.read", auth.Target{Scope: store.ServerScope(), Object: in.ID}); err != nil {
+		if err := api.Authorize(ctx, svc.Authorizer, "network.address.update", auth.Target{Scope: store.ServerScope(), Object: in.ID}); err != nil {
 			return nil, err
 		}
-		obj, err := Address.Get(ctx, svc.Store, in.ID)
-		if err != nil {
-			return nil, err
-		}
-		res, err := m.checkAddress(ctx, svc, obj, blocklistZones(ctx, svc.Store))
-		if err != nil {
-			return nil, err
-		}
-		return &checkAddressOutput{Body: res}, nil
+		return api.Keyed(ctx, "checkNetworkAddress", in.KeyedParams, func() (*checkAddressOutput, error) {
+			obj, err := Address.Get(ctx, svc.Store, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			if in.DryRun {
+				return &checkAddressOutput{Status: answerStatus(true), Body: lastAddressCheck(obj)}, nil
+			}
+			res, err := m.checkAddress(ctx, svc, obj, blocklistZones(ctx, svc.Store))
+			if err != nil {
+				return nil, err
+			}
+			return &checkAddressOutput{Status: answerStatus(false), Body: res}, nil
+		})
 	})
 
 	op = huma.Operation{
 		OperationID: "checkNetworkMail", Method: http.MethodPost, Path: prefix + "/mail-check",
 		Summary:     "Check that mail can leave the server",
-		Description: "Connects to the mail server the network settings name, on port 25, from the server's mail address when it has one, and reads its greeting. Many providers block port 25 until asked; a connection that times out is what that looks like. Racksail checks daily.",
+		Description: "Connects to the mail server the network settings name, on port 25, from the server's mail address when it has one, and reads its greeting, and records how it went, which the network settings' status and the attention inbox show. Many providers block port 25 until asked; a connection that times out is what that looks like. Racksail checks daily. A dry run answers with what the last check found, connecting nowhere.",
 		Tags:        tags, Security: api.Protected,
+		Responses: api.ChangeResponses(a, reflect.TypeFor[MailCheck](),
+			"What the last check found, without connecting anywhere, for a dry run",
+			"What the check found, which the network settings' status now says too"),
 	}
-	api.Describe(&op, api.Info{Kind: Settings.Name(), Operation: "mail_check", Permission: "network.settings.read", Risk: store.RiskRead})
-	huma.Register(a, op, func(ctx context.Context, _ *struct{}) (*mailCheckOutput, error) {
-		if err := api.Authorize(ctx, svc.Authorizer, "network.settings.read", serverTarget); err != nil {
+	api.Describe(&op, api.Info{Kind: Settings.Name(), Operation: "mail_check", Permission: "network.settings.update", Risk: store.RiskLow, DryRun: true})
+	huma.Register(a, op, func(ctx context.Context, in *checkMailInput) (*mailCheckOutput, error) {
+		if err := api.Authorize(ctx, svc.Authorizer, "network.settings.update", serverTarget); err != nil {
 			return nil, err
 		}
-		res, err := m.checkMail(ctx, svc)
-		if err != nil {
-			return nil, err
-		}
-		return &mailCheckOutput{Body: res}, nil
+		return api.Keyed(ctx, "checkNetworkMail", in.KeyedParams, func() (*mailCheckOutput, error) {
+			if in.DryRun {
+				out := &mailCheckOutput{Status: answerStatus(true)}
+				if s, err := singleton(ctx, svc.Store, Settings); err == nil && s != nil && s.Status.Mail != nil {
+					out.Body = *s.Status.Mail
+				}
+				return out, nil
+			}
+			res, err := m.checkMail(ctx, svc)
+			if err != nil {
+				return nil, err
+			}
+			return &mailCheckOutput{Status: answerStatus(false), Body: res}, nil
+		})
 	})
+}
+
+// lastAddressCheck is what the last check of an address found, as its
+// status keeps it.
+func lastAddressCheck(obj *store.Object[AddressSpec, AddressStatus]) AddressCheck {
+	st := obj.Status
+	out := AddressCheck{Address: networkAddress(obj).Reached().String(), ReverseNames: st.ReverseNames, Blocklists: st.Blocklists, Listed: st.Listed}
+	if st.CheckedAt != nil {
+		out.At = *st.CheckedAt
+	}
+	return out
 }
 
 // changeError turns the agent's answer about a change that isn't waiting

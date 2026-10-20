@@ -63,6 +63,7 @@ func sampleConfig() *netConfig {
 		bridges: []*store.Object[BridgeSpec, BridgeStatus]{
 			obj(Bridge, "01lan", BridgeSpec{Name: "rsbr0", Mode: capabilities.BridgeLAN, Uplink: "bond0"}),
 			obj(Bridge, "01nat", BridgeSpec{Name: "rsbr1", Mode: capabilities.BridgeNAT, Subnets: []string{"10.64.0.0/24", "fd12:3456:789a:1::/64"}, Auto: true}),
+			obj(Bridge, "01iso", BridgeSpec{Name: "rsbr2", Mode: capabilities.BridgeIsolated, Subnets: []string{"10.65.0.0/24"}}),
 		},
 		addresses: []*store.Object[AddressSpec, AddressStatus]{
 			obj(Address, "01a", AddressSpec{Address: "203.0.113.10", Prefix: 24, Interface: "bond0", Role: capabilities.AddressShared}),
@@ -70,12 +71,14 @@ func sampleConfig() *netConfig {
 			obj(Address, "01c", AddressSpec{Address: "198.51.100.66", Prefix: 28, Interface: "bond0", Role: capabilities.AddressDedicated}),
 			obj(Address, "01d", AddressSpec{Address: "2001:db8::10", Prefix: 64, Interface: "bond0", Role: capabilities.AddressShared}),
 			obj(Address, "01e", AddressSpec{Address: "192.168.1.5", Prefix: 24, Interface: "enp9s0", Role: capabilities.AddressReserved, External: true}),
+			obj(Address, "01f", AddressSpec{Address: "2001:db8:100::11", Prefix: 64, Interface: "bond0", Role: capabilities.AddressDedicated, Owner: acct, Outbound: true}),
 		},
 		routes: []*store.Object[RouteSpec, RouteStatus]{
 			obj(Route, "01r4", RouteSpec{Gateway: "203.0.113.1", Interface: "bond0"}),
 			obj(Route, "01r6", RouteSpec{Gateway: "fe80::1", Interface: "bond0"}),
 			obj(Route, "01src", RouteSpec{Gateway: "198.51.100.65", Interface: "bond0", Source: "198.51.100.64/28"}),
 			obj(Route, "01net", RouteSpec{Destination: "172.16.0.0/12", Gateway: "203.0.113.254", Interface: "bond0", Metric: 50}),
+			obj(Route, "01src6", RouteSpec{Gateway: "fe80::2", Interface: "bond0", Source: "2001:db8:100::/56"}),
 		},
 		openings: []*store.Object[OpeningSpec, OpeningStatus]{
 			obj(Opening, "01open", OpeningSpec{Owner: "app_01j9x3mc", OwnerKind: "containers.app", Openings: []capabilities.FirewallOpening{
@@ -91,7 +94,8 @@ func TestRenderNetworkdGolden(t *testing.T) {
 	c := sampleConfig()
 	// The NAT bridge's dedicated address maps a public one.
 	c.addresses[2].Spec.Public = ""
-	nc, err := c.networkd(map[store.ID]int{"acct_01j9x3acme": 20001})
+	accounts := map[store.ID]accountUser{"acct_01j9x3acme": {UID: 20001, Slug: "acme"}}
+	nc, err := c.networkd(accounts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +115,7 @@ func TestRenderNetworkdGolden(t *testing.T) {
 	// The same resources render the same files, whatever their order.
 	c2 := sampleConfig()
 	c2.addresses[0], c2.addresses[3] = c2.addresses[3], c2.addresses[0]
-	nc2, _ := c2.networkd(map[store.ID]int{"acct_01j9x3acme": 20001})
+	nc2, _ := c2.networkd(accounts)
 	files2, _ := nc2.Render()
 	if fingerprint(files) != fingerprint(files2) {
 		t.Error("the fingerprint depends on the order resources were read in")
@@ -127,7 +131,7 @@ func TestRenderFirewallGolden(t *testing.T) {
 			{ID: "web", Name: "Web hosting", Active: true, Ports: []modules.Port{{Port: 80, Protocol: "tcp", Description: "HTTP"}, {Port: 443, Protocol: "tcp", Description: "HTTPS"}, {Port: 443, Protocol: "udp", Description: "HTTP/3"}}},
 			{ID: "mail", Name: "Mail", Active: false, Ports: []modules.Port{{Port: 25, Protocol: "tcp", Description: "SMTP"}}},
 		},
-		Accounts: map[store.ID]int{"acct_01j9x3acme": 20001},
+		Accounts: map[store.ID]accountUser{"acct_01j9x3acme": {UID: 20001, Slug: "acme"}},
 	}
 	policy, open := c.firewallPolicy(in)
 	ruleset, err := policy.Render()

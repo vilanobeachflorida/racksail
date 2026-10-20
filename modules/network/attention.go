@@ -21,6 +21,7 @@ import (
 const (
 	InboxChangePending = "change_pending"
 	InboxRolledBack    = "rolled_back"
+	InboxWentBack      = "went_back"
 	InboxListed        = "listed"
 	InboxMailBlocked   = "mail_blocked"
 )
@@ -50,21 +51,30 @@ func (m *Module) attention(ctx context.Context, svc *modules.Services, now time.
 			ID: "network:pending:" + pending.Token, Category: inbox.CategoryResource, Severity: events.SeverityWarning,
 			Code: InboxChangePending, Params: map[string]string{"seconds": fmt.Sprint(int(left.Seconds()))},
 			Title:   "A network change waits to be kept",
-			Message: "Unless someone keeps it from the network screens before its time runs out, the server goes back to the configuration before it.",
+			Message: "Unless someone keeps it from the panel before its time runs out, the server goes back to the configuration before it.",
 			Time:    now, Scope: store.ServerScope(), Version: pending.Token, Access: access,
 		})
 	}
 	if settings != nil {
 		st := settings.Status
+		// Only while the resources still describe what went back: once the
+		// change is undone, or another one made, there is nothing to do.
 		if st.RolledBack != "" && st.RolledBackAt != nil {
-			items = append(items, inbox.Item{
-				ID: "network:rolled_back:" + st.RolledBack, Category: inbox.CategoryResource, Severity: events.SeverityError,
-				Code: InboxRolledBack, Title: "A network change was rolled back",
-				Message: "Nobody kept it in time, so the server went back to the configuration before. Undo the change, or apply it again from the network settings.",
-				Time:    *st.RolledBackAt, Subject: settings.ID, Kind: Settings.Name(), Scope: store.ServerScope(), Version: st.RolledBack,
-				Actions: []inbox.Action{{Type: inbox.ActionOpenResource, Title: "Open the network settings", Target: string(settings.ID)}},
-				Access:  access,
-			})
+			if hash, err := m.desiredFingerprint(ctx, svc.Store); err == nil && hash == st.RolledBack {
+				code, title := InboxRolledBack, "A network change was rolled back"
+				message := "Nobody kept it in time, so the server went back to the configuration before. Undo the change, or apply it again from the network settings."
+				if st.Undone {
+					code, title = InboxWentBack, "A network change was undone"
+					message = "The server is back on the configuration before it. Undo the change too, or apply it again from the network settings."
+				}
+				items = append(items, inbox.Item{
+					ID: "network:rolled_back:" + st.RolledBack, Category: inbox.CategoryResource, Severity: events.SeverityWarning,
+					Code: code, Title: title, Message: message,
+					Time: *st.RolledBackAt, Subject: settings.ID, Kind: Settings.Name(), Scope: store.ServerScope(), Version: st.RolledBack,
+					Actions: []inbox.Action{{Type: inbox.ActionOpenResource, Title: "Open the network settings", Target: string(settings.ID)}},
+					Access:  access,
+				})
+			}
 		}
 		if st.Mail != nil && !st.Mail.Open {
 			items = append(items, inbox.Item{
