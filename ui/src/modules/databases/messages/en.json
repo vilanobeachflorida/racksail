@@ -105,7 +105,7 @@
   "error.databases.switch_blocked": "The server can't switch to {target} yet: {problems}.",
   "error.databases.adminer_no_user": "{database} has no user who may change it, which Adminer signs in as. Give a user all access to it first.",
   "error.databases.adminer_not_ready": "Adminer isn't ready yet. Set it up, or wait for it to finish starting.",
-  "error.databases.adminer_no_edge": "Adminer is reached through the edge, which comes with Web hosting. Turn on Web hosting to open databases in Adminer.",
+  "error.databases.adminer_no_edge": "Adminer is reached through the edge, which isn't available on this server, so databases can't be opened in it.",
   "error.databases.no_dump": "{database} has no dump called {dump}.",
   "error.databases.bad_path": "{path} isn't a file in the account's directory: {reason}.",
   "error.databases.clone_family": "{source} runs on {from}, so its copy needs a server of the same family, not {to}.",

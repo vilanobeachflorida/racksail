@@ -46,7 +46,6 @@ func lifecycleUse(keep bool) modulestest.Use {
 func TestLifecycle(t *testing.T) {
 	modulestest.Lifecycle(t, New(), lifecycleUse(false),
 		modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall())),
-		modulestest.StandIn("web", capabilities.Edge.Provide(capabilitiestest.NewEdge())),
 		modulestest.StandIn("backups", capabilities.Snapshots.Provide(capabilitiestest.NewSnapshots())),
 	)
 }
@@ -55,7 +54,6 @@ func TestLifecycle(t *testing.T) {
 func TestLifecycleKeepingData(t *testing.T) {
 	modulestest.Lifecycle(t, New(), lifecycleUse(true),
 		modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall())),
-		modulestest.StandIn("web", capabilities.Edge.Provide(capabilitiestest.NewEdge())),
 		modulestest.StandIn("backups", capabilities.Snapshots.Provide(capabilitiestest.NewSnapshots())),
 	)
 }

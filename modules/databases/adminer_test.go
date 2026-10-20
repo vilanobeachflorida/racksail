@@ -20,12 +20,13 @@ func TestAdminer(t *testing.T) {
 	f := newFixture(t, engineMariaDB, "11.8")
 	ctx := auth.WithAuthorizer(auth.WithActor(context.Background(), f.Admin), f.Services.Authorizer)
 
-	// Without the web module, Adminer can't be reached.
-	f.SetAvailable(t, "web", false)
-	if _, err := f.m.openAdminer(ctx, f.Services, f.db, "", false); !ErrAdminerNoEdge.Is(err) {
+	// Without the edge, which the panel always provides but a panel
+	// without its publishing service doesn't, Adminer can't be reached.
+	noEdge := *f.Services
+	noEdge.Capabilities = capabilities.NewRegistry(capabilities.Options{})
+	if _, err := f.m.openAdminer(ctx, &noEdge, f.db, "", false); !ErrAdminerNoEdge.Is(err) {
 		t.Fatalf("opening Adminer without the edge: %v", err)
 	}
-	f.SetAvailable(t, "web", true)
 	if _, err := f.m.openAdminer(ctx, f.Services, f.db, "", false); !ErrAdminerNotReady.Is(err) {
 		t.Fatalf("opening Adminer before it is set up: %v", err)
 	}
@@ -43,11 +44,11 @@ func TestAdminer(t *testing.T) {
 		t.Errorf("Adminer's front page:\n%s", page)
 	}
 	pubs, err := f.edge.Publications(ctx, f.Store, id)
-	if err != nil || len(pubs) != 1 || pubs[0].Access != capabilities.EdgePublic || pubs[0].Upstream.Address != "127.0.0.1:8732" {
+	if err != nil || len(pubs) != 1 || pubs[0].Access != capabilities.EdgePanel || pubs[0].Permission != string(PermAdminer) || pubs[0].Upstream.Address != "127.0.0.1:8732" {
 		t.Fatalf("Adminer's publication: %+v %v", pubs, err)
 	}
 	a, err := Adminer.Get(ctx, f.Store, id)
-	if err != nil || a.Status.URL == "" || a.Status.Access != "tickets" {
+	if err != nil || a.Status.URL == "" || a.Status.Access != string(capabilities.EdgePanel) {
 		t.Fatalf("Adminer's status: %+v %v", a.Status, err)
 	}
 

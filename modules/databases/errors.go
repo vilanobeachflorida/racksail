@@ -21,7 +21,7 @@ var (
 	ErrSwitchBlocked    = i18n.Define("databases.switch_blocked", http.StatusConflict, "The server can't switch to {target} yet: {problems}.")
 	ErrNoUserForAdminer = i18n.Define("databases.adminer_no_user", http.StatusConflict, "{database} has no user who may change it, which Adminer signs in as. Give a user all access to it first.")
 	ErrAdminerNotReady  = i18n.Define("databases.adminer_not_ready", http.StatusConflict, "Adminer isn't ready yet. Set it up, or wait for it to finish starting.")
-	ErrAdminerNoEdge    = i18n.Define("databases.adminer_no_edge", http.StatusConflict, "Adminer is reached through the edge, which comes with Web hosting. Turn on Web hosting to open databases in Adminer.")
+	ErrAdminerNoEdge    = i18n.Define("databases.adminer_no_edge", http.StatusConflict, "Adminer is reached through the edge, which isn't available on this server, so databases can't be opened in it.")
 	ErrNoDump           = i18n.Define("databases.no_dump", http.StatusNotFound, "{database} has no dump called {dump}.")
 	ErrBadPath          = i18n.Define("databases.bad_path", http.StatusUnprocessableEntity, "{path} isn't a file in the account's directory: {reason}.")
 	ErrCloneFamily      = i18n.Define("databases.clone_family", http.StatusUnprocessableEntity, "{source} runs on {from}, so its copy needs a server of the same family, not {to}.")

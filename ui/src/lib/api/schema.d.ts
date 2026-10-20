@@ -2888,6 +2888,574 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/databases/adminer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List adminer
+         * @description Adminer, the web interface to databases, run by Racksail and reached through the edge. People open a database in it from the panel with a one-time link that signs them in as one of the database's users; it takes no passwords of its own. Lists the adminer you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listDatabasesAdminer"];
+        put?: never;
+        /**
+         * Create an adminer
+         * @description Adminer, the web interface to databases, run by Racksail and reached through the edge. People open a database in it from the panel with a one-time link that signs them in as one of the database's users; it takes no passwords of its own. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createDatabasesAdminer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/adminer/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an adminer
+         * @description Returns one adminer: its settings (spec), and what Racksail last saw of it (status). Adminer, the web interface to databases, run by Racksail and reached through the edge. People open a database in it from the panel with a one-time link that signs them in as one of the database's users; it takes no passwords of its own.
+         */
+        get: operations["getDatabasesAdminer"];
+        /**
+         * Change an adminer
+         * @description Replaces the adminer's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateDatabasesAdminer"];
+        post?: never;
+        /**
+         * Delete an adminer
+         * @description Deletes the adminer and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteDatabasesAdminer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/adminer/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an adminer's history
+         * @description Returns every recorded version of the adminer's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getDatabasesAdminerHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/databases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List databases
+         * @description A database on a database server, with its size measured against its quota: past the quota its writes are locked until it shrinks. It can be filled from an SQL file, exported, dumped and restored, and copied for staging. Lists the databases you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listDatabasesDatabases"];
+        put?: never;
+        /**
+         * Create a database
+         * @description A database on a database server, with its size measured against its quota: past the quota its writes are locked until it shrinks. It can be filled from an SQL file, exported, dumped and restored, and copied for staging. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createDatabasesDatabase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/databases/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a database
+         * @description Returns one database: its settings (spec), and what Racksail last saw of it (status). A database on a database server, with its size measured against its quota: past the quota its writes are locked until it shrinks. It can be filled from an SQL file, exported, dumped and restored, and copied for staging.
+         */
+        get: operations["getDatabasesDatabase"];
+        /**
+         * Change a database
+         * @description Replaces the database's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateDatabasesDatabase"];
+        post?: never;
+        /**
+         * Delete a database
+         * @description Deletes the database and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteDatabasesDatabase"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/databases/{id}/actions/dump": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep a dump of the database as a restore point
+         * @description Dumps the database on its server, where the dump is kept as a restore point; the newest ten are kept. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["dumpDatabasesDatabase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/databases/{id}/actions/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write the database out as an SQL file
+         * @description Dumps the database as a gzip-compressed SQL file into the account's directory. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["exportDatabasesDatabase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/databases/{id}/actions/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Load an SQL file into the database
+         * @description Loads an SQL file from the account's directory into the database, plain or gzip-compressed, emptying the database first when asked. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["importDatabasesDatabase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/databases/{id}/actions/measure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Measure the database's size now
+         * @description Measures how much the database takes and checks it against its quota, which otherwise happens every few minutes. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["measureDatabasesDatabase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/databases/{id}/actions/optimize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rebuild the database's tables and statistics
+         * @description Rebuilds tables to give back unused space and refreshes the statistics query plans are made from. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["optimizeDatabasesDatabase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/databases/{id}/actions/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put the database back as one of its dumps has it
+         * @description Empties the database and loads one of its dumps back, after keeping a dump of how it is now. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["restoreDatabasesDatabase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/databases/{id}/adminer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open a database in Adminer
+         * @description Answers with a one-time link that opens a database in Adminer, signed in as one of its users with all access to it, or the one named. The link works once, within two minutes; Adminer takes no passwords of its own. Opening is recorded in the audit log.
+         */
+        post: operations["openDatabasesDatabaseInAdminer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/databases/{id}/clone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy a database for staging
+         * @description Makes a new database that starts as a copy of another, on the same server or another of the same family, as a clone for staging. Its users can get the same access to the copy. The copy is a change you can preview and undo.
+         */
+        post: operations["cloneDatabasesDatabase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/databases/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a database's history
+         * @description Returns every recorded version of the database's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getDatabasesDatabaseHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/engines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the database engines
+         * @description Lists every engine and version database servers can run, where its software comes from, the machines it runs on, and which run on this machine already, so making another server of them downloads nothing.
+         */
+        get: operations["getDatabasesEngines"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/placements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the servers new databases can go on
+         * @description Lists the database servers an account's new databases and users can go on, the default one first: the servers every account shares and those dedicated to the account. Anyone who may make databases for the account may list them, without reading the servers themselves.
+         */
+        get: operations["listDatabasesPlacements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List servers
+         * @description A database server: MariaDB, MySQL, Percona Server, PostgreSQL, Valkey or Memcached at a version of its own, shared by the accounts on this machine or dedicated to one, running as a sandboxed systemd unit. Its software is installed the first time a server of its engine and version is created. Lists the servers you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listDatabasesServers"];
+        put?: never;
+        /**
+         * Create a database server
+         * @description A database server: MariaDB, MySQL, Percona Server, PostgreSQL, Valkey or Memcached at a version of its own, shared by the accounts on this machine or dedicated to one, running as a sandboxed systemd unit. Its software is installed the first time a server of its engine and version is created. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createDatabasesServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/servers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a database server
+         * @description Returns one database server: its settings (spec), and what Racksail last saw of it (status). A database server: MariaDB, MySQL, Percona Server, PostgreSQL, Valkey or Memcached at a version of its own, shared by the accounts on this machine or dedicated to one, running as a sandboxed systemd unit. Its software is installed the first time a server of its engine and version is created.
+         */
+        get: operations["getDatabasesServer"];
+        /**
+         * Change a database server
+         * @description Replaces the database server's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateDatabasesServer"];
+        post?: never;
+        /**
+         * Delete a database server
+         * @description Deletes the database server and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteDatabasesServer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/servers/{id}/actions/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restart the database server
+         * @description Stops and starts the server, which ends every connection to it for a moment. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["restartDatabasesServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/servers/{id}/actions/switch_engine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move the server to another engine or a newer version
+         * @description Dumps every database, keeps the old data aside, starts the new engine and loads the dumps into it with the same databases, users and grants. MariaDB, MySQL and Percona Server switch between each other; PostgreSQL moves to a newer version. The compatibility check runs first and stops the switch when something can't move. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["switchEngineDatabasesServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/servers/{id}/compatibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check whether a server can switch engines
+         * @description Inspects what a running server's databases use, such as storage engines, column types and collations, and lists what stands in the way of switching it to another engine or version: blocking problems first, then warnings a switch can accept.
+         */
+        get: operations["checkDatabasesServerCompatibility"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/servers/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a database server's history
+         * @description Returns every recorded version of the database server's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getDatabasesServerHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List users
+         * @description A user of a database server, with the databases it may use and how, where it may connect from, and how many connections and how long a query it may have. Its password is set through the change's secrets and rotated with rotateDatabasesUserPassword. Lists the users you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listDatabasesUsers"];
+        put?: never;
+        /**
+         * Create a database user
+         * @description A user of a database server, with the databases it may use and how, where it may connect from, and how many connections and how long a query it may have. Its password is set through the change's secrets and rotated with rotateDatabasesUserPassword. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createDatabasesUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a database user
+         * @description Returns one database user: its settings (spec), and what Racksail last saw of it (status). A user of a database server, with the databases it may use and how, where it may connect from, and how many connections and how long a query it may have. Its password is set through the change's secrets and rotated with rotateDatabasesUserPassword.
+         */
+        get: operations["getDatabasesUser"];
+        /**
+         * Change a database user
+         * @description Replaces the database user's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateDatabasesUser"];
+        post?: never;
+        /**
+         * Delete a database user
+         * @description Deletes the database user and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteDatabasesUser"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/users/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a database user's history
+         * @description Returns every recorded version of the database user's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getDatabasesUserHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/users/{id}/rotate-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rotate a database user's password
+         * @description Gives a database user a new password, the one sent or a strong one made for it, as a change of the user you can preview and undo. The server takes it over its own protocol; apps the user was made for pick it up, and databases.user.password_rotated says it changed.
+         */
+        post: operations["rotateDatabasesUserPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/events": {
         parameters: {
             query?: never;
@@ -5506,6 +6074,10 @@ export interface components {
             /** @description The version whose program runs */
             version?: string;
         };
+        AdminerInputBody: {
+            /** @description The database user to sign in as; one with all access to the database when left out */
+            user?: string;
+        };
         AlertChannelInput: {
             /** @description The channel's settings, as its form asks for them. They're kept encrypted and never shown again */
             settings?: unknown;
@@ -6460,6 +7032,17 @@ export interface components {
             available?: components["schemas"]["Available"];
             /** @description The version running now */
             running: string;
+        };
+        CloneInputBody: {
+            /** @description Whether the original's users get the same access to the copy */
+            copyGrants?: boolean;
+            /**
+             * @description The copy's name on its server; on a shared server it starts with the account's name
+             * @example acme_shop_staging
+             */
+            name: string;
+            /** @description The server the copy goes on, of the same family; the original's when left out */
+            server?: string;
         };
         CodeInputBody: {
             /** @description A code from the authenticator app */
@@ -8406,6 +8989,935 @@ export interface components {
             /** @description The resources' labels, which the add-on may see, or change when the scope is for changing */
             labels?: boolean;
         };
+        /** @description Adminer: Adminer, the web interface to databases, run by Racksail and reached through the edge. People open a database in it from the panel with a one-time link that signs them in as one of the database's users; it takes no passwords of its own. */
+        DatabasesAdminer: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the adminer should be: its settings */
+            spec: components["schemas"]["DatabasesAdminerSpec"];
+            /** @description What Racksail last saw of the adminer, as its reconciler reports */
+            status?: components["schemas"]["DatabasesAdminerStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new adminer. */
+        DatabasesAdminerCreateRequest: {
+            /** @description An ID chosen up front, starting with adminer_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new adminer's settings */
+            spec: components["schemas"]["DatabasesAdminerSpec"];
+        };
+        DatabasesAdminerLink: {
+            /**
+             * Format: date-time
+             * @description When the link stops working if nobody used it
+             */
+            expiresAt?: string;
+            /** @description The link, which signs in once; empty for a dry run */
+            url?: string;
+            /** @description The database user Adminer signs in as */
+            username: string;
+        };
+        /** @description One page of adminer. */
+        DatabasesAdminerList: {
+            /** @description The adminer on this page */
+            items: components["schemas"]["DatabasesAdminer"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        DatabasesAdminerSpec: {
+            /**
+             * @description The host name Adminer is served at; a name under the server's own when left out
+             * @example adminer.example.com
+             */
+            host?: string;
+        };
+        DatabasesAdminerStatus: {
+            /** @description panel when the edge lets only people signed in to the panel through, tickets when Adminer takes one-time links from the panel alone */
+            access?: string;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Where Adminer is reached */
+            url?: string;
+        };
+        /** @description New settings for a adminer. */
+        DatabasesAdminerUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The adminer's new settings, which replace the old ones whole */
+            spec: components["schemas"]["DatabasesAdminerSpec"];
+        };
+        DatabasesCompatibility: {
+            /** @description The engine and version the server runs */
+            from: string;
+            /** @description What stands in the way, blocking problems first */
+            problems: components["schemas"]["DatabasesProblem"][] | null;
+            /** @description The engine and version it would switch to */
+            to: string;
+        };
+        /** @description Database: A database on a database server, with its size measured against its quota: past the quota its writes are locked until it shrinks. It can be filled from an SQL file, exported, dumped and restored, and copied for staging. */
+        DatabasesDatabase: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the database should be: its settings */
+            spec: components["schemas"]["DatabasesDatabaseSpec"];
+            /** @description What Racksail last saw of the database, as its reconciler reports */
+            status?: components["schemas"]["DatabasesDatabaseStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new database. */
+        DatabasesDatabaseCreateRequest: {
+            /** @description An ID chosen up front, starting with db_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new database's settings */
+            spec: components["schemas"]["DatabasesDatabaseSpec"];
+        };
+        /** @description One page of databases. */
+        DatabasesDatabaseList: {
+            /** @description The databases on this page */
+            items: components["schemas"]["DatabasesDatabase"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        DatabasesDatabaseSource: {
+            /** @description The database copied */
+            database: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        DatabasesDatabaseSpec: {
+            /** @description Its default character set, on MySQL-family servers; utf8mb4 when left out */
+            charset?: string;
+            /** @description Its default collation, on MySQL-family servers; the character set's default when left out */
+            collation?: string;
+            /** @description What the database is for */
+            description?: string;
+            /** @description Whether writes go on over the quota, with a warning, instead of being locked until it shrinks */
+            keepWritable?: boolean;
+            /**
+             * @description The database's name on its server; on a shared server it starts with the account's name and an underscore
+             * @example acme_shop
+             */
+            name: string;
+            /**
+             * Format: int64
+             * @description How much the database may take, in bytes; no limit when left out
+             */
+            quotaBytes?: number;
+            /** @description The database server it is on; when a new database names none, the default MySQL-family server, or else the default PostgreSQL server */
+            server?: string;
+            /** @description Another database the new one starts as a copy of, as a clone for staging */
+            source?: components["schemas"]["DatabasesDatabaseSource"];
+        };
+        DatabasesDatabaseStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Whether the copy of its source was made */
+            copied?: boolean;
+            /** @description Its dumps, newest first */
+            dumps?: components["schemas"]["DatabasesDumpInfo"][] | null;
+            /** @description The engine of the server it is on */
+            engine?: string;
+            /**
+             * Format: date-time
+             * @description When its writes were locked
+             */
+            lockedAt?: string;
+            /**
+             * Format: date-time
+             * @description When it was last measured
+             */
+            measuredAt?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description How much of its quota it takes, in percent
+             */
+            quotaPercent?: number;
+            /**
+             * Format: int64
+             * @description How much it takes, in bytes
+             */
+            sizeBytes?: number;
+            /**
+             * Format: int64
+             * @description How many tables it has
+             */
+            tables?: number;
+            /** @description Whether it is close to its quota */
+            warning?: boolean;
+            /** @description Whether writes are locked because it is over its quota */
+            writeLocked?: boolean;
+        };
+        /** @description New settings for a database. */
+        DatabasesDatabaseUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The database's new settings, which replace the old ones whole */
+            spec: components["schemas"]["DatabasesDatabaseSpec"];
+        };
+        DatabasesDumpInfo: {
+            /** @description The engine and version that wrote it */
+            engine?: string;
+            /** @description Why it was made */
+            label?: string;
+            /**
+             * @description The dump's name, which restoring it names
+             * @example 20261019-120000
+             */
+            name: string;
+            /**
+             * Format: int64
+             * @description Its size, in bytes
+             */
+            sizeBytes?: number;
+            /**
+             * Format: date-time
+             * @description When it was made
+             */
+            time: string;
+        };
+        DatabasesDumpInput: {
+            /** @description Why the dump is made, shown with it */
+            label?: string;
+        };
+        DatabasesDumpOutput: {
+            /** @description The dump's name */
+            name?: string;
+            /** @description Where the file was written */
+            path?: string;
+            /**
+             * Format: int64
+             * @description The file's size, in bytes
+             */
+            sizeBytes?: number;
+        };
+        DatabasesEngineInfo: {
+            /** @description Whether databases of its family get it when they name no engine */
+            default?: boolean;
+            /**
+             * @description What its clients speak
+             * @enum {string}
+             */
+            family: "mysql" | "postgresql" | "keyvalue";
+            /**
+             * @description The engine's id
+             * @example mariadb
+             */
+            id: string;
+            /**
+             * Format: int64
+             * @description The engine's usual port
+             */
+            port: number;
+            /**
+             * @description Where its default version's software comes from: Debian, the PostgreSQL project's repository, or the vendor's archives
+             * @enum {string}
+             */
+            source: "debian" | "pgdg" | "archive";
+            /**
+             * @description The engine's name
+             * @example MariaDB
+             */
+            title: string;
+            /** @description The versions servers can run, newest first */
+            versions: components["schemas"]["DatabasesEngineVersion"][] | null;
+        };
+        DatabasesEngineVersion: {
+            /**
+             * @description The machine architectures the version runs on, such as amd64 and arm64
+             * @example [
+             *       "amd64",
+             *       "arm64"
+             *     ]
+             */
+            architectures: string[] | null;
+            /** @description Whether new servers of the engine get it when they name no version */
+            default?: boolean;
+            /** @description Whether a server of the version runs already, so making another downloads nothing */
+            installed?: boolean;
+            /**
+             * @description Where the version's software comes from: Debian, the PostgreSQL project's repository, or the vendor's archives
+             * @enum {string}
+             */
+            source: "debian" | "pgdg" | "archive";
+            /**
+             * @description The version
+             * @example 11.8
+             */
+            version: string;
+        };
+        DatabasesExportInput: {
+            /**
+             * @description Where to write the dump, relative to the account's directory; databases/<name>-<time>.sql.gz when left out
+             * @example databases/shop.sql.gz
+             */
+            path?: string;
+        };
+        DatabasesGrant: {
+            /**
+             * @description all to change its tables as well as their rows, readwrite to change rows, readonly to read them
+             * @enum {string}
+             */
+            access: "all" | "readwrite" | "readonly";
+            /** @description The database */
+            database: string;
+        };
+        DatabasesImportInput: {
+            /**
+             * @description The SQL file to load, relative to the account's directory; plain or gzip-compressed
+             * @example imports/shop.sql.gz
+             */
+            path: string;
+            /** @description Whether to empty the database before loading the file */
+            replace?: boolean;
+        };
+        DatabasesMeasureOutput: {
+            /**
+             * Format: int64
+             * @description How much the database takes, in bytes
+             */
+            sizeBytes: number;
+            /**
+             * Format: int64
+             * @description How many tables it has
+             */
+            tables: number;
+        };
+        DatabasesPlacement: {
+            /** @description Whether new databases go to it when they name no server */
+            default?: boolean;
+            /**
+             * @description The engine it runs
+             * @enum {string}
+             */
+            engine: "mariadb" | "mysql" | "percona" | "postgresql";
+            /** @description The server's ID */
+            id: string;
+            /**
+             * @description The server's name
+             * @example main
+             */
+            name: string;
+            /** @description Whether every account on this machine uses the server, rather than this account alone */
+            shared?: boolean;
+            /**
+             * @description The engine's version
+             * @example 11.8
+             */
+            version: string;
+        };
+        DatabasesProblem: {
+            /** @description Whether the problem stops the switch */
+            blocking?: boolean;
+            /**
+             * @description What the problem is, for translations
+             * @example aria_tables
+             */
+            code: string;
+            /**
+             * Format: int64
+             * @description How many tables, columns or extensions it is about
+             */
+            count?: number;
+            /** @description The problem, in English */
+            message: string;
+        };
+        DatabasesRestoreInput: {
+            /**
+             * @description The name of the dump to restore
+             * @example 20261019-120000
+             */
+            dump: string;
+        };
+        /** @description Database server: A database server: MariaDB, MySQL, Percona Server, PostgreSQL, Valkey or Memcached at a version of its own, shared by the accounts on this machine or dedicated to one, running as a sandboxed systemd unit. Its software is installed the first time a server of its engine and version is created. */
+        DatabasesServer: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the database server should be: its settings */
+            spec: components["schemas"]["DatabasesServerSpec"];
+            /** @description What Racksail last saw of the database server, as its reconciler reports */
+            status?: components["schemas"]["DatabasesServerStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new database server. */
+        DatabasesServerCreateRequest: {
+            /** @description An ID chosen up front, starting with dbserver_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the account; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new database server's settings */
+            spec: components["schemas"]["DatabasesServerSpec"];
+        };
+        DatabasesServerLimits: {
+            /**
+             * Format: int64
+             * @description How much CPU time it may use, in percent of one CPU
+             */
+            cpuQuotaPercent?: number;
+            /**
+             * Format: int64
+             * @description The most memory the server may use, in MB; it is stopped past it
+             */
+            memoryMaxMB?: number;
+        };
+        /** @description One page of servers. */
+        DatabasesServerList: {
+            /** @description The servers on this page */
+            items: components["schemas"]["DatabasesServer"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        DatabasesServerSpec: {
+            /** @description Whether new databases of its engine's family go to this server when they name none */
+            default?: boolean;
+            /** @description What the server is for */
+            description?: string;
+            /**
+             * @description The database engine it runs
+             * @enum {string}
+             */
+            engine: "mariadb" | "mysql" | "percona" | "postgresql" | "valkey" | "memcached";
+            /**
+             * @description What Valkey drops once its memory is full
+             * @enum {string}
+             */
+            eviction?: "allkeys-lru" | "allkeys-lfu" | "volatile-lru" | "volatile-lfu" | "allkeys-random" | "volatile-ttl" | "noeviction";
+            /** @description How much of the machine the server may use */
+            limits?: components["schemas"]["DatabasesServerLimits"];
+            /**
+             * Format: int64
+             * @description How many clients may connect at once; the engine's usual number when left out
+             */
+            maxConnections?: number;
+            /**
+             * Format: int64
+             * @description Memory for its caches and buffers, in MB
+             */
+            memoryMB?: number;
+            /**
+             * @description The server's name, which names its unit and directories: lowercase letters, digits and hyphens
+             * @example main
+             */
+            name: string;
+            /** @description A reference to the password Valkey clients sign in with; Racksail makes one for a server other accounts could reach when none is set */
+            password?: string;
+            /**
+             * @description What Valkey keeps on disk: nothing, snapshots, or a log of every write
+             * @enum {string}
+             */
+            persistence?: "none" | "snapshot" | "log";
+            /**
+             * Format: int64
+             * @description The TCP port it listens on; the next free one from the engine's usual port when left out, or for a server of an account's own from 20000 up to 29999, such as 23306 for MySQL, and none for a cache reached on its socket alone
+             */
+            port?: number;
+            /** @description Whether it listens on every address, so users allowed to connect from other machines can; the firewall still only lets their networks in */
+            remoteAccess?: boolean;
+            /** @description Further engine settings, by the engine's name for them, such as max_allowed_packet or work_mem */
+            settings?: {
+                [key: string]: string;
+            };
+            /** @description Which queries are recorded as slow */
+            slowQueries?: components["schemas"]["DatabasesSlowQuerySettings"];
+            /**
+             * @description The engine's version; the engine's default when left out
+             * @example 11.8
+             */
+            version?: string;
+        };
+        DatabasesServerStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: int64
+             * @description How many clients were connected when last measured
+             */
+            connections?: number;
+            /**
+             * Format: int64
+             * @description How many databases it holds
+             */
+            databases?: number;
+            /** @description The engine that made the server's data */
+            engine?: string;
+            /**
+             * Format: date-time
+             * @description When its databases were last measured
+             */
+            measuredAt?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description The TCP port it listens on
+             */
+            port?: number;
+            /** @description Whether the server was running when last checked */
+            running?: boolean;
+            /**
+             * Format: int64
+             * @description How much its databases take, in bytes
+             */
+            sizeBytes?: number;
+            /**
+             * Format: date-time
+             * @description When slow queries were last collected
+             */
+            slowCheckedAt?: string;
+            /**
+             * Format: int64
+             * @description How far into the slow query log the server's queries were read
+             */
+            slowLogOffset?: number;
+            /** @description The slowest kinds of query of the last week, slowest first */
+            slowQueries?: components["schemas"]["DatabasesSlowQueryDigest"][] | null;
+            /**
+             * Format: date-time
+             * @description When PostgreSQL's statement statistics last started over
+             */
+            slowResetAt?: string;
+            /** @description Where clients on this machine connect */
+            socket?: string;
+            /** @description The server's systemd unit */
+            unit?: string;
+            /** @description The engine version that made the server's data */
+            version?: string;
+        };
+        /** @description New settings for a database server. */
+        DatabasesServerUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The database server's new settings, which replace the old ones whole */
+            spec: components["schemas"]["DatabasesServerSpec"];
+        };
+        DatabasesSlowQueryDigest: {
+            /**
+             * Format: int64
+             * @description How many times it ran slowly
+             */
+            count: number;
+            /** @description The database it ran in */
+            database?: string;
+            /** @description One query of the kind, with its values replaced */
+            example?: string;
+            /** @description The query with its values replaced by question marks */
+            fingerprint: string;
+            /**
+             * Format: date-time
+             * @description When it first ran slowly
+             */
+            firstSeen: string;
+            /** @description What tells the kind of query apart */
+            id: string;
+            /**
+             * Format: date-time
+             * @description When it last ran slowly
+             */
+            lastSeen: string;
+            /**
+             * Format: double
+             * @description Its slowest run, in milliseconds
+             */
+            maxMs: number;
+            /**
+             * Format: int64
+             * @description Rows it read in all
+             */
+            rowsRead?: number;
+            /**
+             * Format: int64
+             * @description Rows it returned in all
+             */
+            rowsSent?: number;
+            /** @description Indexes that would let it read fewer rows, as statements to create them */
+            suggestions?: string[] | null;
+            /**
+             * Format: double
+             * @description How long it ran in all, in milliseconds
+             */
+            totalMs: number;
+            /** @description The user who ran it */
+            user?: string;
+        };
+        DatabasesSlowQuerySettings: {
+            /** @description Whether slow queries go unrecorded */
+            disabled?: boolean;
+            /**
+             * Format: int64
+             * @description Queries slower than this many milliseconds are recorded; one second when left out
+             */
+            thresholdMs?: number;
+        };
+        DatabasesSwitchEngineInput: {
+            /** @description Whether to switch in spite of the compatibility check's warnings */
+            acceptWarnings?: boolean;
+            /**
+             * @description The engine to switch to
+             * @enum {string}
+             */
+            engine: "mariadb" | "mysql" | "percona" | "postgresql";
+            /** @description The version to switch to */
+            version: string;
+        };
+        /** @description Database user: A user of a database server, with the databases it may use and how, where it may connect from, and how many connections and how long a query it may have. Its password is set through the change's secrets and rotated with rotateDatabasesUserPassword. */
+        DatabasesUser: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the database user should be: its settings */
+            spec: components["schemas"]["DatabasesUserSpec"];
+            /** @description What Racksail last saw of the database user, as its reconciler reports */
+            status?: components["schemas"]["DatabasesUserStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new database user. */
+        DatabasesUserCreateRequest: {
+            /** @description An ID chosen up front, starting with dbuser_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password, passwordHash */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new database user's settings */
+            spec: components["schemas"]["DatabasesUserSpec"];
+        };
+        /** @description One page of users. */
+        DatabasesUserList: {
+            /** @description The users on this page */
+            items: components["schemas"]["DatabasesUser"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        DatabasesUserSpec: {
+            /** @description What the user is for */
+            description?: string;
+            /** @description The databases the user may use, and how */
+            grants?: components["schemas"]["DatabasesGrant"][] | null;
+            /**
+             * Format: int64
+             * @description How many connections the user may have at once; no limit when left out
+             */
+            maxConnections?: number;
+            /**
+             * Format: int64
+             * @description How long one of the user's queries may run before it is stopped, in seconds; no limit when left out
+             */
+            maxQuerySeconds?: number;
+            /** @description A reference to the user's password, set through the change's secrets */
+            password?: string;
+            /** @description A reference to a hash of the password in the engine's own form, as users imported from elsewhere have */
+            passwordHash?: string;
+            /**
+             * @description Addresses or networks the user may connect from besides this machine, such as 203.0.113.7 or 10.0.0.0/8; the firewall lets them in
+             * @example [
+             *       "203.0.113.7"
+             *     ]
+             */
+            remoteHosts?: string[] | null;
+            /** @description The database server the user signs in to; when a new user names none, the server of the first database it may use */
+            server?: string;
+            /**
+             * @description The user's name on its server; on a shared server it starts with the account's name and an underscore
+             * @example acme_shop
+             */
+            username: string;
+        };
+        DatabasesUserStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The engine of its server */
+            engine?: string;
+            /** @description Where the user may connect from, as the server keeps it */
+            hosts?: string[] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description The password the server was last given, as a reference */
+            passwordApplied?: string;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: date-time
+             * @description When the user's password last changed
+             */
+            rotatedAt?: string;
+        };
+        /** @description New settings for a database user. */
+        DatabasesUserUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password, passwordHash */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The database user's new settings, which replace the old ones whole */
+            spec: components["schemas"]["DatabasesUserSpec"];
+        };
         DeliveriesOutputBody: {
             /** @description The deliveries on this page, newest first */
             deliveries: components["schemas"]["Delivery"][] | null;
@@ -8597,6 +10109,10 @@ export interface components {
              * @description How many sessions were ended
              */
             ended: number;
+        };
+        EnginesOutputBody: {
+            /** @description Every engine Racksail runs */
+            engines: components["schemas"]["DatabasesEngineInfo"][] | null;
         };
         EnterSafeModeInputBody: {
             /**
@@ -10144,6 +11660,10 @@ export interface components {
             /** @description The kinds, and the fields of them, the add-on may change, which it may also see */
             write?: components["schemas"]["DataScope"][] | null;
         };
+        PlacementsOutputBody: {
+            /** @description The servers, the default first */
+            servers: components["schemas"]["DatabasesPlacement"][] | null;
+        };
         PointInfo: {
             /** @description Whether patches pass the service's own configuration test before they are kept */
             checked?: boolean;
@@ -10785,6 +12305,10 @@ export interface components {
         RollbackInput: {
             /** @description Why the release is rolled back, for the timeline and the audit log */
             reason?: string;
+        };
+        RotateInputBody: {
+            /** @description The new password, at least 12 characters; a strong one is made when left out */
+            password?: string;
         };
         RuntimeOffer: {
             /** @description php, node, python or ruby */
@@ -22433,6 +23957,1720 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDatabasesAdminer: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of adminer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabasesAdminerList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDatabasesAdminer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesAdminerCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDatabasesAdminer: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The adminer's ID, which starts with adminer_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The adminer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabasesAdminer"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDatabasesAdminer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The adminer's ID, which starts with adminer_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesAdminerUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteDatabasesAdminer: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the adminer since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The adminer's ID, which starts with adminer_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the adminer from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDatabasesAdminerHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The adminer's ID, which starts with adminer_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDatabasesDatabases: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, onServer, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose server is this value */
+                onServer?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of databases */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabasesDatabaseList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDatabasesDatabase: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesDatabaseCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDatabasesDatabase: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The database's ID, which starts with db_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The database */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabasesDatabase"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDatabasesDatabase: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database's ID, which starts with db_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesDatabaseUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteDatabasesDatabase: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the database since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database's ID, which starts with db_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the database from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    dumpDatabasesDatabase: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database's ID, which starts with db_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesDumpInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exportDatabasesDatabase: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database's ID, which starts with db_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesExportInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    importDatabasesDatabase: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database's ID, which starts with db_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesImportInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    measureDatabasesDatabase: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database's ID, which starts with db_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    optimizeDatabasesDatabase: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database's ID, which starts with db_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restoreDatabasesDatabase: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database's ID, which starts with db_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesRestoreInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    openDatabasesDatabaseInAdminer: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database to open */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AdminerInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabasesAdminerLink"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cloneDatabasesDatabase: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database to copy */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloneInputBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job makes the copy */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDatabasesDatabaseHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The database's ID, which starts with db_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDatabasesEngines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnginesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDatabasesPlacements: {
+        parameters: {
+            query?: {
+                /** @description The account the databases are for; the server's own databases when left out */
+                account?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacementsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDatabasesServers: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, engine, port, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Only those whose engine is this value */
+                engine?: string;
+                /** @description Only those whose port is this value */
+                port?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of servers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabasesServerList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDatabasesServer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesServerCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDatabasesServer: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The database server's ID, which starts with dbserver_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The database server */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabasesServer"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDatabasesServer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database server's ID, which starts with dbserver_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesServerUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteDatabasesServer: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the database server since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database server's ID, which starts with dbserver_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the database server from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restartDatabasesServer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database server's ID, which starts with dbserver_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    switchEngineDatabasesServer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database server's ID, which starts with dbserver_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesSwitchEngineInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkDatabasesServerCompatibility: {
+        parameters: {
+            query: {
+                /** @description The engine to check a switch to */
+                engine: "mariadb" | "mysql" | "percona" | "postgresql";
+                /** @description The version to check a switch to */
+                version: string;
+            };
+            header?: never;
+            path: {
+                /** @description The server's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabasesCompatibility"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDatabasesServerHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The database server's ID, which starts with dbserver_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDatabasesUsers: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, onServer, username, database, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose server is this value */
+                onServer?: string;
+                /** @description Only those whose username is this value */
+                username?: string;
+                /** @description Only those whose grants.database is this value */
+                database?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of users */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabasesUserList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDatabasesUser: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesUserCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDatabasesUser: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The database user's ID, which starts with dbuser_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The database user */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabasesUser"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDatabasesUser: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database user's ID, which starts with dbuser_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesUserUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteDatabasesUser: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the database user since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database user's ID, which starts with dbuser_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the database user from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDatabasesUserHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The database user's ID, which starts with dbuser_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rotateDatabasesUserPassword: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The user's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RotateInputBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job sets the password on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
                 };
             };
             /** @description A problem; its code says what went wrong */

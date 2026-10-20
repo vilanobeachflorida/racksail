@@ -282,15 +282,11 @@ func (m *Module) adminerURL(ctx context.Context, id store.ID) (string, string) {
 }
 
 // adminerPublication is Adminer as the edge serves it: behind the panel's
-// sign-in where the edge can ask the panel, and otherwise to anyone, since
-// it takes nothing but tickets.
-func adminerPublication(edge capabilities.EdgePublishing, spec AdminerSpec) capabilities.EdgePublication {
-	access := capabilities.EdgePublic
-	if edge.Supports(capabilities.EdgePanel) {
-		access = capabilities.EdgePanel
-	}
+// sign-in, which the edge can always ask now that the core provides it, on
+// top of the one-time tickets Adminer itself takes.
+func adminerPublication(spec AdminerSpec) capabilities.EdgePublication {
 	return capabilities.EdgePublication{
-		Name: "adminer", Host: spec.Host, Access: access, Permission: string(PermAdminer), HealthPath: "/racksail-health",
+		Name: "adminer", Host: spec.Host, Access: capabilities.EdgePanel, Permission: string(PermAdminer), HealthPath: "/racksail-health",
 		Upstream: capabilities.EdgeUpstream{Network: "tcp", Address: "127.0.0.1:" + strconv.Itoa(adminerPort)},
 	}
 }

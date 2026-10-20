@@ -39,6 +39,14 @@ func newEnv(t *testing.T) *testEnv {
 func newEnvWith(t *testing.T, opts modulestest.Options) *testEnv {
 	t.Helper()
 	te := &testEnv{m: New(), firewall: capabilitiestest.NewFirewall(), edge: capabilitiestest.NewEdge(), snaps: capabilitiestest.NewSnapshots()}
+	// The edge is the core's, which a panel without the panel's own
+	// publishing service gets as a fake.
+	caps := map[string][]capabilities.Provision{}
+	for id, fakes := range opts.Capabilities {
+		caps[id] = fakes
+	}
+	caps[capabilities.Core] = append(caps[capabilities.Core], capabilities.Edge.Provide(te.edge))
+	opts.Capabilities = caps
 	te.Env = modulestest.New(t, opts, te.deps()...)
 	te.TurnOn(t, "databases")
 	return te
@@ -49,7 +57,6 @@ func newEnvWith(t *testing.T, opts modulestest.Options) *testEnv {
 func (te *testEnv) deps() []modules.Module {
 	return []modules.Module{
 		modulestest.StandIn("network", capabilities.Firewall.Provide(te.firewall)),
-		modulestest.StandIn("web", capabilities.Edge.Provide(te.edge)),
 		modulestest.StandIn("backups", capabilities.Snapshots.Provide(te.snaps)),
 		te.m,
 	}

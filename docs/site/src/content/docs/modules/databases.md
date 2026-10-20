@@ -109,7 +109,7 @@ The switch then dumps every database, keeps the old data aside, starts the new e
 
 ## Adminer
 
-Adminer is a web interface to the databases. **Set up Adminer** on the overview installs it and publishes it through the edge, which needs Web hosting. It takes no passwords of its own: **Open in Adminer** on a database, or the command bar, opens it in a new tab with a one-time link that signs you in as one of the database's users with all access to it, one you may see yourself, the database's own account's users first. An account's people are never signed in as a user of the server's own, which could reach other accounts' databases. A link works once, within two minutes, and every opening is recorded in the audit log.
+Adminer is a web interface to the databases. **Set up Adminer** on the overview installs it and publishes it through the edge, with the panel's sign-in in front. It takes no passwords of its own: **Open in Adminer** on a database, or the command bar, opens it in a new tab with a one-time link that signs you in as one of the database's users with all access to it, one you may see yourself, the database's own account's users first. An account's people are never signed in as a user of the server's own, which could reach other accounts' databases. A link works once, within two minutes, and every opening is recorded in the audit log.
 
 ## Sites and apps
 

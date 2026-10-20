@@ -213,8 +213,8 @@ func (m *Module) userOpenings(ctx context.Context, c *hooks.Context) error {
 }
 
 // adminerEdge publishes Adminer through the edge, and takes it off when
-// Adminer goes. Without the web module Adminer runs unpublished, and
-// opening a database in it says to turn Web hosting on.
+// Adminer goes. Without the edge Adminer runs unpublished, and opening a
+// database in it says so.
 func (m *Module) adminerEdge(ctx context.Context, c *hooks.Context) error {
 	svc := m.services()
 	if svc == nil {
@@ -241,7 +241,7 @@ func (m *Module) adminerEdge(ctx context.Context, c *hooks.Context) error {
 			var plan capabilities.PublishPlan
 			plan, err = edge.Publish(ctx, rd, capabilities.PublishRequest{
 				Owner:        capabilities.Owner{ID: ch.ID, Kind: ch.Kind, Scope: ch.Scope},
-				Publications: []capabilities.EdgePublication{adminerPublication(edge, spec)},
+				Publications: []capabilities.EdgePublication{adminerPublication(spec)},
 			})
 			changes = plan.Changes
 		}

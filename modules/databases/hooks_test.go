@@ -39,7 +39,6 @@ func TestWithoutTheFirewall(t *testing.T) {
 	m := New()
 	e := modulestest.New(t, modulestest.Options{},
 		newNetworkWithoutFirewall(),
-		modulestest.StandIn("web", capabilities.Edge.Provide(capabilitiestest.NewEdge())),
 		modulestest.StandIn("backups", capabilities.Snapshots.Provide(capabilitiestest.NewSnapshots())),
 		m,
 	)

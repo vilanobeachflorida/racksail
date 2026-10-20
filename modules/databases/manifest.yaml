@@ -9,10 +9,10 @@ license: AGPL-3.0-or-later
 category: hosting
 dependencies:
   requires: [network]
-  uses: [web, backups]
+  uses: [backups]
   note: >-
-    Adminer is reached through the edge, which comes with Web hosting; snapshots before restores and
-    imports come from Backups when it is on.
+    Adminer is reached through the edge, which the panel provides itself; snapshots before restores
+    and imports come from Backups when it is on.
 profiles: [all-in-one, web-hosting]
 hardware:
   arch: [amd64, arm64]

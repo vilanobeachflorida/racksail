@@ -56,7 +56,6 @@ func TestGrantsReachOnlyWhatTheGiverReads(t *testing.T) {
 // opening Adminer as a user of the server's own.
 func TestAdminerSignsInOnlyAsReadableUsers(t *testing.T) {
 	f := newFixture(t, engineMariaDB, "11.8")
-	f.SetAvailable(t, "web", true)
 	f.apply(t, "Set up Adminer", create(t, Adminer.Name(), store.NewID(Adminer.Info().Prefix), store.ServerScope(), AdminerSpec{}, nil))
 	reporting := store.NewID("dbuser")
 	f.apply(t, "A reporting user of the server's",
