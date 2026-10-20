@@ -236,7 +236,7 @@ func TestInbox(t *testing.T) {
 	if err != nil || len(items) != 2 {
 		t.Fatalf("inbox = %+v, %v", items, err)
 	}
-	if items[0].Code != "over_limit" || items[0].Params["what"] != "Bandwidth" || items[1].Code != "removing" {
+	if items[0].Code != "over_limit" || items[0].Params["what"] != "Bandwidth" || items[0].Params["meter"] != "hosting_bandwidth" || items[1].Code != "removing" {
 		t.Errorf("inbox = %+v", items)
 	}
 	// Someone without a grant on the account sees none of it.

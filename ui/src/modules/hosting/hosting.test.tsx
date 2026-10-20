@@ -1,7 +1,7 @@
 import { parse } from "@formatjs/icu-messageformat-parser";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { MessageDescriptor } from "react-intl";
+import { createIntl, type MessageDescriptor } from "react-intl";
 import { describe, expect, it } from "vitest";
 import { loadMessages, shellMessages } from "@/lib/i18n";
 import type { InboxItemView } from "@/modules/types";
@@ -203,6 +203,12 @@ describe("the hosting module's entry", () => {
     for (const code of ["over_limit", "removing", "billing_failing"]) {
       expect(catalog[`hosting.inbox.${code}`], code).toBeTruthy();
     }
+    // A limit is named in the panel's words, or as its module calls it.
+    const intl = createIntl({ locale: "en", messages: catalog });
+    const over = (meter: string, what: string) =>
+      intl.formatMessage({ id: "hosting.inbox.over_limit" }, { account: "Acme", meter, what });
+    expect(over("hosting_bandwidth", "Bandwidth")).toBe("Acme is over its bandwidth limit");
+    expect(over("shop_orders", "Orders")).toBe("Acme is over its Orders limit");
   });
 
   it("keeps its screens' words apart from the shell's, all valid messages", async () => {

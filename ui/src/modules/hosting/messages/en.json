@@ -26,7 +26,7 @@
   "hosting.inbox.actions.suspensions": "Open suspensions",
   "hosting.inbox.actions.usage": "Show usage",
   "hosting.inbox.billing_failing": "{provider} can't be told what happens to its accounts",
-  "hosting.inbox.over_limit": "{account} is over its {what} limit",
+  "hosting.inbox.over_limit": "{account} is over its {meter, select, hosting_disk {disk space} hosting_bandwidth {bandwidth} hosting_domains {domains} web_sites {sites} databases_databases {databases} mail_mailboxes {mailboxes} mail_storage {mail storage} mail_sent {sending rate} ai_tokens {assistant budget} other {{what}}} limit",
   "hosting.inbox.over_limit.message": "Raise the limit, move the account to a bigger plan, or ask the customer to free some up.",
   "hosting.inbox.removing": "{account} is removed for good on {date}",
   "hosting.inbox.removing.message": "Its data retention ends then; reinstate it before to keep it.",
