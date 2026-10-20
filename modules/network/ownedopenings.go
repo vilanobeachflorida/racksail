@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -51,6 +52,10 @@ func (m *Module) checkOwnersOpening(ctx context.Context, c *hooks.Context) error
 	theirs := map[store.ID]bool{spec.Owner: true}
 	if owner, err := rd.Get(ctx, spec.Owner); err == nil && owner.Scope.ID != "" {
 		theirs[owner.Scope.ID] = true
+		// A reseller dedicates addresses to its customers' use too.
+		if acct, err := account.Kind.Get(ctx, rd, owner.Scope.ID); err == nil && acct.Spec.Reseller != "" {
+			theirs[acct.Spec.Reseller] = true
+		}
 	}
 	dedicated := map[netip.Addr]bool{}
 	for _, a := range cfg.addresses {

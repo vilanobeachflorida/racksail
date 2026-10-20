@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -152,5 +153,50 @@ func TestOwnersOpeningsReachOnlyWhatIsTheirs(t *testing.T) {
 	// A server admin makes any of them.
 	if err := check(e.Admin, forward(nil, "10.64.0.50")); err != nil {
 		t.Errorf("an admin's forward: %v", err)
+	}
+}
+
+// An address dedicated to an account's reseller is the account's own too,
+// and one dedicated to another reseller isn't.
+func TestOwnersOpeningsOnTheirResellersAddresses(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	ctx := context.Background()
+	reseller, otherReseller := store.NewID("rsl"), store.NewID("rsl")
+	acct := store.NewID(account.Kind.Info().Prefix)
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error {
+		if err := tx.Create(ctx, &store.Resource{Meta: store.Meta{ID: acct, Kind: account.Kind.Name(), Scope: store.AccountScope(acct)},
+			Spec: modulestest.JSON(t, account.AccountSpec{Slug: "a" + strings.ToLower(string(acct[len(acct)-8:])), Name: "Customer", Reseller: reseller})}); err != nil {
+			return err
+		}
+		for owner, ip := range map[store.ID]string{reseller: "192.0.2.40", otherReseller: "192.0.2.41"} {
+			r, err := Address.Encode(&store.Object[AddressSpec, AddressStatus]{
+				Meta: store.Meta{ID: store.NewID(Address.Info().Prefix), Kind: Address.Name(), Scope: store.ServerScope()},
+				Spec: AddressSpec{Address: ip, Prefix: 24, Interface: "enp9s0", External: true, Role: capabilities.AddressDedicated, Owner: owner},
+			})
+			if err != nil {
+				return err
+			}
+			if err := tx.Create(ctx, r); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	owner := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(acct)}}}
+	panel := func(on string) error {
+		return m.checkOwnersOpening(ctx, &hooks.Context{Actor: owner, Change: &changeset.ResourceChange{
+			Op: changeset.OpCreate, Kind: Opening.Name(), ID: "netopen_x", Scope: store.ServerScope(),
+			After: spec(t, OpeningSpec{Owner: acct, OwnerKind: "accounts.account", Openings: []capabilities.FirewallOpening{
+				{Name: "admin", Protocol: "tcp", Port: 8443, To: []netip.Addr{netip.MustParseAddr(on)}, Description: "Admin"},
+			}}),
+		}})
+	}
+	if err := panel("192.0.2.40"); err != nil {
+		t.Errorf("the panel's port on the reseller's address: %v", err)
+	}
+	if err := panel("192.0.2.41"); err == nil || !strings.Contains(fmt.Sprint(i18n.From(err).Fields), string(ErrOwnerPortTaken.Code)) {
+		t.Errorf("the panel's port on another reseller's address: %v", err)
 	}
 }
