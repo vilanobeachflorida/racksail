@@ -51,9 +51,9 @@ function SectionNav() {
 
 /**
  * A network screen: its title, the section's tabs, the change waiting to
- * be kept with its countdown, and the screen's own content. It keeps the
- * module's data current and tells the command bar and the assistant which
- * kind it shows.
+ * be kept, whose countdown the shell shows in front of every screen, and
+ * the screen's own content. It keeps the module's data current and tells
+ * the command bar and the assistant which kind it shows.
  */
 export function NetworkScreen({
   title,
@@ -84,7 +84,7 @@ export function NetworkScreen({
         {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
       </header>
       <SectionNav />
-      <PendingChange dialog />
+      <PendingChange />
       {children}
     </div>
   );

@@ -205,6 +205,14 @@ function BansScreen() {
                 })}
               </dd>
               <dt className="text-muted-foreground text-sm">
+                {intl.formatMessage(m("network.bans.ipv6"))}
+              </dt>
+              <dd className="text-sm">
+                {intl.formatMessage(m("network.bans.ipv6_value"), {
+                  bits: fw.spec.bans.ipv6Network || 64,
+                })}
+              </dd>
+              <dt className="text-muted-foreground text-sm">
                 {intl.formatMessage(m("network.bans.ignore"))}
               </dt>
               <dd>

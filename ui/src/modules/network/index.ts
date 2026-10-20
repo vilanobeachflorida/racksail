@@ -1,4 +1,4 @@
-import { Ban, BrickWallFire, ClockAlert, MapPin, Network, Route } from "lucide-react";
+import { Ban, BrickWallFire, ClockAlert, MapPin, Network, Route, Settings2 } from "lucide-react";
 import { messageIds } from "@/lib/messages";
 import { defineModule } from "../types";
 import type messages from "./messages/en.json";
@@ -127,6 +127,18 @@ export default defineModule({
       ],
     },
     {
+      codes: ["rolled_back", "went_back"],
+      actions: () => [
+        {
+          id: "settings",
+          label: m("network.inbox.open_settings"),
+          icon: Settings2,
+          permission: "network.settings.update",
+          run: ({ navigate }) => navigate("/settings/network/general"),
+        },
+      ],
+    },
+    {
       codes: ["listed", "mail_blocked"],
       actions: () => [
         {
@@ -137,6 +149,13 @@ export default defineModule({
           run: ({ navigate }) => navigate("/network/addresses"),
         },
       ],
+    },
+  ],
+  overlays: [
+    {
+      id: "countdown",
+      overlay: () => import("./overlay"),
+      permission: "network.settings.update",
     },
   ],
   assistantHints: [

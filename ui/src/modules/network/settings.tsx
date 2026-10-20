@@ -164,7 +164,7 @@ function NetworkSettings() {
   const kind = settings.kind;
   return (
     <div className="flex flex-col gap-6">
-      <PendingChange dialog />
+      <PendingChange />
       <Section
         id="network-settings"
         title={intl.formatMessage(m("network.settings.title"))}

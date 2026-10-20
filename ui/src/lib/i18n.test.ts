@@ -105,6 +105,8 @@ describe("messages", () => {
         "../app/messages/errors/en.json",
         "../app/screens/messages/en.json",
         "../app/screens/kinds/messages/en.json",
+        "../modules/*/messages/en.json",
+        "../modules/*/screens/messages/en.json",
       ],
       { eager: true, import: "default" },
     );
@@ -112,6 +114,13 @@ describe("messages", () => {
       Object.keys(catalog),
     );
     expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+    // A module's screens' words are its own, under its id.
+    for (const [path, catalog] of Object.entries(files)) {
+      const module = /^\.\.\/modules\/([^/]+)\/screens\//.exec(path)?.[1];
+      if (module) {
+        expect(Object.keys(catalog).filter((id) => !id.startsWith(`${module}.`))).toEqual([]);
+      }
+    }
     const pseudo = await loadScreenMessages("en-XA", "inbox");
     expect(pseudo["app.inbox.title"]).toBe(pseudoMessage("Needs your attention", "en-XA"));
     expect(await loadScreenMessages("eo")).toEqual(screens);
@@ -126,6 +135,7 @@ describe("messages", () => {
         "../app/screens/inbox/messages/*.json",
         "../app/screens/kinds/messages/*.json",
         "../modules/*/messages/*.json",
+        "../modules/*/screens/messages/*.json",
       ],
       { eager: true, import: "default" },
     );

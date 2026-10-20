@@ -5,7 +5,7 @@ import { streams } from "@/lib/api/operations";
 import type { paths } from "@/lib/api/schema";
 import type { TimelineEvent } from "@/lib/events";
 import { useLiveEvents } from "@/lib/live";
-import { getInventory, getPendingChange, listBans } from "./api";
+import { getInventory, getPendingChange, listBans, type PendingChange } from "./api";
 
 /*
  * The module's own data, kept current by the panel's streams. The home
@@ -78,6 +78,31 @@ export function useInventory() {
 export function usePendingChange() {
   const api = useApi();
   return useQuery({ queryKey: [...networkKey, "pending"], queryFn: () => getPendingChange(api) });
+}
+
+/** The events after which a change may wait to be kept, or no longer. */
+const pendingEvents = /^(?:network\.change\.pending|core\.network\.)/;
+
+/**
+ * The network change waiting to be kept, kept current by the panel's
+ * events, wherever in the panel someone is: one waits as soon as it is
+ * applied, and no longer once it is kept or the server went back.
+ */
+export function usePendingWatch(): PendingChange | null {
+  const queryClient = useQueryClient();
+  const pending = usePendingChange();
+  const reload = () => void queryClient.invalidateQueries({ queryKey: [...networkKey, "pending"] });
+  useLiveEvents<TimelineEvent>(
+    streams.events,
+    ["event"],
+    (event) => {
+      if (pendingEvents.test(event.data.type)) {
+        reload();
+      }
+    },
+    reload,
+  );
+  return pending.data ?? null;
 }
 
 /** The bans in force. */

@@ -3779,7 +3779,7 @@ export interface paths {
         put?: never;
         /**
          * Check an address's reverse DNS and blocklists
-         * @description Looks up the address's reverse DNS and asks the DNS blocklists the network settings name whether they list it, through the server's own resolver, as mail servers that receive its mail would. It checks the public address when NAT maps it, and records what it found. Racksail checks every address daily.
+         * @description Looks up the address's reverse DNS and asks the DNS blocklists the network settings name whether they list it, through the server's own resolver, as mail servers that receive its mail would. It checks the public address when NAT maps it, and records what it found, which the address's status and the attention inbox show. Racksail checks every address daily. A dry run answers with what the last check found, asking nothing.
          */
         post: operations["checkNetworkAddress"];
         delete?: never;
@@ -4287,7 +4287,7 @@ export interface paths {
         put?: never;
         /**
          * Check that mail can leave the server
-         * @description Connects to the mail server the network settings name, on port 25, from the server's mail address when it has one, and reads its greeting. Many providers block port 25 until asked; a connection that times out is what that looks like. Racksail checks daily.
+         * @description Connects to the mail server the network settings name, on port 25, from the server's mail address when it has one, and reads its greeting, and records how it went, which the network settings' status and the attention inbox show. Many providers block port 25 until asked; a connection that times out is what that looks like. Racksail checks daily. A dry run answers with what the last check found, connecting nowhere.
          */
         post: operations["checkNetworkMail"];
         delete?: never;
@@ -8969,6 +8969,11 @@ export interface components {
             escalate?: boolean;
             /** @description Addresses and networks never banned, besides the allow list */
             ignore?: string[] | null;
+            /**
+             * Format: int64
+             * @description How many leading bits of an IPv6 address make the network its failures count for and its ban covers, from 48 to 128; 64 when left out
+             */
+            ipv6Network?: number;
             /** @description Each watcher's settings; the defaults for those left out */
             jails?: components["schemas"]["NetworkJail"][] | null;
         };
@@ -10254,13 +10259,15 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
-            /** @description A fingerprint of the network configuration that was rolled back because nobody kept it */
+            /** @description A fingerprint of the network configuration that was rolled back because nobody kept it, or someone undid it */
             rolledBack?: string;
             /**
              * Format: date-time
              * @description When it was rolled back
              */
             rolledBackAt?: string;
+            /** @description Whether someone undid the change from the panel, rather than its time running out */
+            undone?: boolean;
         };
         /** @description New settings for a network settings. */
         NetworkSettingsUpdateRequest: {
@@ -22851,8 +22858,14 @@ export interface operations {
     };
     checkNetworkAddress: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description The address's ID */
                 id: string;
@@ -22861,7 +22874,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description What the last check of the address found, without asking anything, for a dry run */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -22870,7 +22883,16 @@ export interface operations {
                     "application/json": components["schemas"]["NetworkAddressCheck"];
                 };
             };
-            /** @description Error */
+            /** @description What the check found, which the address's status now says too */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkAddressCheck"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -23243,10 +23265,13 @@ export interface operations {
     confirmNetworkChange: {
         parameters: {
             query?: {
-                /** @description Check that the change waits and could be kept or undone, without doing it */
+                /** @description Check the request, who may make it included, without changing or sending anything */
                 dryRun?: boolean;
             };
-            header?: never;
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -23288,10 +23313,13 @@ export interface operations {
     undoNetworkChange: {
         parameters: {
             query?: {
-                /** @description Check that the change waits and could be kept or undone, without doing it */
+                /** @description Check the request, who may make it included, without changing or sending anything */
                 dryRun?: boolean;
             };
-            header?: never;
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -24354,14 +24382,20 @@ export interface operations {
     };
     checkNetworkMail: {
         parameters: {
-            query?: never;
-            header?: never;
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
+            /** @description What the last check found, without connecting anywhere, for a dry run */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -24370,7 +24404,16 @@ export interface operations {
                     "application/json": components["schemas"]["NetworkMailCheck"];
                 };
             };
-            /** @description Error */
+            /** @description What the check found, which the network settings' status now says too */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkMailCheck"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;

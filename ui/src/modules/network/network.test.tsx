@@ -1,18 +1,16 @@
-import { parse } from "@formatjs/icu-messageformat-parser";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
 import { axeTimeout, axeViolations } from "@/test/axe";
-import { fakeApi, json, renderShell } from "@/test/render";
+import { fakeApi, fakeLive, json, renderShell } from "@/test/render";
 import { changeSet } from "@/test/resources";
 import type { InboxItemView } from "../types";
 import type { Ban, Inventory } from "./api";
 import { networkMessages } from "./i18n";
 import network from "./index";
 import catalog from "./messages/en.json";
-import screens from "./screens/messages/en.json";
 
 const messages = { ...shellMessages, ...catalog };
 
@@ -308,6 +306,53 @@ describe("the network screens", () => {
     );
   });
 
+  it("count down a change waiting to be kept on every screen, wherever it was made", async () => {
+    const token = "b".repeat(32);
+    const deadline = new Date(Date.now() + 50_000).toISOString();
+    let waiting = false;
+    const { live, sources } = fakeLive();
+    const { api } = panel({
+      "GET /api/v1/network/changes/pending": () =>
+        json(waiting ? { pending: { token, deadline } } : {}),
+    });
+    renderShell({ modules: [network], messages, path: "/events", api, live });
+    await waitFor(() =>
+      expect(sources.some((s) => s.url.includes("/api/v1/events/stream"))).toBe(true),
+    );
+    expect(
+      screen.queryByRole("dialog", { name: "Keep this network change?" }),
+    ).not.toBeInTheDocument();
+    // A change made somewhere else, such as from the command line, waits.
+    waiting = true;
+    for (const source of sources.filter((s) => s.url.includes("/api/v1/events/stream"))) {
+      source.open();
+      source.emit("event", { type: "network.change.pending", time: new Date().toISOString() });
+    }
+    const dialog = await screen.findByRole("dialog", { name: "Keep this network change?" });
+    expect(within(dialog).getByRole("button", { name: "Keep the change" })).toBeInTheDocument();
+  });
+
+  it("keep the countdown from those who may not keep the change", async () => {
+    const token = "c".repeat(32);
+    const deadline = new Date(Date.now() + 50_000).toISOString();
+    const { api, sent } = panel({
+      "GET /api/v1/network/changes/pending": () => json({ pending: { token, deadline } }),
+    });
+    renderShell({
+      modules: [network],
+      messages,
+      path: "/events",
+      api,
+      can: (permission) => permission !== "network.settings.update",
+    });
+    await screen.findByRole("heading", { level: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(
+      screen.queryByRole("dialog", { name: "Keep this network change?" }),
+    ).not.toBeInTheDocument();
+    expect(sent.some((r) => r.path === "/api/v1/network/changes/pending")).toBe(false);
+  });
+
   it("list bans, and lift one through the change's preview", {
     timeout: axeTimeout(1),
   }, async () => {
@@ -434,25 +479,13 @@ describe("the network module's entry", () => {
   });
 
   it("has every inbox item's words", () => {
-    for (const code of ["change_pending", "rolled_back", "listed", "mail_blocked"]) {
+    for (const code of ["change_pending", "rolled_back", "went_back", "listed", "mail_blocked"]) {
       expect(catalog).toHaveProperty(`network.inbox.${code}`);
       expect(catalog).toHaveProperty(`network.inbox.${code}.message`);
     }
   });
 
-  it("keeps the screens' words apart from the shell's, all valid messages", async () => {
-    const ids = Object.keys(screens);
-    expect(ids.filter((id) => Object.hasOwn(catalog, id))).toEqual([]);
-    expect(ids.filter((id) => !id.startsWith("network."))).toEqual([]);
-    const broken = Object.entries(screens).filter(([, text]) => {
-      try {
-        parse(text, { requiresOtherClause: true });
-        return false;
-      } catch {
-        return true;
-      }
-    });
-    expect(broken).toEqual([]);
+  it("loads the screens' words in every language, pseudo-locales included", async () => {
     expect(await networkMessages("en-XA")).toHaveProperty("network.bans.lift");
   });
 });

@@ -183,6 +183,20 @@ function Inventory({ onConfigure }: { onConfigure: (iface: InventoryInterface) =
 }
 
 /**
+ * What an interface asks DHCP for once Racksail configures it: what DHCP
+ * gives it now. IPv6 from router advertisements needs no DHCP of its own.
+ */
+function dhcpOf(iface: InventoryInterface): "none" | "ipv4" | "both" {
+  const dynamic = (iface.addresses ?? []).filter((a) => a.dynamic && a.scope !== "link");
+  const v4 = dynamic.some((a) => !a.cidr.includes(":"));
+  const v6 = dynamic.some((a) => a.cidr.includes(":"));
+  if (v4 && v6) {
+    return "both";
+  }
+  return v4 ? "ipv4" : "none";
+}
+
+/**
  * A new NAT bridge's settings: the first free rsbr name and, as bridges
  * made for VMs and containers get, the first free network from 10.64.0.0/24.
  */
@@ -308,11 +322,10 @@ function InterfacesScreen() {
             changes.start({
               type: "edit",
               kind: ifaceKind,
-              initial: {
-                name: iface.name,
-                type: "ethernet",
-                dhcp: iface.addresses?.some((a) => a.dynamic) ? "both" : "none",
-              },
+              // The panel takes over the addresses and gateways the interface
+              // has, which the preview lists; what DHCP gave comes back if it
+              // keeps asking.
+              initial: { name: iface.name, type: "ethernet", dhcp: dhcpOf(iface) },
             })
           }
         />

@@ -206,7 +206,11 @@ function FirewallScreen() {
                   when: f.relative(new Date(countries.updatedAt)),
                 })}
               </p>
-            ) : null}
+            ) : (
+              <p className="text-muted-foreground text-sm">
+                {t("network.firewall.countries_not_downloaded")}
+              </p>
+            )}
           </div>
         </Section>
         <Section

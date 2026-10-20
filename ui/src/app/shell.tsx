@@ -17,6 +17,7 @@ import { ImpersonationBanner } from "./identity/banner";
 import { useJobs } from "./jobs";
 import { messages } from "./messages";
 import { moduleCommands, useActiveModules, usePermission } from "./modules";
+import { ModuleOverlays } from "./overlays";
 import { PageTitleProvider, usePageTitles } from "./page-title";
 import { NavLinks, Rail } from "./rail";
 import { ScreenMessages } from "./screens/catalog";
@@ -115,8 +116,9 @@ function MobileNav() {
 /**
  * The frame around every screen: skip links, the top bar, the icon rail,
  * the content, the assistant dock and the command bar, jobs drawer and
- * shortcut help they open, with the titles screens give their pages and
- * the tracker that follows the changes people apply.
+ * shortcut help they open, what modules show in front of every screen,
+ * with the titles screens give their pages and the tracker that follows
+ * the changes people apply.
  */
 export function Shell() {
   return (
@@ -211,6 +213,7 @@ function Frame() {
       ) : null}
       <ShortcutsHelp />
       <AddonEntriesWatch />
+      <ModuleOverlays />
       <RouteAnnouncer text={announcement} />
       <Toaster />
     </div>
