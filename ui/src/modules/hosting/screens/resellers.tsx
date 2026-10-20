@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Plus, Store } from "lucide-react";
 import { useIntl } from "react-intl";
-import { usePermission } from "@/app/modules";
 import { PhaseBadge } from "@/app/screens/resources/values";
 import { Button } from "@/design/components/ui/button";
 import { Skeleton } from "@/design/components/ui/skeleton";
@@ -15,6 +14,7 @@ import {
   TableRow,
 } from "@/design/components/ui/table";
 import { useResellers } from "../api";
+import { useServerAdmin } from "../components";
 import { m } from "../ids";
 
 /**
@@ -24,7 +24,9 @@ import { m } from "../ids";
 export default function Resellers() {
   const intl = useIntl();
   const t = intl.formatMessage;
-  const can = usePermission();
+  // Only the server's admins add resellers; a reseller's own people
+  // hold its permissions too, and would be refused.
+  const admin = useServerAdmin();
   const resellers = useResellers();
   return (
     <div className="flex flex-col gap-6">
@@ -33,7 +35,7 @@ export default function Resellers() {
           <h1 className="font-semibold text-2xl">{t(m("hosting.nav.resellers"))}</h1>
           <p className="text-muted-foreground text-sm">{t(m("hosting.resellers.description"))}</p>
         </div>
-        {can("hosting.reseller.create") ? (
+        {admin ? (
           <Button asChild>
             <Link to="/hosting/resellers/new">
               <Plus aria-hidden="true" />
