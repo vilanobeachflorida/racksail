@@ -793,6 +793,9 @@ func (r *stackReconciler) Plan(ctx context.Context, obj *store.Object[StackSpec,
 	// secrets and configs, which are mounted as they are.
 	envFiles := map[string][]EnvFile{}
 	files := map[string]bool{}
+	// Secrets and configs the stack has the contents of are written to
+	// files of its directory, which the services mount as the others.
+	written := map[string]string{}
 	for _, svc := range p.Services {
 		name := obj.Spec.Name + "-" + svc.Name
 		for _, f := range svc.EnvFiles {
@@ -806,11 +809,19 @@ func (r *stackReconciler) Plan(ctx context.Context, obj *store.Object[StackSpec,
 			if m.File {
 				files[path.Join(obj.Spec.DataDir, m.Source)] = true
 			}
+			if m.File && m.Content != nil {
+				written[path.Join(obj.Spec.DataDir, m.Source)] = *m.Content
+			}
 		}
 	}
 	var dirs []string
 	for _, v := range vols {
 		dirs = append(dirs, v.Path)
+	}
+	for f := range written {
+		if !slices.Contains(dirs, path.Dir(f)) {
+			dirs = append(dirs, path.Dir(f))
+		}
 	}
 	for _, c := range containers {
 		for _, mnt := range c.Mounts {
@@ -821,6 +832,7 @@ func (r *stackReconciler) Plan(ctx context.Context, obj *store.Object[StackSpec,
 	}
 	slices.Sort(dirs)
 	plan.Steps = append(plan.Steps, dataDirSteps(eng, obj.Spec.DataDir, dirs)...)
+	plan.Steps = append(plan.Steps, writtenFileSteps(eng, written)...)
 	auth, err := registryAuth(ctx, req, obj.Spec.Registry)
 	if err != nil {
 		return reconcile.Plan{}, err

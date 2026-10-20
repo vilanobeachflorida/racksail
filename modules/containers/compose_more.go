@@ -82,11 +82,20 @@ func parseEnvFiles(v any) ([]ComposeEnvFile, error) {
 }
 
 // fileObject is a secret or a config of the file's top level: a file in
-// the stack's directory.
-type fileObject struct{ file string }
+// the stack's directory, or one the stack writes there from the file's
+// content: or one of the stack's variables.
+type fileObject struct {
+	file    string
+	content *string
+}
 
-// parseFileObjects reads the top-level secrets or configs.
-func parseFileObjects(v any, kind string) (map[string]fileObject, error) {
+// generatedDir is where in the stack's directory the stack writes the
+// secrets and configs it has the contents of.
+const generatedDir = ".compose"
+
+// parseFileObjects reads the top-level secrets or configs; vars are the
+// stack's variables, which secrets and configs may come from.
+func parseFileObjects(v any, kind string, vars map[string]string) (map[string]fileObject, error) {
 	out := map[string]fileObject{}
 	if v == nil {
 		return out, nil
@@ -97,19 +106,32 @@ func parseFileObjects(v any, kind string) (map[string]fileObject, error) {
 	}
 	for _, name := range sortedKeys(defs) {
 		def, _ := defs[name].(map[string]any)
+		generated := path.Join(generatedDir, kind, name)
 		switch {
 		case def == nil:
 			return nil, composeErr("the %s %s says nothing about where it comes from", singular(kind), name)
 		case truth(def["external"]):
-			return nil, composeErr("the %s %s is external, which only a swarm has; keep it in a file in the stack's directory", singular(kind), name)
+			return nil, composeErr("the %s %s is external, which only a swarm has; keep it in a file in the stack's directory, or in one of the stack's variables", singular(kind), name)
 		case def["file"] != nil:
 			rel, err := relativePath(scalar(def["file"]))
 			if err != nil {
 				return nil, composeErr("the %s %s: %s", singular(kind), name, err)
 			}
 			out[name] = fileObject{file: rel}
+		case (def["environment"] != nil || def["content"] != nil) && (path.Base(name) != name || name == "." || name == ".."):
+			return nil, composeErr("the %s %s needs a name that can name a file", singular(kind), name)
+		case def["environment"] != nil:
+			variable := scalar(def["environment"])
+			value, set := vars[variable]
+			if !set {
+				return nil, composeErr("the %s %s comes from the variable %s, which the stack doesn't set", singular(kind), name, variable)
+			}
+			out[name] = fileObject{file: generated, content: &value}
+		case def["content"] != nil && kind == "configs":
+			content := scalar(def["content"])
+			out[name] = fileObject{file: generated, content: &content}
 		default:
-			return nil, composeErr("the %s %s doesn't come from a file; stacks read %s from files in the stack's directory, and variables from the stack's variables", singular(kind), name, kind)
+			return nil, composeErr("the %s %s doesn't come from a file or a variable; stacks read %s from files in the stack's directory, from the stack's variables, and configs from their content", singular(kind), name, kind)
 		}
 	}
 	return out, nil
@@ -153,7 +175,7 @@ func fileMounts(v any, kind string, defined map[string]fileObject, warn func(str
 		case !path.IsAbs(target):
 			return nil, fmt.Errorf("the target of the config %s must be an absolute path", source)
 		}
-		out = append(out, ComposeMount{Type: MountBind, Source: "./" + obj.file, Target: path.Clean(target), ReadOnly: true, File: true})
+		out = append(out, ComposeMount{Type: MountBind, Source: "./" + obj.file, Target: path.Clean(target), ReadOnly: true, File: true, Content: obj.content})
 	}
 	return out, nil
 }

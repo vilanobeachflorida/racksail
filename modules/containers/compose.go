@@ -103,6 +103,10 @@ type ComposeMount struct {
 	// File is a single file of the stack's directory, as secrets and
 	// configs are, rather than a directory.
 	File bool `json:"file,omitempty"`
+	// Content is what the stack writes to the file first, for secrets and
+	// configs that come from the compose file or the stack's variables.
+	// It is never shown.
+	Content *string `json:"-"`
 }
 
 // ComposeAttachment is a network a service joins.
@@ -196,7 +200,7 @@ func ParseCompose(data []byte, vars map[string]string) (*Project, error) {
 	}
 	files := map[string]map[string]fileObject{}
 	for _, kind := range []string{"secrets", "configs"} {
-		if files[kind], err = parseFileObjects(top[kind], kind); err != nil {
+		if files[kind], err = parseFileObjects(top[kind], kind, vars); err != nil {
 			return nil, err
 		}
 	}

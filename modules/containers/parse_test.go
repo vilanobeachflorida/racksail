@@ -1,6 +1,7 @@
 package containers
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -90,13 +91,56 @@ func TestComposeNestedDefaults(t *testing.T) {
 	}
 }
 
+func TestComposeSecretsAndConfigsWithTheirContents(t *testing.T) {
+	compose := `services:
+  web:
+    image: nginx:1.27
+    secrets: [db]
+    configs:
+      - source: site
+        target: /etc/nginx/conf.d/site.conf
+secrets:
+  db: {environment: DB_PASSWORD}
+configs:
+  site:
+    content: |
+      server { listen ${PORT:-80}; }
+`
+	p, err := ParseCompose([]byte(compose), map[string]string{"DB_PASSWORD": "hunter2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	web, _ := p.Service("web")
+	byTarget := map[string]ComposeMount{}
+	for _, m := range web.Mounts {
+		byTarget[m.Target] = m
+	}
+	db, site := byTarget["/run/secrets/db"], byTarget["/etc/nginx/conf.d/site.conf"]
+	if db.Source != "./.compose/secrets/db" || db.Content == nil || *db.Content != "hunter2" || !db.File || !db.ReadOnly {
+		t.Errorf("the secret is mounted as %+v", db)
+	}
+	if site.Source != "./.compose/configs/site" || site.Content == nil || *site.Content != "server { listen 80; }\n" {
+		t.Errorf("the config is mounted as %+v", site)
+	}
+	// What is written is never part of what the file reads as.
+	raw, err := json.Marshal(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "hunter2") {
+		t.Errorf("the secret's value is in %s", raw)
+	}
+}
+
 func TestComposeRefusesWhatStacksCantRun(t *testing.T) {
 	for _, c := range []struct{ name, compose, says string }{
 		{"empty", "", "empty"},
 		{"not yaml", "services: [", "valid YAML"},
 		{"no services", "volumes: {}\n", "no services"},
 		{"external secret", "services:\n  a: {image: nginx}\nsecrets: {x: {external: true}}\n", "swarm"},
-		{"secret from a variable", "services:\n  a: {image: nginx}\nsecrets: {x: {environment: PASSWORD}}\n", "from files"},
+		{"secret from a variable that isn't set", "services:\n  a: {image: nginx}\nsecrets: {x: {environment: PASSWORD}}\n", "doesn't set"},
+		{"secret from nowhere", "services:\n  a: {image: nginx}\nsecrets: {x: {content: hunter2}}\n", "from a file or a variable"},
+		{"config named as a path", "services:\n  a: {image: nginx}\nconfigs: {'..': {content: x}}\n", "name a file"},
 		{"undefined secret", "services:\n  a: {image: nginx, secrets: [y]}\nsecrets: {x: {file: ./x}}\n", "isn't defined"},
 		{"secret outside the stack", "services:\n  a: {image: nginx}\nsecrets: {x: {file: ../x}}\n", "leaves"},
 		{"absolute env file", "services:\n  a:\n    image: nginx\n    env_file: /etc/app.env\n", "relative"},

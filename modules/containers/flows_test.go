@@ -669,6 +669,56 @@ secrets:
 	}
 }
 
+func TestStackWritesSecretsAndConfigsItHasTheContentsOf(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := context.Background()
+	compose := `services:
+  db:
+    image: postgres:16
+    environment: {POSTGRES_PASSWORD_FILE: /run/secrets/db}
+    secrets: [db]
+    configs: [{source: init, target: /docker-entrypoint-initdb.d/init.sql}]
+secrets:
+  db: {environment: DB_PASSWORD}
+configs:
+  init: {content: "CREATE DATABASE app;"}
+`
+	id := create(t, e, StackKind.Name(), store.ServerScope(), StackSpec{
+		Name: "pg", Compose: compose, SecretEnvNames: []string{"DB_PASSWORD"},
+	}, map[string]string{"secretEnv": "DB_PASSWORD=hunter2"})
+	st, err := StackKind.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Status.Phase != store.PhaseReady {
+		t.Fatalf("status %+v", st.Status)
+	}
+	files := e.Machine.Backend().Files
+	for file, want := range map[string]string{".compose/secrets/db": "hunter2", ".compose/configs/init": "CREATE DATABASE app;"} {
+		got, err := files.ReadFile(ctx, path.Join(st.Spec.DataDir, file), 1<<20)
+		if err != nil || string(got) != want {
+			t.Errorf("%s holds %q, %v", file, got, err)
+		}
+	}
+	db, _ := e.Machine.ContainerSpecOf(docker, "pg-db")
+	for source, target := range map[string]string{".compose/secrets/db": "/run/secrets/db", ".compose/configs/init": "/docker-entrypoint-initdb.d/init.sql"} {
+		if !slices.ContainsFunc(db.Mounts, func(m system.ContainerMount) bool {
+			return m.Source == path.Join(st.Spec.DataDir, source) && m.Target == target && m.ReadOnly
+		}) {
+			t.Errorf("%s isn't mounted at %s: %+v", source, target, db.Mounts)
+		}
+	}
+	// A new value of the variable is written over the old one.
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{{
+		Op: changeset.OpUpdate, Kind: StackKind.Name(), ID: id, Spec: spec(t, st.Spec),
+		Secrets: map[string]string{"secretEnv": "DB_PASSWORD=correct horse"},
+	}}})
+	if got, _ := files.ReadFile(ctx, path.Join(st.Spec.DataDir, ".compose/secrets/db"), 1<<20); string(got) != "correct horse" {
+		t.Errorf("the secret's file holds %q", got)
+	}
+}
+
 // An app that asks for a database gets one through the databases module,
 // in the same change set, and reaches it through its variables; it gives
 // it back when it goes.

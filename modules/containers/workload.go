@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -515,6 +516,21 @@ func stackContainers(id store.ID, s StackSpec, p *Project, e system.EngineRef, v
 
 // dataDirSteps make an owner's data directories: for an account's, owned
 // by its user, every level below the account's directory.
+// writtenFileSteps write the secrets and configs a stack has the contents
+// of, readable by whoever its containers run as, as compose mounts them;
+// the stack's directory keeps everyone else out.
+func writtenFileSteps(e system.EngineRef, files map[string]string) []agent.Step {
+	owner := system.Owner{}
+	if e.Rootless() {
+		owner = system.Owner{User: e.User, Group: e.User}
+	}
+	var steps []agent.Step
+	for _, f := range slices.Sorted(maps.Keys(files)) {
+		steps = append(steps, agent.WriteFile.Titled("Write "+f, agent.WriteFileInput{Path: f, Content: []byte(files[f]), Mode: 0o444, Owner: owner}))
+	}
+	return steps
+}
+
 func dataDirSteps(e system.EngineRef, dataDir string, dirs []string) []agent.Step {
 	owner := system.Owner{}
 	if e.Rootless() {
