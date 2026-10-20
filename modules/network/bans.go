@@ -469,12 +469,9 @@ func jailTitle(jail string) string {
 // ban puts an address in a jail's ban set for a while and records why.
 func (b *banManager) ban(ctx context.Context, jail string, p netip.Prefix, d time.Duration, reason string, failures int) {
 	svc := b.m.services()
-	value := p.Addr().String()
-	if !p.IsSingleIP() {
-		value = p.String()
-	}
+	value := banValue(p)
 	ref := system.FirewallSet("ban_"+jail, p.Addr().Is6())
-	_, err := agent.AddFirewallElements.Call(ctx, svc.Agent, agent.SetElementsInput{Set: ref, Elements: []system.SetElement{{Value: value, Timeout: d}}}, agent.CallOptions{})
+	_, err := BanNetwork.Call(ctx, svc.Agent, BanNetworkInput{Set: ref, Address: value, Timeout: d}, agent.CallOptions{})
 	if err != nil {
 		svc.Log.Warn("banning an address", "address", value, "jail", jail, "error", err)
 		return

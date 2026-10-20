@@ -610,17 +610,14 @@ func (r firewallReconciler) PlanAction(ctx context.Context, req reconcile.Action
 		if protectedBy(p, obj.Spec.Allow) || protectedBy(p, obj.Spec.Bans.Ignore) {
 			return reconcile.ActionPlan{}, ErrAllowed.New("address", in.Address)
 		}
-		value := p.String()
-		if p.IsSingleIP() {
-			value = p.Addr().String()
-		}
+		value := banValue(p)
 		d := manualBanTime
 		if in.Seconds > 0 {
 			d = time.Duration(in.Seconds) * time.Second
 		}
 		ref := system.FirewallSet("ban_"+JailManual, p.Addr().Is6())
 		return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: []agent.Step{
-			agent.AddFirewallElements.Titled("Ban "+value, agent.SetElementsInput{Set: ref, Elements: []system.SetElement{{Value: value, Timeout: d}}}),
+			BanNetwork.Titled("Ban "+value, BanNetworkInput{Set: ref, Address: value, Timeout: d}),
 		}}}, nil
 	case ActionUnban:
 		var in UnbanInput

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
@@ -282,6 +283,51 @@ func TestIPv6BansCoverTheNetwork(t *testing.T) {
 	bad.Bans.IPv6Network = 32
 	if _, err := e.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Firewall.Name(), ID: fw.ID, Spec: spec(t, bad)}}}); err == nil {
 		t.Error("banning IPv6 by /32 was taken")
+	}
+}
+
+// A ban set holds networks that don't overlap, as nftables needs of a set
+// of intervals: a network takes the place of what it covers, and an address
+// in a banned network leaves the network's ban as it is, or makes it last
+// longer.
+func TestBansDontOverlap(t *testing.T) {
+	e, _ := started(t, modulestest.Options{})
+	ctx := context.Background()
+	ref := system.FirewallSet("ban_"+JailManual, true)
+	ban := func(address string, d time.Duration) agent.Result {
+		t.Helper()
+		res, err := BanNetwork.Call(ctx, e.Agent, BanNetworkInput{Set: ref, Address: address, Timeout: d}, agent.CallOptions{})
+		if err != nil {
+			t.Fatalf("banning %s: %v", address, err)
+		}
+		return res
+	}
+	held := func() map[string]time.Duration {
+		elems, err := e.Machine.Backend().Firewall.Elements(ctx, ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]time.Duration{}
+		for _, el := range elems {
+			out[el.Value] = el.Timeout.Round(time.Hour)
+		}
+		return out
+	}
+	ban("2001:db8::5", time.Hour)
+	ban("2001:db8::6", time.Hour)
+	ban("2001:db8::/64", 2*time.Hour)
+	if got := held(); len(got) != 1 || got["2001:db8::/64"] != 2*time.Hour {
+		t.Errorf("after banning the network the set holds %v", got)
+	}
+	if res := ban("2001:db8::7", time.Hour); res.Changed {
+		t.Errorf("an address of a network banned for longer changed the set: %+v", res)
+	}
+	ban("2001:db8::8", 5*time.Hour)
+	if got := held(); len(got) != 1 || got["2001:db8::/64"] != 5*time.Hour {
+		t.Errorf("after banning an address of the network for longer the set holds %v", got)
+	}
+	if _, err := BanNetwork.Call(ctx, e.Agent, BanNetworkInput{Set: ref, Address: "203.0.113.5", Timeout: time.Hour}, agent.CallOptions{}); err == nil {
+		t.Error("an IPv4 address went in an IPv6 set")
 	}
 }
 

@@ -668,3 +668,95 @@ var CountriesOf = agent.Register(agent.Def[CountriesOfInput, CountriesOfResult]{
 		return res, nil
 	},
 })
+
+// BanNetworkInput bans an address or a network in one of the ban sets.
+type BanNetworkInput struct {
+	Set     system.SetRef `json:"set" doc:"The ban set, one of the firewall's ban_ sets"`
+	Address string        `json:"address" doc:"The address or network to ban" example:"203.0.113.66"`
+	Timeout time.Duration `json:"timeout" doc:"How long the ban lasts"`
+}
+
+// Validate implements agent.Input.
+func (in BanNetworkInput) Validate() error {
+	p, ok := parseAddrOrPrefix(in.Address)
+	switch {
+	case !in.Set.Valid() || in.Set.Family != "inet" || in.Set.Table != system.FirewallTable || !strings.HasPrefix(in.Set.Set, "ban_"):
+		return fmt.Errorf("%s isn't one of the firewall's ban sets", in.Set.Set)
+	case !ok:
+		return fmt.Errorf("%q isn't an address or network", in.Address)
+	case strings.HasSuffix(in.Set.Set, "_v6") != p.Addr().Is6():
+		return fmt.Errorf("%s isn't of the family of %s", in.Address, in.Set.Set)
+	case in.Timeout < time.Second:
+		return fmt.Errorf("ban %s for a second or more", in.Address)
+	}
+	return nil
+}
+
+// BanNetwork bans an address or a network for a while. Ban sets hold
+// networks, which can't overlap there: a network takes the place of what
+// it covers, and a ban of a network the address is in already is made to
+// last as long as asked instead.
+var BanNetwork = agent.Register(agent.Def[BanNetworkInput, agent.Result]{
+	Name:    "network.BanNetwork",
+	Summary: "Ban an address or a network",
+	Description: "Adds an address or a network to one of the firewall's ban sets for a while, in place of the banned addresses and " +
+		"networks it covers. When a network it is in is banned already, that ban is made to last as long as asked, unless it lasts " +
+		"longer already, and nothing else changes.",
+	Effects: func(in BanNetworkInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFirewall, Action: "ban", Target: in.Address, Detail: in.Set.Set}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in BanNetworkInput) (agent.Result, error) {
+		fw := env.System.Firewall
+		p, _ := parseAddrOrPrefix(in.Address)
+		elems, err := fw.Elements(ctx, in.Set)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		add := system.SetElement{Value: banValue(p), Timeout: in.Timeout.Truncate(time.Second)}
+		var replaced []system.SetElement
+		for _, e := range elems {
+			q, ok := parseAddrOrPrefix(e.Value)
+			if !ok || !q.Overlaps(p) {
+				continue
+			}
+			if q.Bits() <= p.Bits() {
+				// Banned already, as part of q.
+				if e.Timeout == 0 || e.Timeout >= add.Timeout {
+					return agent.Unchanged(), nil
+				}
+				add.Value = e.Value
+			}
+			replaced = append(replaced, e)
+		}
+		var effects []system.Effect
+		for _, e := range replaced {
+			effects = append(effects, system.Effect{Type: system.EffectFirewall, Action: "unban", Target: e.Value, Detail: in.Set.Set})
+		}
+		effects = append(effects, system.Effect{Type: system.EffectFirewall, Action: "ban", Target: add.Value, Detail: in.Set.Set})
+		if env.Check {
+			return agent.Changed(effects...), nil
+		}
+		if len(replaced) > 0 {
+			gone := make([]system.SetElement, 0, len(replaced))
+			for _, e := range replaced {
+				gone = append(gone, system.SetElement{Value: e.Value})
+			}
+			if err := fw.DeleteElements(ctx, in.Set, gone...); err != nil {
+				return agent.Result{}, err
+			}
+		}
+		if err := fw.AddElements(ctx, in.Set, add); err != nil {
+			return agent.Result{}, err
+		}
+		return agent.Changed(effects...), nil
+	},
+})
+
+// banValue is how a ban set holds a network: an address alone when it is
+// one.
+func banValue(p netip.Prefix) string {
+	if p.IsSingleIP() {
+		return p.Addr().String()
+	}
+	return p.Masked().String()
+}
