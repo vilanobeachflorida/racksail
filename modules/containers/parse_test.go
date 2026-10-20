@@ -391,3 +391,35 @@ func TestEnvFilesStayInTheirDirectory(t *testing.T) {
 		}
 	}
 }
+
+// A web interface of a service on the server's network, its own or that
+// of the service it shares one with, is reached at its own port; the
+// others at the loopback port they are published on.
+func TestStackWebInterfacesOnTheServersNetwork(t *testing.T) {
+	spec := StackSpec{Name: "media", Compose: `services:
+  hass:
+    image: ghcr.io/home-assistant/home-assistant:stable
+    network_mode: host
+  addon:
+    image: nginx:1.27
+    network_mode: service:hass
+  web:
+    image: nginx:1.27
+`, Web: []StackWeb{
+		{Service: "hass", Port: 8123, LocalPort: 20001, Publish: true, Access: AccessPanel},
+		{Service: "addon", Port: 8080, LocalPort: 20002, Publish: true, Access: AccessPanel},
+		{Service: "web", Port: 80, LocalPort: 20003, Publish: true, Access: AccessPublic},
+	}}
+	got := map[string]string{}
+	for _, pub := range stackPublications(spec) {
+		got[pub.Name] = pub.Upstream.Address
+	}
+	want := map[string]string{
+		publicationName("hass"): "127.0.0.1:8123", publicationName("addon"): "127.0.0.1:8080", publicationName("web"): "127.0.0.1:20003",
+	}
+	for name, address := range want {
+		if got[name] != address {
+			t.Errorf("%s is reached at %q, want %q", name, got[name], address)
+		}
+	}
+}

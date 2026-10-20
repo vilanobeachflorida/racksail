@@ -966,12 +966,13 @@ func (r *stackReconciler) Apply(ctx context.Context, obj *store.Object[StackSpec
 			}
 		}
 	}
-	if p, perr := ParseCompose([]byte(obj.Spec.Compose), stackVars(obj.Spec)); perr == nil {
+	p, perr := ParseCompose([]byte(obj.Spec.Compose), stackVars(obj.Spec))
+	if perr == nil {
 		st.Warnings = p.Warnings
 	}
 	st.Web = nil
 	for _, w := range obj.Spec.Web {
-		aw := &AppWeb{Port: w.Port, Path: w.Path, Scheme: w.Scheme, Publish: w.Publish, LocalPort: w.LocalPort}
+		aw := &AppWeb{Port: w.Port, Path: w.Path, Scheme: w.Scheme, Publish: w.Publish, LocalPort: webPort(p, w)}
 		ws := r.m.stackWebState(ctx, obj.ID, w.Service, aw)
 		st.Web = append(st.Web, *ws)
 	}

@@ -123,9 +123,10 @@ func (t *monitoringTargets) Targets(ctx context.Context, rd store.Reader) ([]cap
 				target.Units = append(target.Units, scopeUnits(e, svc.Container.ID)...)
 			}
 		}
+		p, _ := ParseCompose([]byte(s.Spec.Compose), stackVars(s.Spec))
 		for _, w := range s.Spec.Web {
-			if w.LocalPort != 0 {
-				target.Checks = append(target.Checks, webCheck(s.Spec.Name+" "+w.Service+" web interface", w.LocalPort, w.Scheme, w.HealthPath, w.Path))
+			if port := webPort(p, w); port != 0 {
+				target.Checks = append(target.Checks, webCheck(s.Spec.Name+" "+w.Service+" web interface", port, w.Scheme, w.HealthPath, w.Path))
 			}
 		}
 		serverEngine = serverEngine || s.Scope.Level == store.ScopeServer

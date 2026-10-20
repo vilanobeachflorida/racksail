@@ -164,6 +164,33 @@ func (s ComposeService) sharedNetwork() (string, bool) {
 	return strings.CutPrefix(s.NetworkMode, "service:")
 }
 
+// onHostNetwork reports whether a service runs on the server's network,
+// itself or through the service whose network it shares.
+func (p *Project) onHostNetwork(name string) bool {
+	for hops := 0; hops <= len(p.Services); hops++ {
+		svc, ok := p.Service(name)
+		if !ok {
+			return false
+		}
+		other, shares := svc.sharedNetwork()
+		if !shares {
+			return svc.NetworkMode == "host"
+		}
+		name = other
+	}
+	return false
+}
+
+// webPort is where the server reaches a stack's web interface: the
+// service's own port when it is on the server's network, and the loopback
+// port it is published on otherwise.
+func webPort(p *Project, w StackWeb) uint16 {
+	if p != nil && p.onHostNetwork(w.Service) {
+		return w.Port
+	}
+	return w.LocalPort
+}
+
 // Keys whose lists a service that extends another adds to the other's,
 // and the lists among them where an entry for the same path in the
 // container replaces the other's.

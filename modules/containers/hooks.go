@@ -170,10 +170,11 @@ func publication(name, host, path string, port uint16, scheme, access, health st
 
 // stackPublications are the web interfaces of a stack's services.
 func stackPublications(s StackSpec) []capabilities.EdgePublication {
+	p, _ := ParseCompose([]byte(s.Compose), stackVars(s))
 	var out []capabilities.EdgePublication
 	for _, w := range s.Web {
-		if w.Publish && w.LocalPort != 0 {
-			out = append(out, publication(publicationName(w.Service), w.Host, w.Path, w.LocalPort, w.Scheme, w.Access, w.HealthPath))
+		if port := webPort(p, w); w.Publish && port != 0 {
+			out = append(out, publication(publicationName(w.Service), w.Host, w.Path, port, w.Scheme, w.Access, w.HealthPath))
 		}
 	}
 	return out
