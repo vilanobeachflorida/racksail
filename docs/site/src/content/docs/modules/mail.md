@@ -20,7 +20,7 @@ Every change, from a new mailbox to releasing a message from quarantine, is prev
 
 ## Mail domains
 
-A mail domain belongs to an account. **Add a mail domain** asks for its name and owner; everything else has a default you can change later on the domain's page.
+A mail domain belongs to an account. **Add a mail domain** asks for its name and owner; everything else has a default you can change later on the domain's page. A customer can add the server's first mail domain: the mail server's own settings, its certificate and its hostname's records come right after, as the server's. The mail hostname itself is the server's, so only admins can give it to an account, and the panel's own addresses there, `racksail@` and `reports@`, are never anyone's mailbox or alias.
 
 | Setting | |
 |---|---|
@@ -42,7 +42,7 @@ A mail domain belongs to an account. **Add a mail domain** asks for its name and
 
 The domain's page lists every record its mail needs: the MX, SPF, DKIM keys and DMARC records, MTA-STS and TLS reporting records, and the names mail apps look up. When this server's [DNS](../dns/) serves the zone, it keeps them itself, and a record that would clash with one already in the zone is shown with what it clashes with; nothing in the zone is overwritten. Otherwise, copy each record to wherever the domain's DNS is hosted.
 
-The mail hostname, such as `mail.example.com`, is every domain's MX and the name its certificate is for. When this server's DNS serves its zone, its address records are kept too.
+The mail hostname, such as `mail.example.com`, is every domain's MX and the name its certificate is for. When this server's DNS serves its zone, its address records are kept too, with the record that lets it take every domain's DMARC reports, `*._report._dmarc.` and the hostname, so no domain needs one there.
 
 ### DKIM keys
 
@@ -71,7 +71,7 @@ The server is the mail hostname and the user name is the mailbox's address. **Do
 
 ## Aliases, forwarders and catch-alls
 
-An alias passes its mail on to mailboxes on this server; a forwarder sends it to addresses elsewhere, and one address can do both. Forwarded mail leaves with its sender rewritten (SRS), so it passes the receiving server's SPF checks, and bounces find their way back. A domain's catch-all takes mail to any of its addresses nobody has.
+An alias passes its mail on to mailboxes on this server; a forwarder sends it to addresses elsewhere, and one address can do both. Forwarded mail leaves with its sender rewritten (SRS), so it passes the receiving server's SPF checks, and bounces find their way back. As with any SRS on Postfix, mail from other domains carries the rewritten sender here too; the message trace shows senders as they wrote themselves. A domain's catch-all takes mail to any of its addresses nobody has.
 
 ## Automatic replies and filters
 
@@ -83,7 +83,7 @@ An **automatic reply**, such as an out-of-office message, answers each sender on
 
 Rspamd scores every incoming message. Above 6 it goes to the mailbox's Junk folder, above 15 it's held in quarantine, and above 30 it's refused before it's taken. The mail server's settings change these for the server, and each mailbox can have its own scores or turn filtering off. Greylisting, when it's on, asks unknown senders whose mail looks doubtful to try again a few minutes later, which most spam never does.
 
-Allow and block lists take addresses or whole domains, as `@example.org`, for the server, for a domain or for one mailbox. Mail from an allowed sender is never spam; mail from a blocked one is refused.
+Allow and block lists take addresses or whole domains, as `@example.org`, for the server, for a domain or for one mailbox. Mail from an allowed sender is never spam. Mail from a sender the server blocks is refused before it's taken; mail from a sender a domain or a mailbox blocks is dropped without being delivered.
 
 **Spam and quarantine** lists what the filter holds, for one mailbox or, for admins, the whole server. Read a message, then release it, delete it, or teach the filter: marking messages as spam deletes them, marking them as not spam releases them, and either way the filter learns from them.
 
@@ -99,7 +99,7 @@ Mail goes straight to the recipients' servers unless a relay is set: a provider'
 | Recipients of one message | 100 |
 | The largest message | 50 MB |
 
-A domain's mail leaves from the address it names, or else from an address for mail the [network](../network/) module gives its account, or else from the server's own address for mail, and from its main address when there's none. Mail greets other servers with the reverse name of the address it leaves from, or else with the mail hostname. Mail that sites send with PHP's `mail()` or `sendmail` carries its account's name in an `X-Racksail-Account` header, counts toward that account's limit, and is refused when it claims to be from a domain of another account.
+A domain's mail leaves from the address it names, or else from an address for mail the [network](../network/) module gives its account, or else from the server's own address for mail, and from its main address when there's none. Mail greets other servers with the reverse name of the address it leaves from, or else with the mail hostname. Sites and scripts send with PHP's `mail()` or `sendmail`, or sign in to a mailbox on a submission port; port 25 takes mail for this server's domains alone and refuses the server itself, so nothing on it sends mail unseen. What a site sends with `sendmail` carries its account's name in an `X-Racksail-Account` header and counts toward that account's limit, whether or not the account has mail domains, and it's refused when its envelope or its From header claims a domain of another account.
 
 ## Deliverability
 
@@ -113,7 +113,7 @@ Domains ask receivers for DMARC reports and other servers for TLS reports, sent 
 
 **Mail queue** lists the messages waiting to go out and why each waits. Retry them all now, or hold, release or delete those you choose. When many messages wait, or the filter holds some in quarantine, the panel's inbox says so.
 
-**Message trace** answers "where did my email go?". Search by address, domain, queue ID or message ID over a time you choose, and each message shows every step the server's logs recorded: when it arrived and from where, what the spam filter made of it, and for each recipient whether it was delivered, waits to be tried again, bounced or was refused, with what the other server said.
+**Message trace** answers "where did my email go?". Search by address, domain, queue ID or message ID over a time you choose, and each message shows every step the server's logs recorded: when it arrived and from where, what the spam filter made of it, and for each recipient whether it was delivered, waits to be tried again, bounced or was refused, with what the other server said. A domain's people see their own recipients of the mail sent to them, never the rest.
 
 ## Webmail
 
@@ -123,7 +123,7 @@ Domains ask receivers for DMARC reports and other servers for TLS reports, sent 
 
 ## Moving mail in
 
-An import copies mail into a mailbox from another server over IMAP, or from Maildir folders on this server, keeping folders, flags and dates. Running it again copies only what arrived since, so you can copy once, change the MX, and copy again. An account's own imports read Maildirs in its own directory; reading one anywhere else takes someone who may change the mail server.
+An import copies mail into a mailbox from another server over IMAP, or from Maildir folders on this server, keeping folders, flags and dates. Running it again copies only what arrived since, so you can copy once, change the MX, and copy again. An account's own imports read Maildirs in its own directory; reading one anywhere else takes someone who may change the mail server. A copy over IMAP looks the other server up when it connects and refuses this server and addresses that aren't on the internet; a server on a private network, such as one beside this one, takes an admin's say-so.
 
 Passwords can come along too: give a mailbox the hash from the old server, such as `{SHA512-CRYPT}$6$...`, and its owner signs in with the same password. Bcrypt, Argon2, the SHA-crypt family, MD5-crypt and the salted SHA schemes Dovecot writes all work; the next password set replaces the hash. Account archives carry mailboxes' hashes the same way, so moving an account to another Racksail server keeps its passwords.
 

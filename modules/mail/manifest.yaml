@@ -13,11 +13,14 @@ dependencies:
 profiles: [all-in-one, web-hosting, mail-server]
 hardware:
   arch: [amd64, arm64]
+  minMemoryMB: 1024
 cost:
   idleMemoryMB: 5
-  activeMemoryMB: 250
+  activeMemoryMB: 500
   diskMB: 120
-  notes: Rspamd uses most of the memory. Webmail adds a managed site.
+  notes: >-
+    Rspamd uses most of the memory, about 250 MB with its workers, and its own Valkey up to 128 MB
+    more; Cyrus IMAP, Postfix and the mail service take the rest. Webmail adds a managed site.
 ports:
   - {port: 25, protocol: tcp, description: "SMTP, for mail from other servers"}
   - {port: 465, protocol: tcp, description: Mail submission over TLS}
