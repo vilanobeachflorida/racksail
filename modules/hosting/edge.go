@@ -25,6 +25,9 @@ import (
 // suspensionPriority puts the page's routes before any site's.
 const suspensionPriority = 1_000_000
 
+// panelPriority puts a reseller's panel after any site's at the same name.
+const panelPriority = -1
+
 // rtlLanguages are written right to left.
 var rtlLanguages = []string{"ar", "fa", "he", "ur"}
 
@@ -170,7 +173,10 @@ func suspensionRoutes(owner store.ID, hosts map[string]edge.TLS, page func(host 
 // own route is, or to its port when it has none.
 func (m *Module) panelRoute(ctx context.Context, owner store.ID, hostname string) (edge.Route, error) {
 	svc := m.services()
-	route := edge.Route{ID: "panel", Owner: owner, Hosts: []string{strings.ToLower(hostname)}, TLS: edge.TLS{Mode: edge.TLSAuto}}
+	// The name gives way to any site or app the edge comes to serve there
+	// before the reseller's next reconcile takes it down: routes of equal
+	// priority would go by their owners' IDs.
+	route := edge.Route{ID: "panel", Owner: owner, Hosts: []string{strings.ToLower(hostname)}, Priority: panelPriority, TLS: edge.TLS{Mode: edge.TLSAuto}}
 	routes, err := svc.Edge.Routes(ctx)
 	if err != nil {
 		return edge.Route{}, err

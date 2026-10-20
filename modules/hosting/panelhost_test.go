@@ -80,7 +80,10 @@ func TestResellerPanelHostClaims(t *testing.T) {
 	// route comes down the next time the reseller is reconciled, while the
 	// rest of its settings still change.
 	other := e.account(t, "other", "")
-	e.site(t, other, "panel.brightweb.example")
+	site := e.site(t, other, "panel.brightweb.example")
+	if route, ok := e.table.Match("panel.brightweb.example", "/"); !ok || route.Owner != site {
+		t.Errorf("the site doesn't come first at its name: %+v", route)
+	}
 	if err := brand("panel.brightweb.example", "help@brightweb.example"); err != nil {
 		t.Fatal(err)
 	}
