@@ -23,8 +23,9 @@ cost:
   diskMB: 0
   notes: >-
     Runs inside the panel and installs no software. It measures every account on its interval, by
-    default every 15 minutes, and keeps a row per account, meter and day for 400 days. Billing
-    systems such as FOSSBilling run elsewhere and connect through its API.
+    default every 15 minutes, and keeps a row per account, meter and day for 400 days, and the
+    notices billing systems couldn't be told yet for up to a week. Billing systems such as
+    FOSSBilling run elsewhere and connect through its API.
 upstream: []
 capabilities:
   provides: [hosting.plans, hosting.resellers, hosting.billing, accounts.archive, monitoring.targets]
