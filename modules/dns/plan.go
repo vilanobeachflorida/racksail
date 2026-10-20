@@ -181,7 +181,8 @@ func (r zoneReconciler) Plan(ctx context.Context, req reconcile.Request) (reconc
 	return plan, nil
 }
 
-func (r zoneReconciler) Apply(ctx context.Context, req reconcile.Request, plan reconcile.Plan, ex reconcile.Executor) (any, error) {
+// Apply plans again under the module's write lock; see replan.
+func (r zoneReconciler) Apply(ctx context.Context, req reconcile.Request, _ reconcile.Plan, ex reconcile.Executor) (any, error) {
 	z, err := Zone.Decode(req.Resource)
 	if err != nil {
 		return nil, err
@@ -498,7 +499,8 @@ func (r nameserversReconciler) Plan(ctx context.Context, req reconcile.Request) 
 	return reconcile.Plan{Steps: steps, Effects: effects}, err
 }
 
-func (r nameserversReconciler) Apply(ctx context.Context, req reconcile.Request, plan reconcile.Plan, ex reconcile.Executor) (any, error) {
+// Apply plans again under the module's write lock; see replan.
+func (r nameserversReconciler) Apply(ctx context.Context, req reconcile.Request, _ reconcile.Plan, ex reconcile.Executor) (any, error) {
 	obj, err := Nameservers.Decode(req.Resource)
 	if err != nil {
 		return nil, err
@@ -578,7 +580,8 @@ func (r secondaryReconciler) Plan(ctx context.Context, req reconcile.Request) (r
 	return plan, err
 }
 
-func (r secondaryReconciler) Apply(ctx context.Context, req reconcile.Request, plan reconcile.Plan, ex reconcile.Executor) (any, error) {
+// Apply plans again under the module's write lock; see replan.
+func (r secondaryReconciler) Apply(ctx context.Context, req reconcile.Request, _ reconcile.Plan, ex reconcile.Executor) (any, error) {
 	obj, err := Secondary.Decode(req.Resource)
 	if err != nil {
 		return nil, err
@@ -677,7 +680,8 @@ func (r settingsReconciler) Plan(ctx context.Context, req reconcile.Request) (re
 	return plan, err
 }
 
-func (r settingsReconciler) Apply(ctx context.Context, req reconcile.Request, plan reconcile.Plan, ex reconcile.Executor) (any, error) {
+// Apply plans again under the module's write lock; see replan.
+func (r settingsReconciler) Apply(ctx context.Context, req reconcile.Request, _ reconcile.Plan, ex reconcile.Executor) (any, error) {
 	obj, err := Settings.Decode(req.Resource)
 	if err != nil {
 		return nil, err
