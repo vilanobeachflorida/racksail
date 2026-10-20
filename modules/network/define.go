@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
@@ -148,7 +149,7 @@ var Address = store.Define[AddressSpec, AddressStatus](store.KindInfo{
 		obj.Spec.Address = a.Unmap().String()
 	}
 	return nil
-})
+}).WithOwners(addressOwners)
 
 // Route is network.route.
 var Route = store.Define[RouteSpec, RouteStatus](store.KindInfo{
@@ -185,7 +186,7 @@ var Bridge = store.Define[BridgeSpec, BridgeStatus](store.KindInfo{
 			"auto": {Advanced: true}, "stp": {Advanced: true}, "note": {Widget: "textarea", Advanced: true},
 		},
 	},
-})
+}).WithOwners(bridgeOwners)
 
 // Firewall is network.firewall.
 var Firewall = store.Define[FirewallSpec, FirewallStatus](store.KindInfo{
@@ -244,7 +245,14 @@ var Opening = store.Define[OpeningSpec, OpeningStatus](store.KindInfo{
 		Columns: []store.Column{{Field: "spec.owner", Format: "link"}, {Field: "spec.ownerKind"}, {Field: "status.phase", Format: "status"}},
 		Fields:  map[string]store.FieldHint{"owner": {Widget: "resource", CreateOnly: true}, "ownerKind": {CreateOnly: true}},
 	},
-}).WithValidator(validateOpening)
+}).WithValidator(validateOpening).WithOwners(func(obj, old *store.Object[OpeningSpec, OpeningStatus]) ([]store.ID, bool) {
+	// Openings are their resource's, which network.firewall opens and
+	// closes them for, whoever may change it.
+	if obj.Spec.Owner == "" || (old != nil && old.Spec.Owner != obj.Spec.Owner) {
+		return nil, false
+	}
+	return []store.ID{obj.Spec.Owner}, true
+})
 
 // FailoverProvider is network.failover_provider.
 var FailoverProvider = store.Define[FailoverProviderSpec, FailoverProviderStatus](store.KindInfo{
@@ -831,3 +839,68 @@ func checkOpenings(openings []capabilities.FirewallOpening) map[int]string {
 var nftCommentPattern = regexp.MustCompile(`^[A-Za-z0-9 ._:/()-]{1,64}$`)
 
 func nftComment(s string) bool { return nftCommentPattern.MatchString(s) }
+
+// addressOwners says whom a change of an address is for when it is what
+// network.addresses makes for someone: dedicating a free address to an
+// owner, as a dedicated or a mail address, or freeing it when the owner
+// goes. Nothing else of the address may change with it.
+func addressOwners(obj, old *store.Object[AddressSpec, AddressStatus]) ([]store.ID, bool) {
+	if old == nil || obj.Deleted() {
+		return nil, false
+	}
+	allocated := func(r capabilities.AddressRole) bool {
+		return r == capabilities.AddressDedicated || r == capabilities.AddressMail
+	}
+	before, after := old.Spec, obj.Spec
+	if !allocated(before.Role) || !allocated(after.Role) {
+		return nil, false
+	}
+	before.Owner, before.Role, before.Outbound = "", "", false
+	after.Owner, after.Role, after.Outbound = "", "", false
+	if !reflect.DeepEqual(before, after) {
+		return nil, false
+	}
+	switch from, to := old.Spec.Owner, obj.Spec.Owner; {
+	case from == "" && to != "", from == to && to != "":
+		return []store.ID{to}, true
+	case from != "" && to == "" && !obj.Spec.Outbound:
+		return []store.ID{from}, true
+	}
+	return nil, false
+}
+
+// bridgeOwners says whom a change of a bridge is for when it is what
+// network.bridges makes for what attaches: a bridge made for one, one
+// joining or leaving a bridge, or the last of them leaving a bridge made
+// for them, which goes with it. Nothing else of the bridge may change.
+func bridgeOwners(obj, old *store.Object[BridgeSpec, BridgeStatus]) ([]store.ID, bool) {
+	switch {
+	case old == nil:
+		if !obj.Spec.Auto || len(obj.Spec.Users) != 1 {
+			return nil, false
+		}
+		return slices.Clone(obj.Spec.Users), true
+	case obj.Deleted():
+		if !old.Spec.Auto || len(old.Spec.Users) != 1 {
+			return nil, false
+		}
+		return slices.Clone(old.Spec.Users), true
+	}
+	before, after := old.Spec, obj.Spec
+	before.Users, after.Users = nil, nil
+	if !reflect.DeepEqual(before, after) {
+		return nil, false
+	}
+	var changed []store.ID
+	for _, id := range obj.Spec.Users {
+		if !slices.Contains(old.Spec.Users, id) {
+			changed = append(changed, id)
+		}
+	}
+	for _, id := range old.Spec.Users {
+		if !slices.Contains(obj.Spec.Users, id) {
+			changed = append(changed, id)
+		}
+	}
+	return changed, len(changed) > 0
+}

@@ -165,7 +165,7 @@ Other modules ask the network module for what they need, through the panel's cap
 - `network.bridges`, which gives a VM or a container a bridge of the kind it asks for;
 - `network.firewall`, which opens ports for a resource, and closes them when the resource goes.
 
-Openings and bridges made for what an account owns, such as an app's ports, are made with the request of whoever may change that resource, account owners and resellers included. The network module also tells the monitoring module what it runs: the firewall and the brute-force watchers.
+What these make for something an account owns, such as an app's openings, a VM's bridge or a site's dedicated address, is made with the request of whoever may change that resource, account owners and resellers included, though only a server admin changes the server's network otherwise. The network module also tells the monitoring module what it runs: the firewall and the brute-force watchers.
 
 ## Health, metrics and events
 
