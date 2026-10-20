@@ -772,6 +772,9 @@ func btoi(b bool) int {
 	return 0
 }
 
+// unservedReason says why a zone in the unservedDomains is refused.
+const unservedReason = "resolvers never ask name servers about names under .invalid, .localhost or .onion, so a zone there could never answer"
+
 func keyProblem(path, reason string) error {
 	return i18n.Invalid(i18n.Field(path, i18n.ErrBadValue, "reason", reason))
 }
@@ -780,8 +783,8 @@ func keyProblem(path, reason string) error {
 // zones placed there, the secondaries that copy them, and the catalog a
 // cluster secondary placed there reads. A zone or secondary whose own
 // settings can't be configured doesn't hold up the others: its problem
-// is returned by its ID, and the configuration leaves out its transfers.
-// current is the resource a change is planned for, if any.
+// is returned by its ID, and the configuration leaves out what it can't
+// hold. current is the resource a change is planned for, if any.
 func (m *Module) knotConfig(ctx context.Context, rd store.Reader, sr secrets.Reader, server, current store.ID, env environment) (KnotConfig, map[store.ID]error, error) {
 	var c KnotConfig
 	problems := map[store.ID]error{}
@@ -862,6 +865,12 @@ func (m *Module) knotConfig(ctx context.Context, rd store.Reader, sr secrets.Rea
 	policies := map[string]bool{}
 	for _, z := range zones {
 		if z.Server != server || z.Spec.mode() != ModePrimary {
+			continue
+		}
+		if unservedName(z.Spec.Name) {
+			// Such a zone is refused when it's made; one kept from before
+			// stays out, as it could take the catalog zone's name.
+			problems[z.ID] = keyProblem("spec.name", unservedReason)
 			continue
 		}
 		kz := KnotZone{Domain: z.Spec.Name, File: zoneFilePath(z.Spec.Name)}

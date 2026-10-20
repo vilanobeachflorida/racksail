@@ -331,6 +331,8 @@ func validateZone(ctx context.Context, obj, old *store.Object[ZoneSpec, ZoneStat
 	switch {
 	case cleanName(s.Name) != s.Name || !validZoneName(s.Name):
 		f.bad("spec.name", "use a domain name in lowercase, such as example.com, without the final dot")
+	case unservedName(s.Name):
+		f.bad("spec.name", unservedReason)
 	case s.Block != "":
 		if block, err := ParseClassless(s.Block); err != nil {
 			f.bad("spec.block", err.Error())

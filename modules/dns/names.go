@@ -28,6 +28,21 @@ func cleanName(name string) string {
 	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(name)), ".")
 }
 
+// unservedDomains are the special-use domains resolvers never ask name
+// servers about (RFC 6761 and RFC 7686), so a zone in them could never
+// answer. Racksail's own catalog zone is named under invalid.
+var unservedDomains = []string{"invalid", "localhost", "onion"}
+
+// unservedName reports whether name is in one of the unservedDomains.
+func unservedName(name string) bool {
+	for _, d := range unservedDomains {
+		if name == d || strings.HasSuffix(name, "."+d) {
+			return true
+		}
+	}
+	return false
+}
+
 // validZoneName reports whether name can be a zone's: a fully qualified
 // name of at least two labels, without a wildcard.
 func validZoneName(name string) bool {

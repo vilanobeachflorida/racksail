@@ -559,3 +559,54 @@ func TestZonesShareAKeyNameWithOneKey(t *testing.T) {
 	}}})
 	refused(t, err, "another key under a name another zone uses", "has a key of this name")
 }
+
+// The catalog zone's name is Racksail's own: a zone of an account under it
+// would have every knot.conf with a cluster secondary list it twice, and
+// Knot DNS would serve none of the server's zones.
+func TestTheCatalogsNameIsNoAccountsZone(t *testing.T) {
+	e, m := newEnv(t, nil)
+	ctx := context.Background()
+	alice, bob := e.Account(t), e.Account(t)
+	az := zoneChange(t, alice, ZoneSpec{Name: "alice.example"})
+	e.MustApply(t, changeset.Request{Title: "Create alice.example", Actor: owner(alice), Changes: []changeset.Change{az}})
+	sec := &store.Resource{
+		Meta: store.Meta{ID: store.NewID("secondary"), Kind: Secondary.Name(), Scope: store.ServerScope(), Server: store.NewID("server")},
+		Spec: modulestest.JSON(t, SecondarySpec{Title: "web2", Type: SecondaryCluster, Addresses: []string{"198.51.100.53"}}),
+	}
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error { return tx.Create(ctx, sec) }); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{CatalogZone, "racksail.invalid", "printer.localhost", "shop.onion"} {
+		_, err := e.Submit(t, changeset.Request{Title: "Create " + name, Actor: owner(alice), DryRun: true,
+			Changes: []changeset.Change{zoneChange(t, alice, ZoneSpec{Name: name})}})
+		refused(t, err, name, "could never answer")
+	}
+
+	// A zone of that name kept from before stays out of knot.conf, and the
+	// other accounts' zones are still served.
+	kept := &store.Resource{
+		Meta: store.Meta{ID: store.NewID("zone"), Kind: Zone.Name(), Scope: alice},
+		Spec: modulestest.JSON(t, ZoneSpec{Name: CatalogZone}),
+	}
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:tests"}, func(tx store.Tx) error { return tx.Create(ctx, kept) }); err != nil {
+		t.Fatal(err)
+	}
+	bz := zoneChange(t, bob, ZoneSpec{Name: "bob.example"})
+	e.MustApply(t, changeset.Request{Title: "Create bob.example", Actor: owner(bob), Changes: []changeset.Change{bz}})
+	conf := readFile(t, e, KnotConfigFile)
+	if strings.Count(conf, "domain: "+CatalogZone) != 1 || !strings.Contains(conf, "domain: bob.example") || !strings.Contains(conf, "domain: alice.example") {
+		t.Errorf("knot.conf with a zone named as the catalog:\n%s", conf)
+	}
+	env, err := m.environment(ctx, e.Store, system.MachineFacts{Hostname: "server", FQDN: "server.example.net"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, problems, err := m.knotConfig(ctx, e.Store, e.Services.Secrets, "", "", env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Validate(); err != nil {
+		t.Errorf("knot.conf with a zone named as the catalog: %v", err)
+	}
+	refused(t, problems[kept.ID], "the zone named as the catalog", "could never answer")
+}
