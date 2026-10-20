@@ -198,3 +198,25 @@ func TestOffers(t *testing.T) {
 		t.Errorf("included: %v", last.Included)
 	}
 }
+
+// prereleasePattern matches PECL versions that are release candidates or
+// earlier, whatever state PECL lists them in.
+var prereleasePattern = regexp.MustCompile(`(?i)(rc|alpha|beta|a|b)[0-9]*$`)
+
+// Recipes build an extension's stable release by default: a release
+// candidate only where no stable release supports the line, as the table
+// says beside it.
+func TestDefaultPECLReleasesAreStable(t *testing.T) {
+	allowed := map[string]string{"igbinary": "8.5"}
+	for _, ext := range Extensions() {
+		for _, b := range ext.Builds {
+			p, ok := b.PECLRelease("")
+			if !ok || !prereleasePattern.MatchString(p.Version) {
+				continue
+			}
+			if allowed[ext.Name] != b.From {
+				t.Errorf("%s defaults to %s from PHP %s, which isn't a stable release", ext.Name, p.Version, b.From)
+			}
+		}
+	}
+}

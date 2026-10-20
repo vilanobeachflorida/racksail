@@ -117,7 +117,15 @@ var phpExtensions = []Extension{
 	}},
 	{Name: "igbinary", Summary: "Compact binary serializer", Builds: []ExtensionBuild{
 		peclBuild("5.4", "5.6", pecl("igbinary", "2.0.8", "bacbab1172e073b1857dc07a486bfdaca6d60fbed678ce0f4b37cd018ef5b680", 76708), nil),
-		peclBuild("7.0", "", pecl("igbinary", "3.2.17RC1", "91da821443db125282a6aea039f24588dd28ff5d71e8187f6ecc41165bceafbc", 103412), nil),
+		// The stable release comes first, so recipes build it unless they
+		// pin the release candidate, which recipes made before kept.
+		{From: "7.0", To: "8.4", PECL: []PECLRelease{
+			pecl("igbinary", "3.2.16", "8bf25d465abc7973d9e2c9a3039a5f8eea635b23bc1477017ff3999ff95836da", 103279),
+			pecl("igbinary", "3.2.17RC1", "91da821443db125282a6aea039f24588dd28ff5d71e8187f6ecc41165bceafbc", 103412),
+		}},
+		// PHP 8.5 support is only in the release candidate so far, which
+		// PECL lists as stable.
+		peclBuild("8.5", "", pecl("igbinary", "3.2.17RC1", "91da821443db125282a6aea039f24588dd28ff5d71e8187f6ecc41165bceafbc", 103412), nil),
 	}},
 	{Name: "imagick", Summary: "Image processing through ImageMagick", Builds: []ExtensionBuild{
 		peclBuild("5.4", "5.5", pecl("imagick", "3.7.0", "5a364354109029d224bcbb2e82e15b248be9b641227f45e63425c06531792d3e", 360138), []string{"libmagickwand-dev"}),
