@@ -75,6 +75,7 @@ Guests on a bridge reach each other. Guests on an isolated bridge reach nothing 
 - **Reverse DNS** is the name the address should have. With the DNS module on, the module keeps the address's PTR record, and a name server address's A and AAAA records, in the zones the DNS module hosts. The screen shows the names the address has and says when they aren't the one it should have.
 - **Blocklists**: each address is checked against the DNS blocklists in **Settings → Network** every day, through the server's own resolver, and **Check now** checks it at once. A listed address shows on the attention inbox. A private address is checked by its public address, and one without a public address isn't checked.
 - **Move here** asks a failover address's provider to route it to this server.
+- **Dedicating** an address to an account, a reseller or a site, or freeing it, is recorded as `network.address.assigned`, with whom it went to and whom it left, and what both of them run is applied again, so what they make of where they are reached, such as a site's temporary name, follows it.
 
 An address marked as configured elsewhere is only recorded: something else, such as the installer's file, puts it on the server. Unmark it to have Racksail configure it on its interface.
 
@@ -169,6 +170,6 @@ What these make for something an account owns, such as an app's openings, a VM's
 
 ## Health, metrics and events
 
-The module's health checks say whether the firewall's rules are loaded, whether the brute-force watchers run, and whether a change that wasn't kept was rolled back in time. Its events say when a change waits to be kept, when an address was banned or its ban lifted, when an address was listed on a blocklist or no longer is, when mail can't leave, when the country lists were downloaded again and when a failover address was moved here.
+The module's health checks say whether the firewall's rules are loaded, whether the brute-force watchers run, and whether a change that wasn't kept was rolled back in time. Its events say when a change waits to be kept, when an address was banned or its ban lifted, when an address was listed on a blocklist or no longer is, when mail can't leave, when the country lists were downloaded again, when a failover address was moved here and when an address was dedicated or freed.
 
 The hook points `system.nftables.ruleset` and `system.networkd.config` let hooks make the firewall stricter and change the network files before they apply. Opening the firewall from a hook needs the `core.override` permission: opening or forwarding a port, letting an address in or taking one off the deny list, letting an interface reach the server's services, taking away a ban set, a blocked network, a rule that drops or a rate limit, raising a limit, and adding a rule that accepts or reordering the rules.

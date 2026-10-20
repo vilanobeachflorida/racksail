@@ -2,6 +2,7 @@ package network
 
 import (
 	"context"
+	"encoding/json"
 	"net/netip"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -298,5 +300,52 @@ func TestBridgesForVMsDontWaitForAnyone(t *testing.T) {
 	}
 	if files, _ := e.Machine.Backend().Network.Config(ctx); files["50-racksail-enp1s0.network"] != nil {
 		t.Error("the change that went back was applied again with the bridge")
+	}
+}
+
+// Dedicating an address, from the network screens or through
+// network.addresses, and freeing it again, is announced with whom it went
+// to and left, for what the owners make of where they are reached.
+func TestAssigningAnAddressIsAnnounced(t *testing.T) {
+	e, _ := started(t, modulestest.Options{})
+	ctx := context.Background()
+	acct := e.Account(t)
+	e.MustApply(t, changeset.Request{Title: "Add an address", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Address.Name(), Scope: store.ServerScope(),
+		Spec: spec(t, AddressSpec{Address: "203.0.113.30", Prefix: 24, Interface: "enp1s0", External: true, Role: capabilities.AddressDedicated}),
+	}}})
+	a := addressOf(t, e, "203.0.113.30")
+	dedicate := func(owner store.ID) {
+		next := addressOf(t, e, "203.0.113.30").Spec
+		next.Owner = owner
+		e.MustApply(t, changeset.Request{Title: "Dedicate", Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Address.Name(), ID: a.ID, Spec: spec(t, next)}}})
+	}
+	announced := func(n int) []AssignedData {
+		t.Helper()
+		var out []AssignedData
+		waitFor(t, "the announcements", func() bool {
+			page, _, err := e.Events.QueryEvents(ctx, events.Query{Types: []string{EventAddressAssigned}})
+			if err != nil || len(page) < n {
+				return false
+			}
+			out = out[:0]
+			for _, ev := range page {
+				var d AssignedData
+				if json.Unmarshal(ev.Data, &d) == nil && ev.Subject == a.ID {
+					out = append(out, d)
+				}
+			}
+			return len(out) == n
+		})
+		return out
+	}
+	dedicate(acct.ID)
+	if got := announced(1); got[0].Owner != acct.ID || got[0].Previous != "" || got[0].Address != "203.0.113.30" {
+		t.Errorf("dedicated = %+v", got)
+	}
+	dedicate("")
+	got := announced(2)
+	if !slices.ContainsFunc(got, func(d AssignedData) bool { return d.Owner == "" && d.Previous == acct.ID }) {
+		t.Errorf("freed = %+v", got)
 	}
 }

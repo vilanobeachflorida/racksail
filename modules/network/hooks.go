@@ -15,6 +15,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
@@ -100,6 +101,10 @@ func (m *Module) hooks(svc *modules.Services) []hooks.Registration {
 			Point: hooks.KindPoint(Address.Name(), op, changeset.StagePlan), Kind: hooks.Modify, Owner: hookOwner,
 			Failure: hooks.Allow, Label: "Keep the DNS records of addresses",
 			OnModify: func(ctx context.Context, c *hooks.Context) error { return m.addressRecords(ctx, svc, c) },
+		})
+		out = append(out, hooks.Registration{
+			Point: hooks.KindPoint(Address.Name(), op, changeset.StageApplied), Kind: hooks.Observe, Owner: hookOwner,
+			Label: "Tell the owners of addresses dedicated or freed", OnObserve: m.addressAssigned,
 		})
 	}
 	for _, p := range failoverProviders(m) {
@@ -403,6 +408,49 @@ func portIn(port int, ports []string) bool {
 		}
 	}
 	return false
+}
+
+// addressAssigned announces addresses dedicated or freed, and has the
+// owners they went to and left reconciled again, so what those make of
+// where they are reached, such as a site's name for its address, follows.
+func (m *Module) addressAssigned(ctx context.Context, c *hooks.Context) {
+	svc := m.services()
+	if svc == nil || c.ChangeSet == nil {
+		return
+	}
+	for _, i := range c.Changes {
+		ch := c.ChangeSet.Changes[i]
+		var before, after AddressSpec
+		if len(ch.Before) > 0 {
+			_ = json.Unmarshal(ch.Before, &before)
+		}
+		if ch.Op != changeset.OpDelete && len(ch.After) > 0 {
+			_ = json.Unmarshal(ch.After, &after)
+		}
+		if before.Owner == after.Owner {
+			continue
+		}
+		addr := after.Address
+		if addr == "" {
+			addr = before.Address
+		}
+		msg := addr + " was freed."
+		if after.Owner != "" {
+			msg = addr + " was dedicated to " + string(after.Owner) + "."
+		}
+		m.publish(ctx, events.Event{
+			Type: EventAddressAssigned, Severity: events.SeverityInfo, Subject: ch.ID, Kind: Address.Name(), Message: msg,
+			Data: eventData(AssignedData{Address: addr, Role: string(after.Role), Owner: after.Owner, Previous: before.Owner}),
+		})
+		if svc.Modules == nil {
+			continue
+		}
+		for _, id := range []store.ID{before.Owner, after.Owner} {
+			if id != "" {
+				svc.Modules.Enqueue(id, "the address it is reached at changed")
+			}
+		}
+	}
 }
 
 // addressRecords keeps the DNS records an address has where this server

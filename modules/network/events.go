@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
 // Events of the network module beyond those of its kinds.
@@ -16,6 +17,7 @@ const (
 	EventMailBlocked        = "network.mail.blocked"
 	EventCountriesRefreshed = "network.countries.refreshed"
 	EventFailoverMoved      = "network.failover.moved"
+	EventAddressAssigned    = "network.address.assigned"
 )
 
 // PendingData is what network.change.pending carries.
@@ -53,6 +55,16 @@ type FailoverData struct {
 	Target   string `json:"target" doc:"This server's ID at the provider"`
 }
 
+// AssignedData is what network.address.assigned carries.
+type AssignedData struct {
+	Address string `json:"address" doc:"The address"`
+	Role    string `json:"role" doc:"Its role now"`
+	// Owner and Previous are whom it is dedicated to now and was before;
+	// empty when it is or was free.
+	Owner    store.ID `json:"owner,omitempty" doc:"The account, reseller or site it is dedicated to now; empty once it is freed"`
+	Previous store.ID `json:"previous,omitempty" doc:"Whom it was dedicated to before; empty when it was free"`
+}
+
 // Events implements modules.EventProvider.
 func (m *Module) Events() []events.Type {
 	return []events.Type{
@@ -72,5 +84,7 @@ func (m *Module) Events() []events.Type {
 			Description: "The regional internet registries' address lists were downloaded again, and the blocked countries' new networks blocked."},
 		{Name: EventFailoverMoved, Severity: events.SeverityNotice, Data: FailoverData{},
 			Description: "A failover address was routed to this server."},
+		{Name: EventAddressAssigned, Severity: events.SeverityInfo, Data: AssignedData{},
+			Description: "An address was dedicated to an account, a reseller or a site, or freed. What the owners make of where they are reached, such as their DNS records and sites' names, follows it."},
 	}
 }
