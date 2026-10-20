@@ -228,6 +228,31 @@ func TestACMECertificates(t *testing.T) {
 		t.Errorf("on demand = %v by %s", leaf.DNSNames, leaf.Issuer.CommonName)
 	}
 
+	// A bundle route's hosts share one certificate from the CA.
+	mail := store.NewID("svccert")
+	if err := te.admin.SetRoutes(ctx, mail, []Route{{
+		ID: "certificate", Hosts: []string{"mail.racksail.test", "imap.racksail.test"}, TLS: TLS{Mode: TLSBundle},
+		Handler: Handler{Type: HandleRespond, Code: 404},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(90 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		out, err := te.admin.RouteCertificate(ctx, mail, "certificate")
+		if err == nil {
+			pair, err := tls.X509KeyPair([]byte(out.Certificate), []byte(out.Key))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if names := sortedNames(pair.Leaf); len(names) != 2 || names[0] != "imap.racksail.test" || names[1] != "mail.racksail.test" || !strings.Contains(pair.Leaf.Issuer.CommonName, "Pebble") {
+				t.Errorf("the bundle = %v by %s", names, pair.Leaf.Issuer.CommonName)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the bundle never got a certificate: %v (%+v)", err, te.Certificates(ctx))
+		}
+	}
+
 	// Each challenge works alone, for networks that block port 80 or 443.
 	waitValid := func(subject string) {
 		t.Helper()

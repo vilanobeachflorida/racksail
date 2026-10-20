@@ -90,18 +90,6 @@
   "web.kinds.preview.actions.deploy.title": "Redeploy",
   "web.kinds.preview.actions.deploy.description": "Fetches the branch again, builds it and switches the preview to it.",
 
-  "web.kinds.publication.title": "Publication",
-  "web.kinds.publication.plural": "Publications",
-  "web.kinds.publication.noun": "publication",
-  "web.kinds.publication.nouns": "publications",
-  "web.kinds.publication.description": "Web interfaces of an app, a VM or another resource, served through the edge at names of their own.",
-
-  "web.kinds.certificate.title": "Service certificate",
-  "web.kinds.certificate.plural": "Service certificates",
-  "web.kinds.certificate.noun": "service certificate",
-  "web.kinds.certificate.nouns": "service certificates",
-  "web.kinds.certificate.description": "A certificate the edge keeps for a service that isn't a website, such as mail.",
-
   "error.web.name_taken": "The account already has a site called {value}.",
   "error.web.domain_taken": "{value} is already a domain of another site on this server.",
   "error.web.bundle_missing": "The builder hasn't finished the build {build} yet. Sites that use it start once it has.",

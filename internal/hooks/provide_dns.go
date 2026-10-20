@@ -67,23 +67,23 @@ const (
 
 // DNSZoneList is the zones a provider holds.
 type DNSZoneList struct {
-	Zones []string `json:"zones"`
+	Zones []string `json:"zones" doc:"The zones' names, in lowercase without the final dot"`
 }
 
 // DNSZoneName names a zone.
 type DNSZoneName struct {
-	Zone string `json:"zone"`
+	Zone string `json:"zone" doc:"The zone's name, in lowercase without the final dot" example:"example.com"`
 }
 
 // DNSRecordList is a zone's records.
 type DNSRecordList struct {
-	Records []capabilities.DNSRecord `json:"records"`
+	Records []capabilities.DNSRecord `json:"records" doc:"The zone's records, each in the zone and without an owner"`
 }
 
 // DNSSetRecords sets the records of one name and type in a zone.
 type DNSSetRecords struct {
-	Zone string       `json:"zone"`
-	Set  DNSRecordSet `json:"set"`
+	Zone string       `json:"zone" doc:"The zone the records are in" example:"example.com"`
+	Set  DNSRecordSet `json:"set" doc:"The records of one name and type, which replace what the zone has of them"`
 }
 
 // ValidDNSZone reports whether zone is a zone's name: a fully qualified

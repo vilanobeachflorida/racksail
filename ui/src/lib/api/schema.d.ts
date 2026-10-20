@@ -1504,6 +1504,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/core/publications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List publications
+         * @description A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it. Lists the publications you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listCorePublications"];
+        put?: never;
+        /**
+         * Create a publication
+         * @description A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createCorePublication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/publications/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a publication
+         * @description Returns one publication: its settings (spec), and what Racksail last saw of it (status). A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it.
+         */
+        get: operations["getCorePublication"];
+        /**
+         * Change a publication
+         * @description Replaces the publication's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateCorePublication"];
+        post?: never;
+        /**
+         * Delete a publication
+         * @description Deletes the publication and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteCorePublication"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/publications/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a publication's history
+         * @description Returns every recorded version of the publication's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getCorePublicationHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/core/reseller-policies": {
         parameters: {
             query?: never;
@@ -1660,6 +1732,78 @@ export interface paths {
          * @description Returns every recorded version of the installed item's settings, oldest first, with the change set that wrote it and who made the change.
          */
         get: operations["getCoreServerInstallationHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/service-certificates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List service certificates
+         * @description A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. Lists the service certificates you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listCoreServiceCertificates"];
+        put?: never;
+        /**
+         * Create a service certificate
+         * @description A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createCoreServiceCertificate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/service-certificates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a service certificate
+         * @description Returns one service certificate: its settings (spec), and what Racksail last saw of it (status). A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it.
+         */
+        get: operations["getCoreServiceCertificate"];
+        /**
+         * Change a service certificate
+         * @description Replaces the service certificate's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateCoreServiceCertificate"];
+        post?: never;
+        /**
+         * Delete a service certificate
+         * @description Deletes the service certificate and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteCoreServiceCertificate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/service-certificates/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a service certificate's history
+         * @description Returns every recorded version of the service certificate's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getCoreServiceCertificateHistory"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4088,78 +4232,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/web/certificates": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List certificates
-         * @description A certificate the edge obtains and renews for a service that isn't a website, such as mail or DNS over TLS, installed where the service reads it, which is reloaded whenever it changes. Lists the certificates you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
-         */
-        get: operations["listWebCertificates"];
-        put?: never;
-        /**
-         * Create a service certificate
-         * @description A certificate the edge obtains and renews for a service that isn't a website, such as mail or DNS over TLS, installed where the service reads it, which is reloaded whenever it changes. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
-         */
-        post: operations["createWebCertificate"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/web/certificates/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get a service certificate
-         * @description Returns one service certificate: its settings (spec), and what Racksail last saw of it (status). A certificate the edge obtains and renews for a service that isn't a website, such as mail or DNS over TLS, installed where the service reads it, which is reloaded whenever it changes.
-         */
-        get: operations["getWebCertificate"];
-        /**
-         * Change a service certificate
-         * @description Replaces the service certificate's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
-         */
-        put: operations["updateWebCertificate"];
-        post?: never;
-        /**
-         * Delete a service certificate
-         * @description Deletes the service certificate and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
-         */
-        delete: operations["deleteWebCertificate"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/web/certificates/{id}/history": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Show a service certificate's history
-         * @description Returns every recorded version of the service certificate's settings, oldest first, with the change set that wrote it and who made the change.
-         */
-        get: operations["getWebCertificateHistory"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/web/presets": {
         parameters: {
             query?: never;
@@ -4264,78 +4336,6 @@ export interface paths {
          * @description Returns every recorded version of the preview's settings, oldest first, with the change set that wrote it and who made the change.
          */
         get: operations["getWebPreviewHistory"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/web/publications": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List publications
-         * @description Web interfaces of an app, a VM or another resource, served through the edge with HTTPS at host names of their own. The modules whose resources they are make them; they go when those resources do. Lists the publications you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
-         */
-        get: operations["listWebPublications"];
-        put?: never;
-        /**
-         * Create a publication
-         * @description Web interfaces of an app, a VM or another resource, served through the edge with HTTPS at host names of their own. The modules whose resources they are make them; they go when those resources do. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
-         */
-        post: operations["createWebPublication"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/web/publications/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get a publication
-         * @description Returns one publication: its settings (spec), and what Racksail last saw of it (status). Web interfaces of an app, a VM or another resource, served through the edge with HTTPS at host names of their own. The modules whose resources they are make them; they go when those resources do.
-         */
-        get: operations["getWebPublication"];
-        /**
-         * Change a publication
-         * @description Replaces the publication's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
-         */
-        put: operations["updateWebPublication"];
-        post?: never;
-        /**
-         * Delete a publication
-         * @description Deletes the publication and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
-         */
-        delete: operations["deleteWebPublication"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/web/publications/{id}/history": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Show a publication's history
-         * @description Returns every recorded version of the publication's settings, oldest first, with the change set that wrote it and who made the change.
-         */
-        get: operations["getWebPublicationHistory"];
         put?: never;
         post?: never;
         delete?: never;
@@ -6587,6 +6587,94 @@ export interface components {
             /** @description The rule's new settings, which replace the old ones whole */
             spec: components["schemas"]["PolicySpec"];
         };
+        /** @description Publication: A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it. */
+        CorePublication: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the publication should be: its settings */
+            spec: components["schemas"]["PublicationSpec"];
+            /** @description What Racksail last saw of the publication, as its reconciler reports */
+            status?: components["schemas"]["PublicationStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new publication. */
+        CorePublicationCreateRequest: {
+            /** @description An ID chosen up front, starting with pub_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account, the reseller or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new publication's settings */
+            spec: components["schemas"]["PublicationSpec"];
+        };
+        /** @description One page of publications. */
+        CorePublicationList: {
+            /** @description The publications on this page */
+            items: components["schemas"]["CorePublication"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description New settings for a publication. */
+        CorePublicationUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The publication's new settings, which replace the old ones whole */
+            spec: components["schemas"]["PublicationSpec"];
+        };
         /** @description Reseller rule: A rule written in CEL that refuses changes or fills in fields of new resources. Validate rules refuse a change when their expression is true, with their message; default rules fill in fields, or override them, when a resource is created. Expressions see request, resource, oldResource, account, plan, user and server. A reseller's rules apply to the reseller's own resources and its customers' accounts. */
         CoreResellerPolicy: {
             /**
@@ -6760,6 +6848,94 @@ export interface components {
             };
             /** @description The installed item's new settings, which replace the old ones whole */
             spec: components["schemas"]["InstallationSpec"];
+        };
+        /** @description Service certificate: A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. */
+        CoreServiceCertificate: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the service certificate should be: its settings */
+            spec: components["schemas"]["ServiceCertificateSpec"];
+            /** @description What Racksail last saw of the service certificate, as its reconciler reports */
+            status?: components["schemas"]["ServiceCertificateStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new service certificate. */
+        CoreServiceCertificateCreateRequest: {
+            /** @description An ID chosen up front, starting with svccert_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account, the reseller or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new service certificate's settings */
+            spec: components["schemas"]["ServiceCertificateSpec"];
+        };
+        /** @description One page of service certificates. */
+        CoreServiceCertificateList: {
+            /** @description The service certificates on this page */
+            items: components["schemas"]["CoreServiceCertificate"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description New settings for a service certificate. */
+        CoreServiceCertificateUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The service certificate's new settings, which replace the old ones whole */
+            spec: components["schemas"]["ServiceCertificateSpec"];
         };
         /** @description Sign-in policy: How people sign in to the panel: how long sessions last, how many failed sign-ins lock a user out, which roles need a second step, and which networks the panel may be used from. Without one, sessions last 12 hours or an hour idle and ten failures lock a user out for 15 minutes. */
         CoreSigninPolicy: {
@@ -7566,33 +7742,6 @@ export interface components {
              * @description Show the item again at this time, even if it hasn't changed, within a year; without it the item comes back once it changes
              */
             until?: string;
-        };
-        EdgePublication: {
-            /**
-             * @description Who may reach it: everyone, or people signed in to the panel who may use what it belongs to
-             * @enum {string}
-             */
-            access: "public" | "panel";
-            /** @description A path the edge checks the upstream on */
-            healthPath?: string;
-            /**
-             * @description The host name it is served at; a temporary name under the server's when left out
-             * @example media.example.com
-             */
-            host?: string;
-            /**
-             * @description What the owner calls the publication
-             * @example web
-             */
-            name: string;
-            /** @description The path prefix it is served under; the whole host when left out */
-            path?: string;
-            /** @description The permission on what it belongs to that people need when the panel signs them in */
-            permission?: string;
-            /** @description Whether the path prefix is removed before requests go upstream */
-            stripPath?: boolean;
-            /** @description Where the edge sends its requests */
-            upstream: components["schemas"]["EdgeUpstream"];
         };
         EdgeUpstream: {
             /**
@@ -9476,6 +9625,58 @@ export interface components {
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
         };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        PublicationSpec: {
+            /**
+             * @description Who may reach it: everyone, or people signed in to the panel who may use what it belongs to
+             * @enum {string}
+             */
+            access: "public" | "panel";
+            /** @description A path the edge checks the upstream on */
+            healthPath?: string;
+            /**
+             * @description The host name it is served at
+             * @example media.example.com
+             */
+            host: string;
+            /**
+             * @description What the resource calls it, such as web or console
+             * @example web
+             */
+            name: string;
+            /** @description The resource whose web interface this is */
+            owner: string;
+            /** @description The path prefix it is served under; the whole host when left out */
+            path?: string;
+            /** @description The permission on what it belongs to that people need when the panel signs them in */
+            permission?: string;
+            /** @description Whether the path prefix is removed before requests go upstream */
+            stripPath?: boolean;
+            /** @description Whether the host is a temporary name under the server's own */
+            temporary?: boolean;
+            /** @description Where the edge sends its requests */
+            upstream: components["schemas"]["EdgeUpstream"];
+        };
+        PublicationStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Where people reach it */
+            url?: string;
+        };
         QuietHours: {
             /** @description The days quiet hours start on, as mon to sun; every day when empty */
             days?: string[] | null;
@@ -9918,6 +10119,54 @@ export interface components {
             description: string;
             /** @description The systemd unit, such as knot.service */
             unit: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        ServiceCertificateSpec: {
+            /**
+             * @description The system group that may read its key, the service's own
+             * @example mail
+             */
+            group?: string;
+            /** @description The names it is for */
+            hosts: string[] | null;
+            /**
+             * @description What the resource calls the certificate, which names its files under /etc/racksail/certs
+             * @example mail
+             */
+            name: string;
+            /** @description The resource the certificate is for */
+            owner: string;
+            /** @description The units reloaded whenever it is installed or renewed */
+            reload?: string[] | null;
+        };
+        ServiceCertificateStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Why the certificate couldn't be obtained or renewed the last time */
+            error?: string;
+            /** @description The SHA-256 fingerprint of the installed certificate */
+            fingerprint?: string;
+            /** @description Who issued the installed certificate */
+            issuer?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: date-time
+             * @description When the installed certificate expires
+             */
+            notAfter?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
         };
         Session: {
             /** @description The accounts the person's grants name, for switching between them */
@@ -11064,149 +11313,6 @@ export interface components {
              */
             ttlSeconds?: number;
         };
-        /** @description Service certificate: A certificate the edge obtains and renews for a service that isn't a website, such as mail or DNS over TLS, installed where the service reads it, which is reloaded whenever it changes. */
-        WebCertificate: {
-            /**
-             * Format: date-time
-             * @description When the resource was created
-             */
-            createdAt: string;
-            /**
-             * Format: date-time
-             * @description Set when the resource has been deleted and its system state is being removed
-             */
-            deletedAt?: string;
-            /**
-             * Format: int64
-             * @description Increases whenever the desired state changes
-             */
-            generation: number;
-            /** @description Immutable TypeID */
-            id: string;
-            /** @description Kind name, <module>.<name> */
-            kind: string;
-            /** @description Free-form labels for grouping and filtering */
-            labels?: {
-                [key: string]: string;
-            };
-            /**
-             * Format: int64
-             * @description Increases on every write except status updates; send it back to detect conflicting edits
-             */
-            revision: number;
-            /** @description Who the resource belongs to: the server, a reseller or an account */
-            scope: components["schemas"]["Scope"];
-            /** @description Cluster server the resource is placed on; empty for the panel's own server */
-            server?: string;
-            /** @description What the service certificate should be: its settings */
-            spec: components["schemas"]["WebCertificateSpec"];
-            /** @description What Racksail last saw of the service certificate, as its reconciler reports */
-            status?: components["schemas"]["WebCertificateStatus"];
-            /**
-             * Format: date-time
-             * @description When its settings, labels or placement last changed
-             */
-            updatedAt: string;
-        };
-        /** @description A new service certificate. */
-        WebCertificateCreateRequest: {
-            /** @description An ID chosen up front, starting with svccert_; one is made when left out */
-            id?: string;
-            /** @description Labels for grouping and filtering */
-            labels?: {
-                [key: string]: string;
-            };
-            /** @description Where it belongs: the server, the account or the reseller; the server when left out */
-            scope?: components["schemas"]["Scope"];
-            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
-            secrets?: {
-                [key: string]: string;
-            };
-            /** @description The cluster server to place it on; the panel's own server when left out */
-            server?: string;
-            /** @description The new service certificate's settings */
-            spec: components["schemas"]["WebCertificateSpec"];
-        };
-        /** @description One page of certificates. */
-        WebCertificateList: {
-            /** @description The certificates on this page */
-            items: components["schemas"]["WebCertificate"][];
-            /** @description The cursor of the next page; empty on the last one */
-            next?: string;
-        };
-        /** @description The settings: what should exist, which Racksail puts in place */
-        WebCertificateSpec: {
-            /**
-             * @description The system group that may read the key
-             * @example mail
-             */
-            group?: string;
-            /**
-             * @description The names the certificate is for
-             * @example [
-             *       "mail.example.com"
-             *     ]
-             */
-            hosts: string[] | null;
-            /**
-             * @description Names the installed files, /etc/racksail/certs/<name>
-             * @example mail
-             */
-            name: string;
-            /** @description The resource the certificate is for */
-            owner: string;
-            /** @description Its kind */
-            ownerKind: string;
-            /** @description The units reloaded when the certificate changes */
-            reload?: string[] | null;
-        };
-        WebCertificateStatus: {
-            /** @description The error code that translates the message, when it has one */
-            code?: string;
-            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
-            conditions?: components["schemas"]["Condition"][] | null;
-            /** @description Why the last attempt to obtain it failed */
-            error?: string;
-            /** @description The SHA-256 fingerprint of the installed certificate */
-            fingerprint?: string;
-            /** @description Who issued it */
-            issuer?: string;
-            /** @description English summary of the current state */
-            message?: string;
-            /**
-             * Format: date-time
-             * @description When the installed certificate expires
-             */
-            notAfter?: string;
-            /**
-             * Format: int64
-             * @description The generation the reconciler last acted on
-             */
-            observedGeneration?: number;
-            /**
-             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
-             * @enum {string}
-             */
-            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
-        };
-        /** @description New settings for a service certificate. */
-        WebCertificateUpdateRequest: {
-            /** @description Labels for grouping and filtering */
-            labels?: {
-                [key: string]: string;
-            };
-            /**
-             * Format: int64
-             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
-             */
-            revision?: number;
-            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
-            secrets?: {
-                [key: string]: string;
-            };
-            /** @description The service certificate's new settings, which replace the old ones whole */
-            spec: components["schemas"]["WebCertificateSpec"];
-        };
         WebContainerSettings: {
             /** @description A command run instead of the image's own, quoted as in a shell */
             command?: string;
@@ -11787,125 +11893,6 @@ export interface components {
              *     ]
              */
             users: string[] | null;
-        };
-        /** @description Publication: Web interfaces of an app, a VM or another resource, served through the edge with HTTPS at host names of their own. The modules whose resources they are make them; they go when those resources do. */
-        WebPublication: {
-            /**
-             * Format: date-time
-             * @description When the resource was created
-             */
-            createdAt: string;
-            /**
-             * Format: date-time
-             * @description Set when the resource has been deleted and its system state is being removed
-             */
-            deletedAt?: string;
-            /**
-             * Format: int64
-             * @description Increases whenever the desired state changes
-             */
-            generation: number;
-            /** @description Immutable TypeID */
-            id: string;
-            /** @description Kind name, <module>.<name> */
-            kind: string;
-            /** @description Free-form labels for grouping and filtering */
-            labels?: {
-                [key: string]: string;
-            };
-            /**
-             * Format: int64
-             * @description Increases on every write except status updates; send it back to detect conflicting edits
-             */
-            revision: number;
-            /** @description Who the resource belongs to: the server, a reseller or an account */
-            scope: components["schemas"]["Scope"];
-            /** @description Cluster server the resource is placed on; empty for the panel's own server */
-            server?: string;
-            /** @description What the publication should be: its settings */
-            spec: components["schemas"]["WebPublicationSpec"];
-            /** @description What Racksail last saw of the publication, as its reconciler reports */
-            status?: components["schemas"]["WebPublicationStatus"];
-            /**
-             * Format: date-time
-             * @description When its settings, labels or placement last changed
-             */
-            updatedAt: string;
-        };
-        /** @description A new publication. */
-        WebPublicationCreateRequest: {
-            /** @description An ID chosen up front, starting with pub_; one is made when left out */
-            id?: string;
-            /** @description Labels for grouping and filtering */
-            labels?: {
-                [key: string]: string;
-            };
-            /** @description Where it belongs: the account, the server or the reseller */
-            scope: components["schemas"]["Scope"];
-            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
-            secrets?: {
-                [key: string]: string;
-            };
-            /** @description The cluster server to place it on; the panel's own server when left out */
-            server?: string;
-            /** @description The new publication's settings */
-            spec: components["schemas"]["WebPublicationSpec"];
-        };
-        /** @description One page of publications. */
-        WebPublicationList: {
-            /** @description The publications on this page */
-            items: components["schemas"]["WebPublication"][];
-            /** @description The cursor of the next page; empty on the last one */
-            next?: string;
-        };
-        /** @description The settings: what should exist, which Racksail puts in place */
-        WebPublicationSpec: {
-            /** @description The resource whose web interfaces these are */
-            owner: string;
-            /** @description Its kind */
-            ownerKind: string;
-            /** @description The web interfaces served */
-            publications: components["schemas"]["EdgePublication"][] | null;
-        };
-        WebPublicationStatus: {
-            /** @description The error code that translates the message, when it has one */
-            code?: string;
-            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
-            conditions?: components["schemas"]["Condition"][] | null;
-            /** @description English summary of the current state */
-            message?: string;
-            /**
-             * Format: int64
-             * @description The generation the reconciler last acted on
-             */
-            observedGeneration?: number;
-            /**
-             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
-             * @enum {string}
-             */
-            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
-            /** @description Where each web interface is, by name */
-            urls?: {
-                [key: string]: string;
-            };
-        };
-        /** @description New settings for a publication. */
-        WebPublicationUpdateRequest: {
-            /** @description Labels for grouping and filtering */
-            labels?: {
-                [key: string]: string;
-            };
-            /**
-             * Format: int64
-             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
-             */
-            revision?: number;
-            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
-            secrets?: {
-                [key: string]: string;
-            };
-            /** @description The publication's new settings, which replace the old ones whole */
-            spec: components["schemas"]["WebPublicationSpec"];
         };
         WebPurgeInput: {
             /**
@@ -17291,6 +17278,275 @@ export interface operations {
             };
         };
     };
+    listCorePublications: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, host, owner, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose host is this value, in any case */
+                host?: string;
+                /** @description Only those whose owner is this value */
+                owner?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of publications */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorePublicationList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createCorePublication: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorePublicationCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCorePublication: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The publication's ID, which starts with pub_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The publication */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorePublication"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateCorePublication: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The publication's ID, which starts with pub_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorePublicationUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteCorePublication: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the publication since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The publication's ID, which starts with pub_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the publication from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCorePublicationHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The publication's ID, which starts with pub_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listCoreResellerPolicies: {
         parameters: {
             query?: {
@@ -17850,6 +18106,277 @@ export interface operations {
             header?: never;
             path: {
                 /** @description The installed item's ID, which starts with sinst_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listCoreServiceCertificates: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, certificate, host, owner, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                certificate?: string;
+                /** @description Only those whose hosts is this value, in any case */
+                host?: string;
+                /** @description Only those whose owner is this value */
+                owner?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of service certificates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoreServiceCertificateList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createCoreServiceCertificate: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoreServiceCertificateCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCoreServiceCertificate: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The service certificate's ID, which starts with svccert_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The service certificate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoreServiceCertificate"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateCoreServiceCertificate: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The service certificate's ID, which starts with svccert_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoreServiceCertificateUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteCoreServiceCertificate: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the service certificate since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The service certificate's ID, which starts with svccert_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the service certificate from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCoreServiceCertificateHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The service certificate's ID, which starts with svccert_ */
                 id: string;
             };
             cookie?: never;
@@ -23741,275 +24268,6 @@ export interface operations {
             };
         };
     };
-    listWebCertificates: {
-        parameters: {
-            query?: {
-                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
-                scope?: string;
-                /** @description Only those placed on this cluster server */
-                server?: string;
-                /** @description Only those with this label, as key=value; repeat it to require several */
-                label?: string[];
-                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
-                phase?: string[];
-                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
-                q?: string;
-                /** @description The order: id, createdAt, updatedAt, generation, phase, owner, certName, with - in front for the reverse */
-                sort?: string;
-                /** @description Also list those being removed */
-                includeDeleted?: boolean;
-                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
-                fields?: string;
-                /** @description Only those whose owner is this value */
-                owner?: string;
-                /** @description Only those whose name is this value */
-                certName?: string;
-                /** @description Continues a list where the page before it ended: the next of that page */
-                cursor?: string;
-                /** @description How many to return, from 1 to 1000; 50 when left out */
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of certificates */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebCertificateList"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    createWebCertificate: {
-        parameters: {
-            query?: {
-                /** @description Plan the change and return its change set without applying it */
-                dryRun?: boolean;
-            };
-            header?: {
-                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
-                "Idempotency-Key"?: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WebCertificateCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description The change set without applying it, for a dry run */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description The change set, applied to the settings; its job carries out the change on the server */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    getWebCertificate: {
-        parameters: {
-            query?: {
-                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
-                fields?: string;
-            };
-            header?: never;
-            path: {
-                /** @description The service certificate's ID, which starts with svccert_ */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The service certificate */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebCertificate"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    updateWebCertificate: {
-        parameters: {
-            query?: {
-                /** @description Plan the change and return its change set without applying it */
-                dryRun?: boolean;
-            };
-            header?: {
-                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
-                "Idempotency-Key"?: string;
-            };
-            path: {
-                /** @description The service certificate's ID, which starts with svccert_ */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WebCertificateUpdateRequest"];
-            };
-        };
-        responses: {
-            /** @description The change set without applying it, for a dry run */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description The change set, applied to the settings; its job carries out the change on the server */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    deleteWebCertificate: {
-        parameters: {
-            query?: {
-                /** @description The revision you read; when someone changed the service certificate since, the delete fails with a conflict */
-                revision?: number;
-                /** @description Plan the change and return its change set without applying it */
-                dryRun?: boolean;
-            };
-            header?: {
-                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
-                "Idempotency-Key"?: string;
-            };
-            path: {
-                /** @description The service certificate's ID, which starts with svccert_ */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The change set without applying it, for a dry run */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description The change set; its job removes the service certificate from the server */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    getWebCertificateHistory: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The service certificate's ID, which starts with svccert_ */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The versions */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HistoryBody"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     listWebPresets: {
         parameters: {
             query?: never;
@@ -24331,275 +24589,6 @@ export interface operations {
             header?: never;
             path: {
                 /** @description The preview's ID, which starts with prev_ */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The versions */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HistoryBody"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    listWebPublications: {
-        parameters: {
-            query?: {
-                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
-                scope?: string;
-                /** @description Only those placed on this cluster server */
-                server?: string;
-                /** @description Only those with this label, as key=value; repeat it to require several */
-                label?: string[];
-                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
-                phase?: string[];
-                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
-                q?: string;
-                /** @description The order: id, createdAt, updatedAt, generation, phase, owner, host, with - in front for the reverse */
-                sort?: string;
-                /** @description Also list those being removed */
-                includeDeleted?: boolean;
-                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
-                fields?: string;
-                /** @description Only those whose owner is this value */
-                owner?: string;
-                /** @description Only those whose publications.host is this value, in any case */
-                host?: string;
-                /** @description Continues a list where the page before it ended: the next of that page */
-                cursor?: string;
-                /** @description How many to return, from 1 to 1000; 50 when left out */
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of publications */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebPublicationList"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    createWebPublication: {
-        parameters: {
-            query?: {
-                /** @description Plan the change and return its change set without applying it */
-                dryRun?: boolean;
-            };
-            header?: {
-                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
-                "Idempotency-Key"?: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WebPublicationCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description The change set without applying it, for a dry run */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description The change set, applied to the settings; its job carries out the change on the server */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    getWebPublication: {
-        parameters: {
-            query?: {
-                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
-                fields?: string;
-            };
-            header?: never;
-            path: {
-                /** @description The publication's ID, which starts with pub_ */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The publication */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebPublication"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    updateWebPublication: {
-        parameters: {
-            query?: {
-                /** @description Plan the change and return its change set without applying it */
-                dryRun?: boolean;
-            };
-            header?: {
-                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
-                "Idempotency-Key"?: string;
-            };
-            path: {
-                /** @description The publication's ID, which starts with pub_ */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WebPublicationUpdateRequest"];
-            };
-        };
-        responses: {
-            /** @description The change set without applying it, for a dry run */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description The change set, applied to the settings; its job carries out the change on the server */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    deleteWebPublication: {
-        parameters: {
-            query?: {
-                /** @description The revision you read; when someone changed the publication since, the delete fails with a conflict */
-                revision?: number;
-                /** @description Plan the change and return its change set without applying it */
-                dryRun?: boolean;
-            };
-            header?: {
-                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
-                "Idempotency-Key"?: string;
-            };
-            path: {
-                /** @description The publication's ID, which starts with pub_ */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The change set without applying it, for a dry run */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description The change set; its job removes the publication from the server */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    getWebPublicationHistory: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The publication's ID, which starts with pub_ */
                 id: string;
             };
             cookie?: never;

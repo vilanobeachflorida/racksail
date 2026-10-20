@@ -10,15 +10,16 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
-// The web module, which runs the edge's routing for sites, provides two
-// capabilities to the rest: publishing web interfaces through the edge,
-// and certificates for services that aren't websites.
+// The edge is the core's, so the panel provides what it does for the rest
+// itself, whichever modules are on: publishing web interfaces through the
+// edge, with the panel's sign-in in front when asked, and certificates for
+// services that aren't websites.
 var (
 	// Edge is edge.routes: an app's or a VM's web interface served at a
 	// host name through the edge, with HTTPS and, when asked, the panel's
 	// sign-in in front. Containers, VMs and home use it.
 	Edge = Define[EdgePublishing](Info{
-		Name: "edge.routes", Title: "Publishing through the edge",
+		Name: "edge.routes", Title: "Publishing through the edge", Core: true,
 		Description: "Serves an app's or a VM's web interface at a host name through the edge, with HTTPS and optionally the panel's sign-in in front.",
 	})
 	// Certificates is edge.certificates: certificates the edge obtains and
@@ -26,22 +27,17 @@ var (
 	// SMTP or DNS over TLS, installed where the service reads them. Mail
 	// and DNS use it.
 	Certificates = Define[ServiceCertificates](Info{
-		Name: "edge.certificates", Title: "Certificates for services",
+		Name: "edge.certificates", Title: "Certificates for services", Core: true,
 		Description: "Obtains and renews certificates for services that aren't websites, such as mail and DNS over TLS, and installs them where the service reads them.",
 	})
 )
 
 // EdgePublishing serves resources' web interfaces through the edge.
 type EdgePublishing interface {
-	// Supports reports whether publications can have an access mode on
-	// this server. EdgePublic always can; EdgePanel needs the core's
-	// forward authentication, as internals.md says.
-	Supports(access EdgeAccess) bool
 	// Publish returns the changes that make an owner's publications the
 	// ones asked for, replacing those it asked for before, with the
 	// certificates they need and DNS records where this server serves
-	// their zones. Asking for none unpublishes them all. It refuses panel
-	// access with ErrPanelAccessUnavailable while Supports says no.
+	// their zones. Asking for none unpublishes them all.
 	Publish(ctx context.Context, rd store.Reader, req PublishRequest) (PublishPlan, error)
 	// Unpublish returns the changes that take every publication of an
 	// owner off the edge.
@@ -66,11 +62,18 @@ const (
 	EdgePanel EdgeAccess = "panel"
 )
 
-// ErrPanelAccessUnavailable is what Publish answers for panel access while
-// the edge can't ask the panel about requests, so no interface is published
-// without the check it was asked to have.
-var ErrPanelAccessUnavailable = i18n.Define("capabilities.panel_access_unavailable", http.StatusConflict,
-	"Signing in through the panel isn't available on this server yet, so {publication} can't have it in front. Publish it for everyone if it has a sign-in of its own.")
+// What Publish and Request refuse about the names asked for, so one
+// owner can't take over another's: a host another account publishes or
+// whose DNS zone is another's here, the panel's own names, and a
+// certificate name another owner's service has, since it names the files.
+var (
+	ErrHostTaken = i18n.Define("capabilities.host_taken", http.StatusConflict,
+		"{host} belongs to someone else on this server, so {what} can't use it. Choose another host name.")
+	ErrHostReserved = i18n.Define("capabilities.host_reserved", http.StatusConflict,
+		"{host} is one of the server's own names, so {what} can't use it. Leave the host out for a name under the server's, or choose one of your own.")
+	ErrCertificateNameTaken = i18n.Define("capabilities.certificate_name_taken", http.StatusConflict,
+		"Another service keeps a certificate called {name} on this server already. Choose another name.")
+)
 
 // The headers the edge passes upstream about the person panel access let
 // through. It removes any of them a client sent first, so an app that

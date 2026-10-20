@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
@@ -106,19 +108,28 @@ type ArchiveSource struct {
 	// Product is racksail, or the name of the migration source, such as
 	// cwp, cpanel, unraid or an add-on's.
 	Product  string `json:"product" doc:"racksail, or the migration source it comes from" example:"racksail"`
-	Version  string `json:"version,omitempty" doc:"The product's version" example:"1.0.0"`
-	Hostname string `json:"hostname,omitempty" doc:"The server it ran on" example:"old.example.com"`
+	Version  string `json:"version,omitempty" maxLength:"64" doc:"The product's version" example:"1.0.0"`
+	Hostname string `json:"hostname,omitempty" maxLength:"253" doc:"The server it ran on" example:"old.example.com"`
 }
 
 // ProductRacksail is the source of the archives Racksail makes.
 const ProductRacksail = "racksail"
 
-var productPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+var (
+	productPattern  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+	hostnamePattern = regexp.MustCompile(`^[A-Za-z0-9_.:\[\]-]{1,253}$`)
+)
 
-// Validate checks that a source names its product.
+// Validate checks that a source names its product, and that its version
+// and hostname are one line each.
 func (s ArchiveSource) Validate() error {
-	if !productPattern.MatchString(s.Product) {
+	switch {
+	case !productPattern.MatchString(s.Product):
 		return fmt.Errorf("the source's product %q isn't a name like racksail or cwp", s.Product)
+	case !textOf(s.Version, maxVersion):
+		return fmt.Errorf("the source's version %q isn't one line of up to %d characters", s.Version, maxVersion)
+	case s.Hostname != "" && !hostnamePattern.MatchString(s.Hostname):
+		return fmt.Errorf("the source's hostname %q isn't a host name or an address", s.Hostname)
 	}
 	return nil
 }
@@ -128,11 +139,47 @@ type ArchivedAccount struct {
 	// Slug is the account's name on its server, which importing keeps when
 	// it is free. In an archive it is a Racksail slug; a migration's
 	// inventory has the source's own name, which its mapping may change.
-	Slug  string `json:"slug" doc:"The account's name on the server it comes from" example:"acme"`
-	Name  string `json:"name,omitempty" doc:"The account's display name"`
-	Email string `json:"email,omitempty" doc:"Its owner's email address"`
+	Slug  string `json:"slug" maxLength:"64" doc:"The account's name on the server it comes from" example:"acme"`
+	Name  string `json:"name,omitempty" maxLength:"200" doc:"The account's display name"`
+	Email string `json:"email,omitempty" maxLength:"254" doc:"Its owner's email address"`
 	// Plan is the key of the plan item the account is on.
-	Plan string `json:"plan,omitempty" doc:"The key of the plan item the account is on"`
+	Plan string `json:"plan,omitempty" maxLength:"255" doc:"The key of the plan item the account is on"`
+}
+
+// slugPattern is a Racksail account's slug (decision D3).
+var slugPattern = regexp.MustCompile(`^[a-z][a-z0-9]{2,15}$`)
+
+// Validate checks the account of an archive Racksail reads: a slug of this
+// server's, and its display name, owner's address and plan.
+func (a ArchivedAccount) Validate() error {
+	if !slugPattern.MatchString(a.Slug) {
+		return fmt.Errorf("the account %q isn't a slug of lowercase letters and digits, 3 to 16 long, starting with a letter", a.Slug)
+	}
+	return a.validateRest()
+}
+
+// ValidateSource checks an account as a migration's inventory describes
+// it: by its name on the source, up to 64 characters of one word without
+// slashes, which the migration maps to a slug here, and its display name,
+// owner's address and plan.
+func (a ArchivedAccount) ValidateSource() error {
+	if a.Slug == "" || utf8.RuneCountInString(a.Slug) > 64 || !textOf(a.Slug, 64) || strings.ContainsFunc(a.Slug, unicode.IsSpace) ||
+		strings.ContainsAny(a.Slug, `/\`) || strings.HasPrefix(a.Slug, "-") || strings.HasPrefix(a.Slug, ".") {
+		return fmt.Errorf("the account %q needs a name of up to 64 characters without spaces, slashes or control characters", a.Slug)
+	}
+	return a.validateRest()
+}
+
+func (a ArchivedAccount) validateRest() error {
+	switch {
+	case !textOf(a.Name, maxName):
+		return fmt.Errorf("the account %s has a display name that isn't one line of up to %d characters", a.Slug, maxName)
+	case a.Email != "" && !ValidEmail(a.Email):
+		return fmt.Errorf("the account %s has the owner's address %q, which isn't an email address", a.Slug, a.Email)
+	case a.Plan != "" && !ValidItemKey(a.Plan):
+		return fmt.Errorf("the account %s is on %q, which isn't an item's key", a.Slug, a.Plan)
+	}
+	return nil
 }
 
 // ArchivedResource is a resource as an archive keeps it.
@@ -205,12 +252,11 @@ type ItemData struct {
 	SizeBytes int64 `json:"sizeBytes,omitempty" doc:"About how much the data takes, in bytes"`
 }
 
-var dataNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,62}$`)
-
-// Validate checks that data has a name, a type and a format.
+// Validate checks that data has a name, a type and a format, and that its
+// engine is one line.
 func (d ItemData) Validate() error {
 	switch {
-	case !dataNamePattern.MatchString(d.Name):
+	case !ValidDataName(d.Name):
 		return fmt.Errorf("data name %q isn't lowercase letters, digits, - and _", d.Name)
 	case !slices.Contains(ContentTypes, d.Type):
 		return fmt.Errorf("data %s has the type %q", d.Name, d.Type)
@@ -218,6 +264,8 @@ func (d ItemData) Validate() error {
 		return fmt.Errorf("data %s has the format %q", d.Name, d.Format)
 	case d.SizeBytes < 0:
 		return fmt.Errorf("data %s has a negative size", d.Name)
+	case !textOf(d.Engine, maxVersion):
+		return fmt.Errorf("data %s comes from the engine %q, which isn't one line of up to %d characters", d.Name, d.Engine, maxVersion)
 	}
 	return nil
 }
@@ -284,8 +332,14 @@ func (c ArchiveContent) Validate() error {
 	if (c.Item == "") != (c.Name == "") {
 		errs = append(errs, fmt.Errorf("content %s names an item without its data, or the other way round", c.Path))
 	}
+	if c.Item != "" && (!ValidItemKey(c.Item) || !ValidDataName(c.Name)) {
+		errs = append(errs, fmt.Errorf("content %s is the data %q of %q, which aren't a data's name and an item's key", c.Path, c.Name, c.Item))
+	}
 	if c.Item == "" && c.Resource == "" {
 		errs = append(errs, fmt.Errorf("content %s belongs to no item or resource", c.Path))
+	}
+	if !textOf(c.Engine, maxVersion) {
+		errs = append(errs, fmt.Errorf("content %s comes from the engine %q, which isn't one line of up to %d characters", c.Path, c.Engine, maxVersion))
 	}
 	return errors.Join(errs...)
 }
@@ -389,6 +443,10 @@ type ArchiveSecret struct {
 
 var secretNamePattern = regexp.MustCompile(`^(passwordHash|key|spec(\.[A-Za-z][A-Za-z0-9_-]*)+)$`)
 
+// maxSecretValue bounds a secret value, which a private key's PEM fits in
+// many times over.
+const maxSecretValue = 1 << 20
+
 // Validate checks every item, content and secret of a manifest against
 // spec/schemas/archive.schema.json and against each other: unique item
 // keys and content paths, contents that are the data an item says it has,
@@ -408,8 +466,14 @@ func (m *ArchiveManifest) Validate() error {
 	if err := m.Source.Validate(); err != nil {
 		errs = append(errs, err)
 	}
+	if err := m.Account.Validate(); err != nil {
+		errs = append(errs, err)
+	}
 	resources := map[store.ID]bool{}
 	for _, r := range m.Resources {
+		if !r.ID.Valid() {
+			errs = append(errs, fmt.Errorf("the archive has a resource of %s whose ID %q isn't one", r.Kind, r.ID))
+		}
 		if resources[r.ID] {
 			errs = append(errs, fmt.Errorf("the archive has the resource %s twice", r.ID))
 		}
@@ -496,6 +560,8 @@ func (m *ArchiveManifest) ValidateSecrets(f ArchiveSecretsFile) error {
 			errs = append(errs, fmt.Errorf("a secret belongs to %q, which isn't among the archive's items", s.Item))
 		case !secretNamePattern.MatchString(s.Name):
 			errs = append(errs, fmt.Errorf("item %s has a secret called %q", s.Item, s.Name))
+		case len(s.Value) > maxSecretValue || !utf8.ValidString(s.Value) || strings.ContainsRune(s.Value, 0):
+			errs = append(errs, fmt.Errorf("the %s of item %s isn't text of up to 1 MiB", s.Name, s.Item))
 		case seen[id]:
 			errs = append(errs, fmt.Errorf("item %s has its %s twice", s.Item, s.Name))
 		default:

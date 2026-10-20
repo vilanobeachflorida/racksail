@@ -18,7 +18,17 @@
 // are, and names no public CA certifies, as well as everything in
 // development, get certificates from a local CA. The edge obtains the
 // certificates of auto routes before anyone visits, renews them whether or
-// not anyone does, and reports their expiry.
+// not anyone does, and reports their expiry. A bundle route has one
+// certificate for all its hosts, which the edge obtains and renews itself
+// and gives the panel, key and all, for services that answer on the same
+// names, such as mail.
+//
+// A route with Auth asks the panel about every request first (forward
+// authentication): the panel's answer goes back to the client unless it is
+// 2xx, which lets the request through with the headers about the person
+// the panel sent, after removing any of them the client sent. The browser
+// comes back from signing in to the panel below the route's own path, which
+// the edge passes to the panel without asking.
 //
 // The edge only serves once the table holds a route that isn't passive,
 // and stops when the last one goes. It keeps its settings, certificates and

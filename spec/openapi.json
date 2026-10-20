@@ -3270,6 +3270,178 @@
         ],
         "type": "object"
       },
+      "CorePublication": {
+        "additionalProperties": false,
+        "description": "Publication: A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it.",
+        "properties": {
+          "createdAt": {
+            "description": "When the resource was created",
+            "format": "date-time",
+            "type": "string"
+          },
+          "deletedAt": {
+            "description": "Set when the resource has been deleted and its system state is being removed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "generation": {
+            "description": "Increases whenever the desired state changes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Immutable TypeID",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Kind name, \u003cmodule\u003e.\u003cname\u003e",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Free-form labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "Increases on every write except status updates; send it back to detect conflicting edits",
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "Who the resource belongs to: the server, a reseller or an account"
+          },
+          "server": {
+            "description": "Cluster server the resource is placed on; empty for the panel's own server",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/PublicationSpec",
+            "description": "What the publication should be: its settings"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PublicationStatus",
+            "description": "What Racksail last saw of the publication, as its reconciler reports"
+          },
+          "updatedAt": {
+            "description": "When its settings, labels or placement last changed",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec",
+          "id",
+          "kind",
+          "scope",
+          "generation",
+          "revision",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "CorePublicationCreateRequest": {
+        "additionalProperties": false,
+        "description": "A new publication.",
+        "properties": {
+          "id": {
+            "description": "An ID chosen up front, starting with pub_; one is made when left out",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "scope": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Scope"
+              }
+            ],
+            "description": "Where it belongs: the account, the reseller or the server"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
+            "type": "object"
+          },
+          "server": {
+            "description": "The cluster server to place it on; the panel's own server when left out",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/PublicationSpec",
+            "description": "The new publication's settings"
+          }
+        },
+        "required": [
+          "spec",
+          "scope"
+        ],
+        "type": "object"
+      },
+      "CorePublicationList": {
+        "additionalProperties": false,
+        "description": "One page of publications.",
+        "properties": {
+          "items": {
+            "description": "The publications on this page",
+            "items": {
+              "$ref": "#/components/schemas/CorePublication"
+            },
+            "type": "array"
+          },
+          "next": {
+            "description": "The cursor of the next page; empty on the last one",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "CorePublicationUpdateRequest": {
+        "additionalProperties": false,
+        "description": "New settings for a publication.",
+        "properties": {
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "The revision the settings were read at; when someone changed them since, the update fails with a conflict",
+            "format": "int64",
+            "type": "integer"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
+            "type": "object"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/PublicationSpec",
+            "description": "The publication's new settings, which replace the old ones whole"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
       "CoreResellerPolicy": {
         "additionalProperties": false,
         "description": "Reseller rule: A rule written in CEL that refuses changes or fills in fields of new resources. Validate rules refuse a change when their expression is true, with their message; default rules fill in fields, or override them, when a resource is created. Expressions see request, resource, oldResource, account, plan, user and server. A reseller's rules apply to the reseller's own resources and its customers' accounts.",
@@ -3598,6 +3770,178 @@
           "spec": {
             "$ref": "#/components/schemas/InstallationSpec",
             "description": "The installed item's new settings, which replace the old ones whole"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
+      "CoreServiceCertificate": {
+        "additionalProperties": false,
+        "description": "Service certificate: A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it.",
+        "properties": {
+          "createdAt": {
+            "description": "When the resource was created",
+            "format": "date-time",
+            "type": "string"
+          },
+          "deletedAt": {
+            "description": "Set when the resource has been deleted and its system state is being removed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "generation": {
+            "description": "Increases whenever the desired state changes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Immutable TypeID",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Kind name, \u003cmodule\u003e.\u003cname\u003e",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Free-form labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "Increases on every write except status updates; send it back to detect conflicting edits",
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "Who the resource belongs to: the server, a reseller or an account"
+          },
+          "server": {
+            "description": "Cluster server the resource is placed on; empty for the panel's own server",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ServiceCertificateSpec",
+            "description": "What the service certificate should be: its settings"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ServiceCertificateStatus",
+            "description": "What Racksail last saw of the service certificate, as its reconciler reports"
+          },
+          "updatedAt": {
+            "description": "When its settings, labels or placement last changed",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec",
+          "id",
+          "kind",
+          "scope",
+          "generation",
+          "revision",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "CoreServiceCertificateCreateRequest": {
+        "additionalProperties": false,
+        "description": "A new service certificate.",
+        "properties": {
+          "id": {
+            "description": "An ID chosen up front, starting with svccert_; one is made when left out",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "scope": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Scope"
+              }
+            ],
+            "description": "Where it belongs: the account, the reseller or the server"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
+            "type": "object"
+          },
+          "server": {
+            "description": "The cluster server to place it on; the panel's own server when left out",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ServiceCertificateSpec",
+            "description": "The new service certificate's settings"
+          }
+        },
+        "required": [
+          "spec",
+          "scope"
+        ],
+        "type": "object"
+      },
+      "CoreServiceCertificateList": {
+        "additionalProperties": false,
+        "description": "One page of service certificates.",
+        "properties": {
+          "items": {
+            "description": "The service certificates on this page",
+            "items": {
+              "$ref": "#/components/schemas/CoreServiceCertificate"
+            },
+            "type": "array"
+          },
+          "next": {
+            "description": "The cursor of the next page; empty on the last one",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "CoreServiceCertificateUpdateRequest": {
+        "additionalProperties": false,
+        "description": "New settings for a service certificate.",
+        "properties": {
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "The revision the settings were read at; when someone changed them since, the update fails with a conflict",
+            "format": "int64",
+            "type": "integer"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
+            "type": "object"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ServiceCertificateSpec",
+            "description": "The service certificate's new settings, which replace the old ones whole"
           }
         },
         "required": [
@@ -5206,59 +5550,6 @@
             "type": "string"
           }
         },
-        "type": "object"
-      },
-      "EdgePublication": {
-        "additionalProperties": false,
-        "properties": {
-          "access": {
-            "description": "Who may reach it: everyone, or people signed in to the panel who may use what it belongs to",
-            "enum": [
-              "public",
-              "panel"
-            ],
-            "type": "string"
-          },
-          "healthPath": {
-            "description": "A path the edge checks the upstream on",
-            "type": "string"
-          },
-          "host": {
-            "description": "The host name it is served at; a temporary name under the server's when left out",
-            "examples": [
-              "media.example.com"
-            ],
-            "type": "string"
-          },
-          "name": {
-            "description": "What the owner calls the publication",
-            "examples": [
-              "web"
-            ],
-            "type": "string"
-          },
-          "path": {
-            "description": "The path prefix it is served under; the whole host when left out",
-            "type": "string"
-          },
-          "permission": {
-            "description": "The permission on what it belongs to that people need when the panel signs them in",
-            "type": "string"
-          },
-          "stripPath": {
-            "description": "Whether the path prefix is removed before requests go upstream",
-            "type": "boolean"
-          },
-          "upstream": {
-            "$ref": "#/components/schemas/EdgeUpstream",
-            "description": "Where the edge sends its requests"
-          }
-        },
-        "required": [
-          "name",
-          "upstream",
-          "access"
-        ],
         "type": "object"
       },
       "EdgeUpstream": {
@@ -9887,6 +10178,115 @@
         },
         "type": "object"
       },
+      "PublicationSpec": {
+        "additionalProperties": false,
+        "description": "The settings: what should exist, which Racksail puts in place",
+        "properties": {
+          "access": {
+            "description": "Who may reach it: everyone, or people signed in to the panel who may use what it belongs to",
+            "enum": [
+              "public",
+              "panel"
+            ],
+            "type": "string"
+          },
+          "healthPath": {
+            "description": "A path the edge checks the upstream on",
+            "type": "string"
+          },
+          "host": {
+            "description": "The host name it is served at",
+            "examples": [
+              "media.example.com"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "What the resource calls it, such as web or console",
+            "examples": [
+              "web"
+            ],
+            "type": "string"
+          },
+          "owner": {
+            "description": "The resource whose web interface this is",
+            "type": "string"
+          },
+          "path": {
+            "description": "The path prefix it is served under; the whole host when left out",
+            "type": "string"
+          },
+          "permission": {
+            "description": "The permission on what it belongs to that people need when the panel signs them in",
+            "type": "string"
+          },
+          "stripPath": {
+            "description": "Whether the path prefix is removed before requests go upstream",
+            "type": "boolean"
+          },
+          "temporary": {
+            "description": "Whether the host is a temporary name under the server's own",
+            "type": "boolean"
+          },
+          "upstream": {
+            "$ref": "#/components/schemas/EdgeUpstream",
+            "description": "Where the edge sends its requests"
+          }
+        },
+        "required": [
+          "owner",
+          "name",
+          "host",
+          "upstream",
+          "access"
+        ],
+        "type": "object"
+      },
+      "PublicationStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The error code that translates the message, when it has one",
+            "type": "string"
+          },
+          "conditions": {
+            "description": "What the reconciler found about each aspect of the resource, such as whether it is Ready",
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "English summary of the current state",
+            "type": "string"
+          },
+          "observedGeneration": {
+            "description": "The generation the reconciler last acted on",
+            "format": "int64",
+            "type": "integer"
+          },
+          "phase": {
+            "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
+            "enum": [
+              "pending",
+              "applying",
+              "ready",
+              "degraded",
+              "failed",
+              "deleting"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "description": "Where people reach it",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "QuietHours": {
         "additionalProperties": false,
         "properties": {
@@ -10965,6 +11365,114 @@
           "unit",
           "description"
         ],
+        "type": "object"
+      },
+      "ServiceCertificateSpec": {
+        "additionalProperties": false,
+        "description": "The settings: what should exist, which Racksail puts in place",
+        "properties": {
+          "group": {
+            "description": "The system group that may read its key, the service's own",
+            "examples": [
+              "mail"
+            ],
+            "type": "string"
+          },
+          "hosts": {
+            "description": "The names it is for",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "What the resource calls the certificate, which names its files under /etc/racksail/certs",
+            "examples": [
+              "mail"
+            ],
+            "type": "string"
+          },
+          "owner": {
+            "description": "The resource the certificate is for",
+            "type": "string"
+          },
+          "reload": {
+            "description": "The units reloaded whenever it is installed or renewed",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "owner",
+          "name",
+          "hosts"
+        ],
+        "type": "object"
+      },
+      "ServiceCertificateStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The error code that translates the message, when it has one",
+            "type": "string"
+          },
+          "conditions": {
+            "description": "What the reconciler found about each aspect of the resource, such as whether it is Ready",
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "error": {
+            "description": "Why the certificate couldn't be obtained or renewed the last time",
+            "type": "string"
+          },
+          "fingerprint": {
+            "description": "The SHA-256 fingerprint of the installed certificate",
+            "type": "string"
+          },
+          "issuer": {
+            "description": "Who issued the installed certificate",
+            "type": "string"
+          },
+          "message": {
+            "description": "English summary of the current state",
+            "type": "string"
+          },
+          "notAfter": {
+            "description": "When the installed certificate expires",
+            "format": "date-time",
+            "type": "string"
+          },
+          "observedGeneration": {
+            "description": "The generation the reconciler last acted on",
+            "format": "int64",
+            "type": "integer"
+          },
+          "phase": {
+            "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
+            "enum": [
+              "pending",
+              "applying",
+              "ready",
+              "degraded",
+              "failed",
+              "deleting"
+            ],
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "Session": {
@@ -13635,298 +14143,6 @@
         },
         "type": "object"
       },
-      "WebCertificate": {
-        "additionalProperties": false,
-        "description": "Service certificate: A certificate the edge obtains and renews for a service that isn't a website, such as mail or DNS over TLS, installed where the service reads it, which is reloaded whenever it changes.",
-        "properties": {
-          "createdAt": {
-            "description": "When the resource was created",
-            "format": "date-time",
-            "type": "string"
-          },
-          "deletedAt": {
-            "description": "Set when the resource has been deleted and its system state is being removed",
-            "format": "date-time",
-            "type": "string"
-          },
-          "generation": {
-            "description": "Increases whenever the desired state changes",
-            "format": "int64",
-            "type": "integer"
-          },
-          "id": {
-            "description": "Immutable TypeID",
-            "type": "string"
-          },
-          "kind": {
-            "description": "Kind name, \u003cmodule\u003e.\u003cname\u003e",
-            "type": "string"
-          },
-          "labels": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Free-form labels for grouping and filtering",
-            "type": "object"
-          },
-          "revision": {
-            "description": "Increases on every write except status updates; send it back to detect conflicting edits",
-            "format": "int64",
-            "type": "integer"
-          },
-          "scope": {
-            "$ref": "#/components/schemas/Scope",
-            "description": "Who the resource belongs to: the server, a reseller or an account"
-          },
-          "server": {
-            "description": "Cluster server the resource is placed on; empty for the panel's own server",
-            "type": "string"
-          },
-          "spec": {
-            "$ref": "#/components/schemas/WebCertificateSpec",
-            "description": "What the service certificate should be: its settings"
-          },
-          "status": {
-            "$ref": "#/components/schemas/WebCertificateStatus",
-            "description": "What Racksail last saw of the service certificate, as its reconciler reports"
-          },
-          "updatedAt": {
-            "description": "When its settings, labels or placement last changed",
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "spec",
-          "id",
-          "kind",
-          "scope",
-          "generation",
-          "revision",
-          "createdAt",
-          "updatedAt"
-        ],
-        "type": "object"
-      },
-      "WebCertificateCreateRequest": {
-        "additionalProperties": false,
-        "description": "A new service certificate.",
-        "properties": {
-          "id": {
-            "description": "An ID chosen up front, starting with svccert_; one is made when left out",
-            "type": "string"
-          },
-          "labels": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Labels for grouping and filtering",
-            "type": "object"
-          },
-          "scope": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Scope"
-              }
-            ],
-            "description": "Where it belongs: the server, the account or the reseller; the server when left out"
-          },
-          "secrets": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
-            "type": "object"
-          },
-          "server": {
-            "description": "The cluster server to place it on; the panel's own server when left out",
-            "type": "string"
-          },
-          "spec": {
-            "$ref": "#/components/schemas/WebCertificateSpec",
-            "description": "The new service certificate's settings"
-          }
-        },
-        "required": [
-          "spec"
-        ],
-        "type": "object"
-      },
-      "WebCertificateList": {
-        "additionalProperties": false,
-        "description": "One page of certificates.",
-        "properties": {
-          "items": {
-            "description": "The certificates on this page",
-            "items": {
-              "$ref": "#/components/schemas/WebCertificate"
-            },
-            "type": "array"
-          },
-          "next": {
-            "description": "The cursor of the next page; empty on the last one",
-            "type": "string"
-          }
-        },
-        "required": [
-          "items"
-        ],
-        "type": "object"
-      },
-      "WebCertificateSpec": {
-        "additionalProperties": false,
-        "description": "The settings: what should exist, which Racksail puts in place",
-        "properties": {
-          "group": {
-            "description": "The system group that may read the key",
-            "examples": [
-              "mail"
-            ],
-            "type": "string"
-          },
-          "hosts": {
-            "description": "The names the certificate is for",
-            "examples": [
-              [
-                "mail.example.com"
-              ]
-            ],
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 50,
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "name": {
-            "description": "Names the installed files, /etc/racksail/certs/\u003cname\u003e",
-            "examples": [
-              "mail"
-            ],
-            "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$",
-            "type": "string"
-          },
-          "owner": {
-            "description": "The resource the certificate is for",
-            "type": "string"
-          },
-          "ownerKind": {
-            "description": "Its kind",
-            "type": "string"
-          },
-          "reload": {
-            "description": "The units reloaded when the certificate changes",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 10,
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "owner",
-          "ownerKind",
-          "name",
-          "hosts"
-        ],
-        "type": "object"
-      },
-      "WebCertificateStatus": {
-        "additionalProperties": false,
-        "properties": {
-          "code": {
-            "description": "The error code that translates the message, when it has one",
-            "type": "string"
-          },
-          "conditions": {
-            "description": "What the reconciler found about each aspect of the resource, such as whether it is Ready",
-            "items": {
-              "$ref": "#/components/schemas/Condition"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "error": {
-            "description": "Why the last attempt to obtain it failed",
-            "type": "string"
-          },
-          "fingerprint": {
-            "description": "The SHA-256 fingerprint of the installed certificate",
-            "type": "string"
-          },
-          "issuer": {
-            "description": "Who issued it",
-            "type": "string"
-          },
-          "message": {
-            "description": "English summary of the current state",
-            "type": "string"
-          },
-          "notAfter": {
-            "description": "When the installed certificate expires",
-            "format": "date-time",
-            "type": "string"
-          },
-          "observedGeneration": {
-            "description": "The generation the reconciler last acted on",
-            "format": "int64",
-            "type": "integer"
-          },
-          "phase": {
-            "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
-            "enum": [
-              "pending",
-              "applying",
-              "ready",
-              "degraded",
-              "failed",
-              "deleting"
-            ],
-            "type": "string"
-          }
-        },
-        "type": "object"
-      },
-      "WebCertificateUpdateRequest": {
-        "additionalProperties": false,
-        "description": "New settings for a service certificate.",
-        "properties": {
-          "labels": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Labels for grouping and filtering",
-            "type": "object"
-          },
-          "revision": {
-            "description": "The revision the settings were read at; when someone changed them since, the update fails with a conflict",
-            "format": "int64",
-            "type": "integer"
-          },
-          "secrets": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
-            "type": "object"
-          },
-          "spec": {
-            "$ref": "#/components/schemas/WebCertificateSpec",
-            "description": "The service certificate's new settings, which replace the old ones whole"
-          }
-        },
-        "required": [
-          "spec"
-        ],
-        "type": "object"
-      },
       "WebContainerSettings": {
         "additionalProperties": false,
         "properties": {
@@ -15237,257 +15453,6 @@
         "required": [
           "path",
           "users"
-        ],
-        "type": "object"
-      },
-      "WebPublication": {
-        "additionalProperties": false,
-        "description": "Publication: Web interfaces of an app, a VM or another resource, served through the edge with HTTPS at host names of their own. The modules whose resources they are make them; they go when those resources do.",
-        "properties": {
-          "createdAt": {
-            "description": "When the resource was created",
-            "format": "date-time",
-            "type": "string"
-          },
-          "deletedAt": {
-            "description": "Set when the resource has been deleted and its system state is being removed",
-            "format": "date-time",
-            "type": "string"
-          },
-          "generation": {
-            "description": "Increases whenever the desired state changes",
-            "format": "int64",
-            "type": "integer"
-          },
-          "id": {
-            "description": "Immutable TypeID",
-            "type": "string"
-          },
-          "kind": {
-            "description": "Kind name, \u003cmodule\u003e.\u003cname\u003e",
-            "type": "string"
-          },
-          "labels": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Free-form labels for grouping and filtering",
-            "type": "object"
-          },
-          "revision": {
-            "description": "Increases on every write except status updates; send it back to detect conflicting edits",
-            "format": "int64",
-            "type": "integer"
-          },
-          "scope": {
-            "$ref": "#/components/schemas/Scope",
-            "description": "Who the resource belongs to: the server, a reseller or an account"
-          },
-          "server": {
-            "description": "Cluster server the resource is placed on; empty for the panel's own server",
-            "type": "string"
-          },
-          "spec": {
-            "$ref": "#/components/schemas/WebPublicationSpec",
-            "description": "What the publication should be: its settings"
-          },
-          "status": {
-            "$ref": "#/components/schemas/WebPublicationStatus",
-            "description": "What Racksail last saw of the publication, as its reconciler reports"
-          },
-          "updatedAt": {
-            "description": "When its settings, labels or placement last changed",
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "spec",
-          "id",
-          "kind",
-          "scope",
-          "generation",
-          "revision",
-          "createdAt",
-          "updatedAt"
-        ],
-        "type": "object"
-      },
-      "WebPublicationCreateRequest": {
-        "additionalProperties": false,
-        "description": "A new publication.",
-        "properties": {
-          "id": {
-            "description": "An ID chosen up front, starting with pub_; one is made when left out",
-            "type": "string"
-          },
-          "labels": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Labels for grouping and filtering",
-            "type": "object"
-          },
-          "scope": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/Scope"
-              }
-            ],
-            "description": "Where it belongs: the account, the server or the reseller"
-          },
-          "secrets": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
-            "type": "object"
-          },
-          "server": {
-            "description": "The cluster server to place it on; the panel's own server when left out",
-            "type": "string"
-          },
-          "spec": {
-            "$ref": "#/components/schemas/WebPublicationSpec",
-            "description": "The new publication's settings"
-          }
-        },
-        "required": [
-          "spec",
-          "scope"
-        ],
-        "type": "object"
-      },
-      "WebPublicationList": {
-        "additionalProperties": false,
-        "description": "One page of publications.",
-        "properties": {
-          "items": {
-            "description": "The publications on this page",
-            "items": {
-              "$ref": "#/components/schemas/WebPublication"
-            },
-            "type": "array"
-          },
-          "next": {
-            "description": "The cursor of the next page; empty on the last one",
-            "type": "string"
-          }
-        },
-        "required": [
-          "items"
-        ],
-        "type": "object"
-      },
-      "WebPublicationSpec": {
-        "additionalProperties": false,
-        "description": "The settings: what should exist, which Racksail puts in place",
-        "properties": {
-          "owner": {
-            "description": "The resource whose web interfaces these are",
-            "type": "string"
-          },
-          "ownerKind": {
-            "description": "Its kind",
-            "type": "string"
-          },
-          "publications": {
-            "description": "The web interfaces served",
-            "items": {
-              "$ref": "#/components/schemas/EdgePublication"
-            },
-            "maxItems": 20,
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "owner",
-          "ownerKind",
-          "publications"
-        ],
-        "type": "object"
-      },
-      "WebPublicationStatus": {
-        "additionalProperties": false,
-        "properties": {
-          "code": {
-            "description": "The error code that translates the message, when it has one",
-            "type": "string"
-          },
-          "conditions": {
-            "description": "What the reconciler found about each aspect of the resource, such as whether it is Ready",
-            "items": {
-              "$ref": "#/components/schemas/Condition"
-            },
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "message": {
-            "description": "English summary of the current state",
-            "type": "string"
-          },
-          "observedGeneration": {
-            "description": "The generation the reconciler last acted on",
-            "format": "int64",
-            "type": "integer"
-          },
-          "phase": {
-            "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
-            "enum": [
-              "pending",
-              "applying",
-              "ready",
-              "degraded",
-              "failed",
-              "deleting"
-            ],
-            "type": "string"
-          },
-          "urls": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Where each web interface is, by name",
-            "type": "object"
-          }
-        },
-        "type": "object"
-      },
-      "WebPublicationUpdateRequest": {
-        "additionalProperties": false,
-        "description": "New settings for a publication.",
-        "properties": {
-          "labels": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Labels for grouping and filtering",
-            "type": "object"
-          },
-          "revision": {
-            "description": "The revision the settings were read at; when someone changed them since, the update fails with a conflict",
-            "format": "int64",
-            "type": "integer"
-          },
-          "secrets": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
-            "type": "object"
-          },
-          "spec": {
-            "$ref": "#/components/schemas/WebPublicationSpec",
-            "description": "The publication's new settings, which replace the old ones whole"
-          }
-        },
-        "required": [
-          "spec"
         ],
         "type": "object"
       },
@@ -26198,6 +26163,542 @@
         "x-racksail-risk": "read"
       }
     },
+    "/api/v1/core/publications": {
+      "get": {
+        "description": "A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it. Lists the publications you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "operationId": "listCorePublications",
+        "parameters": [
+          {
+            "description": "Only those of one owner: server, reseller:\u003cid\u003e or account:\u003cid\u003e",
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those placed on this cluster server",
+            "in": "query",
+            "name": "server",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those with this label, as key=value; repeat it to require several",
+            "explode": true,
+            "in": "query",
+            "name": "label",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those in one of these phases: pending, applying, ready, degraded, failed or deleting",
+            "explode": true,
+            "in": "query",
+            "name": "phase",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those whose ID or indexed fields, title or subtitle contain this text",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The order: id, createdAt, updatedAt, generation, phase, host, owner, with - in front for the reverse",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also list those being removed",
+            "in": "query",
+            "name": "includeDeleted",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those whose host is this value, in any case",
+            "in": "query",
+            "name": "host",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those whose owner is this value",
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Continues a list where the page before it ended: the next of that page",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many to return, from 1 to 1000; 50 when left out",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorePublicationList"
+                }
+              }
+            },
+            "description": "A page of publications"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List publications",
+        "tags": [
+          "Publications"
+        ],
+        "x-racksail-kind": "core.publication",
+        "x-racksail-operation": "list",
+        "x-racksail-permission": "core.publication.read",
+        "x-racksail-risk": "read"
+      },
+      "post": {
+        "description": "A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "operationId": "createCorePublication",
+        "parameters": [
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorePublicationCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create a publication",
+        "tags": [
+          "Publications"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.publication",
+        "x-racksail-operation": "create",
+        "x-racksail-permission": "core.publication.create",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "low"
+      }
+    },
+    "/api/v1/core/publications/{id}": {
+      "delete": {
+        "description": "Deletes the publication and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.",
+        "operationId": "deleteCorePublication",
+        "parameters": [
+          {
+            "description": "The publication's ID, which starts with pub_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The revision you read; when someone changed the publication since, the delete fails with a conflict",
+            "in": "query",
+            "name": "revision",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job removes the publication from the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a publication",
+        "tags": [
+          "Publications"
+        ],
+        "x-racksail-destructive": true,
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.publication",
+        "x-racksail-operation": "delete",
+        "x-racksail-permission": "core.publication.delete",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "low"
+      },
+      "get": {
+        "description": "Returns one publication: its settings (spec), and what Racksail last saw of it (status). A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it.",
+        "operationId": "getCorePublication",
+        "parameters": [
+          {
+            "description": "The publication's ID, which starts with pub_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CorePublication"
+                }
+              }
+            },
+            "description": "The publication"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Get a publication",
+        "tags": [
+          "Publications"
+        ],
+        "x-racksail-kind": "core.publication",
+        "x-racksail-operation": "get",
+        "x-racksail-permission": "core.publication.read",
+        "x-racksail-risk": "read"
+      },
+      "put": {
+        "description": "Replaces the publication's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "operationId": "updateCorePublication",
+        "parameters": [
+          {
+            "description": "The publication's ID, which starts with pub_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorePublicationUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change a publication",
+        "tags": [
+          "Publications"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.publication",
+        "x-racksail-operation": "update",
+        "x-racksail-permission": "core.publication.update",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "low"
+      }
+    },
+    "/api/v1/core/publications/{id}/history": {
+      "get": {
+        "description": "Returns every recorded version of the publication's settings, oldest first, with the change set that wrote it and who made the change.",
+        "operationId": "getCorePublicationHistory",
+        "parameters": [
+          {
+            "description": "The publication's ID, which starts with pub_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryBody"
+                }
+              }
+            },
+            "description": "The versions"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show a publication's history",
+        "tags": [
+          "Publications"
+        ],
+        "x-racksail-kind": "core.publication",
+        "x-racksail-operation": "history",
+        "x-racksail-permission": "core.publication.read",
+        "x-racksail-risk": "read"
+      }
+    },
     "/api/v1/core/reseller-policies": {
       "get": {
         "description": "A rule written in CEL that refuses changes or fills in fields of new resources. Validate rules refuse a change when their expression is true, with their message; default rules fill in fields, or override them, when a resource is created. Expressions see request, resource, oldResource, account, plan, user and server. A reseller's rules apply to the reseller's own resources and its customers' accounts. Lists the reseller policies you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
@@ -27347,6 +27848,550 @@
         "x-racksail-kind": "core.server_installation",
         "x-racksail-operation": "history",
         "x-racksail-permission": "core.server_installation.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/core/service-certificates": {
+      "get": {
+        "description": "A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. Lists the service certificates you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "operationId": "listCoreServiceCertificates",
+        "parameters": [
+          {
+            "description": "Only those of one owner: server, reseller:\u003cid\u003e or account:\u003cid\u003e",
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those placed on this cluster server",
+            "in": "query",
+            "name": "server",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those with this label, as key=value; repeat it to require several",
+            "explode": true,
+            "in": "query",
+            "name": "label",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those in one of these phases: pending, applying, ready, degraded, failed or deleting",
+            "explode": true,
+            "in": "query",
+            "name": "phase",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those whose ID or indexed fields, title or subtitle contain this text",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The order: id, createdAt, updatedAt, generation, phase, certificate, host, owner, with - in front for the reverse",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also list those being removed",
+            "in": "query",
+            "name": "includeDeleted",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those whose name is this value",
+            "in": "query",
+            "name": "certificate",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those whose hosts is this value, in any case",
+            "in": "query",
+            "name": "host",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those whose owner is this value",
+            "in": "query",
+            "name": "owner",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Continues a list where the page before it ended: the next of that page",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many to return, from 1 to 1000; 50 when left out",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreServiceCertificateList"
+                }
+              }
+            },
+            "description": "A page of service certificates"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List service certificates",
+        "tags": [
+          "ServiceCertificates"
+        ],
+        "x-racksail-kind": "core.service_certificate",
+        "x-racksail-operation": "list",
+        "x-racksail-permission": "core.service_certificate.read",
+        "x-racksail-risk": "read"
+      },
+      "post": {
+        "description": "A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "operationId": "createCoreServiceCertificate",
+        "parameters": [
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoreServiceCertificateCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create a service certificate",
+        "tags": [
+          "ServiceCertificates"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.service_certificate",
+        "x-racksail-operation": "create",
+        "x-racksail-permission": "core.service_certificate.create",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "low"
+      }
+    },
+    "/api/v1/core/service-certificates/{id}": {
+      "delete": {
+        "description": "Deletes the service certificate and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.",
+        "operationId": "deleteCoreServiceCertificate",
+        "parameters": [
+          {
+            "description": "The service certificate's ID, which starts with svccert_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The revision you read; when someone changed the service certificate since, the delete fails with a conflict",
+            "in": "query",
+            "name": "revision",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job removes the service certificate from the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a service certificate",
+        "tags": [
+          "ServiceCertificates"
+        ],
+        "x-racksail-destructive": true,
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.service_certificate",
+        "x-racksail-operation": "delete",
+        "x-racksail-permission": "core.service_certificate.delete",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "low"
+      },
+      "get": {
+        "description": "Returns one service certificate: its settings (spec), and what Racksail last saw of it (status). A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it.",
+        "operationId": "getCoreServiceCertificate",
+        "parameters": [
+          {
+            "description": "The service certificate's ID, which starts with svccert_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoreServiceCertificate"
+                }
+              }
+            },
+            "description": "The service certificate"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Get a service certificate",
+        "tags": [
+          "ServiceCertificates"
+        ],
+        "x-racksail-kind": "core.service_certificate",
+        "x-racksail-operation": "get",
+        "x-racksail-permission": "core.service_certificate.read",
+        "x-racksail-risk": "read"
+      },
+      "put": {
+        "description": "Replaces the service certificate's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "operationId": "updateCoreServiceCertificate",
+        "parameters": [
+          {
+            "description": "The service certificate's ID, which starts with svccert_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoreServiceCertificateUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change a service certificate",
+        "tags": [
+          "ServiceCertificates"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.service_certificate",
+        "x-racksail-operation": "update",
+        "x-racksail-permission": "core.service_certificate.update",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "low"
+      }
+    },
+    "/api/v1/core/service-certificates/{id}/history": {
+      "get": {
+        "description": "Returns every recorded version of the service certificate's settings, oldest first, with the change set that wrote it and who made the change.",
+        "operationId": "getCoreServiceCertificateHistory",
+        "parameters": [
+          {
+            "description": "The service certificate's ID, which starts with svccert_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryBody"
+                }
+              }
+            },
+            "description": "The versions"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show a service certificate's history",
+        "tags": [
+          "ServiceCertificates"
+        ],
+        "x-racksail-kind": "core.service_certificate",
+        "x-racksail-operation": "history",
+        "x-racksail-permission": "core.service_certificate.read",
         "x-racksail-risk": "read"
       }
     },
@@ -38301,542 +39346,6 @@
         "x-racksail-risk": "read"
       }
     },
-    "/api/v1/web/certificates": {
-      "get": {
-        "description": "A certificate the edge obtains and renews for a service that isn't a website, such as mail or DNS over TLS, installed where the service reads it, which is reloaded whenever it changes. Lists the certificates you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
-        "operationId": "listWebCertificates",
-        "parameters": [
-          {
-            "description": "Only those of one owner: server, reseller:\u003cid\u003e or account:\u003cid\u003e",
-            "in": "query",
-            "name": "scope",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Only those placed on this cluster server",
-            "in": "query",
-            "name": "server",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Only those with this label, as key=value; repeat it to require several",
-            "explode": true,
-            "in": "query",
-            "name": "label",
-            "schema": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          },
-          {
-            "description": "Only those in one of these phases: pending, applying, ready, degraded, failed or deleting",
-            "explode": true,
-            "in": "query",
-            "name": "phase",
-            "schema": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          },
-          {
-            "description": "Only those whose ID or indexed fields, title or subtitle contain this text",
-            "in": "query",
-            "name": "q",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "The order: id, createdAt, updatedAt, generation, phase, owner, certName, with - in front for the reverse",
-            "in": "query",
-            "name": "sort",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Also list those being removed",
-            "in": "query",
-            "name": "includeDeleted",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
-            "in": "query",
-            "name": "fields",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Only those whose owner is this value",
-            "in": "query",
-            "name": "owner",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Only those whose name is this value",
-            "in": "query",
-            "name": "certName",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Continues a list where the page before it ended: the next of that page",
-            "in": "query",
-            "name": "cursor",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "How many to return, from 1 to 1000; 50 when left out",
-            "in": "query",
-            "name": "limit",
-            "schema": {
-              "maximum": 1000,
-              "minimum": 1,
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WebCertificateList"
-                }
-              }
-            },
-            "description": "A page of certificates"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A problem; its code says what went wrong"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "token": []
-          }
-        ],
-        "summary": "List certificates",
-        "tags": [
-          "Web hosting"
-        ],
-        "x-racksail-kind": "web.certificate",
-        "x-racksail-operation": "list",
-        "x-racksail-permission": "web.certificate.read",
-        "x-racksail-risk": "read"
-      },
-      "post": {
-        "description": "A certificate the edge obtains and renews for a service that isn't a website, such as mail or DNS over TLS, installed where the service reads it, which is reloaded whenever it changes. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
-        "operationId": "createWebCertificate",
-        "parameters": [
-          {
-            "description": "Plan the change and return its change set without applying it",
-            "in": "query",
-            "name": "dryRun",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "schema": {
-              "maxLength": 128,
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WebCertificateCreateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeSet"
-                }
-              }
-            },
-            "description": "The change set without applying it, for a dry run"
-          },
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeSet"
-                }
-              }
-            },
-            "description": "The change set, applied to the settings; its job carries out the change on the server"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A problem; its code says what went wrong"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "token": []
-          }
-        ],
-        "summary": "Create a service certificate",
-        "tags": [
-          "Web hosting"
-        ],
-        "x-racksail-dry-run": true,
-        "x-racksail-kind": "web.certificate",
-        "x-racksail-operation": "create",
-        "x-racksail-permission": "web.certificate.create",
-        "x-racksail-reversible": true,
-        "x-racksail-risk": "low"
-      }
-    },
-    "/api/v1/web/certificates/{id}": {
-      "delete": {
-        "description": "Deletes the service certificate and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.",
-        "operationId": "deleteWebCertificate",
-        "parameters": [
-          {
-            "description": "The service certificate's ID, which starts with svccert_",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "The revision you read; when someone changed the service certificate since, the delete fails with a conflict",
-            "in": "query",
-            "name": "revision",
-            "schema": {
-              "type": "integer"
-            }
-          },
-          {
-            "description": "Plan the change and return its change set without applying it",
-            "in": "query",
-            "name": "dryRun",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "schema": {
-              "maxLength": 128,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeSet"
-                }
-              }
-            },
-            "description": "The change set without applying it, for a dry run"
-          },
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeSet"
-                }
-              }
-            },
-            "description": "The change set; its job removes the service certificate from the server"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A problem; its code says what went wrong"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "token": []
-          }
-        ],
-        "summary": "Delete a service certificate",
-        "tags": [
-          "Web hosting"
-        ],
-        "x-racksail-destructive": true,
-        "x-racksail-dry-run": true,
-        "x-racksail-kind": "web.certificate",
-        "x-racksail-operation": "delete",
-        "x-racksail-permission": "web.certificate.delete",
-        "x-racksail-reversible": true,
-        "x-racksail-risk": "medium"
-      },
-      "get": {
-        "description": "Returns one service certificate: its settings (spec), and what Racksail last saw of it (status). A certificate the edge obtains and renews for a service that isn't a website, such as mail or DNS over TLS, installed where the service reads it, which is reloaded whenever it changes.",
-        "operationId": "getWebCertificate",
-        "parameters": [
-          {
-            "description": "The service certificate's ID, which starts with svccert_",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
-            "in": "query",
-            "name": "fields",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WebCertificate"
-                }
-              }
-            },
-            "description": "The service certificate"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A problem; its code says what went wrong"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "token": []
-          }
-        ],
-        "summary": "Get a service certificate",
-        "tags": [
-          "Web hosting"
-        ],
-        "x-racksail-kind": "web.certificate",
-        "x-racksail-operation": "get",
-        "x-racksail-permission": "web.certificate.read",
-        "x-racksail-risk": "read"
-      },
-      "put": {
-        "description": "Replaces the service certificate's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
-        "operationId": "updateWebCertificate",
-        "parameters": [
-          {
-            "description": "The service certificate's ID, which starts with svccert_",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Plan the change and return its change set without applying it",
-            "in": "query",
-            "name": "dryRun",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "schema": {
-              "maxLength": 128,
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WebCertificateUpdateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeSet"
-                }
-              }
-            },
-            "description": "The change set without applying it, for a dry run"
-          },
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeSet"
-                }
-              }
-            },
-            "description": "The change set, applied to the settings; its job carries out the change on the server"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A problem; its code says what went wrong"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "token": []
-          }
-        ],
-        "summary": "Change a service certificate",
-        "tags": [
-          "Web hosting"
-        ],
-        "x-racksail-dry-run": true,
-        "x-racksail-kind": "web.certificate",
-        "x-racksail-operation": "update",
-        "x-racksail-permission": "web.certificate.update",
-        "x-racksail-reversible": true,
-        "x-racksail-risk": "low"
-      }
-    },
-    "/api/v1/web/certificates/{id}/history": {
-      "get": {
-        "description": "Returns every recorded version of the service certificate's settings, oldest first, with the change set that wrote it and who made the change.",
-        "operationId": "getWebCertificateHistory",
-        "parameters": [
-          {
-            "description": "The service certificate's ID, which starts with svccert_",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HistoryBody"
-                }
-              }
-            },
-            "description": "The versions"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A problem; its code says what went wrong"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "token": []
-          }
-        ],
-        "summary": "Show a service certificate's history",
-        "tags": [
-          "Web hosting"
-        ],
-        "x-racksail-kind": "web.certificate",
-        "x-racksail-operation": "history",
-        "x-racksail-permission": "web.certificate.read",
-        "x-racksail-risk": "read"
-      }
-    },
     "/api/v1/web/presets": {
       "get": {
         "description": "Lists the framework presets sites can start from, with the settings each gives: its stack, build, hooks, processes, scheduled jobs and PHP settings.",
@@ -39505,542 +40014,6 @@
         "x-racksail-kind": "web.preview",
         "x-racksail-operation": "history",
         "x-racksail-permission": "web.preview.read",
-        "x-racksail-risk": "read"
-      }
-    },
-    "/api/v1/web/publications": {
-      "get": {
-        "description": "Web interfaces of an app, a VM or another resource, served through the edge with HTTPS at host names of their own. The modules whose resources they are make them; they go when those resources do. Lists the publications you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
-        "operationId": "listWebPublications",
-        "parameters": [
-          {
-            "description": "Only those of one owner: server, reseller:\u003cid\u003e or account:\u003cid\u003e",
-            "in": "query",
-            "name": "scope",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Only those placed on this cluster server",
-            "in": "query",
-            "name": "server",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Only those with this label, as key=value; repeat it to require several",
-            "explode": true,
-            "in": "query",
-            "name": "label",
-            "schema": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          },
-          {
-            "description": "Only those in one of these phases: pending, applying, ready, degraded, failed or deleting",
-            "explode": true,
-            "in": "query",
-            "name": "phase",
-            "schema": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            }
-          },
-          {
-            "description": "Only those whose ID or indexed fields, title or subtitle contain this text",
-            "in": "query",
-            "name": "q",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "The order: id, createdAt, updatedAt, generation, phase, owner, host, with - in front for the reverse",
-            "in": "query",
-            "name": "sort",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Also list those being removed",
-            "in": "query",
-            "name": "includeDeleted",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
-            "in": "query",
-            "name": "fields",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Only those whose owner is this value",
-            "in": "query",
-            "name": "owner",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Only those whose publications.host is this value, in any case",
-            "in": "query",
-            "name": "host",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Continues a list where the page before it ended: the next of that page",
-            "in": "query",
-            "name": "cursor",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "How many to return, from 1 to 1000; 50 when left out",
-            "in": "query",
-            "name": "limit",
-            "schema": {
-              "maximum": 1000,
-              "minimum": 1,
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WebPublicationList"
-                }
-              }
-            },
-            "description": "A page of publications"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A problem; its code says what went wrong"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "token": []
-          }
-        ],
-        "summary": "List publications",
-        "tags": [
-          "Web hosting"
-        ],
-        "x-racksail-kind": "web.publication",
-        "x-racksail-operation": "list",
-        "x-racksail-permission": "web.publication.read",
-        "x-racksail-risk": "read"
-      },
-      "post": {
-        "description": "Web interfaces of an app, a VM or another resource, served through the edge with HTTPS at host names of their own. The modules whose resources they are make them; they go when those resources do. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
-        "operationId": "createWebPublication",
-        "parameters": [
-          {
-            "description": "Plan the change and return its change set without applying it",
-            "in": "query",
-            "name": "dryRun",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "schema": {
-              "maxLength": 128,
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WebPublicationCreateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeSet"
-                }
-              }
-            },
-            "description": "The change set without applying it, for a dry run"
-          },
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeSet"
-                }
-              }
-            },
-            "description": "The change set, applied to the settings; its job carries out the change on the server"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A problem; its code says what went wrong"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "token": []
-          }
-        ],
-        "summary": "Create a publication",
-        "tags": [
-          "Web hosting"
-        ],
-        "x-racksail-dry-run": true,
-        "x-racksail-kind": "web.publication",
-        "x-racksail-operation": "create",
-        "x-racksail-permission": "web.publication.create",
-        "x-racksail-reversible": true,
-        "x-racksail-risk": "low"
-      }
-    },
-    "/api/v1/web/publications/{id}": {
-      "delete": {
-        "description": "Deletes the publication and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.",
-        "operationId": "deleteWebPublication",
-        "parameters": [
-          {
-            "description": "The publication's ID, which starts with pub_",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "The revision you read; when someone changed the publication since, the delete fails with a conflict",
-            "in": "query",
-            "name": "revision",
-            "schema": {
-              "type": "integer"
-            }
-          },
-          {
-            "description": "Plan the change and return its change set without applying it",
-            "in": "query",
-            "name": "dryRun",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "schema": {
-              "maxLength": 128,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeSet"
-                }
-              }
-            },
-            "description": "The change set without applying it, for a dry run"
-          },
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeSet"
-                }
-              }
-            },
-            "description": "The change set; its job removes the publication from the server"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A problem; its code says what went wrong"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "token": []
-          }
-        ],
-        "summary": "Delete a publication",
-        "tags": [
-          "Web hosting"
-        ],
-        "x-racksail-destructive": true,
-        "x-racksail-dry-run": true,
-        "x-racksail-kind": "web.publication",
-        "x-racksail-operation": "delete",
-        "x-racksail-permission": "web.publication.delete",
-        "x-racksail-reversible": true,
-        "x-racksail-risk": "low"
-      },
-      "get": {
-        "description": "Returns one publication: its settings (spec), and what Racksail last saw of it (status). Web interfaces of an app, a VM or another resource, served through the edge with HTTPS at host names of their own. The modules whose resources they are make them; they go when those resources do.",
-        "operationId": "getWebPublication",
-        "parameters": [
-          {
-            "description": "The publication's ID, which starts with pub_",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
-            "in": "query",
-            "name": "fields",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WebPublication"
-                }
-              }
-            },
-            "description": "The publication"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A problem; its code says what went wrong"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "token": []
-          }
-        ],
-        "summary": "Get a publication",
-        "tags": [
-          "Web hosting"
-        ],
-        "x-racksail-kind": "web.publication",
-        "x-racksail-operation": "get",
-        "x-racksail-permission": "web.publication.read",
-        "x-racksail-risk": "read"
-      },
-      "put": {
-        "description": "Replaces the publication's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
-        "operationId": "updateWebPublication",
-        "parameters": [
-          {
-            "description": "The publication's ID, which starts with pub_",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Plan the change and return its change set without applying it",
-            "in": "query",
-            "name": "dryRun",
-            "schema": {
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "schema": {
-              "maxLength": 128,
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WebPublicationUpdateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeSet"
-                }
-              }
-            },
-            "description": "The change set without applying it, for a dry run"
-          },
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ChangeSet"
-                }
-              }
-            },
-            "description": "The change set, applied to the settings; its job carries out the change on the server"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A problem; its code says what went wrong"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "token": []
-          }
-        ],
-        "summary": "Change a publication",
-        "tags": [
-          "Web hosting"
-        ],
-        "x-racksail-dry-run": true,
-        "x-racksail-kind": "web.publication",
-        "x-racksail-operation": "update",
-        "x-racksail-permission": "web.publication.update",
-        "x-racksail-reversible": true,
-        "x-racksail-risk": "low"
-      }
-    },
-    "/api/v1/web/publications/{id}/history": {
-      "get": {
-        "description": "Returns every recorded version of the publication's settings, oldest first, with the change set that wrote it and who made the change.",
-        "operationId": "getWebPublicationHistory",
-        "parameters": [
-          {
-            "description": "The publication's ID, which starts with pub_",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HistoryBody"
-                }
-              }
-            },
-            "description": "The versions"
-          },
-          "default": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A problem; its code says what went wrong"
-          }
-        },
-        "security": [
-          {
-            "session": []
-          },
-          {
-            "token": []
-          }
-        ],
-        "summary": "Show a publication's history",
-        "tags": [
-          "Web hosting"
-        ],
-        "x-racksail-kind": "web.publication",
-        "x-racksail-operation": "history",
-        "x-racksail-permission": "web.publication.read",
         "x-racksail-risk": "read"
       }
     },

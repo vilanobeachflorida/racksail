@@ -1,0 +1,20 @@
+{
+  "edge.signin.not_published.title": "Not published",
+  "edge.signin.not_published": "Nothing is published at this address any more.",
+  "edge.signin.not_published_start": "Nothing is published for this sign-in any more. Open the page you wanted again.",
+  "edge.signin.sign_in_first.title": "Sign in first",
+  "edge.signin.sign_in_first": "Sign in to the panel to use this, then try again.",
+  "edge.signin.no_access.title": "No access",
+  "edge.signin.no_access": "You're signed in to the panel, but you may not use this. Ask whoever manages it for access.",
+  "edge.signin.no_access_host": "You may not use {host}. Ask whoever manages it for access.",
+  "edge.signin.cant.title": "Can't sign in",
+  "edge.signin.unreachable": "The panel can't be reached to sign in right now. Try again in a moment.",
+  "edge.signin.wrong_destination": "This sign-in doesn't lead back to the page it started from. Open the page you wanted again.",
+  "edge.signin.server_busy": "Too many sign-ins are under way. Try again in a moment.",
+  "edge.signin.expired": "This sign-in has expired or was used already. Open the page you wanted again.",
+  "edge.signin.other_browser": "This sign-in started in another browser. Open the page you wanted again here.",
+  "edge.signin.check_failed": "The panel couldn't check your sign-in right now. Try again in a moment.",
+  "edge.signin.signing_in.title": "Signing in",
+  "edge.signin.signing_in": "Taking you to the page you wanted.",
+  "edge.signin.continue": "Continue"
+}

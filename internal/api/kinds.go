@@ -561,13 +561,15 @@ func (s *Server) kindAction(k store.Kind, a store.Action) handler {
 
 // submit sends a request through the change pipeline for the signed-in
 // actor. A short action that was applied is waited for, so the answer has
-// its output.
+// its output. Its changes come from the request's body, from outside the
+// panel's own code, so they can't set what only Racksail does
+// (store.WithOutsideChanges).
 func (s *Server) submit(ctx context.Context, params ChangeParams, req changeset.Request, wait bool) (int, any, error) {
 	pipeline := s.pipeline()
 	if pipeline == nil {
 		return 0, nil, i18n.ErrUnavailable.New("what", "The change pipeline")
 	}
-	out, err := Submit(ctx, pipeline, params, req)
+	out, err := Submit(store.WithOutsideChanges(ctx), pipeline, params, req)
 	if err != nil {
 		return 0, nil, err
 	}

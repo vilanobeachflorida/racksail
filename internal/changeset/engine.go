@@ -677,9 +677,11 @@ func (e *Engine) stepEffects(ctx context.Context, steps []agent.Step, owner stor
 
 // storedRequest keeps what applying a preview by its ID needs: the changes
 // as asked for, with the IDs the plan chose for new resources and without
-// secret values.
-func storedRequest(req Request, cs *ChangeSet) *StoredRequest {
-	out := &StoredRequest{Title: req.Title, Changes: make([]Change, len(req.Changes))}
+// secret values, and whether they came from outside the panel's own code,
+// so applying them holds them to what such changes may do as their preview
+// was (store.WithOutsideChanges).
+func storedRequest(ctx context.Context, req Request, cs *ChangeSet) *StoredRequest {
+	out := &StoredRequest{Title: req.Title, Changes: make([]Change, len(req.Changes)), Outside: store.OutsideChanges(ctx)}
 	for i, ch := range req.Changes {
 		c := ch.clone()
 		if len(c.Secrets) > 0 {
@@ -708,7 +710,7 @@ func (e *Engine) finish(ctx context.Context, p *draft, req Request, key string, 
 		if err := e.checkWrites(ctx, cs); err != nil {
 			return nil, err
 		}
-		if err := e.save(ctx, cs, storedRequest(req, cs)); err != nil {
+		if err := e.save(ctx, cs, storedRequest(ctx, req, cs)); err != nil {
 			return nil, err
 		}
 		return cs.Clone(), nil
@@ -1634,6 +1636,9 @@ func (e *Engine) Apply(ctx context.Context, req ApplyRequest) (*ChangeSet, error
 			return refuse(ErrNotApplied.New())
 		}
 	}
+	if stored.Outside {
+		ctx = store.WithOutsideChanges(ctx)
+	}
 	request := Request{Actor: req.Actor, Title: stored.Title, Changes: stored.Changes, DryRun: req.DryRun, Confirm: req.Confirm}
 	p, err := e.plan(ctx, request, preview.ID, preview.UndoOf)
 	if err != nil {
@@ -1651,7 +1656,7 @@ func (e *Engine) Apply(ctx context.Context, req ApplyRequest) (*ChangeSet, error
 		if err := e.checkWrites(ctx, fresh); err != nil {
 			return nil, err
 		}
-		if err := e.save(ctx, fresh, storedRequest(Request{Title: stored.Title, Changes: stored.Changes}, fresh)); err != nil {
+		if err := e.save(ctx, fresh, storedRequest(ctx, Request{Title: stored.Title, Changes: stored.Changes}, fresh)); err != nil {
 			return nil, err
 		}
 		return nil, ErrPreviewStale.New("title", preview.Title, "preview", string(fresh.ID))

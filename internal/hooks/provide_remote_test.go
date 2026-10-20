@@ -138,6 +138,10 @@ func TestRemoteDNSProvider(t *testing.T) {
 	}
 }
 
+// testHostKey is the SHA256 fingerprint of a host key, as ssh-keygen -l
+// prints it.
+const testHostKey = "SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8"
+
 func TestRemoteImporter(t *testing.T) {
 	ctx := context.Background()
 	mig := store.NewID("mig")
@@ -150,7 +154,7 @@ func TestRemoteImporter(t *testing.T) {
 	}}}
 	transfer := ImportTransfer{
 		Item: "site:example.com", Data: "files", Method: TransferRsync, Path: "/home/acme/public_html",
-		SSH: &SSHEndpoint{Host: "old.example.com", User: "root", HostKey: "SHA256:abc", Key: "ssh.key"},
+		SSH: &SSHEndpoint{Host: "old.example.com", User: "root", HostKey: testHostKey, Key: "ssh.key"},
 	}
 	// The source's plans and pools are its own; accounts are on its plans.
 	starter := capabilities.ArchiveItem{Type: capabilities.ItemPlan, Key: "plan:starter", Title: "Starter", Plan: &capabilities.PlanItem{Name: "Starter"}}
@@ -182,7 +186,7 @@ func TestRemoteImporter(t *testing.T) {
 		t.Fatalf("Scan = %+v, %v", got, err)
 	}
 	transfers, err := imp.Transfers(ctx, []capabilities.ArchiveItem{site})
-	if err != nil || len(transfers) != 1 || transfers[0].SSH.HostKey != "SHA256:abc" {
+	if err != nil || len(transfers) != 1 || transfers[0].SSH.HostKey != testHostKey {
 		t.Fatalf("Transfers = %+v, %v", transfers, err)
 	}
 	if ref, err := scope.Ref(transfers[0].SSH.Key); err != nil || ref != secrets.NewRef(mig, "ssh.key.chg_1") {
@@ -220,6 +224,36 @@ func TestRemoteImporter(t *testing.T) {
 			{Type: capabilities.ItemPool, Key: "pool:disk1", Title: "disk1", Pool: &capabilities.PoolItem{Name: "disk1", Type: "xfs",
 				Disks: []capabilities.PoolDisk{{Slot: "disk1", Role: "data", Serial: "USB-1", SizeBytes: 1 << 40}}}},
 		}},
+		"two accounts of one name": ImportInventory{Source: inv.Source, Accounts: []ImportAccount{
+			{Account: capabilities.ArchivedAccount{Slug: "acme"}, Items: []capabilities.ArchiveItem{site}},
+			{Account: capabilities.ArchivedAccount{Slug: "acme"}},
+		}},
+		"an account named as a path": ImportInventory{Source: inv.Source, Accounts: []ImportAccount{
+			{Account: capabilities.ArchivedAccount{Slug: "../root"}, Items: []capabilities.ArchiveItem{site}},
+		}},
+		"an account named with a line break": ImportInventory{Source: inv.Source, Accounts: []ImportAccount{
+			{Account: capabilities.ArchivedAccount{Slug: "acme\nroot"}, Items: []capabilities.ArchiveItem{site}},
+		}},
+		"an owner's address that isn't one": ImportInventory{Source: inv.Source, Accounts: []ImportAccount{
+			{Account: capabilities.ArchivedAccount{Slug: "acme", Email: "jo@example.com\r\nBcc: all@example.com"}, Items: []capabilities.ArchiveItem{site}},
+		}},
+		"a source's version of two lines": ImportInventory{Source: capabilities.ArchiveSource{Product: "cwp", Version: "1\n2"}, Accounts: inv.Accounts},
+		"a warning of two lines": ImportInventory{Source: inv.Source, Accounts: inv.Accounts,
+			Warnings: []ImportWarning{{Item: "site:example.com", Message: "one\ntwo"}}},
+		"a warning about no key": ImportInventory{Source: inv.Source, Accounts: inv.Accounts,
+			Warnings: []ImportWarning{{Item: "site:a b", Message: "The site's PHP version is older than any here."}}},
+		"a site whose root climbs out": ImportInventory{Source: inv.Source, Accounts: []ImportAccount{
+			{Account: capabilities.ArchivedAccount{Slug: "acme"}, Items: []capabilities.ArchiveItem{{
+				Type: capabilities.ItemSite, Key: "site:example.com", Title: "example.com",
+				Site: &capabilities.SiteItem{Domain: "example.com", Runtime: "php", Root: "../../etc"},
+			}}},
+		}},
+		"an alias that pipes to a program": ImportInventory{Source: inv.Source, Accounts: []ImportAccount{
+			{Account: capabilities.ArchivedAccount{Slug: "acme"}, Items: []capabilities.ArchiveItem{{
+				Type: capabilities.ItemMailAlias, Key: "mail_alias:help@example.com", Title: "help@example.com",
+				MailAlias: &capabilities.MailAliasItem{Address: "help@example.com", Destinations: []string{"|/usr/bin/touch /tmp/x"}},
+			}}},
+		}},
 	} {
 		c.answers[MethodImportScan] = answer
 		if _, err := imp.Scan(ctx); err == nil {
@@ -239,6 +273,18 @@ func TestRemoteImporter(t *testing.T) {
 		"data the item doesn't have":    func(t *ImportTransfer) { t.Data = "logs" },
 		"this server":                   func(t *ImportTransfer) { t.SSH.Host = "127.0.0.1" },
 		"this server in shorthand":      func(t *ImportTransfer) { t.SSH.Host = "127.1" },
+		// What an add-on answers reaches ssh and rsync as arguments, so
+		// none of it can become an option or a second line.
+		"a user that is an ssh option":   func(t *ImportTransfer) { t.SSH.User = "-oProxyCommand=touch /tmp/x" },
+		"a user with a line break":       func(t *ImportTransfer) { t.SSH.User = "root\nProxyCommand=touch /tmp/x" },
+		"a user with a host in it":       func(t *ImportTransfer) { t.SSH.User = "root@evil.example.net" },
+		"a host key that isn't one":      func(t *ImportTransfer) { t.SSH.HostKey = "SHA256:abc" },
+		"a host key with a line break":   func(t *ImportTransfer) { t.SSH.HostKey = testHostKey + "\n" },
+		"a port below the first":         func(t *ImportTransfer) { t.SSH.Port = -5 },
+		"a path that is an rsync option": func(t *ImportTransfer) { t.Path = "/home/acme\n--rsh=touch /tmp/x" },
+		"data of another type": func(t *ImportTransfer) {
+			t.Method, t.SSH, t.Path, t.IMAP = TransferIMAP, nil, "", &IMAPEndpoint{Host: "mail.example.com", Username: "jo@example.com"}
+		},
 	} {
 		tr := transfer
 		ssh := *transfer.SSH
@@ -261,14 +307,15 @@ func withData(it capabilities.ArchiveItem, data ...capabilities.ItemData) capabi
 }
 
 func TestImportTransferValidate(t *testing.T) {
-	ssh := &SSHEndpoint{Host: "old.example.com", User: "root", HostKey: "SHA256:abc", Password: "ssh.password"}
+	ssh := &SSHEndpoint{Host: "old.example.com", User: "root", HostKey: testHostKey, Password: "ssh.password"}
 	whm := &HTTPEndpoint{URL: "https://old.example.com:2087/download?file=backup-acme.tar.gz", CertSHA256: strings.Repeat("ab", 32),
 		Header: "Authorization", Prefix: "whm root:", Secret: "apiToken"}
 	good := []ImportTransfer{
 		{Item: "site:a", Data: "files", Method: TransferRsync, SSH: ssh, Path: "/home/a/public_html"},
+		{Item: "site:b", Data: "files", Method: TransferRsync, SSH: &SSHEndpoint{Host: "2001:db8::10", Port: 2222, User: "deploy.bot", HostKey: testHostKey, Key: "ssh.key"}, Path: "/srv/My Sites/b (old)"},
 		{Item: "database:a", Data: "dump", Method: TransferDump, SSH: ssh, Command: []string{"/usr/bin/mysqldump", "--single-transaction", "a"}},
 		{Item: "mailbox:jo@a.example", Data: "mail", Method: TransferIMAP, IMAP: &IMAPEndpoint{Host: "mail.a.example", Username: "jo@a.example", Password: "imap.password"}},
-		{Item: "mailbox:al@a.example", Data: "mail", Method: TransferIMAP, IMAP: &IMAPEndpoint{Host: "mail.a.example", Username: "al@a.example"}},
+		{Item: "mailbox:al@a.example", Data: "mail", Method: TransferIMAP, IMAP: &IMAPEndpoint{Host: "mail.a.example", Port: 143, Username: "Al Smith"}},
 		{Item: "site:a", Data: "files", Method: TransferArchive, Path: "homedir/public_html"},
 		{ID: "acme-backup", Method: TransferDownload, HTTP: whm},
 		{Item: "database:a", Data: "dump", Method: TransferDownload, HTTP: &HTTPEndpoint{URL: "https://192.0.2.10/dump.sql"}},
@@ -281,16 +328,66 @@ func TestImportTransferValidate(t *testing.T) {
 			t.Errorf("%s: %v", tr.Method, err)
 		}
 	}
-	if err := ValidateTransfers(good[5:6]); err != nil {
+	rsync := func(change func(s *SSHEndpoint)) ImportTransfer {
+		s := *ssh
+		change(&s)
+		return ImportTransfer{Item: "site:a", Data: "files", Method: TransferRsync, SSH: &s, Path: "/home/a"}
+	}
+	imap := func(change func(m *IMAPEndpoint)) ImportTransfer {
+		m := IMAPEndpoint{Host: "mail.a.example", Username: "jo@a.example"}
+		change(&m)
+		return ImportTransfer{Item: "mailbox:jo@a.example", Data: "mail", Method: TransferIMAP, IMAP: &m}
+	}
+	// Each of these reaches ssh, rsync or the IMAP server as it is: an
+	// option where a user belongs, a second line, a port no socket has or a
+	// host key no connection could be checked against.
+	for name, tr := range map[string]ImportTransfer{
+		"an ssh user that is an option":   rsync(func(s *SSHEndpoint) { s.User = "-oProxyCommand=touch /tmp/x" }),
+		"an ssh user with a line break":   rsync(func(s *SSHEndpoint) { s.User = "root\n-oProxyCommand=touch /tmp/x" }),
+		"an ssh user with a host":         rsync(func(s *SSHEndpoint) { s.User = "root@evil.example.net" }),
+		"an ssh user with a space":        rsync(func(s *SSHEndpoint) { s.User = "root x" }),
+		"an ssh user with a colon":        rsync(func(s *SSHEndpoint) { s.User = "root:x" }),
+		"an ssh user too long":            rsync(func(s *SSHEndpoint) { s.User = strings.Repeat("a", 33) }),
+		"a host key too short":            rsync(func(s *SSHEndpoint) { s.HostKey = "SHA256:abc" }),
+		"a host key with a line break":    rsync(func(s *SSHEndpoint) { s.HostKey = testHostKey + "\n" }),
+		"a host key of MD5":               rsync(func(s *SSHEndpoint) { s.HostKey = "MD5:16:27:ac:a5:76:28:2d:36:63:1b:56:4d:eb:df:a6:48" }),
+		"a host key of padded base64":     rsync(func(s *SSHEndpoint) { s.HostKey = testHostKey[:len(testHostKey)-1] + "=" }),
+		"a host key of no hash":           rsync(func(s *SSHEndpoint) { s.HostKey = "SHA256:" + strings.Repeat("!", 43) }),
+		"a negative ssh port":             rsync(func(s *SSHEndpoint) { s.Port = -5 }),
+		"an ssh port past the last":       rsync(func(s *SSHEndpoint) { s.Port = 70000 }),
+		"an ssh host on an interface":     rsync(func(s *SSHEndpoint) { s.Host = "2001:db8::1%eth0" }),
+		"an IMAP user with a line break":  imap(func(m *IMAPEndpoint) { m.Username = "jo@a.example\r\nA1 LOGOUT" }),
+		"an IMAP user with a NUL":         imap(func(m *IMAPEndpoint) { m.Username = "jo\x00@a.example" }),
+		"an IMAP user that is an option":  imap(func(m *IMAPEndpoint) { m.Username = "--host2=evil.example.net" }),
+		"an IMAP user starting blank":     imap(func(m *IMAPEndpoint) { m.Username = " jo@a.example" }),
+		"an IMAP user too long":           imap(func(m *IMAPEndpoint) { m.Username = strings.Repeat("a", 256) }),
+		"an IMAP port past the last":      imap(func(m *IMAPEndpoint) { m.Port = 99999 }),
+		"a negative IMAP port":            imap(func(m *IMAPEndpoint) { m.Port = -1 }),
+		"a path with a line break":        {Item: "site:a", Data: "files", Method: TransferRsync, SSH: ssh, Path: "/home/a\n--rsh=x"},
+		"a path for an IMAP transfer":     {Item: "mailbox:a", Data: "mail", Method: TransferIMAP, IMAP: &IMAPEndpoint{Host: "mail.a.example", Username: "u"}, Path: "/var/mail"},
+		"an exclusion with an escape":     {Item: "share:a", Data: "files", Method: TransferMounted, Path: "disk1/a", Exclude: []string{"\x1b[31m*"}},
+		"a dump argument of two lines":    {Item: "database:a", Data: "dump", Method: TransferDump, SSH: ssh, Command: []string{"/usr/bin/mysqldump", "a\nrm -rf /"}},
+		"a dump command that isn't clean": {Item: "database:a", Data: "dump", Method: TransferDump, SSH: ssh, Command: []string{"/usr/bin/../../bin/sh"}},
+		"a negative size":                 {Item: "site:a", Data: "files", Method: TransferArchive, Path: "x", SizeBytes: -1},
+		"an item key with a space":        {Item: "site:a b", Data: "files", Method: TransferArchive, Path: "x"},
+		"data named with a path":          {Item: "site:a", Data: "../files", Method: TransferArchive, Path: "x"},
+		"a download past the last port":   {Item: "database:a", Data: "dump", Method: TransferDownload, HTTP: &HTTPEndpoint{URL: "https://old.example.com:99999/x"}},
+		"a prefix with a tab":             {Item: "database:a", Data: "dump", Method: TransferDownload, HTTP: &HTTPEndpoint{URL: "https://old.example.com/x", Header: "Authorization", Prefix: "whm\troot:", Secret: "token"}},
+	} {
+		if err := tr.Validate(); err == nil {
+			t.Errorf("%s passed", name)
+		}
+	}
+	if err := ValidateTransfers(good[6:7]); err != nil {
 		t.Error(err)
 	}
-	if err := ValidateTransfers(good[7:8]); err == nil {
+	if err := ValidateTransfers(good[8:9]); err == nil {
 		t.Error("an archive transfer out of a download that isn't there passed")
 	}
-	if err := ValidateTransfers([]ImportTransfer{good[5], good[5]}); err == nil {
+	if err := ValidateTransfers([]ImportTransfer{good[6], good[6]}); err == nil {
 		t.Error("two downloads of one name passed")
 	}
-	if err := ValidateTransfers([]ImportTransfer{good[5], good[7]}); err != nil {
+	if err := ValidateTransfers([]ImportTransfer{good[6], good[8]}); err != nil {
 		t.Errorf("an archive transfer out of a download: %v", err)
 	}
 	bad := map[string]ImportTransfer{
