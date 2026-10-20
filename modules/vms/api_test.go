@@ -206,3 +206,61 @@ func jsonNumber(n int) string {
 	raw, _ := json.Marshal(n)
 	return string(raw)
 }
+
+// A disk image or backup uploaded for import is kept in its owner's
+// imports directory, where machines are made from it; an account's goes to
+// its own directory.
+func TestKeepUpload(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	acct := te.Account(t)
+	owner := "?owner=account:" + string(acct.ID)
+	srv := te.apiServer(t, te.Admin)
+	content := []byte("a disk image")
+	var u Upload
+	body := `{"name": "disk1.qcow2", "sizeBytes": ` + jsonNumber(len(content)) + `, "for": "import"}`
+	if code := call(t, http.MethodPost, srv.URL+"/api/v1/vms/uploads"+owner, strings.NewReader(body), &u); code != http.StatusOK || u.For != "import" {
+		t.Fatalf("start = %d %+v", code, u)
+	}
+	if code := call(t, http.MethodPost, srv.URL+"/api/v1/vms/uploads/"+u.ID+"/keep"+owner, nil, nil); code != http.StatusUnprocessableEntity {
+		t.Errorf("keeping an unfinished upload = %d", code)
+	}
+	req, _ := http.NewRequest(http.MethodPut, srv.URL+"/api/v1/vms/uploads/"+u.ID+"/chunks/0"+owner, bytes.NewReader(content))
+	req.Header.Set("Content-Type", "application/octet-stream")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("the piece = %v %v", resp, err)
+	}
+	resp.Body.Close()
+	var kept KeepOutput
+	if code := call(t, http.MethodPost, srv.URL+"/api/v1/vms/uploads/"+u.ID+"/keep"+owner, nil, &kept.Body); code != http.StatusOK {
+		t.Fatalf("keep = %d", code)
+	}
+	want := importsDir + "/" + string(acct.ID) + "/disk1.qcow2"
+	if kept.Body.Path != want || len(kept.Body.SHA256) != 64 {
+		t.Errorf("kept = %+v", kept.Body)
+	}
+	if data, err := te.Machine.Backend().Files.ReadFile(ctx, want, 0); err != nil || !bytes.Equal(data, content) {
+		t.Errorf("the file = %q, %v", data, err)
+	}
+	if !importAllowed(kept.Body.Path, acct) {
+		t.Error("an account can't make a machine from the file it uploaded")
+	}
+	var again Upload
+	call(t, http.MethodPost, srv.URL+"/api/v1/vms/uploads"+owner, strings.NewReader(body), &again)
+	req, _ = http.NewRequest(http.MethodPut, srv.URL+"/api/v1/vms/uploads/"+again.ID+"/chunks/0"+owner, bytes.NewReader(content))
+	req.Header.Set("Content-Type", "application/octet-stream")
+	if resp, err := http.DefaultClient.Do(req); err == nil {
+		resp.Body.Close()
+	}
+	if code := call(t, http.MethodPost, srv.URL+"/api/v1/vms/uploads/"+again.ID+"/keep"+owner, nil, nil); code != http.StatusConflict {
+		t.Errorf("keeping a file over one that is there = %d", code)
+	}
+	var iso Upload
+	call(t, http.MethodPost, srv.URL+"/api/v1/vms/uploads"+owner, strings.NewReader(`{"name": "tools.iso", "sizeBytes": 3}`), &iso)
+	if code := call(t, http.MethodPost, srv.URL+"/api/v1/vms/uploads/"+iso.ID+"/keep"+owner, nil, nil); code != http.StatusUnprocessableEntity {
+		t.Errorf("keeping an ISO image's upload = %d", code)
+	}
+	if code := call(t, http.MethodPost, srv.URL+"/api/v1/vms/uploads"+owner, strings.NewReader(`{"name": "../../etc/passwd.img", "sizeBytes": 3, "for": "import"}`), nil); code != http.StatusUnprocessableEntity {
+		t.Errorf("an upload named to climb out = %d", code)
+	}
+}

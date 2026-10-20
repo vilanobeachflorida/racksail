@@ -1345,8 +1345,8 @@ func (in AssembleInput) Validate() error {
 		return fmt.Errorf("an upload takes up to %d bytes", int64(MaxMediaBytes))
 	case in.SHA256 != "" && !sha256Pattern.MatchString(in.SHA256):
 		return errors.New("the SHA-256 is 64 hexadecimal digits in lowercase")
-	case !strings.HasPrefix(in.Path, system.VirtDir+"/isos/"):
-		return fmt.Errorf("%s isn't in the ISO library", in.Path)
+	case !strings.HasPrefix(in.Path, system.VirtDir+"/isos/") && !strings.HasPrefix(in.Path, system.VirtDir+"/imports/"):
+		return fmt.Errorf("%s isn't in the ISO library or the imports directory", in.Path)
 	}
 	return checkWrite(in.Path)
 }
@@ -1355,8 +1355,8 @@ func (in AssembleInput) Validate() error {
 // removes the pieces.
 var AssembleUpload = Register(Def[AssembleInput, MediaOutput]{
 	Name:    "vms.AssembleUpload",
-	Summary: "Put an uploaded ISO image together",
-	Description: "Puts the pieces of an upload together, in order, into a file in the ISO library, checks its size and its SHA-256 when given, and removes the pieces. " +
+	Summary: "Put an uploaded file together",
+	Description: "Puts the pieces of an upload together, in order, into a file in the ISO library or the imports directory, checks its size and its SHA-256 when given, and removes the pieces. " +
 		"Nothing happens when the file is there with that size.",
 	Effects: func(in AssembleInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: in.Path, DiskBytes: in.SizeBytes}}

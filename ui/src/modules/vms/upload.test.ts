@@ -4,12 +4,15 @@ import type { Upload } from "./api";
 import {
   chunkRange,
   fileKey,
+  importName,
   missingChunks,
   rememberedUpload,
   rememberUpload,
   sendFile,
   startUpload,
+  uploadForImport,
 } from "./upload";
+import { machineNameOf } from "./wizard/start";
 
 const MiB = 1 << 20;
 
@@ -122,6 +125,29 @@ describe("an upload", () => {
     expect(done.complete).toBe(true);
     expect(tries).toBe(2);
     expect(waits).toEqual([7000]);
+  });
+
+  it("keeps a file for import in the owner's imports directory", async () => {
+    const asked: string[] = [];
+    const api = fakeApi({
+      "POST /api/v1/vms/uploads": async (request) => {
+        asked.push(await request.text());
+        return json(upload({ for: "import", name: "web1.tar.gz", sizeBytes: 3, chunks: 1 }));
+      },
+      "PUT /api/v1/vms/uploads/0123456789abcdef01234567/chunks/0": () =>
+        json(upload({ for: "import", received: [0], complete: true, sizeBytes: 3, chunks: 1 })),
+      "POST /api/v1/vms/uploads/0123456789abcdef01234567/keep": () =>
+        json({ path: "/srv/racksail/vms/imports/acct_01/web1.tar.gz", sizeBytes: 3 }),
+    });
+    const file = new File([new Uint8Array(3)], "web1.tar.gz", { lastModified: 2 });
+    const path = await uploadForImport(api, "account:acct_01", file);
+    expect(path).toBe("/srv/racksail/vms/imports/acct_01/web1.tar.gz");
+    expect(JSON.parse(asked[0] ?? "{}")).toMatchObject({ name: "web1.tar.gz", for: "import" });
+    expect(rememberedUpload(file)).toBeUndefined();
+    expect(importName.test("web1.tar.gz")).toBe(true);
+    expect(importName.test("../web1.tar.gz")).toBe(false);
+    expect(machineNameOf("Web Server 1.tar.gz")).toBe("web-server-1");
+    expect(machineNameOf("2024-backup.tgz")).toBe("backup");
   });
 
   it("stops when it is asked to", async () => {

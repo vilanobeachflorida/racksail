@@ -43,6 +43,7 @@ import {
 import { m } from "../m";
 import type { Draft } from "../screens/new";
 import { cloneSpec, freeName, specFromTemplate } from "../wizard";
+import { ImportUploadField } from "./upload-field";
 
 /** What a new machine was started from, as the later steps say it. */
 export type Origin =
@@ -354,10 +355,21 @@ export function importReady(imported: Imported | null): imported is Imported {
   return imported !== null && list(imported.disks).every((d) => !d.problem);
 }
 
+/** A machine's name from a file's, such as web1 from web1.tar.gz. */
+export function machineNameOf(file: string): string {
+  const base = file
+    .replace(/\.(tar\.gz|tar\.xz|tar\.zst|tgz)$/i, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^[^a-z]+/, "")
+    .replace(/-+$/, "");
+  return base.slice(0, 40);
+}
+
 /**
  * The first step of a new machine: what it starts from, one of the
  * templates, a copy of another machine, a VM of another hypervisor, or a
- * backup Racksail made.
+ * backup file.
  */
 export function StartStep({
   machineKind,
@@ -561,6 +573,13 @@ export function StartStep({
                 onChange={(e) => setBackup({ ...backup, path: e.target.value })}
               />
             </Field>
+            <ImportUploadField
+              owner={owner}
+              accept=".gz,.tgz,.xz,.zst,application/gzip"
+              onKept={(path, file) =>
+                setBackup((b) => ({ ...b, path, name: b.name || machineNameOf(file) }))
+              }
+            />
             <Field label={intl.formatMessage(m("vms.wizard.backupName"))}>
               <Input
                 value={backup.name}

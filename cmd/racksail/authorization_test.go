@@ -302,6 +302,7 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"getVmsUpload":          {path: map[string]string{"upload": "0123456789abcdef"}},
 		"putVmsUploadChunk":     {path: map[string]string{"upload": "0123456789abcdef", "index": "0"}, body: "a piece"},
 		"cancelVmsUpload":       {path: map[string]string{"upload": "0123456789abcdef"}},
+		"keepVmsUpload":         {path: map[string]string{"upload": "0123456789abcdef"}},
 
 		// The web module: everything about a site is for who may see or
 		// change it; the runtime versions and presets to choose from are

@@ -1,4 +1,4 @@
-import { ApiError, type ApiClient, unwrap } from "@/lib/api/client";
+import { type ApiClient, ApiError, unwrap } from "@/lib/api/client";
 import type { Upload } from "./api";
 
 /*
@@ -15,13 +15,62 @@ export function startUpload(
   owner: string,
   file: Pick<File, "name" | "size">,
   sha256?: string,
+  purpose: "iso" | "import" = "iso",
 ): Promise<Upload> {
   return unwrap(
     api.POST("/api/v1/vms/uploads", {
       params: { query: { owner } },
-      body: { name: file.name, sizeBytes: file.size, ...(sha256 ? { sha256 } : {}) },
+      body: {
+        name: file.name,
+        sizeBytes: file.size,
+        ...(sha256 ? { sha256 } : {}),
+        ...(purpose === "import" ? { for: "import" as const } : {}),
+      },
     }),
   );
+}
+
+/**
+ * Keeps a finished upload for import in its owner's imports directory, and
+ * says where it went, for a machine's source.
+ */
+export async function keepUpload(api: ApiClient, owner: string, id: string): Promise<string> {
+  const kept = await unwrap(
+    api.POST("/api/v1/vms/uploads/{upload}/keep", {
+      params: { path: { upload: id }, query: { owner } },
+    }),
+  );
+  return kept.path;
+}
+
+/** What a disk image or backup uploaded for import may be called. */
+export const importName =
+  /^[A-Za-z0-9][A-Za-z0-9._+-]{0,110}\.(img|raw|qcow2|qcow|vmdk|vdi|vhdx|tar\.gz|tar\.xz|tar\.zst|tgz)$/;
+
+/**
+ * Uploads a disk image or backup to make machines from, carrying on with
+ * an upload of the same file that was cut off, and answers where the server
+ * keeps it.
+ */
+export async function uploadForImport(
+  api: ApiClient,
+  owner: string,
+  file: File,
+  options: SendOptions = {},
+): Promise<string> {
+  let upload: Upload | null = null;
+  const before = rememberedUpload(file);
+  if (before) {
+    upload = await getUpload(api, owner, before).catch(() => null);
+  }
+  if (upload?.for !== "import") {
+    upload = await startUpload(api, owner, file, undefined, "import");
+    rememberUpload(file, upload.id);
+  }
+  const done = await sendFile(api, owner, upload, file, options);
+  const kept = await keepUpload(api, owner, done.id);
+  rememberUpload(file, undefined);
+  return kept;
 }
 
 export function getUpload(api: ApiClient, owner: string, id: string): Promise<Upload> {

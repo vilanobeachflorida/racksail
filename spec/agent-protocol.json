@@ -18748,7 +18748,7 @@
     },
     "/v1/ops/vms.AssembleUpload": {
       "post": {
-        "description": "Puts the pieces of an upload together, in order, into a file in the ISO library, checks its size and its SHA-256 when given, and removes the pieces. Nothing happens when the file is there with that size.",
+        "description": "Puts the pieces of an upload together, in order, into a file in the ISO library or the imports directory, checks its size and its SHA-256 when given, and removes the pieces. Nothing happens when the file is there with that size.",
         "operationId": "vms.AssembleUpload",
         "parameters": [
           {
@@ -18853,7 +18853,7 @@
             "description": "Internal Server Error"
           }
         },
-        "summary": "Put an uploaded ISO image together",
+        "summary": "Put an uploaded file together",
         "tags": [
           "vms"
         ]

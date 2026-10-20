@@ -4648,6 +4648,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vms/uploads/{upload}/keep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep an upload to make machines from
+         * @description Puts the pieces of a finished upload for import together into a file in its owner's imports directory, /srv/racksail/vms/imports for the server's and /srv/racksail/vms/imports/<account id> for an account's, where machines are made from disk images and backups, checks it and removes the pieces. A file of that name that is there already is left as it is.
+         */
+        post: operations["keepVmsUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/web/certificates": {
         parameters: {
             query?: never;
@@ -9039,6 +9059,17 @@ export interface components {
             /** @description The lines of the log, oldest first */
             lines: components["schemas"]["LogLine"][] | null;
         };
+        KeepOutputBody: {
+            /** @description Where the file is on the server, for a machine's source */
+            path: string;
+            /** @description The file's SHA-256 */
+            sha256?: string;
+            /**
+             * Format: int64
+             * @description The file's size, in bytes
+             */
+            sizeBytes: number;
+        };
         KindDescription: {
             /** @description The kind's actions */
             actions: components["schemas"]["ActionInfo"][] | null;
@@ -10969,7 +11000,12 @@ export interface components {
         };
         StartUploadInputBody: {
             /**
-             * @description The file's name, ending in .iso
+             * @description What the file is for: iso, the default, for the ISO library, or import for a disk image or backup to make machines from, kept in the owner's imports directory with keepVmsUpload
+             * @enum {string}
+             */
+            for?: "iso" | "import" | "";
+            /**
+             * @description The file's name, ending in .iso, or for import in the extension of a disk image or a backup
              * @example Win11_24H2_English_x64.iso
              */
             name: string;
@@ -12654,6 +12690,11 @@ export interface components {
              * @description When the upload started
              */
             createdAt: string;
+            /**
+             * @description What the file is for: an ISO image of the library, or import for a disk image or backup to make machines from
+             * @enum {string}
+             */
+            for?: "iso" | "import" | "";
             /** @description The upload, which the ISO image's source names once every piece is there */
             id: string;
             /**
@@ -27106,6 +27147,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VmsUpload"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    keepVmsUpload: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+                /** @description Whose it is about: server, the default, reseller:<id> or account:<id> */
+                owner?: string;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The upload */
+                upload: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeepOutputBody"];
                 };
             };
             /** @description Error */

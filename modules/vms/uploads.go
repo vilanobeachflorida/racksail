@@ -9,6 +9,7 @@ import (
 	"errors"
 	"net/http"
 	"path"
+	"regexp"
 	"slices"
 	"time"
 
@@ -28,6 +29,9 @@ import (
 // each written to the server as it arrives, so a dropped connection loses
 // one piece at most and the upload carries on where it was. The pieces are
 // put together when the vms.iso resource that names the upload is applied.
+// A disk image or a backup to make machines from is uploaded the same way,
+// for import, and put together in its owner's imports directory when the
+// upload is kept.
 
 // maxUploadBytes bounds one ISO image.
 const maxUploadBytes = agent.MaxMediaBytes
@@ -44,6 +48,7 @@ type Upload struct {
 	Bytes      int64       `json:"bytes" doc:"How many of the file's bytes the server has"`
 	Complete   bool        `json:"complete" doc:"Whether every piece is there"`
 	Scope      store.Scope `json:"scope" doc:"Whose library the image goes to"`
+	For        string      `json:"for,omitempty" enum:"iso,import," doc:"What the file is for: an ISO image of the library, or import for a disk image or backup to make machines from"`
 	CreatedAt  time.Time   `json:"createdAt" doc:"When the upload started"`
 }
 
@@ -54,6 +59,7 @@ type uploadManifest struct {
 	SizeBytes int64       `json:"sizeBytes"`
 	SHA256    string      `json:"sha256,omitempty"`
 	Scope     store.Scope `json:"scope"`
+	For       string      `json:"for,omitempty"`
 	Actor     string      `json:"actor"`
 	CreatedAt time.Time   `json:"createdAt"`
 }
@@ -93,7 +99,7 @@ func readUpload(ctx context.Context, svc *modules.Services, id string) (uploadMa
 func uploadStatus(ctx context.Context, svc *modules.Services, u uploadManifest) (*Upload, error) {
 	out := &Upload{
 		ID: u.ID, Name: u.Name, SizeBytes: u.SizeBytes, SHA256: u.SHA256, ChunkBytes: uploadChunkBytes, Chunks: u.chunks(),
-		Received: []int{}, Scope: u.Scope, CreatedAt: u.CreatedAt,
+		Received: []int{}, Scope: u.Scope, For: u.For, CreatedAt: u.CreatedAt,
 	}
 	list, err := agent.ListDir.Call(ctx, svc.Agent, agent.PathInput{Path: agent.UploadDir(u.ID)}, agent.CallOptions{})
 	if err != nil {
@@ -120,11 +126,28 @@ type startUploadInput struct {
 	api.KeyedParams
 	OwnerParam
 	Body struct {
-		Name      string `json:"name" minLength:"5" maxLength:"124" doc:"The file's name, ending in .iso" example:"Win11_24H2_English_x64.iso"`
+		Name      string `json:"name" minLength:"5" maxLength:"124" doc:"The file's name, ending in .iso, or for import in the extension of a disk image or a backup" example:"Win11_24H2_English_x64.iso"`
 		SizeBytes int64  `json:"sizeBytes" minimum:"1" doc:"The file's size, in bytes"`
 		SHA256    string `json:"sha256,omitempty" pattern:"^([0-9a-f]{64})?$" doc:"The file's SHA-256, checked once every piece is there"`
+		For       string `json:"for,omitempty" enum:"iso,import," doc:"What the file is for: iso, the default, for the ISO library, or import for a disk image or backup to make machines from, kept in the owner's imports directory with keepVmsUpload"`
 	}
 }
+
+// importNamePattern is what a disk image or backup uploaded for import may
+// be called: a name of its own, in the extension of an image or a backup.
+var importNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,110}\.(img|raw|qcow2|qcow|vmdk|vdi|vhdx|tar\.gz|tar\.xz|tar\.zst|tgz)$`)
+
+// KeepOutput is where a file kept from an upload went.
+type KeepOutput struct {
+	Body struct {
+		Path      string `json:"path" doc:"Where the file is on the server, for a machine's source"`
+		SizeBytes int64  `json:"sizeBytes" doc:"The file's size, in bytes"`
+		SHA256    string `json:"sha256,omitempty" doc:"The file's SHA-256"`
+	}
+}
+
+// importPerm is what keeping an upload to make machines from takes.
+var importPerm = auth.KindPermission("vms.machine", "create")
 
 // UploadParams names an upload of an owner.
 type UploadParams struct {
@@ -185,7 +208,15 @@ func (m *Module) registerUploads(a huma.API, svc *modules.Services) {
 			return nil, err
 		}
 		var fields []i18n.FieldError
-		if !isoNamePattern.MatchString(in.Body.Name) {
+		switch {
+		case in.Body.For == "import":
+			if err := api.Authorize(ctx, svc.Authorizer, importPerm, auth.Target{Scope: scope}); err != nil {
+				return nil, err
+			}
+			if !importNamePattern.MatchString(in.Body.Name) {
+				fields = append(fields, i18n.Field("body.name", i18n.ErrBadValue, "reason", "use letters, digits, dots, dashes and underscores, ending in .img, .qcow2, .vmdk, .vdi, .vhdx or .tar.gz"))
+			}
+		case !isoNamePattern.MatchString(in.Body.Name):
 			fields = append(fields, i18n.Field("body.name", i18n.ErrBadValue, "reason", "use letters, digits, dots, dashes, spaces and brackets, ending in .iso"))
 		}
 		if in.Body.SizeBytes > maxUploadBytes {
@@ -200,9 +231,9 @@ func (m *Module) registerUploads(a huma.API, svc *modules.Services) {
 		}
 		return api.Keyed(ctx, "startVmsUpload", in.KeyedParams, func() (*UploadOutput, error) {
 			id := newUploadID()
-			u := uploadManifest{ID: id, Name: in.Body.Name, SizeBytes: in.Body.SizeBytes, SHA256: in.Body.SHA256, Scope: scope, Actor: actor.String(), CreatedAt: time.Now().UTC()}
+			u := uploadManifest{ID: id, Name: in.Body.Name, SizeBytes: in.Body.SizeBytes, SHA256: in.Body.SHA256, Scope: scope, For: in.Body.For, Actor: actor.String(), CreatedAt: time.Now().UTC()}
 			if in.DryRun {
-				return &UploadOutput{Body: &Upload{ID: id, Name: u.Name, SizeBytes: u.SizeBytes, SHA256: u.SHA256, ChunkBytes: uploadChunkBytes, Chunks: u.chunks(), Received: []int{}, Scope: scope, CreatedAt: u.CreatedAt}}, nil
+				return &UploadOutput{Body: &Upload{ID: id, Name: u.Name, SizeBytes: u.SizeBytes, SHA256: u.SHA256, ChunkBytes: uploadChunkBytes, Chunks: u.chunks(), Received: []int{}, Scope: scope, For: u.For, CreatedAt: u.CreatedAt}}, nil
 			}
 			raw, err := json.Marshal(u)
 			if err != nil {
@@ -280,6 +311,61 @@ func (m *Module) registerUploads(a huma.API, svc *modules.Services) {
 				return nil, err
 			}
 			return &UploadOutput{Body: out}, nil
+		})
+	})
+
+	keep := huma.Operation{
+		OperationID: "keepVmsUpload", Method: http.MethodPost, Path: api.Prefix + "/vms/uploads/{upload}/keep", Tags: []string{tag}, Security: api.Protected,
+		Summary: "Keep an upload to make machines from",
+		Description: "Puts the pieces of a finished upload for import together into a file in its owner's imports directory, " +
+			"/srv/racksail/vms/imports for the server's and /srv/racksail/vms/imports/<account id> for an account's, where machines are made from " +
+			"disk images and backups, checks it and removes the pieces. A file of that name that is there already is left as it is.",
+	}
+	api.Describe(&keep, api.Info{Kind: Machine.Name(), Operation: "keep upload", Permission: string(importPerm), Risk: store.RiskLow})
+	huma.Register(a, keep, func(ctx context.Context, in *uploadChangeInput) (*KeepOutput, error) {
+		u, err := ownUpload(ctx, svc, in.UploadParams)
+		if err != nil {
+			return nil, err
+		}
+		if err := api.Authorize(ctx, svc.Authorizer, importPerm, auth.Target{Scope: u.Scope}); err != nil {
+			return nil, err
+		}
+		if u.For != "import" {
+			return nil, i18n.Invalid(i18n.Field("upload", i18n.ErrBadValue, "reason", "the upload is an ISO image; add it to the library instead"))
+		}
+		status, err := uploadStatus(ctx, svc, u)
+		if err != nil {
+			return nil, err
+		}
+		if !status.Complete {
+			return nil, i18n.Invalid(i18n.Field("upload", i18n.ErrBadValue, "reason", "send every piece first"))
+		}
+		dir := importsDirOf(u.Scope)
+		dest := path.Join(dir, u.Name)
+		if info, err := agent.StatPath.Call(ctx, svc.Agent, agent.PathInput{Path: dest}, agent.CallOptions{}); err != nil {
+			return nil, err
+		} else if info.Exists {
+			return nil, store.ErrExists.New("what", dest)
+		}
+		return api.Keyed(ctx, "keepVmsUpload", in.KeyedParams, func() (*KeepOutput, error) {
+			out := &KeepOutput{}
+			out.Body.Path, out.Body.SizeBytes, out.Body.SHA256 = dest, u.SizeBytes, u.SHA256
+			if in.DryRun {
+				return out, nil
+			}
+			steps := []agent.Step{
+				agent.EnsureDir.Step(agent.EnsureDirInput{Path: dir, Mode: 0o700, Parents: true}),
+				agent.AssembleUpload.Step(agent.AssembleInput{Upload: u.ID, Chunks: u.chunks(), SizeBytes: u.SizeBytes, SHA256: u.SHA256, Path: dest}),
+			}
+			results, err := agent.Execute(ctx, svc.Agent, steps, agent.CallOptions{}, nil)
+			if err != nil {
+				return nil, err
+			}
+			var media agent.MediaOutput
+			if len(results) == len(steps) && json.Unmarshal(results[1].Output, &media) == nil && media.SHA256 != "" {
+				out.Body.SHA256 = media.SHA256
+			}
+			return out, nil
 		})
 	})
 
