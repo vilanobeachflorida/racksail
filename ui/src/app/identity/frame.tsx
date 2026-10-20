@@ -1,6 +1,6 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 import { Card } from "@/design/components/ui/card";
-import { BrandLogo } from "../brand";
+import { BrandLogo, useBrandName } from "../brand";
 
 /** The panel's frame around the sign-in screens: the brand and a card. */
 export function AuthFrame({
@@ -14,6 +14,11 @@ export function AuthFrame({
   children: ReactNode;
   footer?: ReactNode;
 }) {
+  // The tab goes by the name of whoever's panel this is, as the frame does.
+  const name = useBrandName();
+  useEffect(() => {
+    document.title = name;
+  }, [name]);
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center bg-background px-4 py-10 text-foreground">
       <main className="flex w-full max-w-sm flex-col gap-6">
