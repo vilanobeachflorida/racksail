@@ -77,7 +77,7 @@ func (m *Module) runCountries(ctx context.Context, job *jobs.Job, _ json.RawMess
 		return nil, err
 	}
 	at := refreshed.UpdatedAt
-	err = m.updateStatus(ctx, fw.ID, func(raw json.RawMessage) (any, error) {
+	err = m.keepStatus(ctx, fw.ID, "countries", func(raw json.RawMessage) (any, error) {
 		var st FirewallStatus
 		_ = json.Unmarshal(raw, &st)
 		if st.Countries == nil {
@@ -157,7 +157,7 @@ func (m *Module) checkAddress(ctx context.Context, svc *modules.Services, obj *s
 		}
 	}
 	wasListed := obj.Status.Listed
-	err := m.updateStatus(ctx, obj.ID, func(raw json.RawMessage) (any, error) {
+	err := m.keepStatus(ctx, obj.ID, "checks", func(raw json.RawMessage) (any, error) {
 		var st AddressStatus
 		_ = json.Unmarshal(raw, &st)
 		st.ReverseNames, st.Blocklists, st.Listed, st.CheckedAt = res.ReverseNames, res.Blocklists, res.Listed, &res.At
@@ -300,7 +300,7 @@ func (m *Module) checkMail(ctx context.Context, svc *modules.Services) (MailChec
 	}
 	was := settings != nil && settings.Status.Mail != nil && settings.Status.Mail.Open
 	if settings != nil {
-		if err := m.setSettingsStatus(ctx, func(st *SettingsStatus) { st.Mail = &check }); err != nil {
+		if err := m.setSettingsStatus(ctx, "mail", func(st *SettingsStatus) { st.Mail = &check }); err != nil {
 			return check, err
 		}
 	}

@@ -337,7 +337,7 @@ func (m *Module) recordOutcome(ctx context.Context, end changeEnded) {
 		at = time.Now().UTC()
 	}
 	hash := end.Fingerprint
-	if err := m.setSettingsStatus(ctx, func(st *SettingsStatus) {
+	if err := m.setSettingsStatus(ctx, "outcome", func(st *SettingsStatus) {
 		switch end.How {
 		case endKept:
 			if st.ConfirmedAt != nil && at.Before(*st.ConfirmedAt) {

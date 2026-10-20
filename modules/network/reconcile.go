@@ -271,7 +271,7 @@ func (m *Module) movedOn(ctx context.Context) {
 	if err != nil || hash == st.RolledBack {
 		return
 	}
-	if err := m.setSettingsStatus(ctx, func(st *SettingsStatus) {
+	if err := m.setSettingsStatus(ctx, "outcome", func(st *SettingsStatus) {
 		if st.RolledBack != hash {
 			st.RolledBack, st.RolledBackAt, st.Undone = "", nil, false
 		}
@@ -352,7 +352,10 @@ func (r addressReconciler) Plan(ctx context.Context, obj *store.Object[AddressSp
 
 func (r addressReconciler) Apply(ctx context.Context, obj *store.Object[AddressSpec, AddressStatus], plan reconcile.Plan, ex reconcile.Executor) (AddressStatus, error) {
 	st := obj.Status
-	state, applied, err := r.m.applyNetworkd(ctx, plan, ex, obj.Generation, &st.Status)
+	state, applied, err := r.m.applyNetworkd(ctx, networkdPart(plan), ex, obj.Generation, &st.Status)
+	if err == nil {
+		err = r.m.applyFirewall(ctx, ex, obj.Generation, &st.Status)
+	}
 	// What the checks found meanwhile comes from the store, read last,
 	// since they write it while reconciles run.
 	if latest, ok := latestStatus(ctx, r.m, Address, obj.ID); ok {
@@ -483,7 +486,10 @@ func (r bridgeReconciler) Plan(ctx context.Context, obj *store.Object[BridgeSpec
 
 func (r bridgeReconciler) Apply(ctx context.Context, obj *store.Object[BridgeSpec, BridgeStatus], plan reconcile.Plan, ex reconcile.Executor) (BridgeStatus, error) {
 	st := obj.Status
-	state, applied, err := r.m.applyNetworkd(ctx, plan, ex, obj.Generation, &st.Status)
+	state, applied, err := r.m.applyNetworkd(ctx, networkdPart(plan), ex, obj.Generation, &st.Status)
+	if err == nil {
+		err = r.m.applyFirewall(ctx, ex, obj.Generation, &st.Status)
+	}
 	if err == nil && !applied && held(plan) && obj.Spec.Mode != capabilities.BridgeLAN && obj.Spec.Uplink == "" {
 		// Nothing is bridged into it, so it was applied all the same.
 		st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
@@ -498,6 +504,52 @@ func (r bridgeReconciler) Apply(ctx context.Context, obj *store.Object[BridgeSpe
 		r.m.refreshFirewall("a bridge changed")
 	}
 	return st, err
+}
+
+// networkdOps are the operations of a networkd plan, which come before the
+// firewall's in the plans of addresses and bridges.
+var networkdOps = []string{agent.ApplyNetworkConfig.Name(), EnableForwarding.Name(), agent.GetNetworkState.Name()}
+
+// networkdPart is the networkd part of a plan that applies the firewall
+// after it, which applyFirewall renders again when it runs.
+func networkdPart(plan reconcile.Plan) reconcile.Plan {
+	i := 0
+	for i < len(plan.Steps) && slices.Contains(networkdOps, plan.Steps[i].Op) {
+		i++
+	}
+	return reconcile.Plan{Steps: plan.Steps[:i], Effects: plan.Effects}
+}
+
+// runFirewall renders the firewall from what the store holds when it runs
+// and applies it, one apply at a time. A plan is made when its change set
+// is, so applying the ruleset it rendered could land after the ruleset of a
+// change committed later, taking that change back until the next apply;
+// rendered here, the last apply always has every change committed before it
+// started, and a change committed after starts another.
+func (m *Module) runFirewall(ctx context.Context, ex reconcile.Executor) ([]agent.StepResult, error) {
+	m.fwMu.Lock()
+	defer m.fwMu.Unlock()
+	svc := m.services()
+	if svc == nil {
+		return nil, errNoServices
+	}
+	p, err := m.planFirewall(ctx, svc.Store)
+	if err != nil {
+		return nil, err
+	}
+	return ex.Run(ctx, p.steps)
+}
+
+// applyFirewall runs the firewall for a resource whose plan applies it,
+// saying so in its status when that fails.
+func (m *Module) applyFirewall(ctx context.Context, ex reconcile.Executor, generation int64, status *store.Status) error {
+	if _, err := m.runFirewall(ctx, ex); err != nil {
+		e := i18n.From(err)
+		status.Phase, status.Message, status.Code = store.PhaseFailed, e.Message, e.Code
+		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, time.Now())
+		return e
+	}
+	return nil
 }
 
 // fwPlan is the firewall part of a plan.
@@ -621,7 +673,11 @@ func (r firewallReconciler) Plan(ctx context.Context, obj *store.Object[Firewall
 
 func (r firewallReconciler) Apply(ctx context.Context, obj *store.Object[FirewallSpec, FirewallStatus], plan reconcile.Plan, ex reconcile.Executor) (FirewallStatus, error) {
 	st := obj.Status
-	results, err := ex.Run(ctx, plan.Steps)
+	var results []agent.StepResult
+	var err error
+	if !obj.Deleted() {
+		results, err = r.m.runFirewall(ctx, ex)
+	}
 	now := time.Now()
 	st.ObservedGeneration = obj.Generation
 	if err != nil {
@@ -779,7 +835,10 @@ func (r openingReconciler) Plan(ctx context.Context, obj *store.Object[OpeningSp
 
 func (r openingReconciler) Apply(ctx context.Context, obj *store.Object[OpeningSpec, OpeningStatus], plan reconcile.Plan, ex reconcile.Executor) (OpeningStatus, error) {
 	st := obj.Status
-	err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now())
+	st.Phase, st.Message, st.Code = store.PhaseReady, "", ""
+	st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: obj.Generation}, time.Now())
+	st.ObservedGeneration = obj.Generation
+	err := r.m.applyFirewall(ctx, ex, obj.Generation, &st.Status)
 	if err == nil {
 		r.m.refreshFirewall("an opening changed")
 	}
@@ -839,7 +898,7 @@ func (r settingsReconciler) PlanAction(ctx context.Context, req reconcile.Action
 func (r settingsReconciler) ApplyAction(ctx context.Context, req reconcile.ActionRequest) (any, error) {
 	// The configuration was applied again, so it isn't the one that was
 	// rolled back any more, whatever its time to be kept brings.
-	if err := r.m.setSettingsStatus(ctx, func(st *SettingsStatus) { st.RolledBack, st.RolledBackAt, st.Undone = "", nil, false }); err != nil {
+	if err := r.m.setSettingsStatus(ctx, "outcome", func(st *SettingsStatus) { st.RolledBack, st.RolledBackAt, st.Undone = "", nil, false }); err != nil {
 		return nil, err
 	}
 	r.m.enqueueNetwork("the network configuration was applied again")

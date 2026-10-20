@@ -40,6 +40,11 @@ type Module struct {
 	// endpoints are other API addresses for failover providers, which
 	// tests point at servers of their own.
 	endpoints map[string]string
+	// keeper writes again what checks and outcomes wrote that a reconcile
+	// took back.
+	keeper statusKeeper
+	// fwMu keeps firewall applies from overlapping.
+	fwMu sync.Mutex
 }
 
 // New returns the network module.
@@ -171,6 +176,7 @@ func (m *Module) run(ctx context.Context, svc *modules.Services) {
 	}
 	start(func(ctx context.Context) { m.setUp(ctx, svc) })
 	start(m.watchStore)
+	start(m.watchStatus)
 	start(m.followNetworkChanges)
 	start(m.bans.run)
 	start(m.daily)
@@ -292,8 +298,10 @@ func (m *Module) updateStatus(ctx context.Context, id store.ID, change func(json
 	})
 }
 
-// setSettingsStatus changes the network settings' status.
-func (m *Module) setSettingsStatus(ctx context.Context, change func(st *SettingsStatus)) error {
+// setSettingsStatus changes the network settings' status, keeping the
+// change under key so a reconcile that read the status before it doesn't
+// take it back.
+func (m *Module) setSettingsStatus(ctx context.Context, key string, change func(st *SettingsStatus)) error {
 	svc := m.services()
 	if svc == nil {
 		return errNoServices
@@ -305,7 +313,7 @@ func (m *Module) setSettingsStatus(ctx context.Context, change func(st *Settings
 	if s == nil {
 		return errors.New("network: the network settings don't exist yet")
 	}
-	return m.updateStatus(ctx, s.ID, func(raw json.RawMessage) (any, error) {
+	return m.keepStatus(ctx, s.ID, key, func(raw json.RawMessage) (any, error) {
 		var st SettingsStatus
 		if len(raw) > 0 {
 			if err := json.Unmarshal(raw, &st); err != nil {

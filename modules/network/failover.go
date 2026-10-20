@@ -181,7 +181,7 @@ func (m *Module) takeOver(ctx context.Context, rd store.Reader, sec secrets.Read
 		return TakeOverResult{}, err
 	}
 	here := true
-	if err := m.updateStatus(ctx, obj.ID, func(raw json.RawMessage) (any, error) {
+	if err := m.keepStatus(ctx, obj.ID, "routed", func(raw json.RawMessage) (any, error) {
 		var st AddressStatus
 		_ = json.Unmarshal(raw, &st)
 		st.RoutedHere = &here

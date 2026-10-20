@@ -2,6 +2,7 @@ package network
 
 import (
 	"context"
+	"encoding/json"
 	"net/netip"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/inbox"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
 func TestBlocklistName(t *testing.T) {
@@ -121,10 +123,37 @@ func TestDailyChecksRunAsJobs(t *testing.T) {
 	e, m := started(t, modulestest.Options{})
 	m.queueChecks(context.Background())
 	e.Settle(t)
-	if st := settingsOf(t, e).Status; st.Mail == nil || !st.Mail.Open {
-		t.Errorf("mail = %+v", st.Mail)
+	// What the checks found stays, even when a reconcile that read the
+	// status before them writes it.
+	waitFor(t, "the mail check", func() bool { st := settingsOf(t, e).Status; return st.Mail != nil && st.Mail.Open })
+	waitFor(t, "the address check", func() bool { return addressOf(t, e, "203.0.113.10").Status.CheckedAt != nil })
+	s := settingsOf(t, e)
+	e.Runner.Enqueue(s.ID, "test")
+	e.Settle(t)
+	waitFor(t, "the mail check after a reconcile", func() bool { st := settingsOf(t, e).Status; return st.Mail != nil && st.Mail.Open })
+}
+
+// A status write that leaves out what a check wrote, as a reconcile that
+// read the status before it makes, is followed by the check's own again.
+func TestWhatChecksWroteOutlivesAReconcile(t *testing.T) {
+	e, m := started(t, modulestest.Options{})
+	ctx := context.Background()
+	s := settingsOf(t, e)
+	check := MailCheck{Target: "mx.example.net", Open: true, At: time.Now().UTC().Truncate(time.Second)}
+	if err := m.setSettingsStatus(ctx, "mail", func(st *SettingsStatus) { st.Mail = &check }); err != nil {
+		t.Fatal(err)
 	}
-	if a := addressOf(t, e, "203.0.113.10"); a.Status.CheckedAt == nil {
-		t.Error("the addresses weren't checked")
+	stale := s.Status
+	stale.Mail = nil
+	raw, err := json.Marshal(stale)
+	if err != nil {
+		t.Fatal(err)
 	}
+	if err := e.Store.Write(ctx, store.WriteMeta{Actor: "system:reconciler"}, func(tx store.Tx) error { return tx.UpdateStatus(ctx, s.ID, raw) }); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the mail check to be written again", func() bool {
+		st := settingsOf(t, e).Status
+		return st.Mail != nil && st.Mail.Target == "mx.example.net"
+	})
 }
