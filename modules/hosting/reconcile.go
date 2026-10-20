@@ -615,18 +615,18 @@ func (r *resellerReconciler) Apply(ctx context.Context, obj *store.Object[Resell
 		problem = svc.Edge.DeleteRoutes(ctx, obj.ID)
 	default:
 		// The name may have come to be the panel's or someone else's
-		// since it was given; the reseller's route then comes down.
+		// since it was given; the reseller's route then comes down. When
+		// the edge can't say, what it serves stays until the next try.
 		if err := r.m.panelHostProblem(ctx, obj.ID, host); err != nil {
-			st.Panel.Reason = panelEdgeFailed
-			switch {
-			case ErrPanelHostOwn.Is(err):
-				st.Panel.Reason = panelHostOwn
-			case ErrPanelHostTaken.Is(err):
+			st.Panel.Reason, st.Panel.Note = panelEdgeFailed, err.Error()
+			if own, taken := ErrPanelHostOwn.Is(err), ErrPanelHostTaken.Is(err); own || taken {
 				st.Panel.Reason = panelHostTaken
-			}
-			st.Panel.Note = err.Error()
-			if derr := svc.Edge.DeleteRoutes(ctx, obj.ID); derr != nil {
-				r.m.log().Warn("taking a reseller's panel off the edge", "reseller", obj.ID, "error", derr)
+				if own {
+					st.Panel.Reason = panelHostOwn
+				}
+				if derr := svc.Edge.DeleteRoutes(ctx, obj.ID); derr != nil {
+					r.m.log().Warn("taking a reseller's panel off the edge", "reseller", obj.ID, "error", derr)
+				}
 			}
 			markDegraded(&st.Status, obj.Generation, err, now)
 			return st, nil
