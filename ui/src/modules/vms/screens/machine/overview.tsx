@@ -120,6 +120,7 @@ export function OverviewTab({ machine }: { machine: Machine }) {
           {st.problem}
         </Alert>
       ) : null}
+      {st?.phase === "ready" && st.message ? <Alert tone="info">{st.message}</Alert> : null}
       {(st?.phase === "failed" || st?.phase === "degraded") && st.message ? (
         <Alert
           tone={st.phase === "failed" ? "danger" : "warning"}
