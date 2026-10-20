@@ -254,10 +254,11 @@ func (e *Engine) plan(ctx context.Context, req Request, id, undoOf store.ID) (*d
 			return nil, err
 		}
 	}
-	for _, eff := range cs.Effects {
-		if eff.Destructive {
-			cs.Snapshot = true
-		}
+	// Only what a filesystem holds can be kept by a snapshot: a disk that is
+	// formatted or wiped whole can't, so a change that destroys nothing else
+	// promises no restore.
+	if len(snapshotPaths(cs.Effects)) > 0 {
+		cs.Snapshot = true
 	}
 	if cs.Snapshot {
 		e.previewSnapshots(ctx, cs)
