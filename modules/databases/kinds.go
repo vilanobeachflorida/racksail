@@ -739,12 +739,8 @@ func checkSource(ctx context.Context, rd store.Reader, target *store.Object[Serv
 	if err != nil {
 		return err
 	}
-	if actor, ok := auth.ActorFrom(ctx); ok {
-		if authz, ok := auth.AuthorizerFrom(ctx); ok {
-			if err := authz.Authorize(ctx, actor, auth.KindPermission(Database.Name(), "read"), auth.Target{Scope: src.Scope, Object: src.ID}); err != nil {
-				return i18n.Invalid(i18n.Field("spec.source.database", i18n.ErrNotFound, "what", string(id)))
-			}
-		}
+	if !mayRead(ctx, src.Meta) {
+		return i18n.Invalid(i18n.Field("spec.source.database", i18n.ErrNotFound, "what", string(id)))
 	}
 	srcServer, err := Server.Get(ctx, rd, src.Spec.Server)
 	if err != nil {
@@ -755,6 +751,20 @@ func checkSource(ctx context.Context, rd store.Reader, target *store.Object[Serv
 			"from", engineTitle(srcServer.Spec.Engine, srcServer.Spec.Version), "to", engineTitle(target.Spec.Engine, target.Spec.Version)))
 	}
 	return nil
+}
+
+// mayRead reports whether whoever makes a change may read a resource it
+// names. Changes the panel makes itself, with no one signed in, may.
+func mayRead(ctx context.Context, m store.Meta) bool {
+	actor, ok := auth.ActorFrom(ctx)
+	if !ok {
+		return true
+	}
+	authz, ok := auth.AuthorizerFrom(ctx)
+	if !ok {
+		return true
+	}
+	return authz.Authorize(ctx, actor, auth.KindPermission(m.Kind, "read"), auth.Target{Scope: m.Scope, Object: m.ID}) == nil
 }
 
 func validateUser(ctx context.Context, obj, old *store.Object[UserSpec, UserStatus]) error {
@@ -834,8 +844,19 @@ func validateUser(ctx context.Context, obj, old *store.Object[UserSpec, UserStat
 		if db.Scope != obj.Scope && db.Scope.Level != store.ScopeServer && obj.Scope.Level != store.ScopeServer {
 			return i18n.Invalid(i18n.Field(path, i18n.ErrNotFound, "what", string(g.Database)))
 		}
+		// Access to a database of another scope, such as one of the
+		// server's own, is given only by someone who may read it; a grant
+		// the user had already stays through changes to the rest.
+		if db.Scope != obj.Scope && !hadGrant(old, g.Database) && !mayRead(ctx, db.Meta) {
+			return i18n.Invalid(i18n.Field(path, i18n.ErrNotFound, "what", string(g.Database)))
+		}
 	}
 	return nil
+}
+
+// hadGrant reports whether a user had access to a database before a change.
+func hadGrant(old *store.Object[UserSpec, UserStatus], db store.ID) bool {
+	return old != nil && slices.ContainsFunc(old.Spec.Grants, func(g Grant) bool { return g.Database == db })
 }
 
 func validateAdminer(ctx context.Context, obj, old *store.Object[AdminerSpec, AdminerStatus]) error {
