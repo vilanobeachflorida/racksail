@@ -40,7 +40,7 @@ A pool joins disks into one place, mounted at `/mnt/racksail/<name>`. **Storage 
 
 From a pool's page:
 
-- **Add a disk** formats a free disk and adds it: to a Btrfs pool, as a member or spare of an array, or as a data or parity disk of a parity pool.
+- **Add a disk** formats a free disk and adds it: to a Btrfs pool, as a member or spare of an array, or as a data or parity disk of a parity pool. An array reshapes onto a new member in the background, which takes hours, and its filesystem grows into the space once it has.
 - **Change layout** converts a Btrfs pool, such as from single to RAID 1 once it has a second disk, while it stays in use.
 - **Take out** moves the data off a disk and removes it, where the pool keeps its data without it.
 - **Replace** puts a new disk in the place of one that fails or is gone, and rebuilds what it held. A job follows the rebuild and tells you when the pool is healthy again.
