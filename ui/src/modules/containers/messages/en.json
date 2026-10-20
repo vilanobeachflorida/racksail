@@ -58,6 +58,7 @@
   "error.containers.service_unknown": "The stack {stack} has no service called {service}.",
   "error.containers.websocket_required": "This opens a terminal over a WebSocket. Connect with a WebSocket client, such as the panel's console.",
   "error.containers.exec_unavailable": "The agent this panel talks to can't run commands in containers.",
+  "error.containers.follow_unavailable": "The agent this panel talks to can't follow what containers write.",
   "error.containers.web_unreachable": "Apps with their own address on the LAN are reached at that address, which the edge can't reach, so their web interface can't be published. Reach it at its LAN address instead.",
   "error.containers.no_local_port": "Every port the server keeps for web interfaces is taken. Remove an app's web interface first.",
   "error.containers.no_snapshot": "There is no snapshot of {name}'s data from before an update to put back. Roll back without its data.",

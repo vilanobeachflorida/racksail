@@ -2784,6 +2784,34 @@
         ],
         "type": "object"
       },
+      "FollowContainerLogsInput": {
+        "additionalProperties": false,
+        "properties": {
+          "engine": {
+            "$ref": "#/components/schemas/EngineRef",
+            "description": "The engine the container runs in"
+          },
+          "name": {
+            "description": "The container",
+            "type": "string"
+          },
+          "since": {
+            "description": "Send the lines written since then first",
+            "format": "date-time",
+            "type": "string"
+          },
+          "tail": {
+            "description": "How many of the last lines to send first",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "engine",
+          "name"
+        ],
+        "type": "object"
+      },
       "FormatInput": {
         "additionalProperties": false,
         "properties": {
@@ -3430,6 +3458,18 @@
           "stream",
           "text"
         ],
+        "type": "object"
+      },
+      "LogRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "line": {
+            "$ref": "#/components/schemas/LogLine"
+          },
+          "problem": {
+            "$ref": "#/components/schemas/Problem"
+          }
+        },
         "type": "object"
       },
       "MachineFacts": {
@@ -23915,6 +23955,48 @@
           }
         },
         "summary": "Run a command in a container",
+        "tags": [
+          "streams"
+        ]
+      }
+    },
+    "/v1/streams/FollowContainerLogs": {
+      "post": {
+        "description": "Answers with what a container writes, one JSON object per line, as the engine's own follow sends it: {\"line\": ...} for each line, and last {\"problem\": ...} when the follow ended early. The answer ends when the container stops.",
+        "operationId": "streamFollowContainerLogs",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowContainerLogsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/jsonl": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogRecord"
+                }
+              }
+            },
+            "description": "The lines as they come"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDoc"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Follow a container's output",
         "tags": [
           "streams"
         ]

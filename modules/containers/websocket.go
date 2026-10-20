@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // A WebSocket as RFC 6455 has it, the server's side: enough for a
@@ -147,8 +148,10 @@ func (c *wsConn) WriteText(s string) error { return c.writeFrame(opText, []byte(
 
 // Close says why the connection ends and closes it.
 func (c *wsConn) Close(code uint16, reason string) error {
-	if len(reason) > 120 {
-		reason = reason[:120]
+	// A close frame's reason fits in 123 bytes, cut between characters.
+	for len(reason) > 120 {
+		_, size := utf8.DecodeLastRuneInString(reason)
+		reason = reason[:len(reason)-size]
 	}
 	payload := binary.BigEndian.AppendUint16(nil, code)
 	_ = c.writeFrame(opClose, append(payload, reason...))

@@ -102,16 +102,9 @@ type ContainerExec interface {
 func startExec(ctx context.Context, env *Env, in ExecContainerInput) (system.ExecSession, error) {
 	var session system.ExecSession
 	err := runStream(ctx, env, "ExecContainer", in, func() (bool, error) {
-		e := in.Engine
-		if e.Rootless() {
-			u, err := env.System.Users.LookupUser(ctx, e.User)
-			if err != nil {
-				return false, err
-			}
-			e.UID = u.UID
-			if err := e.Validate(); err != nil {
-				return false, err
-			}
+		e, err := engineFor(ctx, env, in.Engine)
+		if err != nil {
+			return false, err
 		}
 		s, err := env.System.Containers.Exec(ctx, e, in.Name, system.ExecSpec{Cmd: in.Command, User: in.User, Tty: in.Tty, Cols: in.Cols, Rows: in.Rows})
 		if err != nil {

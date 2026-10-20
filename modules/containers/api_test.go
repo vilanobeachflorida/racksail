@@ -23,6 +23,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // apiServer serves the module's operations as the actor, who is signed in
@@ -190,7 +191,7 @@ func TestAPIFollowsLogs(t *testing.T) {
 	e := newEnv(t, f)
 	id := create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{Name: "web", Image: "nginx:1.27"}, nil)
 	base := apiServer(t, e, e.Admin) + "/api/v1/containers"
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+"/apps/"+string(id)+"/logs/stream?tail=5", nil)
 	resp, err := http.DefaultClient.Do(req)
@@ -201,22 +202,67 @@ func TestAPIFollowsLogs(t *testing.T) {
 	if resp.Header.Get("Content-Type") != "text/event-stream" {
 		t.Fatalf("content type %q", resp.Header.Get("Content-Type"))
 	}
-	sc := bufio.NewScanner(resp.Body)
-	var event string
-	for sc.Scan() {
-		line := sc.Text()
-		if strings.HasPrefix(line, "event: ") {
-			event = strings.TrimPrefix(line, "event: ")
-		}
-		if data, ok := strings.CutPrefix(line, "data: "); ok && event == "lines" {
-			var got struct{ Lines []LogLine }
-			if err := json.Unmarshal([]byte(data), &got); err != nil || len(got.Lines) == 0 {
-				t.Fatalf("lines %s: %v", data, err)
+	events := make(chan []LogLine)
+	go func() {
+		defer close(events)
+		sc := bufio.NewScanner(resp.Body)
+		var event string
+		for sc.Scan() {
+			line := sc.Text()
+			if strings.HasPrefix(line, "event: ") {
+				event = strings.TrimPrefix(line, "event: ")
 			}
-			return
+			if data, ok := strings.CutPrefix(line, "data: "); ok && event == "lines" {
+				var got struct{ Lines []LogLine }
+				if json.Unmarshal([]byte(data), &got) != nil {
+					return
+				}
+				events <- got.Lines
+			}
+		}
+	}()
+	starts := 0
+	count := func(lines []LogLine) {
+		for _, l := range lines {
+			if strings.HasPrefix(l.Text, "Starting ") {
+				starts++
+			}
 		}
 	}
-	t.Fatalf("the stream ended without lines: %v", sc.Err())
+	first, ok := <-events
+	if !ok || len(first) == 0 {
+		t.Fatal("the stream sent no lines first")
+	}
+	count(first)
+	// The container stops and starts again: the stream carries on with
+	// what it writes then, and sends nothing twice.
+	docker := system.EngineRef{Runtime: system.RuntimeDocker}
+	b := e.Machine.Backend()
+	if err := b.Containers.StopContainer(ctx, docker, "web", time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Containers.StartContainer(ctx, docker, "web"); err != nil {
+		t.Fatal(err)
+	}
+	for starts < 2 {
+		select {
+		case more, ok := <-events:
+			if !ok {
+				t.Fatal("the stream ended with the container")
+			}
+			count(more)
+		case <-ctx.Done():
+			t.Fatalf("the stream sent %d starts", starts)
+		}
+	}
+	select {
+	case more := <-events:
+		count(more)
+	case <-time.After(3 * time.Second):
+	}
+	if starts != 2 {
+		t.Errorf("the stream sent %d starts for two", starts)
+	}
 }
 
 // wsClient is the client's side of a WebSocket, enough to drive the
@@ -329,7 +375,21 @@ func TestAPIOpensAShell(t *testing.T) {
 			break
 		}
 	}
-	// A page of another site can't open the console with the person's cookie.
+	// A page of another site can't open the console with the person's
+	// cookie, and nothing starts in the container for it.
+	execs := func() int {
+		n := 0
+		for _, c := range e.Machine.Calls() {
+			if c.Area == "containers" && c.Op == "exec" {
+				n++
+			}
+		}
+		return n
+	}
+	before := execs()
+	if before == 0 {
+		t.Fatal("the shell started no command")
+	}
 	u, _ := url.Parse(base)
 	conn, _ := net.Dial("tcp", u.Host)
 	defer conn.Close()
@@ -341,6 +401,9 @@ func TestAPIOpensAShell(t *testing.T) {
 	}
 	if other.StatusCode == http.StatusSwitchingProtocols {
 		t.Error("another site's page opened a shell")
+	}
+	if execs() != before {
+		t.Error("a refused request started a command in the container")
 	}
 }
 

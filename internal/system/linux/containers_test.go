@@ -623,3 +623,23 @@ func TestRemoveEngineDataStopsWhatStillRuns(t *testing.T) {
 		t.Errorf("removing the data of a running engine: %v", err)
 	}
 }
+
+// A follow asks for what comes from now on, or for everything since a
+// time when it is given one, which tail=0 would leave out.
+func TestLogQuery(t *testing.T) {
+	since := time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		opts   system.LogOptions
+		follow bool
+		want   string
+	}{
+		{system.LogOptions{Tail: 20}, false, "stderr=true&stdout=true&tail=20&timestamps=true"},
+		{system.LogOptions{}, true, "follow=true&stderr=true&stdout=true&tail=0&timestamps=true"},
+		{system.LogOptions{Since: since}, true, "follow=true&since=1792411200.000000000&stderr=true&stdout=true&timestamps=true"},
+		{system.LogOptions{Tail: 5, Since: since}, true, "follow=true&since=1792411200.000000000&stderr=true&stdout=true&tail=5&timestamps=true"},
+	} {
+		if got := logQuery(c.opts, c.follow).Encode(); got != c.want {
+			t.Errorf("%+v follow=%v: %s, want %s", c.opts, c.follow, got, c.want)
+		}
+	}
+}

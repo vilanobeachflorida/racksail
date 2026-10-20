@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -270,70 +272,227 @@ func bridge(ws *wsConn, stream agent.ExecStream) {
 	ws.Close(1000, fmt.Sprintf("exit %d", code))
 }
 
-// streamLines follows a workload's output as Server-Sent Events: what it
-// wrote last, then each line as it comes.
-func streamLines(ctx context.Context, hc huma.Context, svc *modules.Services, w workload, service string, tail int) {
+// How a stream of a workload's output follows its containers.
+const (
+	// followSettle is how long the lines each container wrote before come
+	// in, to be sent together in order.
+	followSettle = 300 * time.Millisecond
+	// followBatch gathers new lines into one event at most this often.
+	followBatch = 100 * time.Millisecond
+	// followRetry is how long a follow waits before it looks again for a
+	// container that stopped or isn't there; it doubles while the
+	// container stays away, up to followRetryMax.
+	followRetry    = 2 * time.Second
+	followRetryMax = 30 * time.Second
+)
+
+// eventStream writes Server-Sent Events.
+type eventStream struct {
+	out io.Writer
+	rc  *http.ResponseController
+}
+
+// startEvents answers with a stream of Server-Sent Events.
+func startEvents(hc huma.Context) (*eventStream, error) {
 	_, rw := humago.Unwrap(hc)
-	rc := http.NewResponseController(rw)
 	hc.SetHeader("Content-Type", "text/event-stream")
 	hc.SetHeader("Cache-Control", "no-store")
 	hc.SetHeader("X-Accel-Buffering", "no")
 	hc.SetStatus(http.StatusOK)
-	out := hc.BodyWriter()
-	send := func(lines []LogLine) error {
-		raw, err := json.Marshal(map[string]any{"lines": lines})
-		if err != nil {
-			return err
-		}
-		if _, err := fmt.Fprintf(out, "event: lines\ndata: %s\n\n", raw); err != nil {
-			return err
-		}
-		return rc.Flush()
+	s := &eventStream{out: hc.BodyWriter(), rc: http.NewResponseController(rw)}
+	return s, s.comment("connected")
+}
+
+func (s *eventStream) comment(text string) error {
+	if _, err := io.WriteString(s.out, ": "+text+"\n\n"); err != nil {
+		return err
 	}
-	if _, err := io.WriteString(out, ": connected\n\n"); err != nil || rc.Flush() != nil {
-		return
-	}
-	lines, err := readLogs(ctx, svc, w, service, tail, time.Time{})
+	return s.rc.Flush()
+}
+
+func (s *eventStream) send(event string, data any) error {
+	raw, err := json.Marshal(data)
 	if err != nil {
-		_ = sendProblem(out, rc, err)
+		return err
+	}
+	if _, err := fmt.Fprintf(s.out, "event: %s\ndata: %s\n\n", event, raw); err != nil {
+		return err
+	}
+	return s.rc.Flush()
+}
+
+// problem tells the stream's client what went wrong.
+func (s *eventStream) problem(err error) error {
+	e := i18n.From(err)
+	return s.send("problem", map[string]any{"code": e.Code, "status": e.Status, "detail": e.Message})
+}
+
+// streamLines follows a workload's output as Server-Sent Events, through
+// the engine's own follow of each container: the last lines they wrote,
+// then each line as it comes. A container that stops or is created again,
+// as an update does, is followed again once it runs, from where its last
+// line was.
+func streamLines(ctx context.Context, hc huma.Context, f agent.ContainerLogFollower, w workload, service string, tail int) {
+	ctx, stop := api.Following(ctx)
+	defer stop()
+	out, err := startEvents(hc)
+	if err != nil {
 		return
 	}
-	if send(lines) != nil {
-		return
+	if tail <= 0 {
+		tail = 200
 	}
-	last := time.Time{}
-	if len(lines) > 0 {
-		last = lines[len(lines)-1].Time
+	services := []string{service}
+	if service == "" && w.meta.Kind == StackKind.Name() {
+		services = sortedNames(w.services)
 	}
-	poll := time.NewTicker(2 * time.Second)
-	defer poll.Stop()
+	run, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	defer func() {
+		cancel()
+		wg.Wait()
+	}()
+	lines := make(chan LogLine, 256)
+	problems := make(chan error, len(services))
+	for _, s := range services {
+		name, err := w.containerOf(s)
+		if err != nil {
+			_ = out.problem(err)
+			return
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			followContainer(run, f, w.engine, w.meta.ID, s, name, tail, lines, problems)
+		}()
+	}
+	var batch []LogLine
+	settled := false
+	flush := func() error {
+		if !settled {
+			// What the containers wrote before, together and in order.
+			sort.SliceStable(batch, func(i, j int) bool { return batch[i].Time.Before(batch[j].Time) })
+			if len(batch) > tail {
+				batch = batch[len(batch)-tail:]
+			}
+			settled = true
+		} else if len(batch) == 0 {
+			return nil
+		}
+		if batch == nil {
+			batch = []LogLine{}
+		}
+		err := out.send("lines", map[string]any{"lines": batch})
+		batch = nil
+		return err
+	}
+	settle := time.NewTimer(followSettle)
+	defer settle.Stop()
+	gather := time.NewTicker(followBatch)
+	defer gather.Stop()
 	beat := time.NewTicker(20 * time.Second)
 	defer beat.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-beat.C:
-			if _, err := io.WriteString(out, ": keep-alive\n\n"); err != nil || rc.Flush() != nil {
+		case l := <-lines:
+			batch = append(batch, l)
+			if settled && len(batch) >= 1000 && flush() != nil {
 				return
 			}
-		case <-poll.C:
-			since := last
-			if since.IsZero() {
-				since = time.Now().Add(-time.Minute)
+		case err := <-problems:
+			if out.problem(err) != nil {
+				return
 			}
-			more, err := readLogs(ctx, svc, w, service, 1000, since)
-			if err != nil {
-				continue
+		case <-settle.C:
+			if flush() != nil {
+				return
 			}
-			if len(more) == 0 {
-				continue
+		case <-gather.C:
+			if settled && flush() != nil {
+				return
 			}
-			last = more[len(more)-1].Time
-			if send(more) != nil {
+		case <-beat.C:
+			if out.comment("keep-alive") != nil {
 				return
 			}
 		}
+	}
+}
+
+// followContainer follows one container's output into lines until ctx
+// ends: first its last tail lines, then, each time the follow ends with
+// the container, again from the last line it sent, without sending that
+// line twice. What keeps the container from being followed goes to
+// problems once, unless it just isn't there yet.
+func followContainer(ctx context.Context, f agent.ContainerLogFollower, e system.EngineRef, owner store.ID, service, name string, tail int, lines chan<- LogLine, problems chan<- error) {
+	var last time.Time
+	// The lines at last, which a follow from last sends again.
+	atLast := map[string]int{}
+	ended := time.Time{}
+	wait := followRetry
+	told := false
+	for ctx.Err() == nil {
+		in := agent.FollowContainerLogsInput{Engine: e, Name: name}
+		switch {
+		case ended.IsZero():
+			in.Tail = tail
+		case !last.IsZero():
+			in.Since = last
+		default:
+			in.Since = ended
+		}
+		again := map[string]int{}
+		if !last.IsZero() && !ended.IsZero() {
+			maps.Copy(again, atLast)
+		}
+		sent := false
+		err := f.FollowContainerLogs(ctx, in, func(l system.LogLine) error {
+			key := l.Stream + "\x00" + l.Text
+			if !l.Time.IsZero() && !last.IsZero() {
+				if l.Time.Before(last) {
+					return nil
+				}
+				if l.Time.Equal(last) && again[key] > 0 {
+					again[key]--
+					return nil
+				}
+			}
+			if !l.Time.Equal(last) {
+				last, atLast = l.Time, map[string]int{}
+			}
+			if len(atLast) < 1000 {
+				atLast[key]++
+			}
+			sent = true
+			select {
+			case lines <- LogLine{Service: service, Time: l.Time, Stream: l.Stream, Text: l.Text}:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
+		ended = time.Now()
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil && !told && !store.ErrNotFound.Is(err) && i18n.From(err).Status != http.StatusNotFound {
+			told = true
+			select {
+			case problems <- err:
+			default:
+			}
+		}
+		if sent {
+			wait, told = followRetry, false
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = min(2*wait, followRetryMax)
 	}
 }
 
@@ -345,14 +504,10 @@ const statsEvery = 5 * time.Second
 // that fails is told as a problem, and the next one tried all the same,
 // as an engine that restarts answers again.
 func streamStats(ctx context.Context, hc huma.Context, svc *modules.Services, w workload, every time.Duration) {
-	_, rw := humago.Unwrap(hc)
-	rc := http.NewResponseController(rw)
-	hc.SetHeader("Content-Type", "text/event-stream")
-	hc.SetHeader("Cache-Control", "no-store")
-	hc.SetHeader("X-Accel-Buffering", "no")
-	hc.SetStatus(http.StatusOK)
-	out := hc.BodyWriter()
-	if _, err := io.WriteString(out, ": connected\n\n"); err != nil || rc.Flush() != nil {
+	ctx, stop := api.Following(ctx)
+	defer stop()
+	out, err := startEvents(hc)
+	if err != nil {
 		return
 	}
 	measure := func() error {
@@ -361,26 +516,25 @@ func streamStats(ctx context.Context, hc huma.Context, svc *modules.Services, w 
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return sendProblem(out, rc, err)
+			return out.problem(err)
 		}
-		raw, err := json.Marshal(map[string]any{"containers": use})
-		if err != nil {
-			return err
-		}
-		if _, err := fmt.Fprintf(out, "event: stats\ndata: %s\n\n", raw); err != nil {
-			return err
-		}
-		return rc.Flush()
+		return out.send("stats", map[string]any{"containers": use})
 	}
 	if measure() != nil {
 		return
 	}
 	tick := time.NewTicker(every)
 	defer tick.Stop()
+	beat := time.NewTicker(20 * time.Second)
+	defer beat.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-beat.C:
+			if out.comment("keep-alive") != nil {
+				return
+			}
 		case <-tick.C:
 			if measure() != nil {
 				return
@@ -395,16 +549,6 @@ func statsResponse() map[string]*huma.Response {
 		Description: "A stream of Server-Sent Events: stats events carry what each running container uses, as {\"containers\": [...]}, and a problem event says why a measurement failed",
 		Content:     map[string]*huma.MediaType{"text/event-stream": {Schema: &huma.Schema{Type: huma.TypeString, Description: "Server-Sent Events, one JSON document per event"}}},
 	}}
-}
-
-// sendProblem tells a stream's client what went wrong.
-func sendProblem(out io.Writer, rc *http.ResponseController, err error) error {
-	e := i18n.From(err)
-	raw, _ := json.Marshal(map[string]any{"code": e.Code, "detail": e.Message})
-	if _, werr := fmt.Fprintf(out, "event: problem\ndata: %s\n\n", raw); werr != nil {
-		return werr
-	}
-	return rc.Flush()
 }
 
 // linesResponse documents the stream of a workload's output.
@@ -625,8 +769,12 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 					return nil, err
 				}
 			}
+			follower, ok := svc.Agent.(agent.ContainerLogFollower)
+			if !ok {
+				return nil, ErrFollowUnavailable.New()
+			}
 			return &huma.StreamResponse{Body: func(hc huma.Context) {
-				streamLines(hc.Context(), hc, svc, w, in.Service, in.Tail)
+				streamLines(hc.Context(), hc, follower, w, in.Service, in.Tail)
 			}}, nil
 		})
 
@@ -728,19 +876,21 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 			actor, _ := api.Actor(ctx)
 			return &huma.StreamResponse{Body: func(hc huma.Context) {
 				r, rw := humago.Unwrap(hc)
+				// The handshake, and with it the check that the panel's own
+				// page asks, comes first: nothing runs in the container for a
+				// request that is refused.
+				ws, err := upgrade(rw, r)
+				if err != nil {
+					writeProblem(rw, i18n.ErrBadRequest.New("reason", err.Error()))
+					return
+				}
 				run, cancel := context.WithCancel(context.WithoutCancel(hc.Context()))
 				defer cancel()
 				stream, err := execer.ExecContainer(run, agent.ExecContainerInput{
 					Engine: w.engine, Name: container, Command: []string{shell}, User: in.User, Tty: true, Cols: uint16(in.Cols), Rows: uint16(in.Rows),
 				})
 				if err != nil {
-					writeProblem(rw, err)
-					return
-				}
-				ws, err := upgrade(rw, r)
-				if err != nil {
-					stream.Close()
-					writeProblem(rw, i18n.ErrBadRequest.New("reason", err.Error()))
+					ws.Close(1011, i18n.From(err).Message)
 					return
 				}
 				if svc.Audit != nil && actor != nil {

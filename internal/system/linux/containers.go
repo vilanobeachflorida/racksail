@@ -907,7 +907,8 @@ func logQuery(opts system.LogOptions, follow bool) url.Values {
 	q := url.Values{"stdout": {"true"}, "stderr": {"true"}, "timestamps": {"true"}}
 	if opts.Tail > 0 {
 		q.Set("tail", strconv.Itoa(opts.Tail))
-	} else if follow {
+	} else if follow && opts.Since.IsZero() {
+		// Only what is written from now on; with since, everything after it.
 		q.Set("tail", "0")
 	}
 	if !opts.Since.IsZero() {
