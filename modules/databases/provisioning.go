@@ -428,8 +428,10 @@ func (p *provisioning) Provision(ctx context.Context, rd store.Reader, req capab
 		return capabilities.DatabasePlan{}, err
 	}
 	if existingUser != nil && !existingUser.Deleted() {
+		// A user kept as a hash alone, as one from an archive may be, has
+		// no password to hand out.
 		username = existingUser.Spec.Username
-		pwRef = secrets.Ref(passwordRef(existingUser.Spec))
+		pwRef = secrets.Ref(existingUser.Spec.Password)
 	} else {
 		others, err := listOf(ctx, rd, User, map[string]string{"onServer": string(srv.ID)})
 		if err != nil {
@@ -579,5 +581,5 @@ func (p *provisioning) Connection(ctx context.Context, rd store.Reader, database
 	if pick == nil {
 		return connectionOf(ref, db.Spec.Name, "", ""), nil
 	}
-	return connectionOf(ref, db.Spec.Name, pick.Spec.Username, secrets.Ref(passwordRef(pick.Spec))), nil
+	return connectionOf(ref, db.Spec.Name, pick.Spec.Username, secrets.Ref(pick.Spec.Password)), nil
 }

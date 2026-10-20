@@ -169,3 +169,23 @@ func TestMariaDBServerFlow(t *testing.T) {
 		t.Error("the server's user is left")
 	}
 }
+
+// TestConnectionsNeverHandOutHashes gives other modules no password for a
+// user kept as a hash alone, as one from an archive is.
+func TestConnectionsNeverHandOutHashes(t *testing.T) {
+	f := newFixture(t, engineMariaDB, "11.8")
+	db, user := store.NewID(Database.Info().Prefix), store.NewID(User.Info().Prefix)
+	f.apply(t, "From an archive",
+		create(t, Database.Name(), db, f.scope, DatabaseSpec{Server: f.srv, Name: f.slug + "_old"}, nil),
+		create(t, User.Name(), user, f.scope, UserSpec{Server: f.srv, Username: f.slug + "_old", Grants: []Grant{{Database: db, Access: accessAll}}},
+			map[string]string{"passwordHash": "*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19"}),
+	)
+	if f.userObj(t, user).Spec.PasswordHash == "" {
+		t.Fatal("the user has no hash")
+	}
+	p := &provisioning{m: f.m}
+	conn, err := p.Connection(f.ctx, f.Store, db)
+	if err != nil || conn.Username != f.slug+"_old" || conn.Password != "" {
+		t.Errorf("the connection is %+v (%v)", conn, err)
+	}
+}
