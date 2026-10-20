@@ -82,7 +82,10 @@ type PanelStatus struct {
 	Hostname string `json:"hostname,omitempty" doc:"The host name"`
 	URL      string `json:"url,omitempty" doc:"Where the reseller's customers sign in"`
 	Routed   bool   `json:"routed,omitempty" doc:"Whether the edge serves the panel there"`
-	Note     string `json:"note,omitempty" doc:"Why it isn't served, when it isn't"`
+	// Reason is why it isn't served, for screens to say in the person's
+	// words; Note says the same in English, with the details.
+	Reason string `json:"reason,omitempty" enum:"no_edge,panel_host,host_taken,edge_failed" doc:"Why it isn't served, when it isn't: no edge, the panel's own name, a name served for someone else, or the edge refusing it"`
+	Note   string `json:"note,omitempty" doc:"Why it isn't served, when it isn't, in English"`
 }
 
 // Errors of resellers.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/netip"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
@@ -46,6 +48,10 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 		validate("hosting.plan.delete.validate", m.checkPlanUnused),
 		validate("hosting.reseller.delete.validate", m.checkResellerRemovable),
 		validate("core.account.create.validate", m.checkAccountAllocation),
+		validate("core.account.create.validate", m.checkAccountLimits),
+		validate("core.account.update.validate", m.checkAccountLimits),
+		validate("hosting.reseller.create.validate", m.checkPanelHost),
+		validate("hosting.reseller.update.validate", m.checkPanelHost),
 		modify("hosting.customer.create.plan", m.customerPlanned),
 		modify("hosting.customer.update.plan", m.customerPlanned),
 		modify("hosting.customer.delete.plan", m.customerReleased),
@@ -772,4 +778,81 @@ func (m *Module) transitionVars(ctx context.Context, sub *store.Object[CustomerS
 		return map[string]any{"reason": reason}, nil
 	}
 	return map[string]any{}, nil
+}
+
+// ErrLimitsFromPlan refuses limits for an account other than its plan's.
+var ErrLimitsFromPlan = i18n.Define("hosting.limits_from_plan", http.StatusUnprocessableEntity, "The account's limits come from its plan, {plan}. Change the plan's resources, or move the account to another plan.")
+
+// checkAccountLimits keeps the limits of an account's slice to what its
+// plan gives it, and those of a reseller's account to the reseller's
+// allocation, for everyone but the server's admins. The module's own
+// hooks set an account's limits from its plan when the customer or the
+// plan changes; those changes are the plan's and pass.
+func (m *Module) checkAccountLimits(ctx context.Context, c *hooks.Context) error {
+	ch := c.Change
+	rd, ok := store.ReaderFrom(ctx)
+	if ch == nil || !ok || ch.Source.Type != changeset.RequestSource.Type {
+		return nil
+	}
+	var before, after account.AccountSpec
+	if err := json.Unmarshal(ch.After, &after); err != nil {
+		return nil
+	}
+	if len(ch.Before) > 0 {
+		if err := json.Unmarshal(ch.Before, &before); err != nil {
+			return nil
+		}
+	}
+	if before.Limits == after.Limits || m.isAdmin(ctx, c.Actor) {
+		return nil
+	}
+	if ch.Op == changeset.OpUpdate {
+		sub, err := customerOf(ctx, rd, ch.ID)
+		if err != nil {
+			return err
+		}
+		if sub != nil {
+			plan, err := Plan.Get(ctx, rd, sub.Spec.Plan)
+			if err != nil {
+				if store.ErrNotFound.Is(err) {
+					return nil
+				}
+				return err
+			}
+			if after.Limits != plan.Spec.Resources.AccountLimits() {
+				return ErrLimitsFromPlan.New("plan", plan.Spec.Name)
+			}
+			return nil
+		}
+	}
+	if after.Reseller == "" {
+		return nil
+	}
+	r, err := Reseller.Get(ctx, rd, after.Reseller)
+	if err != nil {
+		if store.ErrNotFound.Is(err) {
+			return nil
+		}
+		return err
+	}
+	return checkLimitsAllocation(r, after.Limits)
+}
+
+// checkLimitsAllocation refuses limits for an account of a reseller that
+// go beyond, or leave out, what the reseller's allocation caps.
+func checkLimitsAllocation(r *store.Object[ResellerSpec, ResellerStatus], l account.AccountLimits) error {
+	capped := r.Spec.Allocation.Resources
+	over := func(what, limit, asked string) error {
+		return ErrOutsideAllocation.New("reseller", r.Spec.Name, "what", what, "limit", limit, "asked", asked)
+	}
+	cpu := func(v int) string { return fmt.Sprintf("%d%% of a CPU", v) }
+	switch {
+	case capped.CPU > 0 && (l.CPU == 0 || l.CPU > capped.CPU):
+		return over("CPU time", cpu(capped.CPU), orUnlimited(l.CPU > 0, cpu(l.CPU)))
+	case capped.Memory > 0 && (l.MemoryMax == 0 || max(l.MemoryMax, l.MemoryHigh) > capped.Memory):
+		return over("memory", formatBytes(capped.Memory), orUnlimited(l.MemoryMax > 0, formatBytes(max(l.MemoryMax, l.MemoryHigh))))
+	case capped.Processes > 0 && (l.Tasks == 0 || l.Tasks > capped.Processes):
+		return over("processes", fmt.Sprint(capped.Processes), orUnlimited(l.Tasks > 0, fmt.Sprint(l.Tasks)))
+	}
+	return nil
 }

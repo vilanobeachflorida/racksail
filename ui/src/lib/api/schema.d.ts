@@ -9641,8 +9641,13 @@ export interface components {
         HostingPanelStatus: {
             /** @description The host name */
             hostname?: string;
-            /** @description Why it isn't served, when it isn't */
+            /** @description Why it isn't served, when it isn't, in English */
             note?: string;
+            /**
+             * @description Why it isn't served, when it isn't: no edge, the panel's own name, a name served for someone else, or the edge refusing it
+             * @enum {string}
+             */
+            reason?: "no_edge" | "panel_host" | "host_taken" | "edge_failed";
             /** @description Whether the edge serves the panel there */
             routed?: boolean;
             /** @description Where the reseller's customers sign in */

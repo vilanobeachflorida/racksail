@@ -402,8 +402,9 @@ func (m *Module) presenting(ctx context.Context, rd store.Reader, seller store.S
 }
 
 // render writes a customer email in the customer's language: the seller's
-// own words for it when it has some, the server's when the seller is a
-// reseller without any, and Racksail's otherwise.
+// own words for it when it has some, and Racksail's otherwise. A
+// reseller's customers never get the server's words, which may name the
+// server's brand.
 func (m *Module) render(ctx context.Context, rd store.Reader, c *addressee, template string, vars map[string]any) (emailText, error) {
 	return m.renderWith(ctx, rd, c, template, vars, nil)
 }

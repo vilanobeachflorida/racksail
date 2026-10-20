@@ -8081,7 +8081,17 @@
             "type": "string"
           },
           "note": {
-            "description": "Why it isn't served, when it isn't",
+            "description": "Why it isn't served, when it isn't, in English",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it isn't served, when it isn't: no edge, the panel's own name, a name served for someone else, or the edge refusing it",
+            "enum": [
+              "no_edge",
+              "panel_host",
+              "host_taken",
+              "edge_failed"
+            ],
             "type": "string"
           },
           "routed": {

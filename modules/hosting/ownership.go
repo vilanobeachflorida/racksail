@@ -114,8 +114,9 @@ var _ auth.PanelHosts = panelHosts{}
 // PanelHost implements auth.PanelHosts.
 func (p panelHosts) PanelHost(ctx context.Context, host string) (auth.PanelHost, bool, error) {
 	svc := p.m.services()
-	host = strings.ToLower(host)
-	if svc == nil || host == "" {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	// The panel's own name is always the server's, whoever claims it.
+	if svc == nil || host == "" || host == p.m.ownPanelHost() {
 		return auth.PanelHost{}, false, nil
 	}
 	list, _, err := Reseller.List(ctx, svc.Store, store.Query{Index: map[string]string{"panelHostname": host}, Limit: 2})

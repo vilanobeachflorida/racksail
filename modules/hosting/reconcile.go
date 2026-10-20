@@ -609,15 +609,34 @@ func (r *resellerReconciler) Apply(ctx context.Context, obj *store.Object[Resell
 	st.Panel = PanelStatus{Hostname: host, URL: obj.Spec.Branding.panelURL()}
 	switch {
 	case svc.Edge == nil:
+		st.Panel.Reason = panelNoEdge
 		st.Panel.Note = "The panel has no edge to serve the host name with."
 	case host == "":
 		problem = svc.Edge.DeleteRoutes(ctx, obj.ID)
 	default:
+		// The name may have come to be the panel's or someone else's
+		// since it was given; the reseller's route then comes down.
+		if err := r.m.panelHostProblem(ctx, obj.ID, host); err != nil {
+			st.Panel.Reason = panelEdgeFailed
+			switch {
+			case ErrPanelHostOwn.Is(err):
+				st.Panel.Reason = panelHostOwn
+			case ErrPanelHostTaken.Is(err):
+				st.Panel.Reason = panelHostTaken
+			}
+			st.Panel.Note = err.Error()
+			if derr := svc.Edge.DeleteRoutes(ctx, obj.ID); derr != nil {
+				r.m.log().Warn("taking a reseller's panel off the edge", "reseller", obj.ID, "error", derr)
+			}
+			markDegraded(&st.Status, obj.Generation, err, now)
+			return st, nil
+		}
 		route, err := r.m.panelRoute(ctx, obj.ID, host)
 		if err == nil {
 			err = svc.Edge.SetRoutes(ctx, obj.ID, []edge.Route{route})
 		}
 		if err != nil {
+			st.Panel.Reason = panelEdgeFailed
 			st.Panel.Note = err.Error()
 			problem = err
 		} else {
