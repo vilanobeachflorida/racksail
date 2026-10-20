@@ -331,6 +331,26 @@ func TestReadOnlyZFSImport(t *testing.T) {
 	}
 }
 
+func TestReadOnlyZFSImportThatDoesntMount(t *testing.T) {
+	ctx := context.Background()
+	b, runner, _, _ := newTestBackend(t, func(cmd system.Command) (system.Output, error) {
+		switch {
+		case cmd.Path == progZfs:
+			return system.Output{Stdout: []byte("tank\t/tank\ton\n")}, nil
+		case cmd.Path == progMount:
+			return system.Output{ExitCode: 32}, errors.New("mount failed")
+		}
+		return system.Output{}, nil
+	})
+	if err := b.ZFS.Import(ctx, "tank", "/mnt/racksail/tank", true); err == nil {
+		t.Fatal("a pool that didn't mount was taken in")
+	}
+	last := runner.calls[len(runner.calls)-1]
+	if last.Path != progZpool || strings.Join(last.Args, " ") != "export -- tank" {
+		t.Errorf("the pool wasn't exported again: %s %v", last.Path, last.Args)
+	}
+}
+
 func TestReadOnlyZFSMounts(t *testing.T) {
 	cases := []struct {
 		name, list string

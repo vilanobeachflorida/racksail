@@ -452,6 +452,10 @@ function PoolDetail() {
       case "btrfs":
         return "btrfs";
       case "mdadm":
+        // The array gives up only a disk it has: a spare, or one of a mirror.
+        if (!d.present) {
+          return undefined;
+        }
         return d.role === "spare" ? "spare" : spec.layout === "raid1" ? "mirror" : undefined;
       case "parity":
         return d.role === "parity" && d.serial === lastParity ? "parity" : undefined;

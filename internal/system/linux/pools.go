@@ -832,9 +832,15 @@ func (z *zfsAdapter) importReadOnly(ctx context.Context, name, place string) err
 	if _, err := z.h.exec(ctx, progZpool, "import", "-f", "-N", "-d", system.DiskByIDDir, "-o", "readonly=on", "-o", "cachefile=none", "--", name); err != nil {
 		return wrap("importing the ZFS pool "+name, err)
 	}
+	// A pool left imported but not mounted would look taken in, so it is
+	// exported again for the next try when its datasets don't mount.
+	undo := func(err error) error {
+		_, _ = z.h.exec(ctx, progZpool, "export", "--", name)
+		return err
+	}
 	out, err := z.h.exec(ctx, progZfs, "list", "-H", "-o", "name,mountpoint,canmount", "-t", "filesystem", "-r", "--", name)
 	if err != nil {
-		return wrap("listing the datasets of the ZFS pool "+name, err)
+		return undo(wrap("listing the datasets of the ZFS pool "+name, err))
 	}
 	for _, mt := range readOnlyZFSMounts(name, place, string(out)) {
 		// A dataset whose directory its read-only parent lacks can't be
@@ -843,7 +849,7 @@ func (z *zfsAdapter) importReadOnly(ctx context.Context, name, place string) err
 			continue
 		}
 		if _, err := z.h.exec(ctx, progMount, "-t", "zfs", "-o", "ro,zfsutil", "--", mt.Source, mt.Target); err != nil {
-			return wrap("mounting "+mt.Source, err)
+			return undo(wrap("mounting "+mt.Source, err))
 		}
 	}
 	return nil

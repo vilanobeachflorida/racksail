@@ -314,12 +314,15 @@ describe("the storage screens", () => {
       }),
     });
     expect(await screen.findByText("This pool is degraded")).toBeInTheDocument();
-    const row = screen.getByText("H0002").closest("tr") as HTMLElement;
+    // A missing disk is replaced, not taken out.
+    const missing = screen.getByText("H0002").closest("tr") as HTMLElement;
+    expect(within(missing).queryByRole("button", { name: "Take out" })).toBeNull();
+    const row = screen.getByRole("link", { name: "Bay 1" }).closest("tr") as HTMLElement;
     await user.click(within(row).getByRole("button", { name: "Take out" }));
     expect(await screen.findByRole("dialog")).toHaveTextContent(
       "The mirror keeps its data on its other disks, with one copy fewer.",
     );
-    await waitFor(() => expect(body).toEqual({ serial: "H0002", confirm: "media" }));
+    await waitFor(() => expect(body).toEqual({ serial: "H0001", confirm: "media" }));
     await user.click(
       await within(await screen.findByRole("dialog")).findByRole("button", { name: "Apply" }),
     );
