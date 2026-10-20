@@ -48,9 +48,9 @@ A plan also chooses:
 - **Features** it turns on, such as always-on sites, Git deploys, staging copies, scheduled tasks or the web application firewall, which the other modules read from the account's plan.
 - **Backups**: daily, weekly or none, and how many daily, weekly and monthly backups the backups module keeps.
 
-**Retired** plans keep their accounts but take no new ones. A plan accounts are still on can't be deleted. Changing a plan changes every account on it at once, and the preview says so.
+**Retired** plans keep their accounts but take no new ones. A plan accounts are still on can't be deleted. Changing a plan changes every account on it at once, and the preview says so: their slices, quotas and limits, and what their screens and their reseller's say they have.
 
-An account can have **limits of its own** that differ from its plan's, such as more disk space for one customer, under **Change plan or limits** on the customer's screen.
+An account can have **limits of its own** that differ from its plan's, such as more disk space for one customer, under **Change plan or limits** on the customer's screen. The same screen moves the account to another plan, of those its seller sells, the reseller's or the server's, that aren't retired, and changes who its emails go to, in which language, and where its billing system keeps it.
 
 ## Opening accounts
 
@@ -70,17 +70,17 @@ What happens as an account nears and passes a limit is up to its plan:
 
 1. From **Warn from**, 80% of a limit unless the plan says otherwise, the customer is emailed that the limit is near, once.
 2. Over the limit, the customer is emailed that it is reached, and the account shows in the attention inbox.
-3. Once it has stayed over for the plan's **hours over a limit before acting**, at once unless the plan says otherwise, the plan's action is taken: **tell the customer** and nothing more, **slow the account down**, or **suspend the account**. Single meters can have an action of their own, such as suspending for bandwidth only.
-4. Back within the limit, the slowdown or suspension that going over brought is lifted by itself, and the customer is told.
+3. Once it has stayed over for the plan's **hours over a limit before acting**, at once unless the plan says otherwise, the plan's action is taken: **tell the customer** and nothing more, **slow the account down**, or **suspend the account**. Single meters can have an action of their own, such as suspending for bandwidth only, under **Limit by limit** on the plan's screen.
+4. Back within the limit, the slowdown or suspension that going over brought is lifted by itself, and the customer is told. While another limit the same slowdown or suspension is for is still over, the account stays as it is until that one is back within its plan too.
 
-A slowed-down account gets the CPU time and disk share the plan sets for that, 25% of a CPU and a disk share of 10 unless it says otherwise, until it is back within its plan. You can also slow an account down by hand from its screen, and put it back to full speed.
+A slowed-down account gets the CPU time and disk share the plan sets for that, 25% of a CPU and a disk share of 10 unless it says otherwise, until it is back within its plan; never more than the plan gives it anyway, so a plan of 10% of a CPU stays at 10% when slowed down, and a plan can't set a slowdown above its own resources. You can also slow an account down by hand from its screen, and put it back to full speed, and Racksail leaves an account slowed down or suspended by hand to you.
 
 ## Suspending and terminating
 
 **Suspend** on a customer's screen asks why: an unpaid bill, abuse, the customer's own request, a limit, or another reason, with a message for the customer. A suspended account:
 
 - has its processes frozen, so nothing in it runs, and nothing is lost;
-- shows a suspension page, in your theme and the visitor's language, on every name its sites and apps are served at;
+- shows a suspension page on every name its sites and apps are served at, in your theme and in the customer's language, the one their emails are in, naming the site and saying where to get help; what it serves doesn't count toward the account's bandwidth;
 - can't be changed by its own people, while its reseller and the server's admins still can;
 - keeps its files, mail, databases and settings as they are.
 
@@ -94,19 +94,19 @@ The customer is emailed when an account is suspended and again when it is **unsu
 
 A reseller sells hosting from this server under their own brand. Only the server's admins add resellers, under **Resellers → New reseller**, and change their allocations and addresses; resellers change the rest of their own settings, such as their brand and name servers.
 
-- **Allocation**: how many accounts the reseller may have, and how much of each meter their customers' plans may add up to, such as 100 GiB of disk space across all of them. **Oversell** lets the plans add up to more than the allocation, which then only shows how far they went. The reseller's screen shows what their customers' plans add up to, and what the customers really use together, against the allocation.
+- **Allocation**: how many accounts the reseller may have, how much of each meter their customers' plans may add up to, such as 100 GiB of disk space across all of them, and the most CPU, memory and processes any one of their plans may give an account. Putting a customer on a plan, giving one limits of its own and changing a plan customers are on are all held to it. **Oversell** lets the plans add up to more than the allocation, which then only shows how far they went. The reseller's screen shows what their customers' plans add up to, and what the customers really use together, against the allocation.
 - **Plans and customers of their own**: a reseller signs in to the same panel and sees only their own plans, accounts and customers. Their customers can only be on their plans, and their plans can't give more than the allocation.
-- **Panel host name**: a name of the reseller's, such as `panel.example.net`, pointed at the server. The edge serves the panel there with a certificate of its own, and the reseller's customers sign in there.
+- **Panel host name**: a name of the reseller's, such as `panel.example.net`, pointed at the server. The edge serves the panel there with a certificate of its own, and the reseller's customers sign in there: the sign-in screen already wears the reseller's theme and goes by the reseller's brand name, and passkeys made there are for the reseller's name. A passkey works at the name it was made at, so someone who signs in both at the reseller's name and at the server's own needs one for each.
 - **Theme**: the reseller sets their own under **Settings → Appearance**, a layer over the server's, as [theme layers](../../themes/layers/) describes. Their panel, their customers' emails and the suspension pages of their customers' sites wear it, its own email and suspension page templates and logo included, and its brand name signs what their customers get.
 - **Support email and help page**, which their customers' emails and suspension pages show.
 - **Name servers** of their own, such as `ns1.example.net` and `ns2.example.net`, that answer for this server's DNS. When the zone of their names is on this server, the DNS module adds their records to it; otherwise the reseller's screen says which records to make at the domain's DNS host, with glue at its registrar.
 - **Addresses**: IP addresses of the server that the network module dedicates to the reseller, for their customers' sites.
 
-A reseller with accounts can't be removed; move or remove the accounts first.
+A reseller with accounts can't be removed; move or remove the accounts first. **Remove** on the reseller's screen, or `POST /api/v1/hosting/resellers/{id}/removal`, then removes the reseller with everything it has, in one change set whose preview lists it all: its plans, customer emails, notices and billing connections, its theme, rules and people, and the records of its name servers and its addresses, which go back to the server. Undoing the change set brings all of it back. A plain delete of a reseller that still has any of these is refused, so nothing is left behind that belongs to nobody.
 
 ## Customer emails
 
-Customers get an email when an account is opened, comes close to a limit, goes over one, is slowed down or back to full speed, is suspended, unsuspended, terminated or reinstated, and for every notice you send. Each comes in the customer's language when the panel has it, from whoever sells them hosting: it wears their theme, comes from their name, is signed with it and says where to get help, and replies go to their support address. A reseller's customers hear from the reseller alone, never from the server, and the server's own customers get the server's theme and brand name, or the module's **brandName** setting when the theme has none.
+Customers get an email when an account is opened, comes close to a limit, goes over one, is slowed down or back to full speed, is suspended, unsuspended, terminated or reinstated, and for every notice you send. Each comes in the customer's language when the panel has it, from whoever sells them hosting: it wears their theme, comes from their name, is signed with it and says where to get help, and replies go to their support address. A reseller's customers hear from the reseller alone, never from the server: their emails link to the panel at the reseller's panel host name, and while the reseller has none, they tell the customer to sign in to the panel without giving the server's address. The server's own customers get the server's theme and brand name, or the module's **brandName** setting when the theme has none.
 
 Under **Settings → Customer emails** you can reword any of them, for every language or for one, such as `de`. The server's admins reword them for the server's own customers, and resellers for theirs; a reseller's customers get the reseller's words or Racksail's, never the server's. The subject and text take the email's variables in braces, such as `{name}`, `{account}`, `{plan}`, `{what}`, `{used}`, `{limit}` or `{panelUrl}`, and the form lists those each email has; a variable an email doesn't have is refused. The form starts from the words the email has now and shows how it reads as a customer gets it, with made-up values, while you type; `POST /api/v1/hosting/emails/preview` does the same for one of your customers, and answers with the email dressed in your theme too. **Use Racksail's words** goes back to the panel's own words.
 
@@ -128,7 +128,7 @@ Any billing system can open and change accounts with three requests, signed in w
 | `GET /api/v1/hosting/provisioning/accounts/{ref}` | Answers with the account's state, plan, usage, owners and where its people sign in |
 | `POST /api/v1/hosting/provisioning/accounts/{ref}` | `suspend`, `unsuspend`, `terminate`, `reinstate` or `change_plan` |
 
-`{ref}` is the account's ID, its customer's ID, its short name, or `service:` and the billing system's own reference of the service, such as `service:7781`.
+`{ref}` is the account's ID, its customer's ID, its short name, or `service:` and the billing system's own reference of the service, such as `service:7781`. Two billing systems may number their services alike, so a service reference finds only the accounts the token may see, and `?system=` narrows it to those one billing system opened, as it named itself in `billing.system`, such as `service:7781?system=fossbilling`. A service reference that more than one account has is refused with `hosting.service_ambiguous` rather than taken to mean any of them.
 
 ```sh
 curl -X POST https://panel.racksail.com:8443/api/v1/hosting/provisioning/accounts \
@@ -144,7 +144,7 @@ Send an `Idempotency-Key` with each request, as [idempotency keys](../../api/ove
 
 ### Billing connections and webhooks
 
-Billing add-ons from the catalog connect billing systems that want to be told what happens to the accounts they bill. Add one under **Settings → Billing → Connect a billing system**: it is told about suspensions, plan changes and limits reached, the hosting events it asks for, and, if you turn on **usage reports**, every account's highest usage of each month when the month ends, for billing by usage. A connection that can't reach its billing system shows in the inbox.
+Billing add-ons from the catalog connect billing systems that want to be told what happens to the accounts they bill. Add one under **Settings → Billing → Connect a billing system**: it is told about suspensions, plan changes and limits reached, the hosting events it asks for, and, if you turn on **usage reports**, every account's highest usage of each month when the month ends, for billing by usage. A connection that can't reach its billing system shows in the inbox, and what it couldn't be told is sent again, after 15 minutes and then with pauses that double up to 6 hours, for a week before it is given up; each notice keeps its ID however often it is sent, so the billing system can drop one it got twice. The connection says how many notices it got, how many wait to be sent again and how many were given up.
 
 Anything else can follow the module's events through a signed [webhook](../../api/webhooks/):
 
