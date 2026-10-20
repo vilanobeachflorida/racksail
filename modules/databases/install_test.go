@@ -2,7 +2,9 @@ package databases
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http/httptest"
 	"path"
 	"slices"
 	"strings"
@@ -258,5 +260,25 @@ func TestArchitectures(t *testing.T) {
 	}
 	if man := te.m.Manifest(); !slices.ContainsFunc(man.Upstream, func(u modules.Upstream) bool { return u.ID == "mariadb-archive" }) {
 		t.Error("the manifest doesn't describe MariaDB's archives")
+	}
+}
+
+// TestReleasesPassTheAgentProtocol installs every vendor release over the
+// agent's HTTP protocol, as the panel reaches a remote agent, whose schema
+// checks inputs the in-process agent takes as they are.
+func TestReleasesPassTheAgentProtocol(t *testing.T) {
+	ctx := context.Background()
+	m := sim.New(sim.Options{})
+	ts := httptest.NewServer(agent.NewServer(m.Backend(), "test", nil).Handler())
+	defer ts.Close()
+	client := agent.NewHTTPClient(ts.URL, ts.Client())
+	for _, r := range releases {
+		raw, err := json.Marshal(ReleaseInput{Engine: r.Engine, Version: r.Series})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.Call(ctx, InstallRelease.Name(), raw, agent.CallOptions{Check: true}); err != nil {
+			t.Errorf("%s %s: %v", r.Engine, r.Series, err)
+		}
 	}
 }

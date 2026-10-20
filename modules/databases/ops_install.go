@@ -190,7 +190,7 @@ var EnsurePostgresRepository = agent.Register(agent.Def[RepositoryInput, agent.R
 
 // ReleaseInput names an engine version that comes as a vendor archive.
 type ReleaseInput struct {
-	Engine  string `json:"engine" enum:"mysql,percona" doc:"The engine"`
+	Engine  string `json:"engine" enum:"mariadb,mysql,percona" doc:"The engine"`
 	Version string `json:"version" doc:"The engine's version, such as 8.4"`
 }
 

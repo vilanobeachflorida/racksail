@@ -1095,6 +1095,7 @@
           "engine": {
             "description": "The engine",
             "enum": [
+              "mariadb",
               "mysql",
               "percona"
             ],
@@ -18989,7 +18990,7 @@
     },
     "/v1/ops/databases.LoadDump": {
       "post": {
-        "description": "Copies an SQL file, plain or gzip-compressed, from where it is to a place of root's alone, never following a link on the way, and loads it into a database, emptying the database first when asked.",
+        "description": "Copies an SQL file, plain or gzip-compressed, from where it is to a place of root's alone, never following a link on the way, and loads it into a database, emptying the database first when asked. The engine's client runs as a user with no privileges on the machine, signed in as the database's loader, which reaches that database alone, with the client's own commands turned off.",
         "operationId": "databases.LoadDump",
         "parameters": [
           {
