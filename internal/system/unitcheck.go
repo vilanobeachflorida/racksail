@@ -958,7 +958,16 @@ var resourceKeys = map[string]valueCheck{
 	"IOWriteIOPSMax": emptyOr(matching(ioLimitPattern)),
 	"TasksMax":       resourceAmount,
 	"ManagedOOMSwap": oneOf("auto", "kill"), "ManagedOOMMemoryPressure": oneOf("auto", "kill"),
+	// The unit's control group goes in a set of Racksail's firewall as it
+	// starts, so the firewall can tell its traffic apart, as the network
+	// module does for an account's outbound address. Only cgroups, and only
+	// into Racksail's own table.
+	"NFTSet": matching(nftSetPattern),
 }
+
+// nftSetPattern is what NFTSet= may name: a set of control groups in
+// Racksail's firewall table.
+var nftSetPattern = regexp.MustCompile(`^cgroup:inet:` + FirewallTable + `:[a-z][a-z0-9_]{0,30}$`)
 
 // sandboxKeys confine a service further. A service that runs as an account
 // can't gain anything with them, so they're accepted as written.

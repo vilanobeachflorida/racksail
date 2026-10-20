@@ -108,6 +108,13 @@ type RoutingPolicy struct {
 	FwMark   uint32 `json:"fwMark,omitempty"`
 	Table    int    `json:"table"`
 	Priority int    `json:"priority,omitempty"`
+	// Family is ipv4, ipv6 or both. A rule with From or To is of their
+	// family; one without is ipv4 unless it says.
+	Family string `json:"family,omitempty" enum:"ipv4,ipv6,both"`
+	// SuppressPrefixLength ignores the table's routes with prefixes this
+	// long or shorter, so a lookup in main with 0 finds every route but
+	// the default one, and goes on to the next rule for that.
+	SuppressPrefixLength *int `json:"suppressPrefixLength,omitempty"`
 }
 
 var (
@@ -450,6 +457,19 @@ func (p RoutingPolicy) add(u *UnitFile) error {
 		}
 		s.Add("Priority", strconv.Itoa(p.Priority))
 	}
+	switch p.Family {
+	case "":
+	case "ipv4", "ipv6", "both":
+		s.Add("Family", p.Family)
+	default:
+		return fmt.Errorf("routing rule family %q: %w", p.Family, ErrInvalid)
+	}
+	if n := p.SuppressPrefixLength; n != nil {
+		if *n < 0 || *n > 128 {
+			return fmt.Errorf("routing rule suppressing prefixes of %d: %w", *n, ErrInvalid)
+		}
+		s.Add("SuppressPrefixLength", strconv.Itoa(*n))
+	}
 	return nil
 }
 
@@ -493,6 +513,7 @@ var networkdKeys = map[string]map[string]map[string]valueCheck{
 		"RoutingPolicyRule": {
 			"From": prefixValue, "To": prefixValue, "FirewallMark": intBetween(1, 0xffffffff),
 			"Table": intBetween(1, 0x7fffffff), "Priority": intBetween(0, 32765),
+			"Family": oneOf("ipv4", "ipv6", "both"), "SuppressPrefixLength": intBetween(0, 128),
 		},
 	},
 }

@@ -77,11 +77,16 @@ func (f simFirewall) Apply(ctx context.Context, ruleset []byte) error {
 	if err := checkRuleset(ruleset); err != nil {
 		return err
 	}
+	kept, err := system.TimeoutSets(ruleset)
+	if err != nil {
+		return err
+	}
 	m.ruleset = bytes.Clone(ruleset)
-	// Sets that still exist keep their elements, as with a real reload of
-	// unchanged sets; sets that disappeared are dropped.
+	// As nft replaces Racksail's tables: the sets whose addresses expire,
+	// such as bans, keep them when the new ruleset declares them too, and
+	// every other set starts empty, to be filled again by what fills it.
 	for key := range m.sets {
-		if !m.rulesetHasSet(key) {
+		if !slices.ContainsFunc(kept, func(ref system.SetRef) bool { return setKey(ref) == key }) {
 			delete(m.sets, key)
 		}
 	}
@@ -118,7 +123,9 @@ func (m *Machine) rulesetHasSet(key string) bool {
 	return false
 }
 
-func validElement(v string) bool { return system.ValidSetElement(v) }
+// validElement reports whether a set may hold v: an address or a network,
+// or a control group of a set of cgroups.
+func validElement(v string) bool { return system.ValidSetElement(v) || system.ValidCgroupPath(v) }
 
 func (f simFirewall) AddElements(ctx context.Context, set system.SetRef, elems ...system.SetElement) error {
 	if !set.Valid() {

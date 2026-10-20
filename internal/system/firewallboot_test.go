@@ -2,6 +2,7 @@ package system
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,10 +22,17 @@ func TestFirewallExtrasGolden(t *testing.T) {
 			{From: []string{"198.51.100.66"}, Action: "drop", Comment: "Scanner"},
 			{Protocol: "udp", Action: "reject", To: []string{"2001:db8::20"}, Comment: "No UDP there"},
 		},
-		Services:   []InterfaceRule{{Interface: "rsbr0", Protocol: "udp", Ports: []string{"67"}}},
-		Forwards:   []PortForward{{Protocol: "tcp", Ports: "25565", Address: "10.64.0.12", Comment: "Game server"}, {Protocol: "tcp", Ports: "2222", Address: "fd64::12", Port: 22, From: []string{"2001:db8:1::/48"}}},
-		Forward:    []ForwardRule{{In: "rsbr0"}},
-		Masquerade: []MasqueradeRule{{Source: "10.64.0.0/24"}, {Source: "fd64::/64"}},
+		Services: []InterfaceRule{{Interface: "rsbr0", Protocol: "udp", Ports: []string{"67"}}, {Interface: "rsbr2", Protocol: "udp", Ports: []string{"67"}}},
+		Isolated: []string{"rsbr2"},
+		Forwards: []PortForward{
+			{Protocol: "tcp", Ports: "25565", Address: "10.64.0.12", Comment: "Game server"},
+			{Protocol: "tcp", Ports: "2222", Address: "fd64::12", Port: 22, From: []string{"2001:db8:1::/48"}},
+			{Protocol: "tcp", Ports: "8443", Address: "10.64.0.13", To: []string{"203.0.113.20"}, Comment: "Its own address"},
+		},
+		Forward:    []ForwardRule{{In: "rsbr0"}, {In: "rsbr0", Out: "rsbr0"}, {In: "rsbr2", Out: "rsbr2"}, {In: "br-*"}},
+		Masquerade: []MasqueradeRule{{Source: "10.64.0.0/24", Hairpin: true}, {Source: "fd64::/64"}},
+		RateLimits: []RateLimit{{Protocol: "tcp", Port: 25565, Rate: 30, Per: "minute"}},
+		DenyFrom:   []string{"192.0.2.66"},
 	}
 	out, err := p.Render()
 	if err != nil {
@@ -33,6 +41,32 @@ func TestFirewallExtrasGolden(t *testing.T) {
 	golden(t, "firewall-extras.nft", out)
 	if _, err := CheckRuleset(out); err != nil {
 		t.Errorf("what Render writes is refused: %v", err)
+	}
+	text := string(out)
+	// What a forward sends on passes the same checks as what comes in for
+	// the server: the deny list, bans and countries, the rate limits and
+	// the admin's own rules, by the port and address it arrived for.
+	incoming := text[strings.Index(text, "chain incoming {"):strings.Index(text, "chain input {")]
+	for _, want := range []string{"ip saddr @deny_v4 drop", "ip saddr @ban_manual_v4 drop", "ip saddr @block_countries_v4 drop",
+		"ct original proto-dst 25565 ct state new add @rate_tcp_25565_v4", `ct original proto-dst { 8080, 9000-9100 } accept comment "Office"`,
+		"meta nfproto ipv6 ct original ip6 daddr { 2001:db8::20 } meta l4proto udp reject"} {
+		if !strings.Contains(incoming, want) {
+			t.Errorf("the incoming chain lacks %q:\n%s", want, incoming)
+		}
+	}
+	forward := text[strings.Index(text, "chain forward {"):strings.Index(text, "chain output {")]
+	if !strings.Contains(forward, "ct status dnat jump incoming\n\t\tct status dnat accept") {
+		t.Errorf("forwarded traffic skips the incoming chain:\n%s", forward)
+	}
+	// A forward without addresses of its own takes only what is for the
+	// server, not what machines behind it send elsewhere to the same port.
+	if !strings.Contains(text, "fib daddr type local tcp dport 25565 dnat ip to 10.64.0.12") ||
+		strings.Contains(text, "fib daddr type local tcp dport 8443") {
+		t.Errorf("forwards match the wrong destinations:\n%s", text)
+	}
+	// An isolated bridge reaches DHCP and nothing else of the server's.
+	if strings.Index(text, `iifname "rsbr2" udp dport 67 accept`) > strings.Index(text, `iifname "rsbr2" drop`) {
+		t.Error("the isolated bridge's services come after its drop")
 	}
 	for name, bad := range map[string]FirewallPolicy{
 		"ports without a protocol":   {Rules: []CustomRule{{Ports: []string{"80"}, Action: "accept"}}},
@@ -84,6 +118,46 @@ func TestFirewallBootGolden(t *testing.T) {
 	}
 	if _, err := FirewallBootScript([]byte("flush ruleset\n"), nil); !errors.Is(err, ErrInvalid) {
 		t.Errorf("a ruleset that isn't Racksail's: %v", err)
+	}
+}
+
+func TestTimeoutSets(t *testing.T) {
+	ruleset, err := FirewallPolicy{
+		Bans:       []BanSet{{Name: "ssh", Timeout: time.Hour}},
+		BlockSets:  []string{"countries"},
+		RateLimits: []RateLimit{{Protocol: "tcp", Port: 22, Rate: 10, Per: "minute"}},
+		Outbound:   []OutboundRule{{Cgroups: "out_blog", CgroupLevel: 3, Mark: 1, SNAT4: "203.0.113.11", Out4: "eth0"}},
+	}.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept, err := TimeoutSets(ruleset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []SetRef{FirewallSet("ban_ssh", false), FirewallSet("ban_ssh", true)}
+	if !slices.Equal(kept, want) {
+		t.Errorf("sets kept = %v, want %v", kept, want)
+	}
+	one, _ := TimeoutSets([]byte("table inet racksail {\n  set a { type ipv4_addr; flags timeout }\n  set b { type ipv4_addr; flags dynamic, timeout; }\n}\n"))
+	if !slices.Equal(one, []SetRef{{Family: "inet", Table: "racksail", Set: "a"}}) {
+		t.Errorf("sets kept from one line = %v", one)
+	}
+	if _, err := TimeoutSets([]byte("flush ruleset\n")); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a ruleset that isn't Racksail's: %v", err)
+	}
+}
+
+func TestValidCgroupPath(t *testing.T) {
+	for v, want := range map[string]bool{
+		"racksail.slice": true, "racksail.slice/racksail-accounts.slice/racksail-accounts-blog.slice": true,
+		"system.slice/ssh.service": true, "user.slice/user-1000.slice/session-2.scope": true,
+		"": false, "/racksail.slice": false, "racksail.slice/": false, "racksail.slice/../etc": false, "racksail": false,
+		`racksail.slice" }`: false, "racksail.slice/.slice": false,
+	} {
+		if got := ValidCgroupPath(v); got != want {
+			t.Errorf("ValidCgroupPath(%q) = %v", v, got)
+		}
 	}
 }
 

@@ -195,10 +195,16 @@ func (f *firewall) Ruleset(ctx context.Context) ([]byte, error) {
 func elementList(elems []system.SetElement, withTimeout bool) (string, error) {
 	parts := make([]string, 0, len(elems))
 	for _, e := range elems {
-		if !system.ValidSetElement(e.Value) {
+		part := e.Value
+		switch {
+		case system.ValidSetElement(e.Value):
+		case system.ValidCgroupPath(e.Value):
+			// A set of cgroups takes them by their path, which nft reads
+			// as a string.
+			part = `"` + e.Value + `"`
+		default:
 			return "", fmt.Errorf("set element %q: %w", e.Value, system.ErrInvalid)
 		}
-		part := e.Value
 		if withTimeout && e.Timeout > 0 {
 			part += " timeout " + strconv.FormatInt(int64(e.Timeout/time.Second), 10) + "s"
 		}

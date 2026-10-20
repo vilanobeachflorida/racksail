@@ -173,6 +173,68 @@ func CheckRuleset(ruleset []byte) ([]RulesetTable, error) {
 	return tables, nil
 }
 
+// TimeoutSets lists the sets of a ruleset whose addresses expire, such as
+// bans, and which aren't the meters rate limits fill. Applying the ruleset
+// again keeps what they hold, with the time it has left; every other set
+// starts empty and is filled again by whatever fills it.
+func TimeoutSets(ruleset []byte) ([]SetRef, error) {
+	tables, err := CheckRuleset(ruleset)
+	if err != nil {
+		return nil, err
+	}
+	tokens, err := nftTokens(ruleset)
+	if err != nil {
+		return nil, err
+	}
+	var out []SetRef
+	var statement []nftToken
+	depth, table := 0, -1
+	set := ""
+	var flags []string
+	// readFlags takes the flags a statement of a set's block gives.
+	readFlags := func() {
+		if set == "" || depth != 2 || len(statement) < 2 || statement[0].text != "flags" {
+			return
+		}
+		for _, w := range statement[1:] {
+			for _, f := range strings.Split(w.text, ",") {
+				if f = strings.TrimSpace(f); f != "" {
+					flags = append(flags, f)
+				}
+			}
+		}
+	}
+	for _, t := range tokens {
+		switch t.kind {
+		case nftOpen:
+			switch {
+			case depth == 0:
+				table++
+			case depth == 1 && len(statement) == 2 && statement[0].text == "set":
+				set, flags = statement[1].text, nil
+			}
+			depth++
+			statement = nil
+		case nftClose:
+			readFlags()
+			if depth == 2 && set != "" {
+				if slices.Contains(flags, "timeout") && !slices.Contains(flags, "dynamic") && table < len(tables) {
+					out = append(out, SetRef{Family: tables[table].Family, Table: tables[table].Name, Set: set})
+				}
+				set = ""
+			}
+			depth--
+			statement = nil
+		case nftEnd:
+			readFlags()
+			statement = nil
+		default:
+			statement = append(statement, t)
+		}
+	}
+	return out, nil
+}
+
 // tableHeader checks what comes before a block at the top of a ruleset:
 // "table <family> <name>", and nothing else.
 func tableHeader(statement []nftToken, line int) (RulesetTable, error) {
@@ -271,6 +333,26 @@ func ValidSetElement(v string) bool {
 	a, errA := netip.ParseAddr(first)
 	b, errB := netip.ParseAddr(last)
 	return errA == nil && errB == nil && a.Zone() == "" && b.Zone() == "" && a.Is4() == b.Is4() && a.Compare(b) <= 0
+}
+
+// cgroupNamePattern is one control group of a path, as systemd names
+// them: a slice, a service or a scope.
+var cgroupNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,254}\.(?:slice|service|scope)$`)
+
+// ValidCgroupPath reports whether v is a control group a set of cgroups
+// holds, which nft takes by its path below /sys/fs/cgroup, such as
+// racksail.slice/racksail-accounts.slice.
+func ValidCgroupPath(v string) bool {
+	parts := strings.Split(v, "/")
+	if len(v) > 4096 || len(parts) > 16 {
+		return false
+	}
+	for _, p := range parts {
+		if !cgroupNamePattern.MatchString(p) {
+			return false
+		}
+	}
+	return true
 }
 
 var nftNamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)

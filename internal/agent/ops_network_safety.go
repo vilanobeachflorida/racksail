@@ -139,10 +139,12 @@ var PersistFirewall = Register(Def[Empty, Result]{
 				}
 				// Addresses that expire, such as bans, aren't kept: they
 				// would make the file differ every time it is saved, and a
-				// watcher bans an address again when it comes back.
+				// watcher bans an address again when it comes back. Nor are
+				// control groups, which systemd adds as slices start: they
+				// don't exist yet when the file loads at boot.
 				var kept []system.SetElement
 				for _, e := range elems {
-					if e.Timeout <= 0 {
+					if e.Timeout <= 0 && system.ValidSetElement(e.Value) {
 						kept = append(kept, e)
 					}
 				}

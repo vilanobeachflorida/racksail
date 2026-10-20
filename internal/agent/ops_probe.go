@@ -37,8 +37,10 @@ type NameList struct {
 // LookupAddress looks up an address's PTR records through the server's own
 // resolver.
 var LookupAddress = Register(Def[LookupAddressInput, NameList]{
-	Name:     "LookupAddress",
-	Summary:  "Look up an address's reverse DNS",
+	Name:    "LookupAddress",
+	Summary: "Look up an address's reverse DNS",
+	Description: "Asks the server's own resolver for the PTR records of an address, as mail servers that receive the server's mail " +
+		"would, and answers with the names they give. An address without PTR records isn't an error: found is false.",
 	ReadOnly: true,
 	Run: func(ctx context.Context, env *Env, in LookupAddressInput) (NameList, error) {
 		names, err := env.System.Probe.LookupAddr(ctx, in.Address)
@@ -76,8 +78,10 @@ type AddressList struct {
 // LookupName resolves a name through the server's own resolver, which DNS
 // blocklists answer where large public resolvers are refused.
 var LookupName = Register(Def[LookupNameInput, AddressList]{
-	Name:     "LookupName",
-	Summary:  "Look up a name",
+	Name:    "LookupName",
+	Summary: "Look up a name",
+	Description: "Resolves a name to its addresses through the server's own resolver, which DNS blocklists answer where they refuse large " +
+		"public resolvers. A name that doesn't exist isn't an error: found is false, which is how a blocklist says it doesn't list an address.",
 	ReadOnly: true,
 	Run: func(ctx context.Context, env *Env, in LookupNameInput) (AddressList, error) {
 		addrs, err := env.System.Probe.LookupIP(ctx, in.Name)
