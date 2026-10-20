@@ -16,7 +16,9 @@ name: Builds
 # failed before.
 #
 # The first run creates the runtimes package, private; make it public in
-# the package's settings once, so servers can download from it.
+# the package's settings once, so servers can download from it. Until
+# then servers compile every recipe; docs/architecture/decisions.md lists
+# this among what to confirm before launch (L6).
 on:
   push:
     branches: [main]

@@ -124,7 +124,14 @@ func simBuild(ctx context.Context, m *sim.Machine, u sim.TransientUnit) (system.
 			_ = write(prog, "#!/bin/sh\n# Runs "+name+" from this bundle, wherever it is.\n", 0o755)
 		}
 		_ = write("bin/phpize", "#!/bin/sh\n", 0o755)
-		_ = write("etc/php.ini", "; php.ini-production\n", 0o644)
+		ini := "; php.ini-production\n"
+		if len(c.Ini) > 0 {
+			ini += "\n; Defaults the recipe sets.\n[PHP]\n"
+			for _, k := range sortedKeys(c.Ini) {
+				ini += k + " = \"" + c.Ini[k] + "\"\n"
+			}
+		}
+		_ = write("etc/php.ini", ini, 0o644)
 		extdir := "${" + phpRootVar + "}/lib/php/extensions/no-debug-non-zts"
 		load := []string{"; The extensions this build loads, from wherever the bundle is.", `extension_dir = "` + extdir + `"`}
 		for _, e := range p.Extensions {
@@ -139,13 +146,6 @@ func simBuild(ctx context.Context, m *sim.Machine, u sim.TransientUnit) (system.
 			}
 		}
 		_ = write("etc/conf.d/10-extensions.ini", strings.Join(load, "\n")+"\n", 0o644)
-		if len(c.Ini) > 0 {
-			var lines []string
-			for _, k := range sortedKeys(c.Ini) {
-				lines = append(lines, k+" = \""+c.Ini[k]+"\"")
-			}
-			_ = write("etc/conf.d/90-defaults.ini", strings.Join(lines, "\n")+"\n", 0o644)
-		}
 	case Node:
 		_ = write("bin/node", "ELF node "+c.Version, 0o755)
 	case Python:

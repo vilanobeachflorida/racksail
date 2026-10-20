@@ -3,8 +3,8 @@
 --collect
 --quiet
 --service-type=exec
---unit=racksail-build-033dec370541.service
---description=Racksail build of PHP 8.4.26 (033dec370541)
+--unit=racksail-build-6a76048edf73.service
+--description=Racksail build of PHP 8.4.26 (6a76048edf73)
 --slice=racksail-builder.slice
 --uid=racksail-builder
 --gid=racksail-builder
@@ -12,9 +12,9 @@
 --property=BindReadOnlyPaths=/var/cache/racksail/builder/sources/32a2de53862ad44ed4a5005244ce4f1b50c271e74dced215449a4443b40569f1:/build/src/php
 --property=BindReadOnlyPaths=/var/cache/racksail/builder/sources/0d5141f634bd1db6c1ddcda053d25ecf2c4fc1c395430d534fd3f8d51dd7f0b5:/build/src/pecl-redis
 --property=BindReadOnlyPaths=/var/cache/racksail/builder/sources/f073de91bea046106abf4d6071c963ea71e58571df6ce58948ceca89d121cb2d:/build/src/pecl-xdebug
---property=BindReadOnlyPaths=/var/cache/racksail/builder/work/033dec370541/build.sh:/build/build.sh
---property=BindPaths=/var/cache/racksail/builder/work/033dec370541/tmp:/build/tmp
---property=BindPaths=/var/cache/racksail/builder/work/033dec370541/prefix:/opt/racksail/runtimes/builds/033dec370541a163f34207df3a96d1416e0ca72acc92cf22a78564bfece13d3c
+--property=BindReadOnlyPaths=/var/cache/racksail/builder/work/6a76048edf73/build.sh:/build/build.sh
+--property=BindPaths=/var/cache/racksail/builder/work/6a76048edf73/tmp:/build/tmp
+--property=BindPaths=/var/cache/racksail/builder/work/6a76048edf73/prefix:/opt/racksail/runtimes/builds/6a76048edf73a301608fc0e079d2a50b977b9b2eb7360f597a6a106ad6f9faf5
 --property=WorkingDirectory=/build/tmp
 --property=Environment=RACKSAIL_JOBS=4
 --property=PrivateNetwork=yes

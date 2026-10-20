@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds PHP 8.4.26 for linux/amd64; recipe 033dec370541a163f34207df3a96d1416e0ca72acc92cf22a78564bfece13d3c.
+# Builds PHP 8.4.26 for linux/amd64; recipe 6a76048edf73a301608fc0e079d2a50b977b9b2eb7360f597a6a106ad6f9faf5.
 # Written by Racksail's builder; it runs in a Debian bookworm build root without network.
 set -eu
-PREFIX=/opt/racksail/runtimes/builds/033dec370541a163f34207df3a96d1416e0ca72acc92cf22a78564bfece13d3c
+PREFIX=/opt/racksail/runtimes/builds/6a76048edf73a301608fc0e079d2a50b977b9b2eb7360f597a6a106ad6f9faf5
 SRC=/build/src
 WORK=/build/tmp
 JOBS="${RACKSAIL_JOBS:-2}"
@@ -74,8 +74,10 @@ EXTDIR='${RACKSAIL_PHP_ROOT}'"/${EXTDIR#"$PREFIX"/}"
 	echo "zend_extension = \"$EXTDIR/xdebug.so\""
 	echo 'extension = redis.so'
 } > "$PREFIX/etc/conf.d/10-extensions.ini"
-cat > "$PREFIX/etc/conf.d/90-defaults.ini" <<'EOF'
+cat >> "$PREFIX/etc/php.ini" <<'EOF'
+
 ; Defaults the recipe sets.
+[PHP]
 memory_limit = "256M"
 upload_max_filesize = "64M"
 EOF

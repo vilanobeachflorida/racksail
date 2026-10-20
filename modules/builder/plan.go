@@ -433,8 +433,12 @@ EXTDIR='${` + phpRootVar + `}'"/${EXTDIR#"$PREFIX"/}"
 	}
 	w("} > \"$PREFIX/etc/conf.d/10-extensions.ini\"")
 	if len(c.Ini) > 0 {
-		w("cat > \"$PREFIX/etc/conf.d/90-defaults.ini\" <<'EOF'")
+		// The defaults go in the build's own php.ini, which a site's php.ini
+		// takes the place of, so a site's settings win.
+		w("cat >> \"$PREFIX/etc/php.ini\" <<'EOF'")
+		w("")
 		w("; Defaults the recipe sets.")
+		w("[PHP]")
 		for _, k := range sortedKeys(c.Ini) {
 			w("%s = \"%s\"", k, c.Ini[k])
 		}
