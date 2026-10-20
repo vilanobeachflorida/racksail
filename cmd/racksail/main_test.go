@@ -261,7 +261,10 @@ func TestStatus(t *testing.T) {
 // named error.<code>, kept in the catalog of the module the code belongs to,
 // in the shell's catalog for the core's own codes, core.*, which explain
 // what the shell finds itself too, and in the catalog of the panel's errors
-// for the rest. Their English text must match the server's.
+// for the rest. A module may keep its codes' messages in its screens'
+// catalog, messages/screens/en.json, which loads with its first screen;
+// until then the panel's answers explain them in English, as they do the
+// panel's own. Their English text must match the server's.
 func TestErrorCodesHaveUIMessages(t *testing.T) {
 	ui := filepath.Join("..", "..", "ui", "src")
 	catalogs := map[string]map[string]string{}
@@ -289,11 +292,24 @@ func TestErrorCodesHaveUIMessages(t *testing.T) {
 		}
 		return filepath.Join(ui, "app", "messages", "errors", "en.json")
 	}
+	screensOf := func(code i18n.Code) (string, bool) {
+		if !slices.Contains(all.IDs, code.Module()) {
+			return "", false
+		}
+		file := filepath.Join(ui, "modules", code.Module(), "messages", "screens", "en.json")
+		_, err := os.Stat(file)
+		return file, err == nil
+	}
 	defined := map[string]bool{}
 	for _, d := range i18n.Defs() {
 		file, id := catalogOf(d.Code), "error."+string(d.Code)
 		defined[id] = true
-		if got, ok := load(file)[id]; !ok || got != d.Message {
+		got, ok := load(file)[id]
+		if screens, has := screensOf(d.Code); has && !ok {
+			file = screens
+			got, ok = load(file)[id]
+		}
+		if !ok || got != d.Message {
 			t.Errorf("%s needs %q: %q", file, id, d.Message)
 		}
 	}
