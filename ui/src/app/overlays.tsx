@@ -1,26 +1,6 @@
-import {
-  Component,
-  type ComponentType,
-  type LazyExoticComponent,
-  lazy,
-  type ReactNode,
-  Suspense,
-} from "react";
-import type { LazyComponent } from "@/modules/types";
+import { Component, type ReactNode, Suspense } from "react";
+import { lazyContribution } from "./contributions";
 import { useActiveModules, usePermission } from "./modules";
-
-// One lazy component per loader, so re-rendering never loads or remounts
-// an overlay.
-const loaded = new WeakMap<LazyComponent, LazyExoticComponent<ComponentType>>();
-
-function overlayOf(load: LazyComponent): ComponentType {
-  let found = loaded.get(load);
-  if (!found) {
-    found = lazy(load);
-    loaded.set(load, found);
-  }
-  return found;
-}
 
 /** Keeps an overlay that fails from showing anything, on every screen. */
 class Quiet extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -48,7 +28,7 @@ export function ModuleOverlays() {
     (module.overlays ?? [])
       .filter((o) => allowed(o.permission))
       .map((o) => {
-        const Overlay = overlayOf(o.overlay);
+        const Overlay = lazyContribution(o.overlay);
         return (
           <Quiet key={`${module.id}:${o.id}`}>
             <Suspense fallback={null}>

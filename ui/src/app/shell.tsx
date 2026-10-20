@@ -23,13 +23,16 @@ import { NavLinks, Rail } from "./rail";
 import { ScreenMessages } from "./screens/catalog";
 import { useShell } from "./shell-state";
 import { type Binding, useShortcuts } from "./shortcuts";
-import { ShortcutsHelp } from "./shortcuts-help";
 import { TopBar } from "./topbar";
 
-// The command bar and the jobs drawer load the first time they open, which
-// keeps them out of what the browser loads before it can show the panel.
+// The command bar, the jobs drawer and the shortcuts' help load the first
+// time they open, which keeps them out of what the browser loads before it
+// can show the panel.
 const CommandBar = lazy(() => import("./command-bar"));
 const Jobs = lazy(() => import("./jobs-panel"));
+const ShortcutsHelp = lazy(async () => ({
+  default: (await import("./shortcuts-help")).ShortcutsHelp,
+}));
 
 /** Whether something has been open, so it stays mounted to close smoothly. */
 function useOpenedOnce(open: boolean): boolean {
@@ -143,6 +146,7 @@ function Frame() {
   const running = (jobs.data ?? []).filter((j) => !jobDone(j.state)).length;
   const commandShown = useOpenedOnce(shell.commandOpen);
   const jobsShown = useOpenedOnce(shell.jobsOpen);
+  const helpShown = useOpenedOnce(shell.shortcutsOpen);
   const bindings = useMemo<Binding[]>(
     () => [
       { keys: "mod+k", run: () => shell.setCommandOpen(!shell.commandOpen), global: true },
@@ -211,7 +215,13 @@ function Frame() {
           />
         </Suspense>
       ) : null}
-      <ShortcutsHelp />
+      {helpShown ? (
+        <Suspense fallback={null}>
+          <ScreenMessages fallback={null}>
+            <ShortcutsHelp />
+          </ScreenMessages>
+        </Suspense>
+      ) : null}
       <AddonEntriesWatch />
       <ModuleOverlays />
       <RouteAnnouncer text={announcement} />
