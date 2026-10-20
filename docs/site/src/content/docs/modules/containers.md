@@ -28,7 +28,7 @@ Name the image and its tag, such as `jellyfin/jellyfin:10.10` or `ghcr.io/home-a
 - **Updates**: when to look for a newer image, and **when to start it again** if it stops.
 - **Let it use the server's Intel or AMD graphics**, for hardware video transcoding through `/dev/dri`.
 
-**More settings** has the network, the CPU and memory the app may use, its **health check**, a **database** of its own on the server's database servers, devices such as `/dev/ttyUSB0` for a Zigbee stick, and the settings that need care. The health check is the image's own unless you give a shell line that succeeds while the app works, such as `curl -f http://localhost:8096/health`, or turn it off; an app whose check fails shows as unhealthy and is an event. The API takes everything else an app can have: the command and entrypoint, the user it runs as, the check's timings, extra capabilities, labels and the login of a private registry.
+**More settings** has the network, the CPU and memory the app may use, its **health check**, the **private registry** its image comes from, a **database** of its own on the server's database servers, devices such as `/dev/ttyUSB0` for a Zigbee stick, and the settings that need care. A private registry takes its host, such as `ghcr.io`, who signs in, and the password or token, which is kept as a secret, never shown again and only ever given to that registry; leave the password empty to keep the one saved. The health check is the image's own unless you give a shell line that succeeds while the app works, such as `curl -f http://localhost:8096/health`, or turn it off; an app whose check fails shows as unhealthy and is an event. The API takes everything else an app can have: the command and entrypoint, the user it runs as, the check's timings, extra capabilities and labels.
 
 ### From an Unraid template
 
@@ -106,7 +106,9 @@ Choose an app in the list to open its screen. Its header says what it is doing a
 - **Settings**: the same settings as when it was installed, to change. Its name can't change. Secret variables are never shown: leave them empty to keep them, type them all again to replace them, or remove them. Changing the settings starts the container again with them, and its data stays. If someone else changes the app while you edit, the screen says so and starts you again from their settings rather than undo their change.
 - **History** and **Events**: every version of its settings, with undo, and what happened to it.
 
-A compose stack's screen has the same, with its services in the overview, a **Compose file** tab to edit the file, and **Settings** for its variables, secret variables, the web interfaces of its services, the ports the firewall opens and its update policy.
+A compose stack's screen has the same, with its services in the overview, a **Compose file** tab to edit the file, and **Settings** for its variables, secret variables, its private registry, the web interfaces of its services, the ports the firewall opens and its update policy. A stack whose file names a secret variable has to be given its value: a change that names one without setting it is refused, rather than running the stack with it empty.
+
+An account's screen has an **Apps** tab with the apps and compose stacks the account runs in its own rootless Podman, and links to install more for it.
 
 Crashes and failing health checks are events, so notification rules and automations can act on them, and the Monitoring module watches each app's containers and checks its web interface, at its health path when it has one.
 

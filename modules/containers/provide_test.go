@@ -326,6 +326,27 @@ func TestArchivesCarryAnAppsDataAndSecrets(t *testing.T) {
 	}
 }
 
+func TestArchivedStacksNameOnlyTheirOwnImages(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := context.Background()
+	archive := &appArchive{m: moduleOf(t, e)}
+	for _, c := range []struct{ compose, image string }{
+		{"services:\n  app:\n    image: ghcr.io/example/app:1\n", "ghcr.io/example/app:1"},
+		// A file that doesn't parse names no image rather than a made-up one.
+		{"services: [", ""},
+	} {
+		obj := &store.Object[StackSpec, StackStatus]{ID: store.NewID(StackKind.Info().Prefix), Spec: StackSpec{Name: "kept", Compose: c.compose}}
+		out, err := archive.exportStack(ctx, obj, "/srv/racksail/archive")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(out.Items) != 1 || out.Items[0].App.Image != c.image {
+			t.Errorf("%q: items %+v", c.compose, out.Items)
+		}
+	}
+}
+
 func TestMigratedAppsAreImported(t *testing.T) {
 	f := newFakes()
 	e := newEnv(t, f)
