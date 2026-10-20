@@ -8,43 +8,54 @@ import { isPseudoLocale } from "@/lib/pseudo-locales";
 
 // The module's entry catalog, messages/en.json, loads with the shell, so it
 // holds only what the shell shows before a screen of the module opens:
-// names, routes, commands, the home card, hints, the inbox, the kinds'
-// names and errors. The screens' words are in messages/screens/, which
-// load with the first of them, so the panel's first screen stays in its
-// budget.
-const catalogs = import.meta.glob<Messages>("./messages/screens/*.json", { import: "default" });
+// names, routes, commands, hints, the inbox, the kinds' names and the home
+// card's title. The screens' words are in messages/screens/, which load
+// with the first of them, and the home card's in messages/card/, which
+// load with it, so the panel's first screen stays in its budget.
+const catalogs = {
+  screens: import.meta.glob<Messages>("./messages/screens/*.json", { import: "default" }),
+  card: import.meta.glob<Messages>("./messages/card/*.json", { import: "default" }),
+};
 
-function load(locale: string): Promise<Messages> {
-  const loader = catalogs[`./messages/screens/${locale}.json`];
+/** The module's catalogs that load apart from the shell's. */
+export type ContainersCatalog = keyof typeof catalogs;
+
+function load(catalog: ContainersCatalog, locale: string): Promise<Messages> {
+  const loader = catalogs[catalog][`./messages/${catalog}/${locale}.json`];
   return loader ? loader() : Promise.resolve({});
 }
 
-/** The screens' messages in a locale: English, with any translation on top. */
-export async function loadContainersMessages(locale: string): Promise<Messages> {
+/** A catalog's messages in a locale: English, with any translation on top. */
+export async function loadContainersMessages(
+  locale: string,
+  catalog: ContainersCatalog = "screens",
+): Promise<Messages> {
   if (isPseudoLocale(locale)) {
     const [{ pseudoMessages }, english] = await Promise.all([
       import("@/lib/pseudo"),
-      load(defaultLocale),
+      load(catalog, defaultLocale),
     ]);
     return pseudoMessages(english, locale);
   }
   const layers = locale === defaultLocale ? [defaultLocale] : [defaultLocale, locale];
-  return Object.assign({}, ...(await Promise.all(layers.map(load))));
+  return Object.assign({}, ...(await Promise.all(layers.map((l) => load(catalog, l)))));
 }
 
-/** Shows its children with the module's screen messages beside those already loaded. */
+/** Shows its children with one of the module's catalogs beside the messages already loaded. */
 export function ContainersMessages({
   children,
+  catalog = "screens",
   fallback = <ScreenSkeleton />,
 }: {
   children: ReactNode;
+  catalog?: ContainersCatalog;
   fallback?: ReactNode;
 }) {
   const intl = useIntl();
   const locale = useShownLocale();
   const loaded = useQuery({
-    queryKey: ["containers-messages", locale],
-    queryFn: () => loadContainersMessages(locale),
+    queryKey: ["containers-messages", catalog, locale],
+    queryFn: () => loadContainersMessages(locale, catalog),
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: Number.POSITIVE_INFINITY,
     retry: false,

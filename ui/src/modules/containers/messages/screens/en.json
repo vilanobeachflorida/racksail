@@ -315,5 +315,16 @@
   "containers.kinds.stack.actions.roll_back.description": "Pins services to the images they ran before, or one service to the digest given, and optionally puts the stack's data back as the snapshot before the last update had it.",
   "containers.kinds.network.description": "A network apps join: a bridge of its own behind the server, or addresses on the LAN through macvlan or ipvlan, for apps that other devices must find there, such as Home Assistant or Pi-hole. LAN networks sit on the server's LAN bridge when it has one. An account's networks are bridges in its own Podman.",
   "containers.kinds.engine.description": "How the server runs containers: Docker Engine or Podman for its own apps, what the engines keep of logs, the default network, the storage pool app data goes in, and how often images are checked and when apps with automatic updates are updated.",
-  "containers.kinds.engine.actions.prune.description": "Removes the images the server's engine keeps that no container uses and no app keeps to roll back to."
+  "containers.kinds.engine.actions.prune.description": "Removes the images the server's engine keeps that no container uses and no app keeps to roll back to.",
+  "containers.kinds.app.actions.start.title": "Start",
+  "containers.kinds.app.actions.stop.title": "Stop",
+  "containers.kinds.app.actions.restart.title": "Restart",
+  "containers.kinds.app.actions.apply_update.title": "Update",
+  "containers.kinds.app.actions.roll_back.title": "Roll back",
+  "containers.kinds.stack.actions.start.title": "Start",
+  "containers.kinds.stack.actions.stop.title": "Stop",
+  "containers.kinds.stack.actions.restart.title": "Restart",
+  "containers.kinds.stack.actions.apply_update.title": "Update",
+  "containers.kinds.stack.actions.roll_back.title": "Roll back",
+  "containers.kinds.engine.actions.prune.title": "Remove unused images"
 }

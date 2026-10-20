@@ -6,15 +6,36 @@ import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState, StatusDot } from "@/design/components/ui/states";
+import { ContainersMessages } from "./i18n";
 import { messages as m } from "./messages";
 import { type AppStatus, appKind, type StackStatus, stackKind } from "./model";
 
 /**
  * The home screen's card: how many apps run, which need a look, and the
- * updates waiting. Its words are in the entry catalog, which loads with
- * the shell.
+ * updates waiting. Its words load with it, apart from the shell's.
  */
 export default function AppsCard() {
+  const intl = useIntl();
+  return (
+    <ContainersMessages
+      catalog="card"
+      fallback={
+        <Card aria-busy className="h-full">
+          <CardHeader>
+            <CardTitle>{intl.formatMessage(m.cardTitle)}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Skeleton className="h-5 w-2/3" />
+          </CardContent>
+        </Card>
+      }
+    >
+      <Summary />
+    </ContainersMessages>
+  );
+}
+
+function Summary() {
   const intl = useIntl();
   const kinds = useKinds();
   const app = kinds.data?.find((k) => k.name === appKind);

@@ -1,10 +1,12 @@
 import { messageIds } from "@/lib/messages";
+import type card from "./messages/card/en.json";
 import type entry from "./messages/en.json";
 import type screens from "./messages/screens/en.json";
 
 // The words of the entry catalog load with the shell, those of the screens'
-// catalog with the module's first screen (see i18n.tsx).
-const m = messageIds<typeof entry & typeof screens>();
+// catalog with the module's first screen and the home card's with it (see
+// i18n.tsx).
+const m = messageIds<typeof entry & typeof screens & typeof card>();
 
 /** The words of the module's screens. */
 export const messages = {
@@ -31,18 +33,10 @@ export const messages = {
   tabSettings: m("containers.tab.settings"),
   hintModule: m("containers.hint.module"),
   hintModuleInstall: m("containers.hint.module.install"),
-  hintModuleUpdates: m("containers.hint.module.updates"),
   hintApp: m("containers.hint.app"),
   hintAppRestarts: m("containers.hint.app.restarts"),
-  hintAppPublish: m("containers.hint.app.publish"),
-  hintUpdate: m("containers.hint.update"),
-  hintUpdateExample: m("containers.hint.update.example"),
   hintStack: m("containers.hint.stack"),
   hintStackExample: m("containers.hint.stack.example"),
-  hintNetwork: m("containers.hint.network"),
-  hintNetworkExample: m("containers.hint.network.example"),
-  hintEngine: m("containers.hint.engine"),
-  hintEngineExample: m("containers.hint.engine.example"),
 
   state: m("containers.state"),
   health: m("containers.health"),

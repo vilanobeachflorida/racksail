@@ -126,6 +126,8 @@ describe("messages", () => {
         "../app/screens/inbox/messages/*.json",
         "../app/screens/kinds/messages/*.json",
         "../modules/*/messages/*.json",
+        "../modules/*/messages/*/*.json",
+        "../modules/*/screens/messages/*.json",
       ],
       { eager: true, import: "default" },
     );
@@ -142,7 +144,29 @@ describe("messages", () => {
     expect(Object.keys(catalogs)).toContain("../app/messages/en.json");
     expect(Object.keys(catalogs)).toContain("../app/messages/errors/en.json");
     expect(Object.keys(catalogs)).toContain("../app/screens/messages/en.json");
+    expect(Object.keys(catalogs)).toContain("../modules/containers/messages/screens/en.json");
+    expect(Object.keys(catalogs)).toContain("../modules/web/screens/messages/en.json");
     expect(broken).toEqual([]);
+  });
+
+  it("give the catalogs modules load apart from the shell ids of their own", () => {
+    const shell = import.meta.glob<Record<string, string>>(
+      [
+        "../app/messages/en.json",
+        "../app/screens/messages/en.json",
+        "../modules/*/messages/en.json",
+      ],
+      { eager: true, import: "default" },
+    );
+    const screens = import.meta.glob<Record<string, string>>(
+      ["../modules/*/messages/*/en.json", "../modules/*/screens/messages/en.json"],
+      { eager: true, import: "default" },
+    );
+    expect(Object.keys(screens).length).toBeGreaterThan(0);
+    const ids = [...Object.values(shell), ...Object.values(screens)].flatMap((catalog) =>
+      Object.keys(catalog),
+    );
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
   });
 });
 
