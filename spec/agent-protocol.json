@@ -1018,6 +1018,12 @@
             "$ref": "#/components/schemas/DatabasesFilePlace",
             "description": "Where the SQL file is"
           },
+          "maxBytes": {
+            "description": "The most SQL the file may hold once decompressed, in bytes; the largest a load takes when zero",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "replace": {
             "description": "Whether to empty the database before loading the file",
             "type": "boolean"
@@ -1031,6 +1037,28 @@
           "server",
           "database",
           "from"
+        ],
+        "type": "object"
+      },
+      "DatabasesLoaderLockInput": {
+        "additionalProperties": false,
+        "properties": {
+          "database": {
+            "description": "The database's name on the server",
+            "type": "string"
+          },
+          "locked": {
+            "description": "Whether the database's writes are locked because it is over its quota",
+            "type": "boolean"
+          },
+          "server": {
+            "$ref": "#/components/schemas/DatabasesServerRef",
+            "description": "The server"
+          }
+        },
+        "required": [
+          "server",
+          "database"
         ],
         "type": "object"
       },
@@ -18197,6 +18225,119 @@
         ]
       }
     },
+    "/v1/ops/databases.InspectDatabase": {
+      "post": {
+        "description": "Counts a database's tables by storage engine, the column types, table types and collations they use, and its PostgreSQL extensions, for checking a copy of it onto another engine or version.",
+        "operationId": "databases.InspectDatabase",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabasesDatabaseInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabasesServerFacts"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Inspect what a database uses",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
     "/v1/ops/databases.InspectSchema": {
       "post": {
         "description": "Lists the columns and indexes of some of a database's tables and about how many rows they hold, from which slow queries get index suggestions.",
@@ -18651,7 +18792,7 @@
     },
     "/v1/ops/databases.IssueAdminerTicket": {
       "post": {
-        "description": "Writes a ticket only Adminer reads, naming the server, user and database it signs someone in to, which Adminer uses once and refuses after two minutes. Tickets nobody used are removed.",
+        "description": "Writes a ticket only Adminer reads, naming the server, user and database it signs someone in to, which Adminer uses once and refuses after two minutes. Tickets nobody used, and sessions unused for half an hour, are removed.",
         "operationId": "databases.IssueAdminerTicket",
         "parameters": [
           {
@@ -19096,6 +19237,119 @@
           }
         },
         "summary": "Load an SQL file into a database",
+        "tags": [
+          "databases"
+        ]
+      }
+    },
+    "/v1/ops/databases.LockLoader": {
+      "post": {
+        "description": "Narrows the access of the user SQL files are loaded as, which loaded views, routines, triggers and events run as, while a MySQL-family database's writes are locked over its quota, and gives it all access again once they're unlocked.",
+        "operationId": "databases.LockLoader",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabasesLoaderLockInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Apply a database's write lock to its loader",
         "tags": [
           "databases"
         ]
