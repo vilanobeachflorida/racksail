@@ -1,0 +1,61 @@
+### /etc/nut/nut.conf
+MODE=netserver
+
+### /etc/nut/ups.conf
+maxretry = 3
+
+[rack]
+	driver = usbhid-ups
+	port = "auto"
+	desc = "Rack \"UPS\" 1500"
+	vendorid = 051d
+	productid = 0002
+	serial = "AS1234"
+
+### /etc/nut/upsd.conf
+LISTEN 127.0.0.1 3493
+LISTEN ::1 3493
+LISTEN 192.168.1.2 3493
+
+### /etc/nut/upsd.users
+[racksail]
+	password = "s3cret\\pw"
+	upsmon primary
+
+### /etc/nut/upsmon.conf
+MONITOR rack@localhost 1 racksail "s3cret\\pw" primary
+MINSUPPLIES 1
+SHUTDOWNCMD "/usr/bin/systemctl poweroff"
+NOTIFYCMD "/usr/sbin/upssched"
+POLLFREQ 5
+POLLFREQALERT 5
+HOSTSYNC 15
+DEADTIME 15
+POWERDOWNFLAG /etc/killpower
+RBWARNTIME 43200
+NOCOMMWARNTIME 300
+FINALDELAY 5
+NOTIFYFLAG ONLINE SYSLOG+EXEC
+NOTIFYFLAG ONBATT SYSLOG+EXEC
+NOTIFYFLAG LOWBATT SYSLOG+EXEC
+NOTIFYFLAG FSD SYSLOG+EXEC
+NOTIFYFLAG COMMOK SYSLOG+EXEC
+NOTIFYFLAG COMMBAD SYSLOG+EXEC
+NOTIFYFLAG SHUTDOWN SYSLOG+EXEC
+NOTIFYFLAG REPLBATT SYSLOG+EXEC
+NOTIFYFLAG NOCOMM SYSLOG+EXEC
+
+### /etc/nut/upssched.conf
+CMDSCRIPT "/usr/bin/racksail ups-event"
+PIPEFN /run/nut/upssched.pipe
+LOCKFN /run/nut/upssched.lock
+AT ONLINE * EXECUTE online
+AT ONBATT * EXECUTE onbatt
+AT LOWBATT * EXECUTE lowbatt
+AT FSD * EXECUTE fsd
+AT COMMOK * EXECUTE commok
+AT COMMBAD * EXECUTE commbad
+AT SHUTDOWN * EXECUTE shutdown
+AT REPLBATT * EXECUTE replbatt
+AT NOCOMM * EXECUTE nocomm
+
