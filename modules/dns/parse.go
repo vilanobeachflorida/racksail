@@ -12,10 +12,13 @@ import (
 )
 
 // Limits on what an import reads, so a file or a server can't make the
-// panel hold more than a real zone needs.
+// panel hold more than a real zone needs. An import is previewed while
+// the request waits, and the preview of a change set takes time growing
+// faster than its size, so one import brings in at most MaxImportRecords;
+// a larger zone comes in parts, each adding to what is there.
 const (
 	MaxZoneFile      = 8 << 20
-	MaxImportRecords = 20000
+	MaxImportRecords = 5000
 )
 
 // ImportedRecord is a record read from a zone file, a transfer, a scan or

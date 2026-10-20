@@ -10110,7 +10110,7 @@ export interface components {
             startedAt: string;
         };
         ImportRecordsInputBody: {
-            /** @description The records to add; those the zone has already are left as they are */
+            /** @description The records to add, at most 5000 at a time; those the zone has already are left as they are */
             records: components["schemas"]["DnsImportedRecord"][] | null;
             /** @description Also remove the records people added that the import doesn't have; records other modules keep for their resources stay */
             replace?: boolean;
@@ -10126,7 +10126,7 @@ export interface components {
              * @example example.com
              */
             name: string;
-            /** @description The records to create, as a preview read them */
+            /** @description The records to create, as a preview read them; a larger zone's other records are added afterwards */
             records: components["schemas"]["DnsImportedRecord"][] | null;
             /** @description Who the zone belongs to: an account, or the server */
             scope: components["schemas"]["Scope"];

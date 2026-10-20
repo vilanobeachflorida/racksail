@@ -115,7 +115,7 @@ type importZoneInput struct {
 		Name    string           `json:"name" minLength:"3" maxLength:"253" doc:"The zone's name" example:"example.com"`
 		TTL     uint32           `json:"ttl,omitempty" maximum:"604800" doc:"The zone's TTL in seconds; the server's default when left out"`
 		Source  string           `json:"source,omitempty" enum:"file,transfer,scan,connection" doc:"Where the records came from, for the timeline"`
-		Records []ImportedRecord `json:"records" maxItems:"20000" doc:"The records to create, as a preview read them"`
+		Records []ImportedRecord `json:"records" maxItems:"5000" doc:"The records to create, as a preview read them; a larger zone's other records are added afterwards"`
 	}
 }
 
@@ -123,7 +123,7 @@ type importRecordsInput struct {
 	ID store.ID `path:"id" doc:"The zone's ID"`
 	api.ChangeParams
 	Body struct {
-		Records []ImportedRecord `json:"records" maxItems:"20000" doc:"The records to add; those the zone has already are left as they are"`
+		Records []ImportedRecord `json:"records" maxItems:"5000" doc:"The records to add, at most 5000 at a time; those the zone has already are left as they are"`
 		// Replace also removes records people added that the import
 		// doesn't have; records other modules keep stay.
 		Replace bool   `json:"replace,omitempty" doc:"Also remove the records people added that the import doesn't have; records other modules keep for their resources stay"`

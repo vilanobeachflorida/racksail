@@ -9209,11 +9209,11 @@
         "additionalProperties": false,
         "properties": {
           "records": {
-            "description": "The records to add; those the zone has already are left as they are",
+            "description": "The records to add, at most 5000 at a time; those the zone has already are left as they are",
             "items": {
               "$ref": "#/components/schemas/DnsImportedRecord"
             },
-            "maxItems": 20000,
+            "maxItems": 5000,
             "type": [
               "array",
               "null"
@@ -9252,11 +9252,11 @@
             "type": "string"
           },
           "records": {
-            "description": "The records to create, as a preview read them",
+            "description": "The records to create, as a preview read them; a larger zone's other records are added afterwards",
             "items": {
               "$ref": "#/components/schemas/DnsImportedRecord"
             },
-            "maxItems": 20000,
+            "maxItems": 5000,
             "type": [
               "array",
               "null"

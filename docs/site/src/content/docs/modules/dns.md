@@ -132,6 +132,8 @@ To move a domain to this server, **Import a zone** brings its records from where
 
 The panel reads the records and lints them before anything changes. Choose the ones to bring; the zone's SOA and NS records stay behind, since this server sets its own. Records it can't keep, such as types it doesn't serve, are listed with the reason. The import creates the zone with its records, without the default records, as one change you can undo. When the zone is here already, the records are added to it, and you can choose to remove those people added that the import doesn't have; records other parts of the panel keep stay either way.
 
+One import brings in at most 5,000 records, so its preview comes back while you wait. For a larger zone, split its file and import the parts one after another: the first creates the zone, and each of the others adds its records to it.
+
 The zone file of a zone this server serves can be downloaded from its screen, as Knot DNS loads it before signing, so another server can import it too.
 
 ```sh
