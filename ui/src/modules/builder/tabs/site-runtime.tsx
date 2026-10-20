@@ -1,7 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Hammer } from "lucide-react";
 import { useIntl } from "react-intl";
-import { usePermission } from "@/app/modules";
 import { useResourceUpdates } from "@/app/settings/live";
 import { Button } from "@/design/components/ui/button";
 import {
@@ -21,12 +20,12 @@ import { usePhaseLabel } from "../status";
 
 /**
  * A site's runtime builds: the recipe the web module asked the builder for,
- * what is in use, and where to change its extensions, which builds the new
- * recipe and switches the site to it once it is ready.
+ * what is in use and how its latest build went. The site's own settings
+ * choose its extensions, since its module asks the builder again for what
+ * the site asks for whenever the site changes.
  */
 export default function SiteRuntimeTab({ resource }: ResourceContext) {
   const intl = useIntl();
-  const allowed = usePermission();
   const phase = usePhaseLabel();
   const recipes = useRecipes();
   useResourceUpdates(["builder.recipe"], [builderKey]);
@@ -85,14 +84,10 @@ export default function SiteRuntimeTab({ resource }: ResourceContext) {
                 })}
               </p>
             ) : null}
+            <p className="text-muted-foreground">
+              {intl.formatMessage(m("builder.site.extensionsHere"))}
+            </p>
             <div className="flex flex-wrap gap-2">
-              {allowed("builder.recipe.update") ? (
-                <Button asChild>
-                  <Link to={`/builder/recipes/${r.id}/edit`}>
-                    {intl.formatMessage(m("builder.site.change"))}
-                  </Link>
-                </Button>
-              ) : null}
               <Button asChild variant="outline">
                 <Link to={`/builder/recipes/${r.id}`}>
                   {intl.formatMessage(m("builder.site.open"))}

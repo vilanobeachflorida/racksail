@@ -28,7 +28,7 @@ import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
 import { builderKey, type Cache, type CacheSpec, cleanCache, saveCache, useCache } from "../api";
 import { ChangeDialog, useChange } from "../change";
-import { shortHash } from "../editor";
+import { type Runtime, runtimes, shortHash } from "../editor";
 import { m } from "../messages";
 
 const defaults: CacheSpec = { keepUnusedDays: 14, keepRootsDays: 30 };
@@ -155,6 +155,12 @@ function SettingsCard({ cache }: { cache: Cache | null }) {
           >
             <Input {...number("buildMinutes")} />
           </Field>
+          <Field
+            label={intl.formatMessage(m("builder.cache.atOnce"))}
+            description={intl.formatMessage(m("builder.cache.atOnceHelp"))}
+          >
+            <Input {...number("buildsAtOnce")} max={2} />
+          </Field>
         </CardContent>
         <CardFooter className="justify-end">
           <Button type="submit" busy={change.busy}>
@@ -175,6 +181,7 @@ function Contents({ cache }: { cache: Cache | null }) {
   const st = cache?.status;
   const bundles = st?.bundles ?? [];
   const roots = st?.roots ?? [];
+  const sources = st?.sources ?? [];
   return (
     <Card aria-labelledby="builder-cache-contents">
       <CardHeader>
@@ -198,7 +205,7 @@ function Contents({ cache }: { cache: Cache | null }) {
           />
         ) : (
           <>
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-4">
               <StatTile
                 label={intl.formatMessage(m("builder.cache.size"))}
                 value={f.bytes(st?.bytes ?? 0)}
@@ -210,6 +217,10 @@ function Contents({ cache }: { cache: Cache | null }) {
               <StatTile
                 label={intl.formatMessage(m("builder.cache.roots"))}
                 value={intl.formatNumber(roots.length)}
+              />
+              <StatTile
+                label={intl.formatMessage(m("builder.cache.sources"))}
+                value={intl.formatNumber(sources.length)}
               />
             </div>
             {bundles.length > 0 ? (
@@ -228,7 +239,9 @@ function Contents({ cache }: { cache: Cache | null }) {
                     <TableRow key={b.path}>
                       <TableCell>
                         {intl.formatMessage(m("builder.recipe.name"), {
-                          runtime: b.runtime,
+                          runtime: runtimes.includes(b.runtime as Runtime)
+                            ? intl.formatMessage(m(`builder.runtime.${b.runtime as Runtime}`))
+                            : b.runtime,
                           version: b.version,
                         })}
                       </TableCell>
@@ -254,6 +267,7 @@ function Contents({ cache }: { cache: Cache | null }) {
                 <TableHeader>
                   <TableRow>
                     <TableHead>{intl.formatMessage(m("builder.cache.root"))}</TableHead>
+                    <TableHead>{intl.formatMessage(m("builder.recipe.size"))}</TableHead>
                     <TableHead>{intl.formatMessage(m("builder.cache.created"))}</TableHead>
                     <TableHead>{intl.formatMessage(m("builder.cache.lastUsed"))}</TableHead>
                   </TableRow>
@@ -266,6 +280,7 @@ function Contents({ cache }: { cache: Cache | null }) {
                           {r.name}
                         </code>
                       </TableCell>
+                      <TableCell>{r.size ? f.bytes(r.size) : ""}</TableCell>
                       <TableCell>{f.relative(new Date(r.created))}</TableCell>
                       <TableCell>{r.lastUsed ? f.relative(new Date(r.lastUsed)) : ""}</TableCell>
                     </TableRow>

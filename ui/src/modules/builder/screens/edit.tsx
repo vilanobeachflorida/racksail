@@ -1,4 +1,4 @@
-import { useNavigate, useParams } from "@tanstack/react-router";
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useIntl } from "react-intl";
 import { usePageTitle } from "@/app/page-title";
@@ -6,11 +6,12 @@ import { Alert } from "@/design/components/ui/display";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { ErrorState } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
-import { updateRecipe, useOffers, useRecipe } from "../api";
+import { ownerOf, updateRecipe, useOffers, useRecipe } from "../api";
 import { ChangeDialog, useChange } from "../change";
 import { type Draft, draftOf, sameBuild, specOf } from "../editor";
 import { RecipeForm } from "../form";
 import { m } from "../messages";
+import { useOwnerPath } from "../owner";
 
 /**
  * A recipe's build settings, changed: the preview says what the new build
@@ -36,6 +37,8 @@ export default function EditBuildScreen() {
     }
   }, [recipe.data, draft]);
   const failed = recipe.error ?? offers.error;
+  const owner = recipe.data ? ownerOf(recipe.data) : undefined;
+  const ownerPath = useOwnerPath(owner);
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
       <header className="flex flex-col gap-1">
@@ -53,6 +56,15 @@ export default function EditBuildScreen() {
             void offers.refetch();
           }}
         />
+      ) : owner ? (
+        <Alert tone="info" title={intl.formatMessage(m("builder.recipe.owned"), { owner })}>
+          <p>{intl.formatMessage(m("builder.edit.owned"))}</p>
+          {ownerPath ? (
+            <Link to={ownerPath} className="text-primary underline-offset-4 hover:underline">
+              {intl.formatMessage(m("builder.recipe.ownerLink"), { owner })}
+            </Link>
+          ) : null}
+        </Alert>
       ) : !recipe.data || !offers.data || !draft ? (
         <div className="flex flex-col gap-3" aria-busy="true">
           <Skeleton className="h-32" />

@@ -10,12 +10,14 @@ import type { Recipe } from "./api";
 import {
   changeVersion,
   draftOf,
+  followLine,
   newDraft,
   type Offer,
   sameBuild,
   specOf,
   toggleExtension,
   versionOf,
+  versionsOf,
 } from "./editor";
 import builder from "./index";
 import messages from "./messages/en.json";
@@ -125,8 +127,32 @@ const recipe: Recipe = {
 };
 
 describe("the build form's logic", () => {
-  it("starts at the newest version upstream still fixes", () => {
-    expect(newDraft(offers).version).toBe("8.5.11");
+  it("starts at the newest line upstream still fixes, following its releases", () => {
+    expect(newDraft(offers).version).toBe("8.5");
+    expect(versionOf(offers, "php", "8.5")?.version).toBe("8.5.11");
+  });
+
+  it("offers each line's newest release, and keeps a pinned older one", () => {
+    const older: Offer[] = [
+      {
+        runtime: "php",
+        title: "PHP",
+        versions: [
+          { version: "8.4.25", line: "8.4", debian: "bookworm" },
+          { version: "8.4.26", line: "8.4", debian: "bookworm", latest: true },
+          { version: "8.5.11", line: "8.5", debian: "trixie", latest: true },
+        ],
+      },
+    ];
+    expect(versionsOf(older, "php").map((v) => v.version)).toEqual(["8.5.11", "8.4.26"]);
+    expect(versionOf(older, "php", "8.4")?.version).toBe("8.4.26");
+    expect(versionOf(older, "php", "8.4.25")?.version).toBe("8.4.25");
+    const pinned = followLine({ ...newDraft(older), version: "8.4" }, older, false);
+    expect(pinned.version).toBe("8.4.26");
+    expect(followLine(pinned, older, true).version).toBe("8.4");
+    // Moving a draft that follows its line follows the new one.
+    expect(changeVersion({ ...pinned, version: "8.4" }, older, "8.5.11").draft.version).toBe("8.5");
+    expect(changeVersion(pinned, older, "8.5.11").draft.version).toBe("8.5.11");
   });
 
   it("brings what an extension needs along, with default releases", () => {
@@ -260,12 +286,25 @@ describe("the builder's screens", () => {
     expect(sent[0]?.body).toEqual({
       spec: {
         runtime: "php",
-        version: "8.5.11",
+        version: "8.5",
         extensions: [{ name: "intl" }, { name: "redis", version: "6.3.0" }],
         flags: null,
       },
     });
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("pin a build to a release when it shouldn't follow its line", async () => {
+    const user = userEvent.setup();
+    const { api, sent } = panel();
+    renderShell({ modules: [builder], messages: catalog, path: "/builder/new", api });
+    const form = await screen.findByRole("form", { name: "Preview the build" });
+    const follow = await within(form).findByRole("switch", { name: "Follow new releases of 8.5" });
+    expect(follow).toBeChecked();
+    await user.click(follow);
+    await user.click(within(form).getByRole("button", { name: "Preview the build" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toMatchObject({ spec: { version: "8.5.11" } });
   });
 
   it("show a recipe's builds, its latest build's log and the way back", async () => {
@@ -321,5 +360,107 @@ describe("the builder's screens", () => {
     expect((await loadOptionMessages("en-XA"))["builder.extension.intl"]).toBe(
       pseudoMessage(optionMessages["builder.extension.intl"], "en-XA"),
     );
+  });
+});
+
+describe("a recipe made for another resource", () => {
+  const site = "site_01jz0000000000000000000009";
+  const owned: Recipe = {
+    ...recipe,
+    scope: { level: "account", id: "acct_01jz0000000000000000000001" },
+    labels: { "racksail.com/owner": site },
+  };
+  const kinds = () =>
+    json([
+      {
+        name: "web.site",
+        module: "web",
+        prefix: "site",
+        plural: "sites",
+        title: "Site",
+        scope: "account",
+        description: "A site.",
+      },
+    ]);
+
+  it("changes with it, so its screen offers no form to change it", async () => {
+    const { api } = panel({
+      [`GET /api/v1/builder/recipes/${recipe.id}`]: () => json(owned),
+      "GET /api/v1/kinds": kinds,
+    });
+    renderShell({
+      modules: [builder],
+      messages: catalog,
+      path: `/builder/recipes/${recipe.id}`,
+      api,
+    });
+    expect(await screen.findByText(`Made for ${site}`)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Change" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Rebuild" })).toBeInTheDocument();
+  });
+
+  it("sends whoever opens its form to what it was made for", async () => {
+    const { api } = panel({
+      [`GET /api/v1/builder/recipes/${recipe.id}`]: () => json(owned),
+      "GET /api/v1/kinds": kinds,
+    });
+    renderShell({
+      modules: [builder],
+      messages: catalog,
+      path: `/builder/recipes/${recipe.id}/edit`,
+      api,
+    });
+    expect(await screen.findByText(`Made for ${site}`)).toBeInTheDocument();
+    expect(screen.queryByRole("form")).not.toBeInTheDocument();
+  });
+});
+
+describe("the build cache", () => {
+  it("names each build's runtime as the panel does", async () => {
+    const { api } = panel({
+      "GET /api/v1/builder/caches": () =>
+        json({
+          items: [
+            {
+              id: "bcch_01jz0000000000000000000001",
+              kind: "builder.cache",
+              scope: { level: "server" },
+              generation: 1,
+              revision: 1,
+              createdAt: "2026-10-15T12:00:00Z",
+              updatedAt: "2026-10-15T12:00:00Z",
+              spec: { keepUnusedDays: 14, keepRootsDays: 30 },
+              status: {
+                bytes: 58_000_000,
+                bundles: [
+                  {
+                    hash,
+                    runtime: "php",
+                    version: "8.5.11",
+                    path: "/opt/racksail/runtimes/php/8.5.11-1aa4210709c2",
+                    size: 58_000_000,
+                    inUse: true,
+                  },
+                ],
+                roots: [
+                  {
+                    name: "trixie-amd64-0390dfa5",
+                    debian: "trixie",
+                    arch: "amd64",
+                    size: 1_500_000_000,
+                    created: "2026-10-15T12:00:00Z",
+                  },
+                ],
+                sources: [{ sha256: "ab".repeat(32), size: 120_000_000 }],
+              },
+            },
+          ],
+        }),
+    });
+    renderShell({ modules: [builder], messages: catalog, path: "/settings/builder/cache", api });
+    const builds = await screen.findByRole("table", { name: "Builds" });
+    expect(within(builds).getByText("PHP 8.5.11")).toBeInTheDocument();
+    expect(screen.getByText("Downloaded sources")).toBeInTheDocument();
+    expect(screen.getByLabelText("Builds at once")).toBeInTheDocument();
   });
 });

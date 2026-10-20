@@ -19,25 +19,46 @@ export interface Draft {
   ini: { key: string; value: string }[];
 }
 
-/** The versions of a runtime the builder offers, newest first. */
+/** Whether a recipe's version names a line, such as 8.4, which follows its newest release. */
+export const isLine = (version: string) => /^[0-9]+\.[0-9]+$/.test(version);
+
+/** The newest release of each line of a runtime the builder offers, newest first. */
 export function versionsOf(offers: readonly Offer[], runtime: Runtime): RuntimeVersion[] {
-  const offer = offers.find((o) => o.runtime === runtime);
-  return [...(offer?.versions ?? [])].reverse();
+  const all = offers.find((o) => o.runtime === runtime)?.versions ?? [];
+  // Older releases stay buildable for the recipes pinned to them, but
+  // new choices are among each line's newest.
+  const latest = all.some((v) => v.latest) ? all.filter((v) => v.latest) : all;
+  return [...latest].reverse();
 }
 
+/** The release a recipe's version stands for: itself, or a line's newest. */
 export function versionOf(
   offers: readonly Offer[],
   runtime: Runtime,
   version: string,
 ): RuntimeVersion | undefined {
-  return offers.find((o) => o.runtime === runtime)?.versions?.find((v) => v.version === version);
+  const all = offers.find((o) => o.runtime === runtime)?.versions ?? [];
+  if (isLine(version)) {
+    const line = all.filter((v) => v.line === version);
+    return line.find((v) => v.latest) ?? line[line.length - 1];
+  }
+  return all.find((v) => v.version === version);
 }
 
-/** A new draft: the newest version that upstream still fixes. */
+/** A new draft: the newest line that upstream still fixes, following its releases. */
 export function newDraft(offers: readonly Offer[], runtime: Runtime = "php"): Draft {
   const versions = versionsOf(offers, runtime);
   const version = versions.find((v) => !v.endOfLife) ?? versions[0];
-  return { runtime, version: version?.version ?? "", extensions: {}, flags: [], ini: [] };
+  return { runtime, version: version?.line ?? "", extensions: {}, flags: [], ini: [] };
+}
+
+/** A draft that follows its line's new releases, or stays on the release it has now. */
+export function followLine(draft: Draft, offers: readonly Offer[], follow: boolean): Draft {
+  const v = versionOf(offers, draft.runtime, draft.version);
+  if (!v) {
+    return draft;
+  }
+  return { ...draft, version: follow ? v.line : v.version };
 }
 
 /** The draft of a recipe's settings. */
@@ -102,6 +123,8 @@ export function changeVersion(
   if (!v) {
     return { draft: { ...draft, version }, dropped: [] };
   }
+  // A draft that follows its line follows the new one.
+  const next = isLine(draft.version) ? v.line : v.version;
   const extensions: Record<string, string> = {};
   const dropped: string[] = [];
   for (const [name, release] of Object.entries(draft.extensions)) {
@@ -121,7 +144,7 @@ export function changeVersion(
     }
     return ok;
   });
-  return { draft: { ...draft, version, extensions, flags }, dropped };
+  return { draft: { ...draft, version: next, extensions, flags }, dropped };
 }
 
 /** Moves a draft to another runtime, at its newest maintained version. */

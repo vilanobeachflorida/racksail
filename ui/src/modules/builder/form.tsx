@@ -10,7 +10,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/design/components/ui/card";
-import { Checkbox } from "@/design/components/ui/choice";
+import { Checkbox, Switch } from "@/design/components/ui/choice";
 import { Alert, Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
 import { Input } from "@/design/components/ui/input";
@@ -26,7 +26,9 @@ import {
   changeRuntime,
   changeVersion,
   type Draft,
+  followLine,
   groupExtensions,
+  isLine,
   type Offer,
   type Runtime,
   type RuntimeOption,
@@ -68,7 +70,10 @@ export function RecipeForm({
   const ids = useId();
   const [dropped, setDropped] = useState<string[]>([]);
   const version = versionOf(offers, draft.runtime, draft.version);
-  const versions = versionsOf(offers, draft.runtime);
+  const newest = versionsOf(offers, draft.runtime);
+  // A recipe pinned to an older release keeps it among the choices.
+  const versions =
+    version && !newest.some((v) => v.version === version.version) ? [...newest, version] : newest;
   const submit = (event: FormEvent) => {
     event.preventDefault();
     onSubmit();
@@ -116,7 +121,7 @@ export function RecipeForm({
             }
           >
             <Select
-              value={draft.version}
+              value={version?.version ?? ""}
               onValueChange={(value) => {
                 const next = changeVersion(draft, offers, value);
                 setDropped(next.dropped);
@@ -137,6 +142,24 @@ export function RecipeForm({
               </SelectContent>
             </Select>
           </Field>
+          {version ? (
+            <div className="flex items-start gap-3 sm:col-span-2">
+              <Switch
+                id={`${ids}-follow`}
+                checked={isLine(draft.version)}
+                onCheckedChange={(on) => onChange(followLine(draft, offers, on))}
+                aria-describedby={`${ids}-follow-help`}
+              />
+              <div className="flex flex-col gap-1">
+                <Label htmlFor={`${ids}-follow`}>
+                  {intl.formatMessage(m("builder.form.follow"), { line: version.line })}
+                </Label>
+                <p id={`${ids}-follow-help`} className="text-muted-foreground text-xs">
+                  {intl.formatMessage(m("builder.form.followHelp"))}
+                </p>
+              </div>
+            </div>
+          ) : null}
           {version?.endOfLife ? (
             <Alert
               tone="warning"

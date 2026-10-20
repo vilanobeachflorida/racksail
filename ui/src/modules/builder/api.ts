@@ -174,9 +174,13 @@ export const cleanCache =
       ),
     );
 
+/** The resource of another module a recipe was made for, such as a site, if any. */
+export const ownerOf = (r: Pick<Recipe, "labels">): string | undefined =>
+  r.labels?.["racksail.com/owner"] || undefined;
+
 /** The recipes made for a resource of another module, such as a site's PHP. */
 export function recipesFor(recipes: readonly Recipe[], owner: string): Recipe[] {
-  return recipes.filter((r) => r.labels?.["racksail.com/owner"] === owner);
+  return recipes.filter((r) => ownerOf(r) === owner);
 }
 
 /** How a recipe's state shows as a status dot. */
@@ -196,6 +200,8 @@ export function recipeStatus(r: Recipe): "ok" | "warning" | "error" | "pending" 
   return "unknown";
 }
 
-/** Whether a recipe's latest build is still going. */
+/** Whether a recipe's latest build is still to come or going. */
 export const building = (r: Recipe) =>
-  r.status?.build?.state === "queued" || r.status?.build?.state === "running";
+  r.status?.build?.state === "queued" ||
+  r.status?.build?.state === "waiting" ||
+  r.status?.build?.state === "running";

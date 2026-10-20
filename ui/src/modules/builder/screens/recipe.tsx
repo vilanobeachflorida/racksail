@@ -27,6 +27,7 @@ import {
   builderKey,
   building,
   deleteRecipe,
+  ownerOf,
   type Recipe,
   rebuildRecipe,
   recipeStatus,
@@ -34,8 +35,9 @@ import {
   useRecipe,
 } from "../api";
 import { ChangeDialog, useChange } from "../change";
-import { shortHash } from "../editor";
+import { isLine, shortHash } from "../editor";
 import { m } from "../messages";
+import { useOwnerPath } from "../owner";
 import { usePhaseLabel } from "../status";
 
 type BuildRef = NonNullable<NonNullable<Recipe["status"]>["active"]>;
@@ -83,7 +85,11 @@ function Detail({ recipe: r, title }: { recipe: Recipe; title: string }) {
   const removal = useChange({ onApplied: () => void navigate({ to: "/builder" }) });
   const tabs = useDetailTabs("builder.recipe");
   const st = r.status;
-  const mayChange = allowed("builder.recipe.update");
+  const owner = ownerOf(r);
+  const ownerPath = useOwnerPath(owner);
+  // What a recipe made for another resource builds is that resource's to
+  // choose; its next change would put back anything changed here.
+  const mayChange = allowed("builder.recipe.update") && !owner;
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -97,6 +103,14 @@ function Detail({ recipe: r, title }: { recipe: Recipe; title: string }) {
               <Badge variant="warning">{intl.formatMessage(m("builder.recipe.eol"))}</Badge>
             ) : null}
           </h1>
+          {isLine(r.spec.version) && st?.version ? (
+            <p className="text-muted-foreground text-sm">
+              {intl.formatMessage(m("builder.recipe.follows"), {
+                line: r.spec.version,
+                version: st.version,
+              })}
+            </p>
+          ) : null}
           <StatusDot
             status={recipeStatus(r)}
             label={
@@ -135,6 +149,16 @@ function Detail({ recipe: r, title }: { recipe: Recipe; title: string }) {
           ) : null}
         </div>
       </header>
+      {owner ? (
+        <Alert tone="info" title={intl.formatMessage(m("builder.recipe.owned"), { owner })}>
+          <p>{intl.formatMessage(m("builder.recipe.ownedHelp"))}</p>
+          {ownerPath ? (
+            <Link to={ownerPath} className="text-primary underline-offset-4 hover:underline">
+              {intl.formatMessage(m("builder.recipe.ownerLink"), { owner })}
+            </Link>
+          ) : null}
+        </Alert>
+      ) : null}
       {st?.message && st.phase !== "ready" ? (
         <Alert
           tone={st.phase === "failed" ? "danger" : st.phase === "degraded" ? "warning" : "info"}
@@ -329,7 +353,9 @@ function LatestBuild({ recipe }: { recipe: Recipe }) {
           </>
         ) : (
           <p className="text-muted-foreground text-sm">
-            {intl.formatMessage(m("builder.recipe.noLog"))}
+            {intl.formatMessage(
+              b.state === "waiting" ? m("builder.recipe.waitingLog") : m("builder.recipe.noLog"),
+            )}
           </p>
         )}
       </CardContent>
