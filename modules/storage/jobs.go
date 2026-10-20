@@ -149,7 +149,7 @@ func (m *Module) runBurnIn(ctx context.Context, job *jobs.Job, raw json.RawMessa
 	switch {
 	case surface.State == "stopped" || surface.State == "idle":
 		r.Log(slog.LevelWarn, "the surface test was stopped before it finished")
-		return nil, errors.New("the burn-in's surface test was stopped before it finished")
+		return nil, ErrBurnInStopped.New()
 	case surface.State == "failed":
 		res.Reason = fmt.Sprintf("%d blocks didn't read back as written", surface.BadBlocks)
 		return m.burnInVerdict(ctx, args, res, r)
@@ -334,7 +334,7 @@ func (m *Module) rebuildStep(ctx context.Context, svc *modules.Services, obj *st
 		if u, ok := unit(system.PoolTaskUnit(s.Name, "remove", "")); ok && (u.Active() || u.ActiveState == "activating") {
 			return false, 50, "Moving the data off the old disk", nil
 		} else if ok && u.Failed() {
-			return false, 0, "", errors.New("moving the data off the old disk failed")
+			return false, 0, "", ErrRunFailed.New("run", "Moving the data off the old disk")
 		}
 		return true, 100, "The data is off the old disk", nil
 	}
@@ -359,7 +359,7 @@ func (m *Module) rebuildStep(ctx context.Context, svc *modules.Services, obj *st
 			*started = true
 			return false, 40, "Rebuilding the disk's files from parity", nil
 		case ok && u.Failed():
-			return false, 0, "", errors.New("rebuilding the disk's files from parity failed")
+			return false, 0, "", ErrRunFailed.New("run", "Rebuilding the disk's files from parity")
 		}
 	}
 	sync := system.SnapraidUnitName(s.Name, "sync", "service")
@@ -368,7 +368,7 @@ func (m *Module) rebuildStep(ctx context.Context, svc *modules.Services, obj *st
 	case ok && (u.Active() || u.ActiveState == "activating"):
 		return false, 80, "Bringing the parity up to date", nil
 	case ok && u.Failed():
-		return false, 0, "", errors.New("the parity sync failed")
+		return false, 0, "", ErrRunFailed.New("run", "The parity sync")
 	case state.Parity != nil && state.Parity.Synced:
 		return true, 100, "The pool is whole again", nil
 	}

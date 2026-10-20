@@ -1,5 +1,6 @@
 {
   "error.storage.adopt_filesystem": "The disk {slot} of {pool} keeps its files on {fs}, which a parity pool can't take in. Move its files onto a disk with XFS, Btrfs or ext4 on the old server first.",
+  "error.storage.burn_in_stopped": "The burn-in was stopped before its surface test finished.",
   "error.storage.busy": "The pool {pool} is busy: {reason}.",
   "error.storage.confirm_mismatch": "Type {expected} to confirm.",
   "error.storage.disk_in_pool": "The disk {serial} is in the pool {pool}.",
@@ -15,6 +16,7 @@
   "error.storage.pool_missing": "The pool {pool} doesn't exist or is being removed.",
   "error.storage.pool_read_only": "The pool {pool} is read-only. Make it writable first.",
   "error.storage.pool_writable": "The pool {pool} is writable already.",
+  "error.storage.run_failed": "{run} failed. The job's log says why.",
   "error.storage.zfs_not_allowed": "ZFS isn't allowed yet. Allow it in the storage settings, which explain the Secure Boot step first.",
   "storage.command.disks": "Show the disks and their health",
   "storage.command.import": "Take in existing disks",

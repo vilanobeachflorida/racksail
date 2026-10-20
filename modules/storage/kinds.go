@@ -33,6 +33,8 @@ var (
 	ErrAdoptFS        = i18n.Define("storage.adopt_filesystem", http.StatusUnprocessableEntity, "The disk {slot} of {pool} keeps its files on {fs}, which a parity pool can't take in. Move its files onto a disk with XFS, Btrfs or ext4 on the old server first.")
 	ErrZFSOptIn       = i18n.Define("storage.zfs_not_allowed", http.StatusConflict, "ZFS isn't allowed yet. Allow it in the storage settings, which explain the Secure Boot step first.")
 	ErrBusy           = i18n.Define("storage.busy", http.StatusConflict, "The pool {pool} is busy: {reason}.")
+	ErrBurnInStopped  = i18n.Define("storage.burn_in_stopped", http.StatusConflict, "The burn-in was stopped before its surface test finished.")
+	ErrRunFailed      = i18n.Define("storage.run_failed", http.StatusConflict, "{run} failed. The job's log says why.")
 )
 
 // DiskSpec is a disk Racksail watches.
@@ -618,6 +620,11 @@ func validatePool(ctx context.Context, obj, old *store.Object[PoolSpec, PoolStat
 		if !old.Spec.ReadOnly && s.ReadOnly && s.Import == nil {
 			bad("spec.readOnly", "only a pool that took disks in is read-only")
 		}
+		if s.Type == TypeParity {
+			if reason := parityDiskChange(old.Spec.Disks, s.Disks); reason != "" {
+				bad("spec.disks", reason)
+			}
+		}
 	} else if s.ReadOnly && s.Import == nil {
 		bad("spec.readOnly", "only a pool that takes disks in starts read-only")
 	}
@@ -625,6 +632,33 @@ func validatePool(ctx context.Context, obj, old *store.Object[PoolSpec, PoolStat
 		return i18n.Invalid(fields...)
 	}
 	return checkPoolAgainstOthers(ctx, obj)
+}
+
+// parityDiskChange says what is wrong with how a parity pool's disks
+// changed, if anything. SnapRAID's content files list every data disk, and
+// it numbers its parity levels in order, so a data disk keeps its place
+// until it is replaced and only the highest parity level goes.
+func parityDiskChange(old, now []PoolDisk) string {
+	slots := func(disks []PoolDisk, role string) []string {
+		var out []string
+		for _, d := range disks {
+			if d.Role == role || role == RoleData && d.Role == "" {
+				out = append(out, d.Slot)
+			}
+		}
+		return out
+	}
+	data := slots(now, RoleData)
+	for _, slot := range slots(old, RoleData) {
+		if !slices.Contains(data, slot) {
+			return "the data disk " + slot + " holds its own files, so it leaves the pool only by being replaced"
+		}
+	}
+	was, is := slots(old, RoleParity), slots(now, RoleParity)
+	if n := min(len(was), len(is)); !slices.Equal(was[:n], is[:n]) {
+		return "the parity disks keep their levels, so only the highest parity level leaves"
+	}
+	return ""
 }
 
 // checkPoolAgainstOthers holds a pool to the rest: its cache is another
