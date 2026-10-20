@@ -64,6 +64,14 @@ func (e simExec) Run(ctx context.Context, cmd system.Command) (system.Output, er
 	if !ok {
 		return system.Output{}, fmt.Errorf("%s: %w", cmd.Path, ErrNotSimulated)
 	}
+	if cmd.StdinFile != "" {
+		// Programs see the file's contents as the agent hands them over.
+		data, err := (simFiles{m}).ReadFile(ctx, cmd.StdinFile, 0)
+		if err != nil {
+			return system.Output{}, fmt.Errorf("opening %s for %s: %w", cmd.StdinFile, cmd.Path, err)
+		}
+		cmd.Stdin = data
+	}
 	ctx, cancel := context.WithTimeout(ctx, cmd.EffectiveTimeout())
 	defer cancel()
 	out, err := p(ctx, m, cmd)
