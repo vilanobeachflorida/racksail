@@ -3,6 +3,7 @@ import { FileInput, Globe, Plus, Settings } from "lucide-react";
 import { type FormEvent, useId, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 import { useShowOnScreen } from "@/app/contributions";
+import { useSession } from "@/app/identity/session";
 import { usePermission } from "@/app/modules";
 import { newResourceID } from "@/app/screens/resources/ids";
 import { phaseOf } from "@/app/screens/resources/kinds";
@@ -336,9 +337,16 @@ function Zones({ start }: { start?: "new" | "reverse" }) {
   const allowed = usePermission();
   const zones = useZones();
   const ownerName = useOwnerName();
-  const [dialog, setDialog] = useState<"new" | "reverse" | null>(start ?? null);
-  useShowOnScreen({ kind: "dns.zone" });
+  const { session } = useSession();
   const mayCreate = allowed("dns.zone.create");
+  // Reverse zones cover the server's own address blocks, which only its
+  // administrators add; the panel refuses anyone else's.
+  const home = session?.user.home;
+  const mayReverse = mayCreate && (!home || home.level === "server");
+  const [dialog, setDialog] = useState<"new" | "reverse" | null>(
+    start === "reverse" && !mayReverse ? null : (start ?? null),
+  );
+  useShowOnScreen({ kind: "dns.zone" });
   const close = () => {
     setDialog(null);
     if (start) {
@@ -445,9 +453,11 @@ function Zones({ start }: { start?: "new" | "reverse" }) {
                   {intl.formatMessage(m("dns.zones.import"))}
                 </Link>
               </Button>
-              <Button variant="outline" onClick={() => setDialog("reverse")}>
-                {intl.formatMessage(m("dns.zones.addReverse"))}
-              </Button>
+              {mayReverse ? (
+                <Button variant="outline" onClick={() => setDialog("reverse")}>
+                  {intl.formatMessage(m("dns.zones.addReverse"))}
+                </Button>
+              ) : null}
             </>
           ) : null}
           {allowed("dns.settings.read") ? (
