@@ -1127,6 +1127,20 @@ describe("publishing a web interface", () => {
   });
 });
 
+describe("the home card", () => {
+  it("says how many apps run and what waits, in words that load with it", async () => {
+    render("/");
+    const card = await screen.findByRole("region", { name: "Apps" });
+    expect(await within(card).findByText("1 of 1 running")).toBeInTheDocument();
+    expect(within(card).getByText("1 compose stack")).toBeInTheDocument();
+    expect(within(card).getByText("1 update waiting")).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "Open Containers" })).toHaveAttribute(
+      "href",
+      "/containers",
+    );
+  });
+});
+
 describe("the module's entry", () => {
   it("gives apps and stacks screens of their own, and new ones the install screen", () => {
     const paths = (containers.routes ?? []).map((r) => r.path);
