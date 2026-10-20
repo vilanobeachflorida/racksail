@@ -233,7 +233,7 @@
   "hosting.reseller.panelHostname": "Panel host name",
   "hosting.reseller.panelHostnameHelp": "A host name of the reseller's, such as panel.example.net, pointed at this server. The panel is served there with a certificate of its own.",
   "hosting.reseller.panelNone": "The server's own",
-  "hosting.reseller.planResources": "Most one plan may give",
+  "hosting.reseller.planResources": "The most one plan may give",
   "hosting.reseller.planResourcesHelp": "Caps on the resources of each of the reseller's plans, which the kernel then holds each account to. Leave one empty for no cap.",
   "hosting.reseller.plans": "Plans",
   "hosting.reseller.remove": "Remove",
