@@ -9026,7 +9026,7 @@
     },
     "/v1/ops/ChangeArray": {
       "post": {
-        "description": "Adds a disk to a running mdadm array, as a spare or in the place of a missing member, takes a member out, replaces one onto a new disk without losing redundancy, grows the array to more members or another level, or starts or stops a check of its redundancy. Disks that join are destroyed first; a member is only taken out while the array keeps its data without it.",
+        "description": "Adds a disk to a running mdadm array, as a spare or in the place of a missing member, takes a member out, replaces one onto a new disk without losing redundancy, grows the array to more members or another level, closes the empty place a mirror's member left, or starts or stops a check of its redundancy. Disks that join are destroyed first; a member is only taken out while the array keeps its data without it.",
         "operationId": "ChangeArray",
         "parameters": [
           {
