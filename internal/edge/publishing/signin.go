@@ -1,0 +1,583 @@
+package publishing
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"html"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// The panel's sign-in in front of a publication takes three requests. The
+// edge asks the panel about every request to the publication (check):
+// with a cookie of the publication's host whose session still holds, the
+// answer lets the request through with who the person is; without one, a
+// browser is sent to the panel (start), which knows the person by its own
+// session cookie, which stays on the panel's host. The panel sends them
+// back to the publication's host with a one-time code, which the edge
+// passes to the panel unasked (callback), and the panel trades it for the
+// publication's cookie. A state cookie the check sets binds the code to the
+// browser that went to sign in, so nobody can sign someone else in as
+// themselves with a code of theirs.
+const (
+	// edgePaths are the panel's paths the edge reaches for publications.
+	edgePaths = "/_racksail/edge/"
+	// CheckPrefix is where the edge asks about a publication's requests,
+	// followed by its ID.
+	CheckPrefix = edgePaths + "check/"
+	// CallbackPrefix is where the edge passes the browser coming back from
+	// signing in, followed by the publication's ID.
+	CallbackPrefix = edgePaths + "sign-in/"
+	// StartPath is where the panel's sign-in to a publication starts, among
+	// the API's routes.
+	StartPath = "/api/v1/edge/sign-in"
+	// SignInPath is where, below a publication's own path, the browser
+	// comes back from signing in with its code.
+	SignInPath = "/.racksail/sign-in"
+	// CookieName is the cookie of a publication's host that carries a
+	// sign-in, or the state of one that started. The edge keeps it from the
+	// upstream.
+	CookieName = "racksail_edge"
+)
+
+// Secrets of the sign-in, each 32 random bytes in base64url after a prefix
+// that tells them apart.
+const (
+	tokenPrefix = "edge_"
+	statePrefix = "state_"
+	stateLife   = 10 * time.Minute
+)
+
+var (
+	tokenPattern = regexp.MustCompile(`^edge_[A-Za-z0-9_-]{43}$`)
+	statePattern = regexp.MustCompile(`^state_[A-Za-z0-9_-]{43}$`)
+	codePattern  = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+)
+
+func newSecret(prefix string) string {
+	b := make([]byte, 32)
+	rand.Read(b)
+	return prefix + base64.RawURLEncoding.EncodeToString(b)
+}
+
+func hashOf(secret string) string {
+	sum := sha256.Sum256([]byte(secret))
+	return hex.EncodeToString(sum[:])
+}
+
+// grant is what a one-time code stands for: who signed in, to which
+// publication, from which browser and where they go next.
+type grant struct {
+	publication store.ID
+	actor       SessionActor
+	state       string
+	// host is the publication's host as the browser reaches it, with its
+	// port; to is where it goes back to on it, a path and query.
+	host    string
+	to      string
+	expires time.Time
+}
+
+// codes keeps one-time codes until they are used or expire. They live a
+// minute, so the panel's memory is enough: one lost to a restart is asked
+// for again.
+type codes struct {
+	mu sync.Mutex
+	by map[string]grant
+}
+
+func newCodes() *codes { return &codes{by: map[string]grant{}} }
+
+// put keeps a code's grant, and reports false while too many sign-ins are
+// under way.
+func (c *codes) put(hash string, g grant, now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.by) >= maxCodes {
+		for h, other := range c.by {
+			if !now.Before(other.expires) {
+				delete(c.by, h)
+			}
+		}
+		if len(c.by) >= maxCodes {
+			return false
+		}
+	}
+	c.by[hash] = g
+	return true
+}
+
+// take returns a code's grant once.
+func (c *codes) take(hash string, now time.Time) (grant, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	g, ok := c.by[hash]
+	delete(c.by, hash)
+	return g, ok && now.Before(g.expires)
+}
+
+// verdict is what the check found of a sign-in, kept a little while so a
+// page's many requests don't each look it up.
+type verdict struct {
+	until   time.Time
+	allowed bool
+	headers http.Header
+}
+
+type verdicts struct {
+	mu sync.Mutex
+	by map[string]verdict
+}
+
+func newVerdicts() *verdicts { return &verdicts{by: map[string]verdict{}} }
+
+func (v *verdicts) get(key string, now time.Time) (verdict, bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	got, ok := v.by[key]
+	if ok && !now.Before(got.until) {
+		delete(v.by, key)
+		return verdict{}, false
+	}
+	return got, ok
+}
+
+func (v *verdicts) put(key string, got verdict) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if len(v.by) >= maxVerdicts {
+		v.by = map[string]verdict{}
+	}
+	v.by[key] = got
+}
+
+// forget drops what was found of a publication's sign-ins, so taking it
+// down or changing who may use it takes effect at once.
+func (v *verdicts) forget(publication store.ID) {
+	prefix := string(publication) + "/"
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	for k := range v.by {
+		if strings.HasPrefix(k, prefix) {
+			delete(v.by, k)
+		}
+	}
+}
+
+type publication = store.Object[PublicationSpec, PublicationStatus]
+
+// errNotPublished says there is no publication with the panel's sign-in in
+// front by that ID.
+var errNotPublished = errors.New("no publication with the panel's sign-in in front")
+
+// publication reads a publication with the panel's sign-in in front.
+func (s *Service) publication(ctx context.Context, id store.ID) (*publication, error) {
+	if !id.Valid() || s.opts.Store == nil {
+		return nil, errNotPublished
+	}
+	r, err := s.opts.Store.Get(ctx, id)
+	if store.ErrNotFound.Is(err) {
+		return nil, errNotPublished
+	}
+	if err != nil {
+		return nil, err
+	}
+	if r.Kind != PublicationKind.Name() || r.Deleted() {
+		return nil, errNotPublished
+	}
+	obj, err := PublicationKind.Decode(r)
+	if err != nil {
+		return nil, err
+	}
+	if obj.Spec.Access != capabilities.EdgePanel {
+		return nil, errNotPublished
+	}
+	return obj, nil
+}
+
+// cookiePath is the path a publication's cookies are for.
+func cookiePath(p *publication) string {
+	if p.Spec.Path == "" {
+		return "/"
+	}
+	return p.Spec.Path
+}
+
+// within reports whether a request path is the publication's or below it.
+func within(reqPath, prefix string) bool {
+	return prefix == "" || reqPath == prefix || strings.HasPrefix(reqPath, prefix+"/")
+}
+
+// secure reports whether the browser reached the edge over HTTPS.
+func secure(r *http.Request) bool {
+	return r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"
+}
+
+// check answers the edge about a request to a publication.
+func (s *Service) check(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	id := store.ID(r.PathValue("publication"))
+	now := s.opts.Now()
+	cookies := r.CookiesNamed(CookieName)
+	for _, c := range cookies {
+		if !tokenPattern.MatchString(c.Value) {
+			continue
+		}
+		if v, ok := s.seen.get(string(id)+"/"+hashOf(c.Value), now); ok {
+			s.answer(w, v)
+			return
+		}
+	}
+	pub, err := s.publication(ctx, id)
+	if err != nil {
+		s.failure(w, err, http.StatusNotFound, "Not published", "Nothing is published at this address any more.")
+		return
+	}
+	state := ""
+	for _, c := range cookies {
+		switch {
+		case tokenPattern.MatchString(c.Value):
+			v, err := s.verify(ctx, c.Value, pub)
+			if err != nil {
+				s.failure(w, err, 0, "", "")
+				return
+			}
+			if v != nil {
+				s.answer(w, *v)
+				return
+			}
+		case statePattern.MatchString(c.Value):
+			state = c.Value
+		}
+	}
+	// Only a browser finding its way to a page can sign in; anything else,
+	// such as a script's request once the sign-in ended, is told so.
+	if m := r.Header.Get("X-Forwarded-Method"); m != http.MethodGet && m != http.MethodHead {
+		page(w, http.StatusUnauthorized, "Sign in first", "Sign in to the panel to use this, then try again.")
+		return
+	}
+	base := s.panelBase()
+	if base == "" {
+		page(w, http.StatusServiceUnavailable, "Can't sign in", "The panel can't be reached to sign in right now. Try again in a moment.")
+		return
+	}
+	uri := r.Header.Get("X-Forwarded-Uri")
+	if !strings.HasPrefix(uri, "/") || strings.HasPrefix(uri, "//") {
+		uri = cookiePath(pub)
+	}
+	proto := "https"
+	if !secure(r) {
+		proto = "http"
+	}
+	if state == "" {
+		state = newSecret(statePrefix)
+		http.SetCookie(w, &http.Cookie{
+			Name: CookieName, Value: state, Path: cookiePath(pub), MaxAge: int(stateLife.Seconds()),
+			HttpOnly: true, Secure: secure(r), SameSite: http.SameSiteLaxMode,
+		})
+	}
+	q := url.Values{"publication": {string(pub.ID)}, "to": {proto + "://" + r.Host + uri}, "state": {state}}
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, base+StartPath+"?"+q.Encode(), http.StatusFound)
+}
+
+// answer writes what the check found of a sign-in.
+func (s *Service) answer(w http.ResponseWriter, v verdict) {
+	if !v.allowed {
+		page(w, http.StatusForbidden, "No access", "You're signed in to the panel, but you may not use this. Ask whoever manages it for access.")
+		return
+	}
+	for k, vals := range v.headers {
+		w.Header()[k] = vals
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+}
+
+// verify finds whether a sign-in still lets its person through to a
+// publication, and with which headers about them: the session is the
+// publication's and hasn't expired, what they signed in to the panel with
+// still works, and they may use what the publication belongs to. nil says
+// it doesn't sign anyone in here: another publication's, as a cookie for a
+// path above this one's is, or one that is no more, which is forgotten.
+func (s *Service) verify(ctx context.Context, token string, pub *publication) (*verdict, error) {
+	hash := hashOf(token)
+	sess, err := s.opts.Sessions.Get(ctx, hash)
+	if store.ErrNotFound.Is(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if sess.Publication != pub.ID {
+		return nil, nil
+	}
+	now := s.opts.Now()
+	gone := func() (*verdict, error) {
+		return nil, s.opts.Sessions.Delete(ctx, hash)
+	}
+	if !now.Before(sess.Expires) {
+		return gone()
+	}
+	user, err := s.opts.Users.User(ctx, sess.Actor.ID)
+	if store.ErrNotFound.Is(err) || err == nil && user.Disabled {
+		return gone()
+	}
+	if err != nil {
+		return nil, err
+	}
+	actor := sess.Actor.actor(user.Grants)
+	if s.opts.SignedIn != nil && !s.opts.SignedIn.SignedIn(ctx, actor) {
+		return gone()
+	}
+	v := verdict{until: now.Add(verdictLife)}
+	target := auth.Target{Scope: pub.Scope, Object: pub.Spec.Owner}
+	switch err := s.opts.Authorizer.Authorize(ctx, actor, auth.Permission(pub.Spec.Permission), target); {
+	case i18n.ErrForbidden.Is(err):
+	case err != nil:
+		return nil, err
+	default:
+		v.allowed = true
+		v.headers = http.Header{}
+		set := func(name, value string) {
+			if value = oneLine(value); value != "" {
+				v.headers.Set(name, value)
+			}
+		}
+		set(capabilities.EdgeUserHeader, user.Username)
+		set(capabilities.EdgeEmailHeader, user.Email)
+		set(capabilities.EdgeNameHeader, user.Name)
+		groups, err := s.groups(ctx, user.Grants, pub)
+		if err != nil {
+			return nil, err
+		}
+		set(capabilities.EdgeGroupsHeader, strings.Join(groups, ","))
+	}
+	s.seen.put(string(pub.ID)+"/"+hash, v)
+	return &v, nil
+}
+
+// groups are a person's roles on what a publication belongs to: those of
+// their grants on it, or on a scope that reaches it.
+func (s *Service) groups(ctx context.Context, grants []auth.Grant, pub *publication) ([]string, error) {
+	var out []string
+	covers, _ := s.opts.Authorizer.(auth.GrantChecker)
+	for _, g := range grants {
+		if g.Object != "" && g.Object != pub.Spec.Owner {
+			continue
+		}
+		reaches := g.Scope == pub.Scope
+		if covers != nil && !reaches {
+			ok, err := covers.Covers(ctx, g.Scope, pub.Scope)
+			if err != nil {
+				return nil, err
+			}
+			reaches = ok
+		}
+		if reaches && !slices.Contains(out, string(g.Role)) {
+			out = append(out, string(g.Role))
+		}
+	}
+	return out, nil
+}
+
+// oneLine keeps a header value to one line of printable characters.
+func oneLine(v string) string {
+	return strings.Map(func(r rune) rune {
+		if r < ' ' || r == 0x7f {
+			return -1
+		}
+		return r
+	}, v)
+}
+
+// destination checks where a browser goes back to after signing in: a
+// page of the publication, on its host as the browser reached it.
+func destination(pub *publication, to string) (*url.URL, bool) {
+	u, err := url.Parse(to)
+	if err != nil || len(to) > 4096 || strings.ContainsAny(to, "\\\r\n") || u.Scheme != "https" || u.User != nil || u.Opaque != "" || u.Fragment != "" {
+		return nil, false
+	}
+	if edge.NormalizeHost(u.Host) != pub.Spec.Host {
+		return nil, false
+	}
+	if p := u.Port(); p != "" {
+		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+			return nil, false
+		}
+	}
+	if u.Path == "" {
+		u.Path = "/"
+	}
+	if strings.HasPrefix(u.Path, "//") || !within(u.Path, pub.Spec.Path) {
+		return nil, false
+	}
+	return u, true
+}
+
+// crossSite reports whether the browser came from another site, which
+// keeps the panel's session cookie, a strict one, from the request.
+func crossSite(r *http.Request) bool {
+	site := r.Header.Get("Sec-Fetch-Site")
+	return site == "" || site == "cross-site"
+}
+
+// start is where the browser comes to the panel to sign in to a
+// publication, with the API's sign-in in force: signed in to the panel and
+// allowed to use what the publication belongs to, the person is sent back
+// to the publication's host with a one-time code; not signed in, to the
+// panel's screens, which come back here once they are.
+func (s *Service) start(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	q := r.URL.Query()
+	state := q.Get("state")
+	pub, err := s.publication(ctx, store.ID(q.Get("publication")))
+	if err != nil || !statePattern.MatchString(state) {
+		s.failure(w, err, http.StatusNotFound, "Not published", "Nothing is published for this sign-in any more. Open the page you wanted again.")
+		return
+	}
+	dest, ok := destination(pub, q.Get("to"))
+	if !ok {
+		page(w, http.StatusBadRequest, "Can't sign in", "This sign-in doesn't lead back to the page it started from. Open the page you wanted again.")
+		return
+	}
+	actor, signedIn := auth.ActorFrom(ctx)
+	if !signedIn || actor.Pending != "" || actor.Type != auth.ActorUser {
+		// The panel's session cookie is strict, so a browser coming from
+		// another site doesn't send it; coming again from the panel's own
+		// page, it does.
+		if !signedIn && q.Get("again") == "" && crossSite(r) {
+			q.Set("again", "1")
+			refresh(w, StartPath+"?"+q.Encode())
+			return
+		}
+		q.Del("again")
+		http.Redirect(w, r, "/#continue="+url.QueryEscape(StartPath+"?"+q.Encode()), http.StatusSeeOther)
+		return
+	}
+	target := auth.Target{Scope: pub.Scope, Object: pub.Spec.Owner}
+	if err := s.opts.Authorizer.Authorize(ctx, actor, auth.Permission(pub.Spec.Permission), target); err != nil {
+		if i18n.ErrForbidden.Is(err) {
+			page(w, http.StatusForbidden, "No access", "You may not use "+dest.Hostname()+". Ask whoever manages it for access.")
+			return
+		}
+		s.failure(w, err, 0, "", "")
+		return
+	}
+	code := newSecret("")
+	now := s.opts.Now()
+	g := grant{publication: pub.ID, actor: actorOf(actor), state: state, host: dest.Host, to: dest.RequestURI(), expires: now.Add(codeLife)}
+	if !s.codes.put(hashOf(code), g, now) {
+		page(w, http.StatusServiceUnavailable, "Can't sign in", "Too many sign-ins are under way. Try again in a moment.")
+		return
+	}
+	back := "https://" + dest.Host + strings.TrimSuffix(pub.Spec.Path, "/") + SignInPath + "?code=" + code
+	http.Redirect(w, r, back, http.StatusSeeOther)
+}
+
+// callback trades a one-time code for the publication's cookie, on the
+// publication's host, and sends the browser where it was going.
+func (s *Service) callback(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	id := store.ID(r.PathValue("publication"))
+	code := r.URL.Query().Get("code")
+	now := s.opts.Now()
+	expired := func() {
+		page(w, http.StatusBadRequest, "Can't sign in", "This sign-in has expired or was used already. Open the page you wanted again.")
+	}
+	if !codePattern.MatchString(code) {
+		expired()
+		return
+	}
+	g, ok := s.codes.take(hashOf(code), now)
+	if !ok || g.publication != id || !strings.EqualFold(r.Host, g.host) {
+		expired()
+		return
+	}
+	matched := false
+	for _, c := range r.CookiesNamed(CookieName) {
+		if subtle.ConstantTimeCompare([]byte(c.Value), []byte(g.state)) == 1 {
+			matched = true
+		}
+	}
+	if !matched {
+		page(w, http.StatusBadRequest, "Can't sign in", "This sign-in started in another browser. Open the page you wanted again here.")
+		return
+	}
+	pub, err := s.publication(ctx, id)
+	if err != nil {
+		s.failure(w, err, http.StatusNotFound, "Not published", "Nothing is published at this address any more.")
+		return
+	}
+	token := newSecret(tokenPrefix)
+	if err := s.opts.Sessions.Put(ctx, Session{Hash: hashOf(token), Publication: pub.ID, Actor: g.actor, Created: now, Expires: now.Add(sessionLife)}); err != nil {
+		s.failure(w, err, 0, "", "")
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: CookieName, Value: token, Path: cookiePath(pub), MaxAge: int(sessionLife.Seconds()),
+		HttpOnly: true, Secure: secure(r), SameSite: http.SameSiteLaxMode,
+	})
+	http.Redirect(w, r, g.to, http.StatusSeeOther)
+}
+
+// failure answers with a page for what went wrong: errNotPublished as the
+// status and words given, anything else as the panel being unable to
+// answer, which it logs.
+func (s *Service) failure(w http.ResponseWriter, err error, status int, title, message string) {
+	if err == nil || errors.Is(err, errNotPublished) {
+		page(w, status, title, message)
+		return
+	}
+	s.opts.Log.Warn("answering a sign-in to a publication", "error", err)
+	page(w, http.StatusServiceUnavailable, "Can't sign in", "The panel couldn't check your sign-in right now. Try again in a moment.")
+}
+
+// page answers a browser with a short page.
+func page(w http.ResponseWriter, status int, title, message string) {
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	w.Write([]byte(pageHTML(title, "<p>"+html.EscapeString(message)+"</p>", "")))
+}
+
+// refresh answers with a page that goes on to target at once, from the
+// panel's own page.
+func refresh(w http.ResponseWriter, target string) {
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Cache-Control", "no-store")
+	link := html.EscapeString(target)
+	w.WriteHeader(http.StatusOK)
+	w.Write([]byte(pageHTML("Signing in", `<p><a href="`+link+`">Continue</a></p>`, `<meta http-equiv="refresh" content="0;url=`+link+`">`)))
+}
+
+func pageHTML(title, body, head string) string {
+	return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` + head +
+		`<title>` + html.EscapeString(title) + `</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:34rem;margin:15vh auto;padding:0 1rem;color:#1f2328}` +
+		`h1{font-size:1.3rem}a{color:#0969da}</style></head><body><h1>` + html.EscapeString(title) + `</h1>` + body + `</body></html>`
+}

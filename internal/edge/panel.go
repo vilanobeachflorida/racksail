@@ -19,25 +19,33 @@ var PanelOwner = store.FromUUID("panel", uuid.UUID{})
 // address; otherwise it proxies to listen, the panel's own address, over
 // HTTPS when secure says so (the in-process edge in development).
 func PanelRoute(hostname, listen, socket string, secure bool) (Route, error) {
-	var upstream Upstream
-	if socket != "" {
-		upstream = Upstream{Network: "unix", Address: socket}
-	} else {
-		host, port, err := net.SplitHostPort(listen)
-		if err != nil {
-			return Route{}, fmt.Errorf("the panel's address %q: %w", listen, err)
-		}
-		// A panel listening on every address is reached on loopback; one on a
-		// single address there, which must be a loopback one when it speaks
-		// HTTPS.
-		if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
-			host = "127.0.0.1"
-		}
-		upstream = Upstream{Network: "tcp", Address: net.JoinHostPort(host, port), TLS: secure}
+	upstream, err := PanelUpstream(listen, socket, secure)
+	if err != nil {
+		return Route{}, err
 	}
 	r := Route{
 		ID: "panel", Owner: PanelOwner, Hosts: []string{hostname}, Passive: true,
 		Handler: Handler{Type: HandleProxy, Upstreams: []Upstream{upstream}},
 	}
 	return r, r.Validate()
+}
+
+// PanelUpstream is where the edge reaches the panel: over its socket when
+// it has one, otherwise at listen, the panel's own address, over HTTPS
+// when secure says so.
+func PanelUpstream(listen, socket string, secure bool) (Upstream, error) {
+	if socket != "" {
+		return Upstream{Network: "unix", Address: socket}, nil
+	}
+	host, port, err := net.SplitHostPort(listen)
+	if err != nil {
+		return Upstream{}, fmt.Errorf("the panel's address %q: %w", listen, err)
+	}
+	// A panel listening on every address is reached on loopback; one on a
+	// single address there, which must be a loopback one when it speaks
+	// HTTPS.
+	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
+		host = "127.0.0.1"
+	}
+	return Upstream{Network: "tcp", Address: net.JoinHostPort(host, port), TLS: secure}, nil
 }

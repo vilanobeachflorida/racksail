@@ -395,18 +395,21 @@ func (k *certKeeper) bundleCertificates() []Certificate {
 }
 
 // RouteCertificate returns the certificate and key of a bundle route, for
-// the services that answer on its hosts. fs.ErrNotExist says there is none
-// yet, or no such route.
+// the services that answer on its hosts, as the table has the route now.
+// fs.ErrNotExist says there is none for its hosts yet, or no such route.
 func (e *Edge) RouteCertificate(ctx context.Context, owner store.ID, route string) (ExportedCertificate, error) {
+	routes, _ := e.table.Routes(ctx)
+	i := slices.IndexFunc(routes, func(r Route) bool { return r.Owner == owner && r.ID == route && r.tlsMode() == TLSBundle })
+	if i < 0 {
+		return ExportedCertificate{}, fmt.Errorf("no bundle route %s of %s: %w", route, owner, fs.ErrNotExist)
+	}
+	hosts := bundleHosts(routes[i])
 	k := e.keeper
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	b, ok := k.bundles[string(owner)+"/"+route]
-	switch {
-	case !ok:
-		return ExportedCertificate{}, fmt.Errorf("no bundle route %s of %s: %w", route, owner, fs.ErrNotExist)
-	case b.cert == nil:
-		return ExportedCertificate{}, fmt.Errorf("the certificate for %s isn't there yet: %w", strings.Join(b.hosts, ", "), fs.ErrNotExist)
+	b, ok := k.bundles[routes[i].key()]
+	if !ok || b.cert == nil || !slices.Equal(b.hosts, hosts) {
+		return ExportedCertificate{}, fmt.Errorf("the certificate for %s isn't there yet: %w", strings.Join(hosts, ", "), fs.ErrNotExist)
 	}
 	return ExportedCertificate{Certificate: string(b.certPEM), Key: string(b.keyPEM)}, nil
 }

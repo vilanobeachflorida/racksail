@@ -1,0 +1,422 @@
+package publishing
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// certsDir is where certificates for services are installed, as the
+// agent's InstallCertificate puts them.
+const certsDir = "/etc/racksail/certs/"
+
+// ErrNoHostname says a publication needs a host of its own on a server
+// without a hostname to put temporary names under.
+var ErrNoHostname = i18n.Define("edge.no_hostname", http.StatusConflict,
+	"The server has no hostname to put a temporary name under, so {what} needs a host name of its own.")
+
+// owned returns what the service keeps for an owner, by name.
+func owned[S, T any](ctx context.Context, rd store.Reader, kind *store.KindOf[S, T], owner store.ID, name func(S) string) (map[string]*store.Object[S, T], error) {
+	list, err := capabilities.OwnedBy(ctx, rd, kind.Name(), owner)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]*store.Object[S, T]{}
+	for _, r := range list {
+		obj, err := kind.Decode(r)
+		if err != nil {
+			return nil, err
+		}
+		out[name(obj.Spec)] = obj
+	}
+	return out, nil
+}
+
+// reserved reports whether host is one of the server's own names: its
+// hostname, or a name under it, which are temporary names' to have.
+func (s *Service) reserved(host string) bool {
+	h := s.opts.Hostname
+	return h != "" && (host == h || strings.HasSuffix(host, "."+h))
+}
+
+// temporaryHost is the name a publication without a host of its own gets:
+// its name and the end of its owner's ID, under the server's hostname.
+func (s *Service) temporaryHost(name string, owner store.ID) string {
+	id := string(owner)
+	return name + "-" + strings.ToLower(id[len(id)-8:]) + "." + s.opts.Hostname
+}
+
+// claim checks that a host is one an owner may use: not the server's own,
+// unless what claims it is the server's, not published or certified for
+// another scope, nor at the same path by another owner of the scope, and
+// not in a DNS zone this server serves for someone else. mine tells the
+// owner's own resources apart, which never stand in its way.
+func (s *Service) claim(ctx context.Context, rd store.Reader, owner capabilities.Owner, host, pathPrefix, what string, mine func(*store.Resource) bool) error {
+	server := owner.Scope.Level == store.ScopeServer
+	if s.reserved(host) && !server {
+		return capabilities.ErrHostReserved.New("host", host, "what", what)
+	}
+	for _, kind := range []string{PublicationKind.Name(), CertificateKind.Name()} {
+		q := store.Query{Kind: kind, Index: map[string]string{"host": host}, Limit: store.MaxLimit}
+		for {
+			page, err := rd.List(ctx, q)
+			if err != nil {
+				return err
+			}
+			for _, r := range page.Items {
+				if mine(r) {
+					continue
+				}
+				if r.Scope != owner.Scope {
+					return capabilities.ErrHostTaken.New("host", host, "what", what)
+				}
+				if kind == PublicationKind.Name() {
+					obj, err := PublicationKind.Decode(r)
+					if err != nil {
+						return err
+					}
+					if obj.Spec.Path == pathPrefix {
+						return capabilities.ErrHostTaken.New("host", host, "what", what)
+					}
+				}
+			}
+			if page.Next == "" {
+				break
+			}
+			q.Cursor = page.Next
+		}
+	}
+	if dns, err := capabilities.DNS.Get(s.opts.Capabilities); err == nil && !server {
+		zone, ok, err := dns.Zone(ctx, rd, host)
+		if err != nil {
+			return err
+		}
+		if ok && zone.Scope != owner.Scope {
+			return capabilities.ErrHostTaken.New("host", host, "what", what)
+		}
+	}
+	return nil
+}
+
+// specChange returns the change that makes an owner's resource of a kind
+// what spec says: a create when there is none, an update when it differs,
+// and nothing otherwise.
+func specChange(kind string, owner capabilities.Owner, id store.ID, have *store.Resource, spec any) ([]changeset.Change, error) {
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		return nil, err
+	}
+	if have == nil {
+		return []changeset.Change{{Op: changeset.OpCreate, Kind: kind, ID: id, Scope: owner.Scope, Labels: owner.Labels(nil), Spec: raw}}, nil
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, have.Spec); err == nil && bytes.Equal(compact.Bytes(), raw) {
+		return nil, nil
+	}
+	return []changeset.Change{{Op: changeset.OpUpdate, Kind: kind, ID: id, Spec: raw}}, nil
+}
+
+// resource returns an object's stored form, for specChange.
+func resource[S, T any](obj *store.Object[S, T]) (*store.Resource, error) {
+	if obj == nil {
+		return nil, nil
+	}
+	raw, err := json.Marshal(obj.Spec)
+	if err != nil {
+		return nil, err
+	}
+	return &store.Resource{Meta: obj.Meta, Spec: raw}, nil
+}
+
+// Publish implements capabilities.EdgePublishing. Each publication is a
+// core.publication of the owner's scope, which the reconciler turns into a
+// route of the edge; its host gets records where this server serves the
+// zone, through dns.records, and the rest come back as Manual.
+func (s *Service) Publish(ctx context.Context, rd store.Reader, req capabilities.PublishRequest) (capabilities.PublishPlan, error) {
+	if err := req.Owner.Validate(); err != nil {
+		return capabilities.PublishPlan{}, err
+	}
+	have, err := owned(ctx, rd, PublicationKind, req.Owner.ID, func(p PublicationSpec) string { return p.Name })
+	if err != nil {
+		return capabilities.PublishPlan{}, err
+	}
+	plan := capabilities.PublishPlan{URLs: map[string]string{}}
+	var kept []*publication
+	ours := func(r *store.Resource) bool { return r.Labels[capabilities.OwnerLabel] == string(req.Owner.ID) }
+	var fields []i18n.FieldError
+	for i, p := range req.Publications {
+		prefix := fmt.Sprintf("publications[%d].", i)
+		if _, dup := plan.URLs[p.Name]; dup {
+			fields = append(fields, i18n.Field(prefix+"name", i18n.ErrBadValue, "reason", "give each publication a name of its own"))
+			continue
+		}
+		spec := PublicationSpec{
+			Owner: req.Owner.ID, Name: p.Name, Host: strings.ToLower(strings.TrimSuffix(p.Host, ".")), Path: strings.TrimSuffix(p.Path, "/"),
+			Upstream: p.Upstream, StripPath: p.StripPath, Access: p.Access, Permission: p.Permission, HealthPath: p.HealthPath,
+		}
+		if spec.Permission == "" {
+			spec.Permission = string(auth.KindPermission(req.Owner.Kind, "read"))
+		}
+		old := have[p.Name]
+		switch {
+		case spec.Host != "":
+			if err := s.claim(ctx, rd, req.Owner, spec.Host, spec.Path, p.Name, ours); err != nil {
+				return capabilities.PublishPlan{}, err
+			}
+		case old != nil && old.Spec.Temporary:
+			spec.Host, spec.Temporary = old.Spec.Host, true
+		case s.opts.Hostname == "":
+			return capabilities.PublishPlan{}, ErrNoHostname.New("what", p.Name)
+		default:
+			spec.Host, spec.Temporary = s.temporaryHost(p.Name, req.Owner.ID), true
+		}
+		if bad := checkPublication(prefix, spec, s.opts.RunDir); len(bad) > 0 {
+			fields = append(fields, bad...)
+			continue
+		}
+		if slices.ContainsFunc(kept, func(k *publication) bool { return k.Spec.Host == spec.Host && k.Spec.Path == spec.Path }) {
+			fields = append(fields, i18n.Field(prefix+"host", i18n.ErrBadValue, "reason", "publish each host and path once"))
+			continue
+		}
+		id := store.NewID(PublicationKind.Info().Prefix)
+		if old != nil {
+			id = old.ID
+		}
+		r, err := resource(old)
+		if err != nil {
+			return capabilities.PublishPlan{}, err
+		}
+		changes, err := specChange(PublicationKind.Name(), req.Owner, id, r, spec)
+		if err != nil {
+			return capabilities.PublishPlan{}, err
+		}
+		plan.Changes = append(plan.Changes, changes...)
+		p.Host = spec.Host
+		plan.Publications = append(plan.Publications, p)
+		plan.URLs[p.Name] = publicationURL(spec)
+		kept = append(kept, &publication{Meta: store.Meta{ID: id, Kind: PublicationKind.Name(), Scope: req.Owner.Scope}, Spec: spec})
+	}
+	if len(fields) > 0 {
+		return capabilities.PublishPlan{}, i18n.Invalid(fields...)
+	}
+	var gone []store.ID
+	for _, name := range sortedKeys(have) {
+		if _, ok := plan.URLs[name]; !ok {
+			plan.Changes = append(plan.Changes, changeset.Change{Op: changeset.OpDelete, Kind: PublicationKind.Name(), ID: have[name].ID})
+			gone = append(gone, have[name].ID)
+		}
+	}
+	if err := s.publicationRecords(ctx, rd, req.Owner, kept, gone, &plan); err != nil {
+		return capabilities.PublishPlan{}, err
+	}
+	return plan, nil
+}
+
+// publicationRecords adds the changes that keep each publication's host
+// pointing at where its owner is reached, in zones this server serves, and
+// the records to make elsewhere for the rest. Without DNS records or
+// addresses on the server, there is nothing to keep.
+func (s *Service) publicationRecords(ctx context.Context, rd store.Reader, owner capabilities.Owner, kept []*publication, gone []store.ID, plan *capabilities.PublishPlan) error {
+	dns, err := capabilities.DNS.Get(s.opts.Capabilities)
+	if err != nil {
+		return nil
+	}
+	for _, id := range gone {
+		changes, err := dns.Release(ctx, rd, id)
+		if err != nil {
+			return err
+		}
+		plan.Changes = append(plan.Changes, changes...)
+	}
+	addresses, err := capabilities.Addresses.Get(s.opts.Capabilities)
+	if err != nil {
+		return nil
+	}
+	reached, err := addresses.For(ctx, rd, owner)
+	if err != nil {
+		return err
+	}
+	for _, p := range kept {
+		if p.Spec.Temporary {
+			// Temporary names are the server's, under its hostname, which
+			// its own records cover.
+			continue
+		}
+		var records []capabilities.DNSRecord
+		seen := map[string]bool{}
+		for _, a := range reached {
+			ip := a.Reached().Unmap()
+			if !ip.IsValid() || seen[ip.String()] {
+				continue
+			}
+			seen[ip.String()] = true
+			typ := capabilities.DNSA
+			if ip.Is6() {
+				typ = capabilities.DNSAAAA
+			}
+			records = append(records, capabilities.DNSRecord{Name: p.Spec.Host, Type: typ, Value: ip.String()})
+		}
+		recordsPlan, err := dns.Ensure(ctx, rd, capabilities.DNSRecordsRequest{
+			Owner: capabilities.Owner{ID: p.ID, Kind: PublicationKind.Name(), Scope: owner.Scope}, Records: records,
+		})
+		if err != nil {
+			return err
+		}
+		plan.Changes = append(plan.Changes, recordsPlan.Changes...)
+		plan.Manual = append(plan.Manual, recordsPlan.Manual...)
+	}
+	return nil
+}
+
+// publicationURL is where people reach a publication.
+func publicationURL(p PublicationSpec) string {
+	path := p.Path
+	if path == "" {
+		path = "/"
+	}
+	return "https://" + p.Host + path
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// Unpublish implements capabilities.EdgePublishing.
+func (s *Service) Unpublish(ctx context.Context, rd store.Reader, owner store.ID) ([]changeset.Change, error) {
+	list, err := capabilities.OwnedBy(ctx, rd, PublicationKind.Name(), owner)
+	if err != nil {
+		return nil, err
+	}
+	out, err := capabilities.ReleaseOwned(ctx, rd, owner, PublicationKind.Name())
+	if err != nil {
+		return nil, err
+	}
+	if dns, err := capabilities.DNS.Get(s.opts.Capabilities); err == nil {
+		for _, r := range list {
+			changes, err := dns.Release(ctx, rd, r.ID)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, changes...)
+		}
+	}
+	return out, nil
+}
+
+// Publications implements capabilities.EdgePublishing.
+func (s *Service) Publications(ctx context.Context, rd store.Reader, owner store.ID) ([]capabilities.EdgePublication, error) {
+	have, err := owned(ctx, rd, PublicationKind, owner, func(p PublicationSpec) string { return p.Name })
+	if err != nil {
+		return nil, err
+	}
+	out := make([]capabilities.EdgePublication, 0, len(have))
+	for _, name := range sortedKeys(have) {
+		p := have[name].Spec
+		out = append(out, capabilities.EdgePublication{
+			Name: p.Name, Host: p.Host, Path: p.Path, Upstream: p.Upstream, StripPath: p.StripPath,
+			Access: p.Access, Permission: p.Permission, HealthPath: p.HealthPath,
+		})
+	}
+	return out, nil
+}
+
+// Request implements capabilities.ServiceCertificates. Each certificate is
+// a core.service_certificate of the owner's scope, which the reconciler
+// has the edge keep for all its hosts at once and installs where the
+// service reads it.
+func (s *Service) Request(ctx context.Context, rd store.Reader, req capabilities.CertificateRequest) (capabilities.CertificatePlan, error) {
+	if err := req.Owner.Validate(); err != nil {
+		return capabilities.CertificatePlan{}, err
+	}
+	spec := ServiceCertificateSpec{Owner: req.Owner.ID, Name: req.Name, Group: req.Group, Reload: slices.Clone(req.Reload)}
+	for _, h := range req.Hosts {
+		h = strings.ToLower(strings.TrimSuffix(h, "."))
+		if !slices.Contains(spec.Hosts, h) {
+			spec.Hosts = append(spec.Hosts, h)
+		}
+	}
+	if fields := checkCertificate("", spec); len(fields) > 0 {
+		return capabilities.CertificatePlan{}, i18n.Invalid(fields...)
+	}
+	// The name names the files, so it is one owner's on the whole server.
+	page, err := rd.List(ctx, store.Query{Kind: CertificateKind.Name(), Index: map[string]string{"certificate": spec.Name}, Limit: 2})
+	if err != nil {
+		return capabilities.CertificatePlan{}, err
+	}
+	for _, r := range page.Items {
+		if r.Labels[capabilities.OwnerLabel] != string(req.Owner.ID) {
+			return capabilities.CertificatePlan{}, capabilities.ErrCertificateNameTaken.New("name", spec.Name)
+		}
+	}
+	ours := func(r *store.Resource) bool { return r.Labels[capabilities.OwnerLabel] == string(req.Owner.ID) }
+	for _, h := range spec.Hosts {
+		// The server's own services answer on its hostname, as mail does.
+		if err := s.claim(ctx, rd, req.Owner, h, "", "certificate "+spec.Name, ours); err != nil {
+			return capabilities.CertificatePlan{}, err
+		}
+	}
+	have, err := owned(ctx, rd, CertificateKind, req.Owner.ID, func(c ServiceCertificateSpec) string { return c.Name })
+	if err != nil {
+		return capabilities.CertificatePlan{}, err
+	}
+	old := have[spec.Name]
+	id := store.NewID(CertificateKind.Info().Prefix)
+	if old != nil {
+		id = old.ID
+	}
+	r, err := resource(old)
+	if err != nil {
+		return capabilities.CertificatePlan{}, err
+	}
+	changes, err := specChange(CertificateKind.Name(), req.Owner, id, r, spec)
+	if err != nil {
+		return capabilities.CertificatePlan{}, err
+	}
+	cert := serviceCertificate(spec, ServiceCertificateStatus{})
+	if old != nil && slices.Equal(old.Spec.Hosts, spec.Hosts) {
+		cert = serviceCertificate(spec, old.Status)
+	}
+	return capabilities.CertificatePlan{Changes: changes, Certificate: cert}, nil
+}
+
+// serviceCertificate describes a certificate as the contract does.
+func serviceCertificate(spec ServiceCertificateSpec, st ServiceCertificateStatus) capabilities.ServiceCertificate {
+	dir := certsDir + spec.Name + "/"
+	return capabilities.ServiceCertificate{
+		Name: spec.Name, Hosts: slices.Clone(spec.Hosts), Chain: dir + "fullchain.pem", Key: dir + "privkey.pem",
+		NotAfter: st.NotAfter, Issuer: st.Issuer, Error: st.Error,
+	}
+}
+
+// Release implements capabilities.ServiceCertificates.
+func (s *Service) Release(ctx context.Context, rd store.Reader, owner store.ID) ([]changeset.Change, error) {
+	return capabilities.ReleaseOwned(ctx, rd, owner, CertificateKind.Name())
+}
+
+// Certificates implements capabilities.ServiceCertificates.
+func (s *Service) Certificates(ctx context.Context, rd store.Reader, owner store.ID) ([]capabilities.ServiceCertificate, error) {
+	have, err := owned(ctx, rd, CertificateKind, owner, func(c ServiceCertificateSpec) string { return c.Name })
+	if err != nil {
+		return nil, err
+	}
+	out := make([]capabilities.ServiceCertificate, 0, len(have))
+	for _, name := range sortedKeys(have) {
+		out = append(out, serviceCertificate(have[name].Spec, have[name].Status))
+	}
+	return out, nil
+}

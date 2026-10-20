@@ -1,0 +1,232 @@
+package publishing
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// Options configure the service.
+type Options struct {
+	// Store is where publications and certificates are read from outside
+	// the change pipeline, as the edge's checks do.
+	Store store.Reader
+	// Capabilities has what Publish asks other modules for: DNS records
+	// where the server serves a host's zone, and the addresses they name.
+	Capabilities *capabilities.Registry
+	// Router is the edge's routing table. The certificates of bundle routes
+	// come from it too when it is an edge.CertificateKeeper.
+	Router edge.Router
+	// Users, SignedIn and Authorizer decide who the panel's sign-in lets
+	// through: who a person is, whether what they signed in with still
+	// works, and whether they may use what a publication belongs to.
+	Users      auth.Directory
+	SignedIn   auth.SignInChecker
+	Authorizer auth.Authorizer
+	// Sessions keeps sign-ins to publications; in memory when nil.
+	Sessions Sessions
+	// Enqueue asks for a resource to be reconciled again, as when the edge
+	// has renewed a certificate a service reads.
+	Enqueue func(id store.ID, reason string)
+	// Hostname is the server's, which the panel is reached at and
+	// temporary hosts are under. Without one, every publication needs a
+	// host of its own.
+	Hostname string
+	// RunDir holds the platform's own sockets, which no publication's
+	// upstream may be.
+	RunDir string
+	// Panel is where the edge asks the panel about requests: its
+	// edge-facing socket, or its own port on a loopback address.
+	Panel func() (edge.Upstream, error)
+	// PanelURL is where browsers reach the panel to sign in, such as
+	// https://panel.example.com, without a trailing slash.
+	PanelURL func() string
+	Log      *slog.Logger
+	Now      func() time.Time
+}
+
+// Service is the core's side of publishing through the edge: it provides
+// capabilities.Edge and capabilities.Certificates, reconciles what they
+// make into the edge's routes and the services' certificate files, and
+// answers the edge's questions about who may reach a publication with the
+// panel's sign-in in front.
+type Service struct {
+	opts  Options
+	codes *codes
+	seen  *verdicts
+
+	mu       sync.Mutex
+	panel    func() (edge.Upstream, error)
+	panelURL func() string
+}
+
+var (
+	_ capabilities.EdgePublishing      = (*Service)(nil)
+	_ capabilities.ServiceCertificates = (*Service)(nil)
+)
+
+// New returns the service.
+func New(opts Options) *Service {
+	if opts.Sessions == nil {
+		opts.Sessions = NewMemorySessions()
+	}
+	if opts.Log == nil {
+		opts.Log = slog.Default()
+	}
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
+	opts.Hostname = strings.ToLower(strings.TrimSuffix(opts.Hostname, "."))
+	s := &Service{opts: opts, codes: newCodes(), seen: newVerdicts(), panel: opts.Panel, panelURL: opts.PanelURL}
+	return s
+}
+
+// UsePanel changes where the edge and browsers reach the panel, for a
+// panel whose address is only known once it listens, as in tests.
+func (s *Service) UsePanel(upstream edge.Upstream, url string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.panel = func() (edge.Upstream, error) { return upstream, nil }
+	s.panelURL = func() string { return strings.TrimSuffix(url, "/") }
+}
+
+// ErrNoPanel says the edge has no way to ask the panel about requests.
+var ErrNoPanel = errors.New("the edge can't reach the panel to ask about requests: it serves neither the edge's socket nor a loopback address")
+
+func (s *Service) panelUpstream() (edge.Upstream, error) {
+	s.mu.Lock()
+	panel := s.panel
+	s.mu.Unlock()
+	if panel == nil {
+		return edge.Upstream{}, ErrNoPanel
+	}
+	return panel()
+}
+
+func (s *Service) panelBase() string {
+	s.mu.Lock()
+	url := s.panelURL
+	s.mu.Unlock()
+	if url == nil {
+		return ""
+	}
+	return strings.TrimSuffix(url(), "/")
+}
+
+// Reconcilers returns the reconcilers of publications and service
+// certificates.
+func (s *Service) Reconcilers() []reconcile.Reconciler {
+	return []reconcile.Reconciler{
+		reconcile.Typed(PublicationKind, publicationReconciler{s}),
+		reconcile.Typed(CertificateKind, certificateReconciler{s}),
+	}
+}
+
+// Handler serves the edge's questions about requests, and the browser
+// coming back from the panel's sign-in to a publication's host, in front
+// of next, which serves everything else. Both come through the edge rather
+// than the API, so every request to a publication doesn't count against a
+// rate limit or fill the access log.
+func (s *Service) Handler(next http.Handler) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+CheckPrefix+"{publication}", s.check)
+	mux.HandleFunc("GET "+CallbackPrefix+"{publication}", s.callback)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, edgePaths) {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// SignIn is the handler of GET /api/v1/edge/sign-in, which the panel's API
+// serves signed in like its other routes.
+func (s *Service) SignIn() http.Handler { return http.HandlerFunc(s.start) }
+
+// How often the service looks after what it keeps.
+const (
+	watchEvery   = time.Minute
+	pruneEvery   = time.Hour
+	maxSessions  = 100000
+	sessionLife  = 24 * time.Hour
+	codeLife     = time.Minute
+	verdictLife  = 30 * time.Second
+	maxCodes     = 10000
+	maxVerdicts  = 50000
+	certRouteID  = "certificate"
+	webRouteID   = "web"
+	bundleTarget = "nothing is served here"
+)
+
+// Run looks after what the service keeps until ctx is done: certificates
+// the edge obtained or renewed are installed where their services read
+// them, and sign-ins that expired go.
+func (s *Service) Run(ctx context.Context) {
+	watch := time.NewTicker(watchEvery)
+	defer watch.Stop()
+	prune := time.NewTicker(pruneEvery)
+	defer prune.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-watch.C:
+			s.followCertificates(ctx)
+		case <-prune.C:
+			if _, err := s.opts.Sessions.Prune(ctx, s.opts.Now(), maxSessions); err != nil && ctx.Err() == nil {
+				s.opts.Log.Warn("removing expired sign-ins to publications", "error", err)
+			}
+		}
+	}
+}
+
+// followCertificates has the certificates for services reconciled again
+// when the edge has one that isn't what is installed, or its state changed,
+// so a renewal reaches the service's files soon after the edge made it.
+func (s *Service) followCertificates(ctx context.Context) {
+	keeper, ok := s.opts.Router.(edge.CertificateKeeper)
+	if !ok || s.opts.Enqueue == nil || s.opts.Store == nil {
+		return
+	}
+	page, err := s.opts.Store.List(ctx, store.Query{Kind: CertificateKind.Name(), Limit: store.MaxLimit})
+	if err != nil || len(page.Items) == 0 {
+		return
+	}
+	certs, err := keeper.Certificates(ctx)
+	if err != nil {
+		return
+	}
+	edgeOf := map[string]edge.Certificate{}
+	for _, c := range certs {
+		if c.Bundle != "" {
+			edgeOf[c.Bundle] = c
+		}
+	}
+	for _, r := range page.Items {
+		obj, err := CertificateKind.Decode(r)
+		if err != nil {
+			continue
+		}
+		c, ok := edgeOf[string(r.ID)+"/"+certRouteID]
+		if !ok {
+			continue
+		}
+		switch {
+		case c.Status == edge.CertValid && !c.NotAfter.Equal(obj.Status.NotAfter):
+			s.opts.Enqueue(r.ID, "the edge has a new certificate")
+		case c.Status == edge.CertFailed && c.Error != obj.Status.Error:
+			s.opts.Enqueue(r.ID, "the edge couldn't obtain the certificate")
+		}
+	}
+}
