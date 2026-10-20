@@ -279,6 +279,9 @@ var EnsureInstance = Register(Def[InstanceInput, Result]{
 		}
 		cur, err := env.System.Virt.Instance(ctx, spec.Name)
 		switch {
+		case errors.Is(err, system.ErrNotFound) && spec.Source.Type == "backup":
+			// Only importing its backup makes it, which hasn't yet.
+			return Unchanged(), nil
 		case errors.Is(err, system.ErrNotFound):
 			effects := []system.Effect{instanceEffect("create", spec)}
 			if download, ok := imageDownload(ctx, env, spec); ok {
@@ -814,6 +817,9 @@ type ImportInput struct {
 	// Volumes are backups of the volumes made for it, made into its
 	// volumes first.
 	Volumes []system.VolumeFile `json:"volumes,omitempty" doc:"Backups of the volumes made for it, made into its volumes first"`
+	// WaitForFile answers that the backup isn't there yet rather than
+	// fail, for a machine that is made before its backup is in place.
+	WaitForFile bool `json:"waitForFile,omitempty" doc:"Whether to answer that the backup isn't there yet rather than fail"`
 	// Replace puts the backup in place of an instance that is there, as a
 	// restore does; otherwise one that is there is left as it is.
 	Replace bool `json:"replace,omitempty" doc:"Whether to replace the instance when it is there, as a restore does; otherwise it is left as it is"`
@@ -844,6 +850,8 @@ type ImportOutput struct {
 	// Dropped is what the backup had that Racksail doesn't give an
 	// instance, such as config raw.lxc or a device of the server.
 	Dropped []string `json:"dropped,omitempty" doc:"What the backup had that Racksail doesn't give an instance and was left out, such as config raw.lxc or device hostfs"`
+	// Waiting says the backup isn't there yet, when asked to wait for it.
+	Waiting bool `json:"waiting,omitempty" doc:"Whether the backup isn't there yet, when the import was asked to wait for it"`
 }
 
 // ImportInstance makes an instance from a backup, as the owner's. A backup
@@ -855,16 +863,12 @@ var ImportInstance = Register(Def[ImportInput, ImportOutput]{
 	Description: "Makes a stopped instance from a backup, with its disks in a storage pool, and its volumes from their backups. " +
 		"Before anything can start it, every config key and device Racksail wouldn't give an instance, its profiles and its snapshots are dropped, " +
 		"and a backup without a root disk, or of a container that would map the server's root user, is refused. " +
-		"An instance of the machine already there is left as it is, or replaced when asked, as a restore does.",
+		"An instance of the machine already there is left as it is, or replaced when asked, as a restore does; " +
+		"a backup that isn't there yet is answered as such when asked to wait for it.",
 	Effects: func(in ImportInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectService, Action: "create", Target: in.Name, Detail: "from " + in.Path, Destructive: true}}
 	},
 	Run: func(ctx context.Context, env *Env, in ImportInput) (ImportOutput, error) {
-		for _, p := range append([]string{in.Path}, volumePaths(in.Volumes)...) {
-			if err := checkNoSymlinks(ctx, env, p); err != nil {
-				return ImportOutput{}, err
-			}
-		}
 		effect := system.Effect{Type: system.EffectService, Action: "create", Target: in.Name, Detail: "from " + in.Path, Destructive: true}
 		cur, err := env.System.Virt.Instance(ctx, in.Name)
 		switch {
@@ -874,6 +878,20 @@ var ImportInstance = Register(Def[ImportInput, ImportOutput]{
 			return ImportOutput{}, ErrConflict.New("op", "vms.ImportInstance", "reason", fmt.Sprintf("an instance called %s is already there and isn't this machine", in.Name))
 		case err != nil && !errors.Is(err, system.ErrNotFound):
 			return ImportOutput{}, err
+		}
+		if in.WaitForFile {
+			files, ferr := beneath(env, in.Path, true)
+			if ferr != nil {
+				return ImportOutput{}, ferr
+			}
+			if _, serr := files.Stat(ctx, in.Path); errors.Is(serr, system.ErrNotFound) {
+				return ImportOutput{Waiting: true}, nil
+			}
+		}
+		for _, p := range append([]string{in.Path}, volumePaths(in.Volumes)...) {
+			if err := checkNoSymlinks(ctx, env, p); err != nil {
+				return ImportOutput{}, err
+			}
 		}
 		if env.Check {
 			return ImportOutput{Result: Changed(effect)}, nil
@@ -891,6 +909,78 @@ var ImportInstance = Register(Def[ImportInput, ImportOutput]{
 			effect.Detail += ", without " + strings.Join(res.Dropped, ", ")
 		}
 		return ImportOutput{Result: Changed(effect), Dropped: res.Dropped}, nil
+	},
+})
+
+// KeepBackupInput copies a machine's backup into the imports directory.
+type KeepBackupInput struct {
+	From string `json:"from" doc:"The backup, such as one an account's archive holds"`
+	To   string `json:"to" doc:"Where to keep it, in the imports directory"`
+}
+
+// Validate implements Input.
+func (in KeepBackupInput) Validate() error {
+	if !strings.HasPrefix(in.To, system.VirtDir+"/imports/") {
+		return fmt.Errorf("%s isn't in the imports directory", in.To)
+	}
+	if err := checkRead(in.From); err != nil {
+		return err
+	}
+	return checkWrite(in.To)
+}
+
+// KeepBackup copies a machine's backup into the imports directory, where
+// the machine is made from it.
+var KeepBackup = Register(Def[KeepBackupInput, Result]{
+	Name:    "vms.KeepBackup",
+	Summary: "Keep a machine's backup to make it from",
+	Description: "Copies a machine's backup, such as one an account's archive holds, into the imports directory machines are made from. " +
+		"Nothing happens when a file of the same size is there.",
+	Effects: func(in KeepBackupInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: in.To, Source: in.From}}
+	},
+	Run: func(ctx context.Context, env *Env, in KeepBackupInput) (Result, error) {
+		for _, p := range []string{in.From, path.Dir(in.To)} {
+			if err := checkNoSymlinks(ctx, env, p); err != nil {
+				return Result{}, err
+			}
+		}
+		from, err := beneath(env, in.From, true)
+		if err != nil {
+			return Result{}, err
+		}
+		to, err := beneath(env, in.To, false)
+		if err != nil {
+			return Result{}, err
+		}
+		src, err := from.Stat(ctx, in.From)
+		if err != nil {
+			return Result{}, err
+		}
+		if !src.Mode.IsRegular() {
+			return Result{}, fmt.Errorf("%s isn't a file: %w", in.From, system.ErrInvalid)
+		}
+		if cur, err := to.Stat(ctx, in.To); err == nil && cur.Mode.IsRegular() && cur.Size == src.Size {
+			return Unchanged(), nil
+		}
+		effect := system.Effect{Type: system.EffectFile, Action: "write", Target: in.To, Source: in.From, DiskBytes: src.Size}
+		if env.Check {
+			return Changed(effect), nil
+		}
+		f, err := from.Open(ctx, in.From)
+		if err != nil {
+			return Result{}, err
+		}
+		defer f.Close()
+		tmp := in.To + ".part"
+		if err := to.WriteFrom(ctx, tmp, f, 0o600, system.Owner{}); err != nil {
+			to.Remove(ctx, tmp)
+			return Result{}, err
+		}
+		if err := to.Rename(ctx, tmp, in.To); err != nil {
+			return Result{}, err
+		}
+		return Changed(effect), nil
 	},
 })
 

@@ -279,15 +279,15 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 		plan.Steps = append(plan.Steps, steps...)
 		plan.IDs[it.Key] = id
 	}
-	plan.Skipped = append(plan.Skipped, containersOf(req)...)
+	a.containers(req, taken, &plan)
 	return plan, nil
 }
 
-// containersOf lists the system containers whose backups an archive holds
-// beside their resources, which no item type carries, so the import says
-// how each comes back rather than leave it out unsaid.
-func containersOf(req capabilities.ArchiveImport) []capabilities.SkippedItem {
-	var out []capabilities.SkippedItem
+// containers imports the system containers whose backups an archive holds
+// beside their resources, which no item type carries: each becomes a
+// stopped container made from its backup, which the import keeps in the
+// imports directory and makes the container from.
+func (a accountArchive) containers(req capabilities.ArchiveImport, taken map[string]bool, plan *capabilities.ArchivePlan) {
 	for _, d := range req.Data {
 		r, ok := req.Resources[d.Resource]
 		if !ok || d.Item != "" || d.Type != capabilities.ContentAppData || r.Kind != Machine.Name() {
@@ -297,12 +297,37 @@ func containersOf(req capabilities.ArchiveImport) []capabilities.SkippedItem {
 		if json.Unmarshal(r.Spec, &s) != nil || s.Type != TypeContainer {
 			continue
 		}
-		out = append(out, capabilities.SkippedItem{
-			Key:    machineKey(s.Name),
-			Reason: "the system container " + s.Name + " comes back from its backup, " + path.Base(d.Path) + ": upload it with Start from a backup on a new machine",
-		})
+		if d.Unpacked {
+			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: machineKey(s.Name), Reason: "the archive doesn't hold its backup as a file"})
+			continue
+		}
+		name := machineName(s.Name)
+		for i := 2; taken[name]; i++ {
+			name = machineName(s.Name + "-" + strconv.Itoa(i))
+		}
+		taken[name] = true
+		id := store.NewID(Machine.Info().Prefix)
+		dest := path.Join(importsDirOf(req.Scope), string(id)+".tar.gz")
+		s.Name, s.State, s.Source = name, StateStopped, Source{Type: "backup", Backup: dest}
+		s.PCI, s.USB, s.Media, s.StoragePool, s.CPUSet = nil, nil, nil, "", nil
+		if req.Scope.Level != store.ScopeServer {
+			s.Hugepages = false
+		}
+		spec, err := json.Marshal(s)
+		if err != nil {
+			plan.Skipped = append(plan.Skipped, capabilities.SkippedItem{Key: machineKey(s.Name), Reason: err.Error()})
+			continue
+		}
+		plan.Changes = append(plan.Changes, changeset.Change{Op: changeset.OpCreate, Kind: Machine.Name(), ID: id, Scope: req.Scope, Spec: spec})
+		plan.Steps = append(plan.Steps,
+			agent.EnsureDir.Titled("Make the imports directory", agent.EnsureDirInput{Path: importsDirOf(req.Scope), Mode: 0o700, Parents: true}),
+			agent.KeepBackup.Titled("Keep the backup of "+name, agent.KeepBackupInput{From: d.Path, To: dest}),
+			agent.ImportInstance.Titled("Make "+name+" from its backup", agent.ImportInput{
+				InstanceName: agent.InstanceName{Name: name, Owner: string(id)}, Pool: poolFor(s, name), Path: dest,
+			}),
+		)
+		plan.IDs[machineKey(name)] = id
 	}
-	return out
 }
 
 // specOf is the machine an item becomes: its settings as they were

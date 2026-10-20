@@ -3,7 +3,6 @@ package vms
 import (
 	"path"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
@@ -89,13 +88,13 @@ func TestArchive(t *testing.T) {
 }
 
 // A system container goes into an archive as its backup, with its
-// resource, and an import says how it comes back rather than leave it out
-// unsaid.
+// resource, and an archive's container becomes a stopped container made
+// from that backup once the import has put it in place.
 func TestArchiveContainer(t *testing.T) {
 	te := newEnv(t, modulestest.Options{})
 	obj := te.create(t, MachineSpec{
 		Name: "box", Type: TypeContainer, OS: "linux", Source: Source{Type: "image", Image: "debian/13/cloud"},
-		CPUs: 1, MemoryMB: 512, Disks: []Disk{{Name: "root", SizeGB: 8}}, State: StateRunning,
+		CPUs: 1, MemoryMB: 512, Disks: []Disk{{Name: "root", SizeGB: 8}}, State: StateRunning, Nesting: true,
 	})
 	r := te.resource(t, obj.ID)
 	dir := system.VirtDir + "/archives/box"
@@ -108,17 +107,30 @@ func TestArchiveContainer(t *testing.T) {
 	if len(exp.Items) != 0 || len(exp.Contents) != 1 || exp.Contents[0].Resource != obj.ID {
 		t.Fatalf("export = %+v", exp)
 	}
-	if _, err := te.Machine.Backend().Files.Stat(ctx, path.Join(dir, exp.Contents[0].Path)); err != nil {
-		t.Fatalf("the backup: %v", err)
-	}
 	c := exp.Contents[0]
+	acct := te.Account(t)
 	plan, err := arch.Import(ctx, te.Store, capabilities.ArchiveImport{
-		Scope: store.ServerScope(), Source: capabilities.ArchiveSource{Product: capabilities.ProductRacksail},
+		Scope: acct, Source: capabilities.ArchiveSource{Product: capabilities.ProductRacksail},
 		Resources: map[store.ID]capabilities.ArchivedResource{obj.ID: {Kind: Machine.Name(), ID: obj.ID, Spec: r.Spec}},
 		Data:      []capabilities.ImportData{{Resource: c.Resource, Type: c.Type, Format: c.Format, Path: path.Join(dir, c.Path)}},
 	})
-	if err != nil || len(plan.Changes) != 0 || len(plan.Skipped) != 1 || plan.Skipped[0].Key != machineKey("box") || !strings.Contains(plan.Skipped[0].Reason, "box.tar.gz") {
-		t.Errorf("plan = %+v, %v", plan, err)
+	if err != nil || len(plan.Changes) != 1 || len(plan.Skipped) != 0 {
+		t.Fatalf("plan = %+v, %v", plan, err)
+	}
+	te.MustApply(t, changeset.Request{Changes: plan.Changes})
+	id := plan.IDs[machineKey("box-2")]
+	if got := te.machine(t, id); got.Status.Phase != store.PhasePending || got.Status.Imported {
+		t.Errorf("before its backup is in place = %+v", got.Status)
+	}
+	te.run(t, plan.Steps)
+	te.resync(t, id)
+	got := te.machine(t, id)
+	if got.Status.Phase != store.PhaseReady || !got.Status.Imported || got.Spec.State != StateStopped || got.Scope != acct || !importAllowed(got.Spec.Source.Backup, acct) {
+		t.Errorf("imported = %+v %+v", got.Spec, got.Status)
+	}
+	in := instance(t, te.Machine, "box-2")
+	if in.Type != system.InstanceContainer || in.Owner != string(id) || in.Config["security.nesting"] != "true" || in.State != system.StateStopped {
+		t.Errorf("instance = %+v", in)
 	}
 }
 

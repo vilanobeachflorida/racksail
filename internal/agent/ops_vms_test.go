@@ -446,3 +446,42 @@ func TestImportInstanceAllowlist(t *testing.T) {
 		t.Error("a backup whose root disk is the server's directory was imported")
 	}
 }
+
+// A backup is kept in the imports directory once, and an import asked to
+// wait for a backup that isn't there yet says so rather than fail.
+func TestKeepBackupAndWait(t *testing.T) {
+	ctx := context.Background()
+	m, c := withIncus(t)
+	for _, dir := range []string{system.VirtDir + "/archives/a", system.VirtDir + "/imports"} {
+		if _, err := EnsureDir.Call(ctx, c, EnsureDirInput{Path: dir, Mode: 0o700, Parents: true}, CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	spec := testInstance("kept")
+	spec.Type, spec.Config = system.InstanceContainer, map[string]string{"limits.cpu": "1"}
+	from := system.VirtDir + "/archives/a/kept.tar.gz"
+	if err := c.Upload(ctx, UploadInput{Path: from, Mode: 0o600}, bytes.NewReader(sim.SimBackup(spec, nil, nil, 1<<30))); err != nil {
+		t.Fatal(err)
+	}
+	in := ImportInput{InstanceName: InstanceName{Name: "kept", Owner: "vm_01k3kept"}, Pool: system.DefaultVirtPool, Path: system.VirtDir + "/imports/kept.tar.gz", WaitForFile: true}
+	out, err := ImportInstance.Call(ctx, c, in, CallOptions{})
+	if err != nil || !out.Waiting || out.Changed {
+		t.Fatalf("an import before its backup = %+v, %v", out, err)
+	}
+	keep := KeepBackupInput{From: from, To: in.Path}
+	if res, err := KeepBackup.Call(ctx, c, keep, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("keep = %+v, %v", res, err)
+	}
+	if res, err := KeepBackup.Call(ctx, c, keep, CallOptions{}); err != nil || res.Changed {
+		t.Errorf("keeping it again = %+v, %v", res, err)
+	}
+	if out, err := ImportInstance.Call(ctx, c, in, CallOptions{}); err != nil || out.Waiting || !out.Changed {
+		t.Fatalf("the import once its backup is there = %+v, %v", out, err)
+	}
+	if got, err := m.Backend().Virt.Instance(ctx, "kept"); err != nil || got.Owner != in.Owner {
+		t.Errorf("instance = %+v, %v", got, err)
+	}
+	if err := (KeepBackupInput{From: from, To: "/etc/kept.tar.gz"}).Validate(); err == nil {
+		t.Error("a backup kept outside the imports directory was allowed")
+	}
+}

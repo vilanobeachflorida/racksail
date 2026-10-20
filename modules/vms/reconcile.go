@@ -228,8 +228,13 @@ func (r machineReconciler) Plan(ctx context.Context, obj *store.Object[MachineSp
 	if need := hugepagesMiB(obj.ID, s, others); need > 0 || obj.Status.Hugepages {
 		steps = append(steps, hugepagesStep(need))
 	}
-	if s.Source.Type == "backup" && !obj.Status.Imported {
-		steps = append(steps, agent.ImportInstance.Titled("Make "+s.Name+" from its backup", agent.ImportInput{InstanceName: id, Pool: p.spec.Pool, Path: s.Source.Backup}))
+	fromBackup := s.Source.Type == "backup" && !obj.Status.Imported
+	if fromBackup {
+		// A backup that isn't there yet, such as one an archive's import
+		// puts in place after making the machine, is waited for.
+		steps = append(steps, agent.ImportInstance.Titled("Make "+s.Name+" from its backup", agent.ImportInput{
+			InstanceName: id, Pool: p.spec.Pool, Path: s.Source.Backup, WaitForFile: true,
+		}))
 	}
 	steps = append(steps, agent.EnsureInstance.Titled(instanceTitle(s), agent.InstanceInput{Spec: p.spec}))
 	if s.Source.Type == "import" && !obj.Status.Imported {
@@ -244,7 +249,7 @@ func (r machineReconciler) Plan(ctx context.Context, obj *store.Object[MachineSp
 			}))
 		}
 	}
-	state := agent.InstanceStateInput{InstanceName: id, State: string(s.State), TimeoutSeconds: 60}
+	state := agent.InstanceStateInput{InstanceName: id, State: string(s.State), TimeoutSeconds: 60, IfPresent: fromBackup}
 	if obj.Status.AppliedState == string(s.State) {
 		// Once the machine was put in its state, one the server stopped as
 		// it restarted is Incus's to start: those that autostart start in
@@ -294,7 +299,7 @@ func (r machineReconciler) Apply(ctx context.Context, obj *store.Object[MachineS
 	st.ObservedGeneration = obj.Generation
 	st.Instance, st.Pool = obj.Spec.Name, ""
 	st.Hugepages = obj.Spec.Hugepages && !obj.Deleted()
-	recovered, rebooted, waitingFor := false, false, ""
+	recovered, rebooted, waitingFor, waitingBackup := false, false, "", false
 	// The machine has its disks once every import step ran: one that
 	// failed runs again, with those before it.
 	imports := 0
@@ -312,6 +317,11 @@ func (r machineReconciler) Apply(ctx context.Context, obj *store.Object[MachineS
 				st.Bridges = bridgesOf(in.Spec)
 			}
 		case agent.WriteInstanceDisk.Name(), agent.ImportInstance.Name():
+			var out agent.ImportOutput
+			if res.Step.Op == agent.ImportInstance.Name() && json.Unmarshal(res.Output, &out) == nil && out.Waiting {
+				waitingBackup = true
+				continue
+			}
 			if imports--; imports == 0 {
 				st.Imported = true
 			}
@@ -347,6 +357,12 @@ func (r machineReconciler) Apply(ctx context.Context, obj *store.Object[MachineS
 		st.Phase, st.Message, st.Code = store.PhaseFailed, e.Message, e.Code
 		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, ObservedGeneration: obj.Generation}, now)
 		return st, err
+	}
+	if waitingBackup {
+		msg := "It is made once its backup, " + obj.Spec.Source.Backup + ", is there."
+		st.Phase, st.Message, st.Code = store.PhasePending, msg, ""
+		st.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: conditionWaitingBackup, Message: msg, ObservedGeneration: obj.Generation}, now)
+		return st, nil
 	}
 	if waitingFor != "" {
 		msg := "It starts once the bridge " + waitingFor + " of its network is there."

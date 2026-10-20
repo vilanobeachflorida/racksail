@@ -462,8 +462,12 @@ func (m *Module) startWaiting(ctx context.Context, c *hooks.Context) {
 }
 
 // conditionWaiting is the reason of the Ready condition of a machine that
-// waits for a bridge.
-const conditionWaiting = "WaitingForNetwork"
+// waits for a bridge, and conditionWaitingBackup of one that waits for the
+// backup it is made from.
+const (
+	conditionWaiting       = "WaitingForNetwork"
+	conditionWaitingBackup = "WaitingForBackup"
+)
 
 func waiting(st store.Status) bool {
 	for _, c := range st.Conditions {

@@ -1977,6 +1977,10 @@
               "array",
               "null"
             ]
+          },
+          "waitForFile": {
+            "description": "Whether to answer that the backup isn't there yet rather than fail",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2013,6 +2017,10 @@
               "array",
               "null"
             ]
+          },
+          "waiting": {
+            "description": "Whether the backup isn't there yet, when the import was asked to wait for it",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2812,6 +2820,24 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "KeepBackupInput": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "description": "The backup, such as one an account's archive holds",
+            "type": "string"
+          },
+          "to": {
+            "description": "Where to keep it, in the imports directory",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
         "type": "object"
       },
       "KernelDefaultsInput": {
@@ -19991,7 +20017,7 @@
     },
     "/v1/ops/vms.ImportInstance": {
       "post": {
-        "description": "Makes a stopped instance from a backup, with its disks in a storage pool, and its volumes from their backups. Before anything can start it, every config key and device Racksail wouldn't give an instance, its profiles and its snapshots are dropped, and a backup without a root disk, or of a container that would map the server's root user, is refused. An instance of the machine already there is left as it is, or replaced when asked, as a restore does.",
+        "description": "Makes a stopped instance from a backup, with its disks in a storage pool, and its volumes from their backups. Before anything can start it, every config key and device Racksail wouldn't give an instance, its profiles and its snapshots are dropped, and a backup without a root disk, or of a container that would map the server's root user, is refused. An instance of the machine already there is left as it is, or replaced when asked, as a restore does; a backup that isn't there yet is answered as such when asked to wait for it.",
         "operationId": "vms.ImportInstance",
         "parameters": [
           {
@@ -20210,6 +20236,119 @@
           }
         },
         "summary": "Report a machine's state",
+        "tags": [
+          "vms"
+        ]
+      }
+    },
+    "/v1/ops/vms.KeepBackup": {
+      "post": {
+        "description": "Copies a machine's backup, such as one an account's archive holds, into the imports directory machines are made from. Nothing happens when a file of the same size is there.",
+        "operationId": "vms.KeepBackup",
+        "parameters": [
+          {
+            "description": "Report what would change without changing anything",
+            "explode": false,
+            "in": "query",
+            "name": "check",
+            "schema": {
+              "description": "Report what would change without changing anything",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "The resource the call is made for",
+            "in": "header",
+            "name": "Racksail-Owner",
+            "schema": {
+              "description": "The resource the call is made for",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeepBackupInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Result"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Request Entity Too Large"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          }
+        },
+        "summary": "Keep a machine's backup to make it from",
         "tags": [
           "vms"
         ]
