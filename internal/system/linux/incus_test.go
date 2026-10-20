@@ -28,7 +28,9 @@ type fakeIncus struct {
 	mu        sync.Mutex
 	config    map[string]string
 	instances map[string]*api.InstanceFull
-	volumes   map[string]*api.StorageVolume
+	// imported are the names instances were imported under.
+	imported []string
+	volumes  map[string]*api.StorageVolume
 }
 
 // fakeBackup is what a fake backup file holds: the instance as another
@@ -140,6 +142,20 @@ func (f *fakeIncus) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case http.MethodDelete:
 			delete(f.instances, parts[1])
 			done(w)
+		case http.MethodPost:
+			var post api.InstancePost
+			if err := json.NewDecoder(r.Body).Decode(&post); err != nil || post.Name == "" {
+				fail(w, http.StatusBadRequest, "only renames are faked")
+				return
+			}
+			if _, taken := f.instances[post.Name]; taken {
+				fail(w, http.StatusConflict, "Name already in use")
+				return
+			}
+			delete(f.instances, parts[1])
+			in.Name = post.Name
+			f.instances[post.Name] = in
+			done(w)
 		}
 	case parts[0] == "instances" && len(parts) == 4 && parts[2] == "snapshots" && r.Method == http.MethodDelete:
 		in := f.instances[parts[1]]
@@ -237,6 +253,7 @@ func (f *fakeIncus) importInstance(w http.ResponseWriter, r *http.Request) {
 		in.Snapshots = append(in.Snapshots, api.InstanceSnapshot{Name: s, CreatedAt: time.Now()})
 	}
 	f.instances[name] = in
+	f.imported = append(f.imported, name)
 	done(w)
 }
 
@@ -280,6 +297,11 @@ func TestImportInstanceIncus(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The instance was made under a name no operation takes, and named
+	// once it was safe.
+	if len(f.imported) != 1 || system.ValidInstanceName(f.imported[0]) {
+		t.Errorf("imported as %v", f.imported)
 	}
 	in := f.instances["web"]
 	if in.Config[system.InstanceOwnerKey] != "vm_01web" || in.Config["limits.cpu"] != "2" || in.Config["volatile.idmap.next"] == "" {

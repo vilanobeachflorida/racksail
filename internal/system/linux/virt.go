@@ -856,7 +856,9 @@ func (v *virt) saveBackup(p string, download func(io.WriteSeeker) error) error {
 // anything can start it. A backup is anyone's file, so nothing in it is
 // trusted: Incus brings back its config, devices, profiles and snapshots as
 // they were, which could make a container privileged or give it the
-// server's directories.
+// server's directories. Until then the instance has a name with a capital
+// letter, which no operation of the agent takes, so nothing can start it
+// in between; it gets its own name once it is safe.
 func (v *virt) ImportInstance(ctx context.Context, req system.ImportRequest) (system.ImportResult, error) {
 	if !system.ValidInstanceName(req.Name) || !system.ValidInstanceName(req.Pool) || req.Owner == "" {
 		return system.ImportResult{}, fmt.Errorf("importing %q into %q for %q: %w", req.Name, req.Pool, req.Owner, system.ErrInvalid)
@@ -872,10 +874,10 @@ func (v *virt) ImportInstance(ctx context.Context, req system.ImportRequest) (sy
 		return system.ImportResult{}, fmt.Errorf("instance %s: %w", req.Name, system.ErrExists)
 	}
 	var volumes []string
-	made := false
+	made, tmp := false, importName()
 	undo := func() {
 		if made {
-			if op, err := c.DeleteInstance(req.Name); err == nil {
+			if op, err := c.DeleteInstance(tmp); err == nil {
 				_ = op.WaitContext(context.WithoutCancel(ctx))
 			}
 		}
@@ -895,7 +897,7 @@ func (v *virt) ImportInstance(ctx context.Context, req system.ImportRequest) (sy
 		undo()
 		return system.ImportResult{}, fmt.Errorf("opening %s: %w", req.Path, system.ErrNotFound)
 	}
-	op, err := c.CreateInstanceFromBackup(incus.InstanceBackupArgs{BackupFile: f, PoolName: req.Pool, Name: req.Name})
+	op, err := c.CreateInstanceFromBackup(incus.InstanceBackupArgs{BackupFile: f, PoolName: req.Pool, Name: tmp})
 	err = wait(ctx, "importing "+req.Name, op, err)
 	f.Close()
 	if err != nil {
@@ -903,12 +905,24 @@ func (v *virt) ImportInstance(ctx context.Context, req system.ImportRequest) (sy
 		return system.ImportResult{}, err
 	}
 	made = true
-	out, err := v.claimImported(ctx, c, req, volumes)
+	out, err := v.claimImported(ctx, c, req, tmp, volumes)
+	if err == nil {
+		var op incus.Operation
+		op, err = c.RenameInstance(tmp, api.InstancePost{Name: req.Name})
+		err = wait(ctx, "naming "+req.Name, op, err)
+	}
 	if err != nil {
 		undo()
 		return system.ImportResult{}, err
 	}
 	return out, nil
+}
+
+// importName is a name for an instance being imported that Incus takes but
+// no operation of the agent does, since instance names Racksail gives are
+// lowercase.
+func importName() string {
+	return "Import-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 }
 
 // importVolume makes one of an imported instance's volumes from its backup
@@ -941,23 +955,23 @@ func (v *virt) importVolume(ctx context.Context, c incus.InstanceServer, req sys
 	return incusErr("claiming "+vf.Volume, c.UpdateStoragePoolVolume(req.Pool, "custom", vf.Volume, put, etag))
 }
 
-// claimImported drops from an instance made from a backup what Racksail
-// wouldn't give it, and makes it req.Owner's.
-func (v *virt) claimImported(ctx context.Context, c incus.InstanceServer, req system.ImportRequest, volumes []string) (system.ImportResult, error) {
+// claimImported drops from an instance made from a backup, called tmp
+// for now, what Racksail wouldn't give it, and makes it req.Owner's.
+func (v *virt) claimImported(ctx context.Context, c incus.InstanceServer, req system.ImportRequest, tmp string, volumes []string) (system.ImportResult, error) {
 	var out system.ImportResult
-	full, etag, err := c.GetInstanceFull(req.Name)
+	full, etag, err := c.GetInstanceFull(tmp)
 	if err != nil {
 		return out, incusErr("instance "+req.Name, err)
 	}
 	for _, s := range full.Snapshots {
-		op, err := c.DeleteInstanceSnapshot(req.Name, s.Name)
+		op, err := c.DeleteInstanceSnapshot(tmp, s.Name)
 		if err := wait(ctx, "deleting "+req.Name+"/"+s.Name, op, err); err != nil {
 			return out, err
 		}
 		out.Dropped = append(out.Dropped, "snapshot "+s.Name)
 	}
 	if len(full.Snapshots) > 0 {
-		if full, etag, err = c.GetInstanceFull(req.Name); err != nil {
+		if full, etag, err = c.GetInstanceFull(tmp); err != nil {
 			return out, incusErr("instance "+req.Name, err)
 		}
 	}
@@ -970,6 +984,7 @@ func (v *virt) claimImported(ctx context.Context, c incus.InstanceServer, req sy
 	// of; they are this instance's now.
 	put.Devices = renameVolumeSources(put.Devices, req.Name, req.Pool, volumes)
 	view := v.instanceOf(c, full)
+	view.Name, view.Volumes = req.Name, v.volumesOf(c, req.Pool, req.Name)
 	view.Config, view.Devices, view.Pool = maps.Clone(map[string]string(put.Config)), map[string]system.Device{}, req.Pool
 	for k, d := range put.Devices {
 		view.Devices[k] = system.Device(d)
@@ -993,7 +1008,7 @@ func (v *virt) claimImported(ctx context.Context, c incus.InstanceServer, req sy
 	if full.Type == string(api.InstanceTypeContainer) && (system.RootMapped(put.Config["volatile.idmap.next"]) || system.RootMapped(put.Config["volatile.idmap.current"])) {
 		return out, fmt.Errorf("%s holds a container that would run as the server's root: %w", req.Path, system.ErrInvalid)
 	}
-	op, err := c.UpdateInstance(req.Name, put, etag)
+	op, err := c.UpdateInstance(tmp, put, etag)
 	if err := wait(ctx, "claiming "+req.Name, op, err); err != nil {
 		return out, err
 	}
