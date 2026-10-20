@@ -217,15 +217,25 @@ var suites = []suite{
 	{"dumps", sqlEngine, func(t *testing.T, f *fixture) {
 		f.writeFile(t, system.AccountDir(f.slug)+"/app.sql", sqlFile(map[string]int{"posts": 5}), system.Owner{User: f.slug, Group: f.slug})
 		f.apply(t, "Import", action(f.db, Database.Name(), "import", ImportInput{Path: "app.sql"}))
-		cs := f.apply(t, "Dump", action(f.db, Database.Name(), "dump", nil))
+		cs := f.apply(t, "Dump", action(f.db, Database.Name(), "dump", DumpInput{Label: "before the upgrade"}))
 		var out DumpOutput
 		if err := json.Unmarshal(cs.Changes[0].Output, &out); err != nil || out.Name == "" {
 			t.Fatalf("the dump: %s", cs.Changes[0].Output)
+		}
+		if dumps := f.dbObj(t, f.db).Status.Dumps; len(dumps) != 1 || dumps[0].Label != "before the upgrade" {
+			t.Errorf("the dumps: %+v", dumps)
 		}
 		f.writeFile(t, system.AccountDir(f.slug)+"/other.sql", sqlFile(map[string]int{"tags": 1}), system.Owner{User: f.slug, Group: f.slug})
 		f.apply(t, "Replace", action(f.db, Database.Name(), "import", ImportInput{Path: "other.sql", Replace: true}))
 		time.Sleep(1100 * time.Millisecond)
 		f.apply(t, "Restore", action(f.db, Database.Name(), "restore", RestoreInput{Dump: out.Name}))
+		labels := map[string]string{}
+		for _, d := range f.dbObj(t, f.db).Status.Dumps {
+			labels[d.Label] = d.Name
+		}
+		if labels["before the upgrade"] != out.Name || labels["Before importing other.sql"] == "" || labels["Before restoring "+out.Name] == "" {
+			t.Errorf("the dumps are labelled %v", labels)
+		}
 		tables := f.state(t, f.name).Databases[f.dbName()].Tables
 		if tables["posts"] == nil || tables["posts"].Rows != 5 || tables["tags"] != nil {
 			t.Errorf("restored, the database has %v", tables)
@@ -237,6 +247,17 @@ var suites = []suite{
 		list, err := f.Machine.Backend().Files.ReadDir(f.ctx, system.AccountDir(f.slug)+"/databases")
 		if err != nil || len(list) != 1 || list[0].Owner != f.slug {
 			t.Errorf("the export: %+v %v", list, err)
+		}
+
+		// A database of the server's own goes to the transfer directory.
+		own := store.NewID(Database.Info().Prefix)
+		f.apply(t, "A database of the server's", create(t, Database.Name(), own, store.ServerScope(), DatabaseSpec{Server: f.srv, Name: "platform"}, nil))
+		for _, in := range []ExportInput{{}, {Path: "nightly/platform.sql.gz"}} {
+			cs := f.apply(t, "Export", action(own, Database.Name(), "export", in))
+			var exported DumpOutput
+			if err := json.Unmarshal(cs.Changes[0].Output, &exported); err != nil || !strings.HasPrefix(exported.Path, transferDir+"/") || exported.SizeBytes == 0 {
+				t.Errorf("exporting with %+v: %s", in, cs.Changes[0].Output)
+			}
 		}
 	}},
 	{"clones", sqlEngine, func(t *testing.T, f *fixture) {

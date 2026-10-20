@@ -591,6 +591,20 @@ var DumpDatabase = agent.Register(agent.Def[DumpOpInput, DumpResult]{
 			return DumpResult{}, err
 		}
 		defer env.System.Files.Remove(ctx, staged)
+		// Dumps are named by the second they're made in, so one made
+		// within the same second as another takes the next free second
+		// rather than the other's place.
+		for at := time.Now(); in.To.Place == placeDumps && in.To.Name == ""; {
+			if _, err := env.System.Files.Beneath(root).Stat(ctx, file); errors.Is(err, system.ErrNotFound) {
+				break
+			} else if err != nil {
+				return DumpResult{}, err
+			}
+			at = at.Add(time.Second)
+			to = in.To.withDefaults(in.Database, at)
+			_, file, _ = to.resolve(s, in.Database)
+			effect.Target = file
+		}
 		var owner system.Owner
 		if in.To.Place == placeAccount {
 			owner = system.Owner{User: in.To.Account, Group: in.To.Account}

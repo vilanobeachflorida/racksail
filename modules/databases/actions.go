@@ -165,8 +165,16 @@ func (r *databaseReconciler) PlanAction(ctx context.Context, req reconcile.Actio
 			DumpDatabase.Titled("Export "+name, DumpOpInput{Server: ref, Database: name, To: to}),
 		}}}, nil
 	case "dump":
+		var in DumpInput
+		if err := decodeInput(req.Input, &in); err != nil {
+			return reconcile.ActionPlan{}, err
+		}
+		title := "Dump " + name
+		if in.Label != "" {
+			title += ": " + in.Label
+		}
 		return reconcile.ActionPlan{Plan: reconcile.Plan{Steps: []agent.Step{
-			DumpDatabase.Titled("Dump "+name, DumpOpInput{Server: ref, Database: name, To: FilePlace{Place: placeDumps}}),
+			DumpDatabase.Titled(title, DumpOpInput{Server: ref, Database: name, To: FilePlace{Place: placeDumps}}),
 		}}}, nil
 	case "restore":
 		var in RestoreInput
@@ -232,8 +240,20 @@ func (r *databaseReconciler) ApplyAction(ctx context.Context, req reconcile.Acti
 		if err := r.m.recordSize(ctx, obj.ID, out, time.Now().UTC()); err != nil {
 			return nil, err
 		}
-		if req.Action == "restore" {
-			_, err := r.m.refreshDumps(ctx, obj, ref)
+		switch req.Action {
+		case "restore":
+			var in RestoreInput
+			if err := decodeInput(req.Input, &in); err != nil {
+				return nil, err
+			}
+			_, err := r.m.refreshDumps(ctx, obj, ref, "Before restoring "+in.Dump)
+			return nil, err
+		case "import":
+			var in ImportInput
+			if err := decodeInput(req.Input, &in); err != nil || !in.Replace {
+				return nil, err
+			}
+			_, err := r.m.refreshDumps(ctx, obj, ref, "Before importing "+path.Base(in.Path))
 			return nil, err
 		}
 		if req.Action == "measure" {
@@ -241,7 +261,11 @@ func (r *databaseReconciler) ApplyAction(ctx context.Context, req reconcile.Acti
 		}
 		return nil, nil
 	case "dump":
-		dumps, err := r.m.refreshDumps(ctx, obj, ref)
+		var in DumpInput
+		if err := decodeInput(req.Input, &in); err != nil {
+			return nil, err
+		}
+		dumps, err := r.m.refreshDumps(ctx, obj, ref, in.Label)
 		if err != nil || len(dumps) == 0 {
 			return nil, err
 		}
@@ -261,8 +285,9 @@ func (r *databaseReconciler) ApplyAction(ctx context.Context, req reconcile.Acti
 }
 
 // refreshDumps reads a database's dumps from its server into its status,
-// keeping the newest ones and removing the rest.
-func (m *Module) refreshDumps(ctx context.Context, obj *store.Object[DatabaseSpec, DatabaseStatus], ref ServerRef) ([]DumpInfo, error) {
+// keeping the newest ones and removing the rest. Dumps the status didn't
+// know yet, the ones an action just made, get the label saying why.
+func (m *Module) refreshDumps(ctx context.Context, obj *store.Object[DatabaseSpec, DatabaseStatus], ref ServerRef, label string) ([]DumpInfo, error) {
 	svc := m.services()
 	dir := ref.DumpDir() + "/" + obj.Spec.Name
 	list, err := agent.ListDir.Call(ctx, svc.Agent, agent.PathInput{Path: dir}, agent.CallOptions{Owner: obj.ID})
@@ -276,7 +301,7 @@ func (m *Module) refreshDumps(ctx context.Context, obj *store.Object[DatabaseSpe
 			continue
 		}
 		t, _ := time.Parse("20060102-150405", name)
-		info := DumpInfo{Name: name, Time: t, SizeBytes: f.Size, Engine: engineTitle(ref.Engine, ref.Version)}
+		info := DumpInfo{Name: name, Time: t, SizeBytes: f.Size, Engine: engineTitle(ref.Engine, ref.Version), Label: label}
 		if i := slices.IndexFunc(obj.Status.Dumps, func(d DumpInfo) bool { return d.Name == name }); i >= 0 {
 			info.Label, info.Engine = obj.Status.Dumps[i].Label, obj.Status.Dumps[i].Engine
 		}
@@ -301,11 +326,15 @@ func (m *Module) refreshDumps(ctx context.Context, obj *store.Object[DatabaseSpe
 	return dumps, err
 }
 
-// newestExport finds the file an export just wrote, for its output.
+// newestExport finds the file an export just wrote, for its output. An
+// export left unnamed goes where FilePlace.withDefaults puts it: the
+// account's databases directory, or the transfer directory itself for a
+// database of the server's own.
 func newestExport(ctx context.Context, client agent.Client, slug, database, rel string) (DumpOutput, error) {
-	dir := transferDir
+	dir, exports := transferDir, transferDir
 	if slug != "" {
 		dir = accountHome(slug)
+		exports = dir + "/databases"
 	}
 	if rel != "" {
 		clean, err := cleanRelative(rel)
@@ -318,7 +347,7 @@ func newestExport(ctx context.Context, client agent.Client, slug, database, rel 
 		}
 		return DumpOutput{Path: dir + "/" + clean, SizeBytes: info.Info.Size}, nil
 	}
-	list, err := agent.ListDir.Call(ctx, client, agent.PathInput{Path: dir + "/databases"}, agent.CallOptions{})
+	list, err := agent.ListDir.Call(ctx, client, agent.PathInput{Path: exports}, agent.CallOptions{})
 	if err != nil {
 		return DumpOutput{}, err
 	}
