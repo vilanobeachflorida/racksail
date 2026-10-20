@@ -34,3 +34,26 @@ type PanelHosts interface {
 func HostName(host string) string {
 	return strings.TrimSuffix(strings.ToLower(HostOf(host)), ".")
 }
+
+// ExceptOwn returns hosts without the panel's own host name, which is the
+// server's whatever the module that keeps the other names says of it, so
+// nobody's theme, brand or passkeys take over the panel's own address.
+func ExceptOwn(hosts PanelHosts, own string) PanelHosts {
+	own = HostName(own)
+	if hosts == nil || own == "" {
+		return hosts
+	}
+	return exceptOwn{hosts: hosts, own: own}
+}
+
+type exceptOwn struct {
+	hosts PanelHosts
+	own   string
+}
+
+func (e exceptOwn) PanelHost(ctx context.Context, host string) (PanelHost, bool, error) {
+	if HostName(host) == e.own {
+		return PanelHost{}, false, nil
+	}
+	return e.hosts.PanelHost(ctx, host)
+}

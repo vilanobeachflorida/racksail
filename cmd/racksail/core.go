@@ -322,11 +322,13 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	ownership := account.NewOwnership(st, resellers)
 	owners = ownership
 	authorizer.SetOwnership(ownership)
-	// The module that keeps resellers knows their own names for the panel.
+	// The module that keeps resellers knows their own names for the panel;
+	// the panel's own name stays the server's.
 	hosts, err := reg.PanelHosts(svc)
 	if err != nil {
 		return nil, err
 	}
+	hosts = auth.ExceptOwn(hosts, cfg.Panel.Hostname)
 	ids := identity.New(identity.Options{
 		Store: people, Resources: st, Pipeline: pipeline, Refresh: runner.Enqueue, Secrets: vault, Channels: notifier.Env,
 		Events: timeline, Audit: timeline, Hooks: hookRunner, Authorizer: authorizer, Hostname: cfg.Panel.Hostname, PanelHosts: hosts,
