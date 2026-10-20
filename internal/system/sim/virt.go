@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -77,6 +78,29 @@ func (m *Machine) virtLocked() *virtState {
 		m.virt = &virtState{Pools: map[string]*simPool{}, Instances: map[string]*simInstance{}, Images: map[string]bool{}}
 	}
 	return m.virt
+}
+
+// bootInstances does what Incus does as the server boots: every instance
+// stopped with it, and those with boot.autostart start, in their order,
+// highest priority first. The caller holds m.mu.
+func (m *Machine) bootInstances(now time.Time) {
+	if m.virt == nil {
+		return
+	}
+	names := slices.Sorted(maps.Keys(m.virt.Instances))
+	priority := func(name string) int {
+		p, _ := strconv.Atoi(m.virt.Instances[name].Spec.Config["boot.autostart.priority"])
+		return p
+	}
+	slices.SortStableFunc(names, func(a, b string) int { return priority(b) - priority(a) })
+	for _, name := range names {
+		in := m.virt.Instances[name]
+		in.State, in.StartedAt = system.StateStopped, time.Time{}
+		if in.Spec.Config["boot.autostart"] == "true" {
+			in.State, in.StartedAt = system.StateRunning, now
+			m.logLocked("incus.service", "incusd", 0, 6, "Started instance "+name+" as the server booted")
+		}
+	}
 }
 
 // incusReady says why the simulated Incus can't answer, as a real server
@@ -347,6 +371,9 @@ func (v simVirt) CreateInstance(ctx context.Context, spec system.InstanceSpec) e
 	defer m.mu.Unlock()
 	if _, ok := st.Instances[spec.Name]; ok {
 		return fmt.Errorf("instance %s: %w", spec.Name, system.ErrExists)
+	}
+	if spec.Source.Type == "backup" {
+		return fmt.Errorf("instance %s is made from its backup, which importing it does: %w", spec.Name, system.ErrInvalid)
 	}
 	if err := m.checkInstanceHost(st, spec); err != nil {
 		return err
@@ -757,10 +784,19 @@ func (v simVirt) RestoreSnapshot(ctx context.Context, name, snapshot string) err
 		return notFound("snapshot " + name + "/" + snapshot)
 	}
 	snap := in.Snapshots[i]
+	// Restoring a snapshot gives the instance the snapshot's settings back,
+	// as Incus does, so a snapshot with settings Racksail wouldn't give it
+	// isn't restored.
+	view := m.instanceView(st, &simInstance{Spec: snap.Spec, State: system.StateStopped})
+	if keys, devices := system.Unmanaged(view); len(keys)+len(devices) > 0 {
+		return fmt.Errorf("the snapshot %s of %s has settings Racksail doesn't give an instance (%s): %w", snapshot, name, strings.Join(append(keys, devices...), ", "), system.ErrInvalid)
+	}
+	in.Spec = cleanSpec(snap.Spec)
 	in.Disks = map[string]*simDisk{}
 	for k, d := range snap.Disks {
 		in.Disks[k] = d.clone()
 	}
+	m.sizeDisks(in)
 	if snap.Stateful {
 		in.State, in.StartedAt = system.StateRunning, m.now()
 	} else if in.State != system.StateStopped {
@@ -788,70 +824,194 @@ func (v simVirt) DeleteSnapshot(ctx context.Context, name, snapshot string) erro
 	return nil
 }
 
-// simBackup is what the simulated Incus writes as an instance's backup.
+// simBackup is what the simulated Incus writes as an instance's backup:
+// the instance as Incus has it, with its root disk. A backup from
+// elsewhere may carry what Racksail never sets, such as raw config, other
+// profiles or snapshots, which importing it leaves out.
 type simBackup struct {
-	Format string                     `json:"format"`
-	Spec   system.InstanceSpec        `json:"spec"`
-	Disks  map[string]*simDisk        `json:"disks"`
-	Guest  *system.InstanceGuestAgent `json:"guest,omitempty"`
+	Format    string                     `json:"format"`
+	Spec      system.InstanceSpec        `json:"spec"`
+	Profiles  []string                   `json:"profiles,omitempty"`
+	Root      *simDisk                   `json:"root"`
+	Snapshots []string                   `json:"snapshots,omitempty"`
+	Guest     *system.InstanceGuestAgent `json:"guest,omitempty"`
 }
 
-const simBackupFormat = "racksail-sim-incus-backup-1"
+// simVolumeBackup is a backup of one of an instance's volumes.
+type simVolumeBackup struct {
+	Format string            `json:"format"`
+	Volume string            `json:"volume"`
+	Block  bool              `json:"block,omitempty"`
+	Config map[string]string `json:"config,omitempty"`
+	Disk   *simDisk          `json:"disk"`
+}
 
-func (v simVirt) ExportInstance(ctx context.Context, name, p string) error {
-	st, err := v.lockVirt(ctx, "export", name)
+const (
+	simBackupFormat       = "racksail-sim-incus-backup-2"
+	simVolumeBackupFormat = "racksail-sim-incus-volume-backup-1"
+)
+
+// SimBackup returns a simulated Incus backup of an instance as another
+// server might have written it, with whatever config, devices, profiles and
+// snapshots it is given, for tests of what importing one keeps.
+func SimBackup(spec system.InstanceSpec, profiles, snapshots []string, rootBytes int64) []byte {
+	data, _ := json.Marshal(simBackup{Format: simBackupFormat, Spec: spec, Profiles: profiles, Snapshots: snapshots, Root: &simDisk{SizeBytes: rootBytes}})
+	return data
+}
+
+func (v simVirt) ExportInstance(ctx context.Context, req system.ExportRequest) error {
+	if err := system.ValidVolumeFiles(req.Name, req.Volumes); err != nil {
+		return fmt.Errorf("%v: %w", err, system.ErrInvalid)
+	}
+	st, err := v.lockVirt(ctx, "export", req.Name)
 	if err != nil {
 		return err
 	}
 	m := v.m
 	defer m.mu.Unlock()
-	in, ok := st.Instances[name]
+	in, ok := st.Instances[req.Name]
 	if !ok {
-		return notFound("instance " + name)
+		return notFound("instance " + req.Name)
 	}
-	data, err := json.Marshal(simBackup{Format: simBackupFormat, Spec: in.Spec, Disks: in.Disks, Guest: in.Guest})
+	spec := cleanSpec(in.Spec)
+	spec.Source = system.InstanceSource{Type: "backup"}
+	data, err := json.Marshal(simBackup{Format: simBackupFormat, Spec: spec, Root: in.Disks["root"], Guest: in.Guest})
 	if err != nil {
 		return err
 	}
-	return m.writeFile(p, data, 0o600, system.Owner{})
+	if err := m.writeFile(req.Path, data, 0o600, system.Owner{}); err != nil {
+		return err
+	}
+	for _, f := range req.Volumes {
+		i := slices.IndexFunc(in.Spec.Volumes, func(v system.VolumeSpec) bool { return v.Name == f.Volume })
+		disk, ok := in.Disks[f.Volume]
+		if i < 0 || !ok {
+			return notFound("volume " + f.Volume + " of " + req.Name)
+		}
+		data, err := json.Marshal(simVolumeBackup{Format: simVolumeBackupFormat, Volume: f.Volume, Block: in.Spec.Volumes[i].Block, Disk: disk})
+		if err != nil {
+			return err
+		}
+		if err := m.writeFile(f.Path, data, 0o600, system.Owner{}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-func (v simVirt) ImportInstance(ctx context.Context, name, pool, p string) error {
-	st, err := v.lockVirt(ctx, "import", name)
-	if err != nil {
-		return err
-	}
-	m := v.m
-	defer m.mu.Unlock()
+// readBackup reads a simulated backup file into v, checking its format.
+// The caller holds m.mu.
+func (m *Machine) readBackup(p, format string, v any) error {
 	n, ok := m.files[p]
 	if !ok || !n.mode.IsRegular() {
 		return notFound(p)
 	}
+	var head struct {
+		Format string `json:"format"`
+	}
+	if err := json.Unmarshal(n.data, &head); err != nil || head.Format != format {
+		return fmt.Errorf("%s isn't a backup Incus reads: %w", p, system.ErrInvalid)
+	}
+	return json.Unmarshal(n.data, v)
+}
+
+func (v simVirt) ImportInstance(ctx context.Context, req system.ImportRequest) (system.ImportResult, error) {
+	if !system.ValidInstanceName(req.Name) || !system.ValidInstanceName(req.Pool) || req.Owner == "" {
+		return system.ImportResult{}, fmt.Errorf("importing %q into %q for %q: %w", req.Name, req.Pool, req.Owner, system.ErrInvalid)
+	}
+	if err := system.ValidVolumeFiles(req.Name, req.Volumes); err != nil {
+		return system.ImportResult{}, fmt.Errorf("%v: %w", err, system.ErrInvalid)
+	}
+	st, err := v.lockVirt(ctx, "import", req.Name)
+	if err != nil {
+		return system.ImportResult{}, err
+	}
+	m := v.m
+	defer m.mu.Unlock()
 	var b simBackup
-	if err := json.Unmarshal(n.data, &b); err != nil || b.Format != simBackupFormat {
-		return fmt.Errorf("%s isn't a backup of an instance: %w", p, system.ErrInvalid)
+	if err := m.readBackup(req.Path, simBackupFormat, &b); err != nil {
+		return system.ImportResult{}, err
 	}
-	if _, ok := st.Instances[name]; ok {
-		return fmt.Errorf("instance %s: %w", name, system.ErrExists)
+	if _, ok := st.Instances[req.Name]; ok {
+		return system.ImportResult{}, fmt.Errorf("instance %s: %w", req.Name, system.ErrExists)
 	}
-	if _, ok := st.Pools[pool]; !ok {
-		return notFound("storage pool " + pool)
+	if _, ok := st.Pools[req.Pool]; !ok {
+		return system.ImportResult{}, notFound("storage pool " + req.Pool)
 	}
-	spec := b.Spec
-	spec.Name, spec.Pool = name, pool
-	for k, d := range spec.Devices {
+	if b.Spec.Type != system.InstanceVM && b.Spec.Type != system.InstanceContainer {
+		return system.ImportResult{}, fmt.Errorf("%s holds an instance of type %q: %w", req.Path, b.Spec.Type, system.ErrInvalid)
+	}
+	disks := map[string]*simDisk{"root": {SizeBytes: 10 << 30}}
+	if b.Root != nil {
+		disks["root"] = b.Root.clone()
+	}
+	var volumes []system.VolumeSpec
+	for _, f := range req.Volumes {
+		var vb simVolumeBackup
+		if err := m.readBackup(f.Path, simVolumeBackupFormat, &vb); err != nil {
+			return system.ImportResult{}, err
+		}
+		if vb.Block != (b.Spec.Type == system.InstanceVM) || vb.Disk == nil {
+			return system.ImportResult{}, fmt.Errorf("%s isn't a volume %s takes: %w", f.Path, req.Name, system.ErrInvalid)
+		}
+		disks[f.Volume] = vb.Disk.clone()
+		volumes = append(volumes, system.VolumeSpec{Name: f.Volume, Size: strconv.FormatInt(max(vb.Disk.SizeBytes>>30, 1), 10) + "GiB", Block: vb.Block})
+	}
+	// The backup's devices name its disks after the instance it was taken
+	// of; they are this instance's now, in its pool.
+	devices := map[string]system.Device{}
+	for k, d := range b.Spec.Devices {
+		d = maps.Clone(d)
 		if d["type"] == "disk" && d["pool"] != "" {
-			d = maps.Clone(d)
-			d["pool"] = pool
-			spec.Devices[k] = d
+			d["pool"] = req.Pool
+			if src, ok := strings.CutPrefix(d["source"], b.Spec.Name+"-"); ok && b.Spec.Name != "" {
+				d["source"] = req.Name + "-" + src
+			}
+		}
+		devices[k] = d
+	}
+	config := maps.Clone(b.Spec.Config)
+	if config == nil {
+		config = map[string]string{}
+	}
+	config[system.InstanceOwnerKey] = req.Owner
+	view := system.Instance{Name: req.Name, Type: b.Spec.Type, Pool: req.Pool, Config: config, Devices: devices, Volumes: volumes}
+	keys, dropped := system.Unmanaged(view)
+	var out system.ImportResult
+	for _, k := range keys {
+		delete(config, k)
+		out.Dropped = append(out.Dropped, "config "+k)
+	}
+	for _, d := range dropped {
+		delete(devices, d)
+		out.Dropped = append(out.Dropped, "device "+d)
+	}
+	for _, p := range b.Profiles {
+		out.Dropped = append(out.Dropped, "profile "+p)
+	}
+	for _, sn := range b.Snapshots {
+		out.Dropped = append(out.Dropped, "snapshot "+sn)
+	}
+	if !system.RootDisk(devices, req.Pool) {
+		return system.ImportResult{}, fmt.Errorf("%s holds an instance without a root disk Racksail attaches: %w", req.Path, system.ErrInvalid)
+	}
+	if b.Spec.Type == system.InstanceContainer && (system.RootMapped(config["volatile.idmap.next"]) || system.RootMapped(config["volatile.idmap.current"])) {
+		return system.ImportResult{}, fmt.Errorf("%s holds a container that would run as the server's root: %w", req.Path, system.ErrInvalid)
+	}
+	spec := system.InstanceSpec{
+		Name: req.Name, Type: b.Spec.Type, Description: b.Spec.Description, Owner: req.Owner, Pool: req.Pool,
+		Config: map[string]string{}, Devices: devices, Volumes: volumes, Source: system.InstanceSource{Type: "backup"},
+	}
+	for k, v := range config {
+		if k != system.InstanceOwnerKey {
+			spec.Config[k] = v
 		}
 	}
-	in := &simInstance{Spec: spec, State: system.StateStopped, CreatedAt: m.now(), Disks: map[string]*simDisk{}, Guest: b.Guest}
-	for k, d := range b.Disks {
-		in.Disks[k] = d.clone()
-	}
-	st.Instances[name] = in
-	return nil
+	in := &simInstance{Spec: spec, State: system.StateStopped, CreatedAt: m.now(), Disks: disks, Guest: b.Guest}
+	m.sizeDisks(in)
+	st.Instances[req.Name] = in
+	m.logLocked("incus.service", "incusd", 0, 6, "Imported instance "+req.Name+" from "+req.Path)
+	return out, nil
 }
 
 func (v simVirt) WriteDisk(ctx context.Context, req system.DiskWrite) error {
@@ -903,10 +1063,17 @@ func (v simVirt) ReadDisk(ctx context.Context, req system.DiskRead) error {
 	if !ok {
 		return notFound("instance " + req.Instance)
 	}
-	if in.State != system.StateStopped {
+	disks := in.Disks
+	if req.Snapshot != "" {
+		i := slices.IndexFunc(in.Snapshots, func(s simSnapshot) bool { return s.Name == req.Snapshot })
+		if i < 0 {
+			return notFound("snapshot " + req.Instance + "/" + req.Snapshot)
+		}
+		disks = in.Snapshots[i].Disks
+	} else if in.State != system.StateStopped {
 		return fmt.Errorf("instance %s must be stopped to read its disks: %w", req.Instance, system.ErrInvalid)
 	}
-	disk, ok := in.Disks[req.Disk]
+	disk, ok := disks[req.Disk]
 	if !ok {
 		return notFound("disk " + req.Instance + "/" + req.Disk)
 	}
@@ -1093,46 +1260,59 @@ func (v simVirt) ReceiveInstance(ctx context.Context, spec system.InstanceSpec, 
 }
 
 // CompleteSend finishes moving an instance away: once the receiving server
-// pulled it, the sending server deletes its own copy.
+// pulled it, the sending server deletes its own copy, even when it lost
+// track of the move. Once no move is left, Incus stops answering other
+// servers.
 func (v simVirt) CompleteSend(ctx context.Context, name string) error {
-	simMigrations.Lock()
-	var url string
-	var mig simMigration
-	for u, mg := range simMigrations.by {
-		if mg.from == v.m && mg.name == name {
-			url, mig = u, mg
-		}
-	}
-	if url != "" && mig.done {
-		delete(simMigrations.by, url)
-	}
-	simMigrations.Unlock()
-	if url == "" {
-		return fmt.Errorf("instance %s isn't being moved: %w", name, system.ErrNotFound)
-	}
-	if !mig.done {
-		return fmt.Errorf("the receiving server hasn't pulled %s: %w", name, system.ErrInvalid)
-	}
 	st, err := v.lockVirt(ctx, "complete_send", name)
 	if err != nil {
 		return err
 	}
 	defer v.m.mu.Unlock()
+	simMigrations.Lock()
+	defer simMigrations.Unlock()
+	for u, mg := range simMigrations.by {
+		if mg.from != v.m || mg.name != name {
+			continue
+		}
+		if !mg.done {
+			return fmt.Errorf("the receiving server hasn't pulled %s: %w", name, system.ErrInvalid)
+		}
+		delete(simMigrations.by, u)
+	}
 	delete(st.Instances, name)
+	v.stopListening(st)
 	return nil
 }
 
 // AbortSend gives up moving an instance away, keeping it here.
 func (v simVirt) AbortSend(ctx context.Context, name string) error {
+	st, err := v.lockVirt(ctx, "abort_send", name)
+	if err != nil {
+		return err
+	}
+	defer v.m.mu.Unlock()
 	simMigrations.Lock()
 	defer simMigrations.Unlock()
 	for u, mg := range simMigrations.by {
 		if mg.from == v.m && mg.name == name {
 			delete(simMigrations.by, u)
-			return nil
 		}
 	}
+	v.stopListening(st)
 	return nil
+}
+
+// stopListening has the simulated Incus stop answering other servers once
+// none of its instances is being moved. The caller holds m.mu and
+// simMigrations.
+func (v simVirt) stopListening(st *virtState) {
+	for _, mg := range simMigrations.by {
+		if mg.from == v.m {
+			return
+		}
+	}
+	st.Listen = ""
 }
 
 // simConsole is a simulated text console: it shows what the instance

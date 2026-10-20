@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lxc/incus/v6/shared/api"
+
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
@@ -152,5 +154,30 @@ func TestHostDevices(t *testing.T) {
 	usbs := f.usbDevices()
 	if len(usbs) != 1 || usbs[0].VendorID != "10c4" || usbs[0].SpeedMbps != 12 || usbs[0].Hub {
 		t.Errorf("usb = %+v", usbs)
+	}
+}
+
+// An instance made from a backup gets the volumes made from the volumes'
+// backups in place of those of the instance the backup was taken of.
+func TestRenameVolumeSources(t *testing.T) {
+	devs := api.DevicesMap{
+		"root":      {"type": "disk", "path": "/", "pool": "old"},
+		"disk-data": {"type": "disk", "pool": "old", "source": "web-1-data", "path": "/data"},
+		"disk-logs": {"type": "disk", "pool": "old", "source": "web-1-old-logs"},
+		"theirs":    {"type": "disk", "pool": "old", "source": "db-cache"},
+		"nic-eth0":  {"type": "nic", "nictype": "bridged", "parent": "rsbr0"},
+	}
+	got := renameVolumeSources(devs, "web-2", "racksail", []string{"web-2-data", "web-2-logs", "web-2-old-logs"})
+	if got["disk-data"]["source"] != "web-2-data" || got["disk-data"]["pool"] != "racksail" {
+		t.Errorf("disk-data = %v", got["disk-data"])
+	}
+	if got["disk-logs"]["source"] != "web-2-old-logs" {
+		t.Errorf("the longest ending wins: %v", got["disk-logs"])
+	}
+	if got["theirs"]["source"] != "db-cache" || got["theirs"]["pool"] != "old" || got["root"]["pool"] != "old" {
+		t.Errorf("what isn't a volume of the backup's instance changed: %v %v", got["theirs"], got["root"])
+	}
+	if devs["disk-data"]["source"] != "web-1-data" {
+		t.Error("the backup's devices were changed in place")
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -282,5 +283,166 @@ func TestConsoleOverHTTP(t *testing.T) {
 	}
 	if !strings.Contains(got.String(), "con login: ") || !strings.Contains(got.String(), "Password: ") {
 		t.Errorf("the console = %q", got.String())
+	}
+}
+
+// fetches counts the downloads of a URL the simulated server made.
+func fetches(m *sim.Machine, url string) int {
+	n := 0
+	for _, c := range m.Calls() {
+		if c.Area == "packages" && strings.HasPrefix(c.Op, "fetch") && c.Target == url {
+			n++
+		}
+	}
+	return n
+}
+
+// An image that is there as it was last checked is neither read nor
+// downloaded again, so its list of checksums moving on doesn't matter; one
+// that changed is checked again.
+func TestFetchMediaKnown(t *testing.T) {
+	ctx := context.Background()
+	m, c := withIncus(t)
+	iso := append([]byte("CD001"), bytes.Repeat([]byte{1}, 4096)...)
+	sum := sha256.Sum256(iso)
+	m.SetDownload("https://cdimage.example.org/b.iso", iso)
+	m.SetDownload("https://cdimage.example.org/SHA256SUMS", []byte(hex.EncodeToString(sum[:])+"  b.iso\n"))
+	if _, err := EnsureDir.Call(ctx, c, EnsureDirInput{Path: system.VirtDir + "/isos", Mode: 0o755, Parents: true}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	in := FetchMediaInput{URL: "https://cdimage.example.org/b.iso", Path: system.VirtDir + "/isos/iso_2.iso",
+		Checksum: Checksum{Algorithm: "sha256", List: "https://cdimage.example.org/SHA256SUMS", Name: "b.iso"}}
+	out, err := FetchMedia.Call(ctx, c, in, CallOptions{})
+	if err != nil || out.ModTime.IsZero() || out.SHA256 != hex.EncodeToString(sum[:]) {
+		t.Fatalf("download = %+v, %v", out, err)
+	}
+	m.SetDownload("https://cdimage.example.org/SHA256SUMS", []byte(strings.Repeat("3", 64)+"  b.iso\n"))
+	in.Have = &MediaFile{SHA256: out.SHA256, SizeBytes: out.SizeBytes, ModTime: out.ModTime}
+	before := fetches(m, in.Checksum.List) + fetches(m, in.URL)
+	for range 3 {
+		again, err := FetchMedia.Call(ctx, c, in, CallOptions{})
+		if err != nil || again.Changed || again.SHA256 != out.SHA256 {
+			t.Fatalf("again = %+v, %v", again, err)
+		}
+	}
+	if after := fetches(m, in.Checksum.List) + fetches(m, in.URL); after != before {
+		t.Errorf("an image that is there unchanged was fetched %d more times", after-before)
+	}
+	in.Have.ModTime = in.Have.ModTime.Add(-time.Hour)
+	if _, err := FetchMedia.Call(ctx, c, in, CallOptions{}); err == nil {
+		t.Error("an image that changed wasn't checked again")
+	}
+}
+
+// A download for an account reaches public addresses only, its list of
+// checksums included.
+func TestFetchMediaPublic(t *testing.T) {
+	ctx := context.Background()
+	m, c := withIncus(t)
+	iso := []byte("CD001 public")
+	sum := sha256.Sum256(iso)
+	m.SetDownload("https://cdimage.example.org/c.iso", iso)
+	if _, err := EnsureDir.Call(ctx, c, EnsureDirInput{Path: system.VirtDir + "/isos", Mode: 0o755, Parents: true}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	good := FetchMediaInput{URL: "https://cdimage.example.org/c.iso", Path: system.VirtDir + "/isos/iso_3.iso", Public: true,
+		Checksum: Checksum{Algorithm: "sha256", Value: hex.EncodeToString(sum[:])}}
+	if _, err := FetchMedia.Call(ctx, c, good, CallOptions{}); err != nil {
+		t.Fatalf("a public download: %v", err)
+	}
+	for _, url := range []string{"https://127.0.0.1/a.iso", "https://10.0.0.5/a.iso", "https://169.254.169.254/latest", "https://[fd00::1]/a.iso", "https://localhost/a.iso", "https://100.64.1.1/a.iso"} {
+		in := good
+		in.URL = url
+		if _, err := FetchMedia.Call(ctx, c, in, CallOptions{Check: true}); err == nil {
+			t.Errorf("%s was allowed", url)
+		}
+	}
+	list := good
+	list.Checksum = Checksum{Algorithm: "sha256", List: "https://192.168.1.1/SHA256SUMS", Name: "c.iso"}
+	if err := list.Validate(); err == nil {
+		t.Error("a list of checksums on the server's network was allowed")
+	}
+	private := good
+	private.URL, private.Public = "https://10.0.0.5/a.iso", false
+	if err := private.Validate(); err != nil {
+		t.Errorf("an admin's mirror on the server's network: %v", err)
+	}
+}
+
+// A backup is anyone's file: importing one keeps only what Racksail gives
+// an instance itself, whatever the backup holds, and makes it the owner's.
+func TestImportInstanceAllowlist(t *testing.T) {
+	ctx := context.Background()
+	m, c := withIncus(t)
+	dir := system.VirtDir + "/imports"
+	if _, err := EnsureDir.Call(ctx, c, EnsureDirInput{Path: dir, Mode: 0o700, Parents: true}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	crafted := system.InstanceSpec{
+		Name: "evil", Type: system.InstanceContainer, Owner: "someone", Pool: "elsewhere",
+		Config: map[string]string{
+			"limits.cpu": "2", "security.privileged": "true", "raw.lxc": "lxc.apparmor.profile=unconfined",
+			"raw.idmap": "both 0 0", "boot.autostart": "true", "security.nesting": "true",
+		},
+		Devices: map[string]system.Device{
+			"root":   {"type": "disk", "path": "/", "pool": "elsewhere", "size": "8GiB"},
+			"hostfs": {"type": "disk", "source": "/", "path": "/mnt/host"},
+			"kmsg":   {"type": "unix-char", "source": "/dev/kmsg"},
+		},
+	}
+	write := func(name string, data []byte) string {
+		p := dir + "/" + name
+		if err := c.Upload(ctx, UploadInput{Path: p, Mode: 0o644}, bytes.NewReader(data)); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	p := write("evil.tar.gz", sim.SimBackup(crafted, []string{"default", "privileged"}, []string{"snap0"}, 1<<30))
+	in := ImportInput{InstanceName: InstanceName{Name: "imported", Owner: "vm_01k3imported"}, Pool: system.DefaultVirtPool, Path: p}
+	out, err := ImportInstance.Call(ctx, c, in, CallOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := m.Backend().Virt.Instance(ctx, "imported")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Owner != in.Owner || got.State != system.StateStopped {
+		t.Errorf("the instance = %s, %s", got.Owner, got.State)
+	}
+	for _, k := range []string{"security.privileged", "raw.lxc", "raw.idmap"} {
+		if _, ok := got.Config[k]; ok {
+			t.Errorf("%s came with the backup", k)
+		}
+	}
+	if got.Config["limits.cpu"] != "2" || got.Config["boot.autostart"] != "true" {
+		t.Errorf("what Racksail sets itself was dropped: %v", got.Config)
+	}
+	if _, ok := got.Devices["hostfs"]; ok || got.Devices["kmsg"] != nil || got.Devices["root"]["pool"] != system.DefaultVirtPool {
+		t.Errorf("devices = %v", got.Devices)
+	}
+	for _, want := range []string{"config raw.lxc", "config security.privileged", "device hostfs", "device kmsg", "profile privileged", "snapshot snap0"} {
+		if !slices.Contains(out.Dropped, want) {
+			t.Errorf("dropped = %v, without %s", out.Dropped, want)
+		}
+	}
+	if keys, devices := system.Unmanaged(got); len(keys)+len(devices) > 0 {
+		t.Errorf("left on the instance: %v %v", keys, devices)
+	}
+
+	rooted := crafted
+	rooted.Config = map[string]string{"volatile.idmap.next": `[{"Isuid":true,"Isgid":true,"Hostid":0,"Nsid":0,"Maprange":65536}]`}
+	in.Name, in.Owner, in.Path = "rooted", "vm_01k3rooted", write("rooted.tar.gz", sim.SimBackup(rooted, nil, nil, 1<<30))
+	if _, err := ImportInstance.Call(ctx, c, in, CallOptions{}); err == nil {
+		t.Error("a container that maps the server's root user was imported")
+	}
+	if _, err := m.Backend().Virt.Instance(ctx, "rooted"); err == nil {
+		t.Error("the refused import left an instance")
+	}
+	noRoot := crafted
+	noRoot.Devices = map[string]system.Device{"hostfs": {"type": "disk", "source": "/", "path": "/"}}
+	in.Name, in.Owner, in.Path = "rootless", "vm_01k3rootless", write("rootless.tar.gz", sim.SimBackup(noRoot, nil, nil, 1<<30))
+	if _, err := ImportInstance.Call(ctx, c, in, CallOptions{}); err == nil {
+		t.Error("a backup whose root disk is the server's directory was imported")
 	}
 }

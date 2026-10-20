@@ -227,7 +227,7 @@ func (v *virt) instanceOf(c incus.InstanceServer, in *api.InstanceFull) system.I
 	out := system.Instance{
 		Name: in.Name, Type: system.InstanceType(in.Type), Description: in.Description,
 		Owner: in.Config[system.InstanceOwnerKey], Config: maps.Clone(map[string]string(in.Config)),
-		Devices: map[string]system.Device{}, State: in.Status, CreatedAt: in.CreatedAt,
+		Devices: map[string]system.Device{}, Profiles: slices.Clone(in.Profiles), State: in.Status, CreatedAt: in.CreatedAt,
 	}
 	for k, d := range in.Devices {
 		out.Devices[k] = maps.Clone(system.Device(d))
@@ -306,12 +306,6 @@ func (v *virt) volumesOf(c incus.InstanceServer, pool, instance string) []system
 	return out
 }
 
-// managedKey reports whether Racksail manages a config key, so an update
-// replaces it; Incus's own, such as volatile.* and image.*, stay.
-func managedKey(k string) bool {
-	return system.ManagedInstanceConfig(k)
-}
-
 func (v *virt) Image(ctx context.Context, src system.InstanceSource, t system.InstanceType) (system.ImageInfo, error) {
 	if src.Type != "image" || !slices.Contains(system.ImageServers, src.Server) {
 		return system.ImageInfo{}, fmt.Errorf("%q isn't an image of a server Racksail uses: %w", src.Image, system.ErrInvalid)
@@ -373,6 +367,9 @@ func (v *virt) CreateInstance(ctx context.Context, spec system.InstanceSpec) err
 	if _, _, err := c.GetInstance(spec.Name); err == nil {
 		return fmt.Errorf("instance %s: %w", spec.Name, system.ErrExists)
 	}
+	if spec.Source.Type == "backup" {
+		return fmt.Errorf("instance %s is made from its backup, which importing it does: %w", spec.Name, system.ErrInvalid)
+	}
 	made, err := v.ensureVolumes(c, spec, spec.Source)
 	if err != nil {
 		return err
@@ -391,13 +388,44 @@ func (v *virt) CreateInstance(ctx context.Context, spec system.InstanceSpec) err
 		Name: spec.Name, Type: api.InstanceType(spec.Type), Source: source,
 		InstancePut: api.InstancePut{Config: configOf(spec), Devices: devicesOf(spec), Profiles: []string{}, Description: spec.Description},
 	})
-	if err := wait(ctx, "creating "+spec.Name, op, err); err != nil {
+	err = wait(ctx, "creating "+spec.Name, op, err)
+	if err == nil && spec.Source.Type == "copy" {
+		err = v.applyCopy(ctx, c, spec)
+		if err != nil {
+			if op, derr := c.DeleteInstance(spec.Name); derr == nil {
+				_ = op.WaitContext(context.WithoutCancel(ctx))
+			}
+		}
+	}
+	if err != nil {
 		for _, name := range made {
 			_ = c.DeleteStoragePoolVolume(spec.Pool, "custom", name)
 		}
 		return err
 	}
 	return nil
+}
+
+// applyCopy gives a copy exactly spec's config and devices. Incus starts a
+// copy with the source's config and devices besides those the request
+// names, such as the source's passthrough devices or cloud-init, which the
+// copy mustn't start with.
+func (v *virt) applyCopy(ctx context.Context, c incus.InstanceServer, spec system.InstanceSpec) error {
+	full, etag, err := c.GetInstanceFull(spec.Name)
+	if err != nil {
+		return incusErr("instance "+spec.Name, err)
+	}
+	put := full.Writable()
+	cfg := api.ConfigMap{}
+	for k, val := range put.Config {
+		if system.IncusConfig(k) {
+			cfg[k] = val
+		}
+	}
+	maps.Copy(cfg, configOf(spec))
+	put.Config, put.Devices, put.Profiles, put.Description = cfg, devicesOf(spec), []string{}, spec.Description
+	op, err := c.UpdateInstance(spec.Name, put, etag)
+	return wait(ctx, "setting up "+spec.Name, op, err)
 }
 
 // configOf is an instance's config as Incus takes it, with its owner.
@@ -503,8 +531,10 @@ func (v *virt) UpdateInstance(ctx context.Context, spec system.InstanceSpec) err
 		}
 	}
 	put := full.Writable()
+	// Only Incus's own keys stay besides spec's, whatever put the others
+	// there.
 	for k := range put.Config {
-		if managedKey(k) {
+		if !system.IncusConfig(k) {
 			delete(put.Config, k)
 		}
 	}
@@ -624,7 +654,44 @@ func (v *virt) CreateSnapshot(ctx context.Context, name string, req system.Snaps
 		post.ExpiresAt = &at
 	}
 	op, err := c.CreateInstanceSnapshot(name, post)
-	return wait(ctx, "snapshot of "+name, op, err)
+	if err := wait(ctx, "snapshot of "+name, op, err); err != nil {
+		return err
+	}
+	// Incus's snapshot of an instance holds its root disk only; its
+	// volumes get one each under the same name.
+	pool, vols, err := v.instanceVolumes(c, name)
+	if err != nil {
+		return err
+	}
+	for _, vol := range vols {
+		op, err := c.CreateStoragePoolVolumeSnapshot(pool, "custom", vol, api.StorageVolumeSnapshotsPost{Name: req.Name, ExpiresAt: post.ExpiresAt})
+		if err := wait(ctx, "snapshot of "+vol, op, err); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// instanceVolumes returns an instance's pool and the volumes made for it.
+func (v *virt) instanceVolumes(c incus.InstanceServer, name string) (string, []string, error) {
+	in, _, err := c.GetInstance(name)
+	if err != nil {
+		return "", nil, incusErr("instance "+name, err)
+	}
+	pool := ""
+	for _, d := range in.Devices {
+		if d["type"] == "disk" && d["path"] == "/" {
+			pool = d["pool"]
+		}
+	}
+	if pool == "" {
+		return "", nil, nil
+	}
+	var out []string
+	for _, vol := range v.volumesOf(c, pool, name) {
+		out = append(out, vol.Name)
+	}
+	return pool, out, nil
 }
 
 // expiry reads an expiry such as 7d, as Incus writes them.
@@ -645,8 +712,42 @@ func (v *virt) RestoreSnapshot(ctx context.Context, name, snapshot string) error
 	if err != nil {
 		return err
 	}
+	full, _, err := c.GetInstanceFull(name)
+	if err != nil {
+		return incusErr("instance "+name, err)
+	}
+	snap, _, err := c.GetInstanceSnapshot(name, snapshot)
+	if err != nil {
+		return incusErr("snapshot "+name+"/"+snapshot, err)
+	}
+	// Restoring a snapshot brings back its config and devices, so one with
+	// what Racksail wouldn't give the instance isn't restored.
+	view := v.instanceOf(c, full)
+	view.Config, view.Devices = maps.Clone(map[string]string(snap.Config)), systemDevices(snap.Devices)
+	keys, devices := system.Unmanaged(view)
+	if bad := append(keys, devices...); len(bad) > 0 || len(snap.Profiles) > 0 {
+		return fmt.Errorf("the snapshot %s of %s has settings Racksail doesn't give an instance (%s): %w", snapshot, name, strings.Join(append(bad, snap.Profiles...), ", "), system.ErrInvalid)
+	}
 	op, err := c.UpdateInstance(name, api.InstancePut{Restore: snapshot}, "")
-	return wait(ctx, "restoring "+name+"/"+snapshot, op, err)
+	if err := wait(ctx, "restoring "+name+"/"+snapshot, op, err); err != nil {
+		return err
+	}
+	for _, vol := range view.Volumes {
+		names, err := c.GetStoragePoolVolumeSnapshotNames(view.Pool, "custom", vol.Name)
+		if err != nil || !slices.ContainsFunc(names, func(n string) bool { return path.Base(n) == snapshot }) {
+			continue
+		}
+		cur, etag, err := c.GetStoragePoolVolume(view.Pool, "custom", vol.Name)
+		if err != nil {
+			return incusErr("volume "+vol.Name, err)
+		}
+		put := cur.Writable()
+		put.Restore = snapshot
+		if err := c.UpdateStoragePoolVolume(view.Pool, "custom", vol.Name, put, etag); err != nil {
+			return incusErr("restoring "+vol.Name+"/"+snapshot, err)
+		}
+	}
+	return nil
 }
 
 func (v *virt) DeleteSnapshot(ctx context.Context, name, snapshot string) error {
@@ -655,56 +756,287 @@ func (v *virt) DeleteSnapshot(ctx context.Context, name, snapshot string) error 
 		return err
 	}
 	op, err := c.DeleteInstanceSnapshot(name, snapshot)
-	return wait(ctx, "deleting "+name+"/"+snapshot, op, err)
+	if err := wait(ctx, "deleting "+name+"/"+snapshot, op, err); err != nil {
+		return err
+	}
+	pool, vols, err := v.instanceVolumes(c, name)
+	if err != nil {
+		return err
+	}
+	for _, vol := range vols {
+		op, err := c.DeleteStoragePoolVolumeSnapshot(pool, "custom", vol, snapshot)
+		if err := wait(ctx, "deleting "+vol+"/"+snapshot, op, err); err != nil && !errors.Is(err, system.ErrNotFound) {
+			return err
+		}
+	}
+	return nil
 }
 
-func (v *virt) ExportInstance(ctx context.Context, name, p string) error {
+func (v *virt) ExportInstance(ctx context.Context, req system.ExportRequest) error {
+	if err := system.ValidVolumeFiles(req.Name, req.Volumes); err != nil {
+		return fmt.Errorf("%v: %w", err, system.ErrInvalid)
+	}
 	c, err := v.server(ctx)
 	if err != nil {
 		return err
 	}
+	in, _, err := c.GetInstance(req.Name)
+	if err != nil {
+		return incusErr("instance "+req.Name, err)
+	}
 	backup := "racksail-export-" + strconv.FormatInt(time.Now().UnixNano(), 36)
-	op, err := c.CreateInstanceBackup(name, api.InstanceBackupsPost{
-		Name: backup, InstanceOnly: true, CompressionAlgorithm: "gzip", ExpiresAt: time.Now().Add(6 * time.Hour),
+	expires := time.Now().Add(6 * time.Hour)
+	op, err := c.CreateInstanceBackup(req.Name, api.InstanceBackupsPost{
+		Name: backup, InstanceOnly: true, CompressionAlgorithm: "gzip", ExpiresAt: expires,
 	})
-	if err := wait(ctx, "backing up "+name, op, err); err != nil {
+	if err := wait(ctx, "backing up "+req.Name, op, err); err != nil {
 		return err
 	}
-	defer func() {
-		if op, err := c.DeleteInstanceBackup(name, backup); err == nil {
+	err = v.saveBackup(req.Path, func(f io.WriteSeeker) error {
+		_, err := c.GetInstanceBackupFile(req.Name, backup, &incus.BackupFileRequest{BackupFile: f})
+		return incusErr("downloading the backup of "+req.Name, err)
+	})
+	if op, err := c.DeleteInstanceBackup(req.Name, backup); err == nil {
+		_ = op.Wait()
+	}
+	if err != nil {
+		return err
+	}
+	pool := ""
+	for _, d := range in.Devices {
+		if d["type"] == "disk" && d["path"] == "/" {
+			pool = d["pool"]
+		}
+	}
+	for _, vf := range req.Volumes {
+		vol, _, err := c.GetStoragePoolVolume(pool, "custom", vf.Volume)
+		if err != nil {
+			return incusErr("volume "+vf.Volume, err)
+		}
+		if vol.Config[incusVolumeInstanceKey] != req.Name {
+			return fmt.Errorf("volume %s isn't one of %s's: %w", vf.Volume, req.Name, system.ErrInvalid)
+		}
+		op, err := c.CreateStorageVolumeBackup(pool, vf.Volume, api.StorageVolumeBackupsPost{
+			Name: backup, VolumeOnly: true, CompressionAlgorithm: "gzip", ExpiresAt: expires,
+		})
+		if err := wait(ctx, "backing up "+vf.Volume, op, err); err != nil {
+			return err
+		}
+		err = v.saveBackup(vf.Path, func(f io.WriteSeeker) error {
+			_, err := c.GetStorageVolumeBackupFile(pool, vf.Volume, backup, &incus.BackupFileRequest{BackupFile: f})
+			return incusErr("downloading the backup of "+vf.Volume, err)
+		})
+		if op, err := c.DeleteStorageVolumeBackup(pool, vf.Volume, backup); err == nil {
 			_ = op.Wait()
 		}
-	}()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// saveBackup writes a backup Incus hands out to a file only root reads,
+// removing what it wrote when that fails.
+func (v *virt) saveBackup(p string, download func(io.WriteSeeker) error) error {
 	f, err := os.OpenFile(v.h.path(p), os.O_WRONLY|os.O_CREATE|os.O_TRUNC|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return err
 	}
-	if _, err := c.GetInstanceBackupFile(name, backup, &incus.BackupFileRequest{BackupFile: f}); err != nil {
+	if err := download(f); err != nil {
 		f.Close()
 		os.Remove(v.h.path(p))
-		return incusErr("downloading the backup of "+name, err)
+		return err
 	}
 	return f.Close()
 }
 
-func (v *virt) ImportInstance(ctx context.Context, name, pool, p string) error {
+// ImportInstance makes the volumes first, then the instance, and then
+// takes from the instance whatever Racksail wouldn't have given it before
+// anything can start it. A backup is anyone's file, so nothing in it is
+// trusted: Incus brings back its config, devices, profiles and snapshots as
+// they were, which could make a container privileged or give it the
+// server's directories.
+func (v *virt) ImportInstance(ctx context.Context, req system.ImportRequest) (system.ImportResult, error) {
+	if !system.ValidInstanceName(req.Name) || !system.ValidInstanceName(req.Pool) || req.Owner == "" {
+		return system.ImportResult{}, fmt.Errorf("importing %q into %q for %q: %w", req.Name, req.Pool, req.Owner, system.ErrInvalid)
+	}
+	if err := system.ValidVolumeFiles(req.Name, req.Volumes); err != nil {
+		return system.ImportResult{}, fmt.Errorf("%v: %w", err, system.ErrInvalid)
+	}
 	c, err := v.server(ctx)
 	if err != nil {
-		return err
+		return system.ImportResult{}, err
 	}
-	f, err := os.OpenFile(v.h.path(p), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if _, _, err := c.GetInstance(req.Name); err == nil {
+		return system.ImportResult{}, fmt.Errorf("instance %s: %w", req.Name, system.ErrExists)
+	}
+	var volumes []string
+	made := false
+	undo := func() {
+		if made {
+			if op, err := c.DeleteInstance(req.Name); err == nil {
+				_ = op.WaitContext(context.WithoutCancel(ctx))
+			}
+		}
+		for _, name := range volumes {
+			_ = c.DeleteStoragePoolVolume(req.Pool, "custom", name)
+		}
+	}
+	for _, vf := range req.Volumes {
+		if err := v.importVolume(ctx, c, req, vf); err != nil {
+			undo()
+			return system.ImportResult{}, err
+		}
+		volumes = append(volumes, vf.Volume)
+	}
+	f, err := os.OpenFile(v.h.path(req.Path), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
-		return err
+		undo()
+		return system.ImportResult{}, fmt.Errorf("opening %s: %w", req.Path, system.ErrNotFound)
+	}
+	op, err := c.CreateInstanceFromBackup(incus.InstanceBackupArgs{BackupFile: f, PoolName: req.Pool, Name: req.Name})
+	err = wait(ctx, "importing "+req.Name, op, err)
+	f.Close()
+	if err != nil {
+		undo()
+		return system.ImportResult{}, err
+	}
+	made = true
+	out, err := v.claimImported(ctx, c, req, volumes)
+	if err != nil {
+		undo()
+		return system.ImportResult{}, err
+	}
+	return out, nil
+}
+
+// importVolume makes one of an imported instance's volumes from its backup
+// and makes it the instance's, keeping only its size of its config.
+func (v *virt) importVolume(ctx context.Context, c incus.InstanceServer, req system.ImportRequest, vf system.VolumeFile) error {
+	if _, _, err := c.GetStoragePoolVolume(req.Pool, "custom", vf.Volume); err == nil {
+		return fmt.Errorf("volume %s: %w", vf.Volume, system.ErrExists)
+	}
+	f, err := os.OpenFile(v.h.path(vf.Path), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return fmt.Errorf("opening %s: %w", vf.Path, system.ErrNotFound)
 	}
 	defer f.Close()
-	op, err := c.CreateInstanceFromBackup(incus.InstanceBackupArgs{BackupFile: f, PoolName: pool, Name: name})
-	return wait(ctx, "importing "+name, op, err)
+	op, err := c.CreateStoragePoolVolumeFromBackup(req.Pool, incus.StorageVolumeBackupArgs{BackupFile: f, Name: vf.Volume})
+	if err := wait(ctx, "importing "+vf.Volume, op, err); err != nil {
+		return err
+	}
+	vol, etag, err := c.GetStoragePoolVolume(req.Pool, "custom", vf.Volume)
+	if err != nil {
+		return incusErr("volume "+vf.Volume, err)
+	}
+	put := vol.Writable()
+	put.Config = api.ConfigMap{system.InstanceOwnerKey: req.Owner, incusVolumeInstanceKey: req.Name}
+	if size := vol.Config["size"]; size != "" {
+		put.Config["size"] = size
+	}
+	if fs := vol.Config["block.filesystem"]; fs != "" {
+		put.Config["block.filesystem"] = fs
+	}
+	return incusErr("claiming "+vf.Volume, c.UpdateStoragePoolVolume(req.Pool, "custom", vf.Volume, put, etag))
+}
+
+// claimImported drops from an instance made from a backup what Racksail
+// wouldn't give it, and makes it req.Owner's.
+func (v *virt) claimImported(ctx context.Context, c incus.InstanceServer, req system.ImportRequest, volumes []string) (system.ImportResult, error) {
+	var out system.ImportResult
+	full, etag, err := c.GetInstanceFull(req.Name)
+	if err != nil {
+		return out, incusErr("instance "+req.Name, err)
+	}
+	for _, s := range full.Snapshots {
+		op, err := c.DeleteInstanceSnapshot(req.Name, s.Name)
+		if err := wait(ctx, "deleting "+req.Name+"/"+s.Name, op, err); err != nil {
+			return out, err
+		}
+		out.Dropped = append(out.Dropped, "snapshot "+s.Name)
+	}
+	if len(full.Snapshots) > 0 {
+		if full, etag, err = c.GetInstanceFull(req.Name); err != nil {
+			return out, incusErr("instance "+req.Name, err)
+		}
+	}
+	put := full.Writable()
+	if put.Config == nil {
+		put.Config = api.ConfigMap{}
+	}
+	put.Config[system.InstanceOwnerKey] = req.Owner
+	// The backup's disks name its volumes after the instance it was taken
+	// of; they are this instance's now.
+	put.Devices = renameVolumeSources(put.Devices, req.Name, req.Pool, volumes)
+	view := v.instanceOf(c, full)
+	view.Config, view.Devices, view.Pool = maps.Clone(map[string]string(put.Config)), map[string]system.Device{}, req.Pool
+	for k, d := range put.Devices {
+		view.Devices[k] = system.Device(d)
+	}
+	keys, devices := system.Unmanaged(view)
+	for _, k := range keys {
+		delete(put.Config, k)
+		out.Dropped = append(out.Dropped, "config "+k)
+	}
+	for _, d := range devices {
+		delete(put.Devices, d)
+		out.Dropped = append(out.Dropped, "device "+d)
+	}
+	for _, p := range put.Profiles {
+		out.Dropped = append(out.Dropped, "profile "+p)
+	}
+	put.Profiles = []string{}
+	if !system.RootDisk(systemDevices(put.Devices), req.Pool) {
+		return out, fmt.Errorf("%s holds an instance without a root disk Racksail attaches: %w", req.Path, system.ErrInvalid)
+	}
+	if full.Type == string(api.InstanceTypeContainer) && (system.RootMapped(put.Config["volatile.idmap.next"]) || system.RootMapped(put.Config["volatile.idmap.current"])) {
+		return out, fmt.Errorf("%s holds a container that would run as the server's root: %w", req.Path, system.ErrInvalid)
+	}
+	op, err := c.UpdateInstance(req.Name, put, etag)
+	if err := wait(ctx, "claiming "+req.Name, op, err); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// systemDevices is Incus's devices as the adapters say them.
+func systemDevices(devs api.DevicesMap) map[string]system.Device {
+	out := map[string]system.Device{}
+	for k, d := range devs {
+		out[k] = system.Device(d)
+	}
+	return out
+}
+
+// renameVolumeSources gives the instance made from a backup the disks the
+// backup's instance had: a disk device that names a volume of that
+// instance, in whichever pool, is pointed at the volume of this one in pool
+// with the same ending, the longest when several end alike.
+func renameVolumeSources(devs api.DevicesMap, name, pool string, volumes []string) api.DevicesMap {
+	out := api.DevicesMap{}
+	for k, d := range devs {
+		d = maps.Clone(d)
+		if d["type"] == "disk" && d["pool"] != "" && d["source"] != "" {
+			best := ""
+			for _, vol := range volumes {
+				if suffix := strings.TrimPrefix(vol, name); strings.HasSuffix(d["source"], suffix) && len(vol) > len(best) {
+					best = vol
+				}
+			}
+			if best != "" {
+				d["source"], d["pool"] = best, pool
+			}
+		}
+		out[k] = d
+	}
+	return out
 }
 
 // diskPath is where Incus keeps one of an instance's disks in a dir or
 // Btrfs pool: the root disk's image beside the instance, and a volume's in
 // its own directory. It returns the pool's directory too.
-func (v *virt) diskPath(c incus.InstanceServer, instance, disk string) (string, string, error) {
+func (v *virt) diskPath(c incus.InstanceServer, instance, disk, snapshot string) (string, string, error) {
 	full, _, err := c.GetInstanceFull(instance)
 	if err != nil {
 		return "", "", incusErr("instance "+instance, err)
@@ -712,7 +1044,7 @@ func (v *virt) diskPath(c incus.InstanceServer, instance, disk string) (string, 
 	if full.Type != string(api.InstanceTypeVM) {
 		return "", "", fmt.Errorf("instance %s is a container, whose disks aren't images: %w", instance, system.ErrInvalid)
 	}
-	if full.StatusCode != api.Stopped {
+	if full.StatusCode != api.Stopped && snapshot == "" {
 		return "", "", fmt.Errorf("instance %s must be stopped to reach its disks: %w", instance, system.ErrInvalid)
 	}
 	pool := ""
@@ -729,8 +1061,13 @@ func (v *virt) diskPath(c incus.InstanceServer, instance, disk string) (string, 
 		return "", "", fmt.Errorf("the storage pool %s isn't one Racksail made: %w", pool, system.ErrInvalid)
 	}
 	p := path.Join(sp.Config["source"], "virtual-machines", instance, "root.img")
-	if disk != "root" {
+	switch {
+	case disk != "root" && snapshot != "":
+		p = path.Join(sp.Config["source"], "custom-snapshots", "default_"+disk, snapshot, "root.img")
+	case disk != "root":
 		p = path.Join(sp.Config["source"], "custom", "default_"+disk, "root.img")
+	case snapshot != "":
+		p = path.Join(sp.Config["source"], "virtual-machines-snapshots", instance, snapshot, "root.img")
 	}
 	return p, sp.Config["source"], nil
 }
@@ -747,7 +1084,7 @@ func (v *virt) WriteDisk(ctx context.Context, req system.DiskWrite) error {
 	if err != nil {
 		return err
 	}
-	dst, poolDir, err := v.diskPath(c, req.Instance, req.Disk)
+	dst, poolDir, err := v.diskPath(c, req.Instance, req.Disk, "")
 	if err != nil {
 		return err
 	}
@@ -885,7 +1222,10 @@ func (v *virt) ReadDisk(ctx context.Context, req system.DiskRead) error {
 	if err != nil {
 		return err
 	}
-	src, _, err := v.diskPath(c, req.Instance, req.Disk)
+	if req.Snapshot != "" && !system.ValidSnapshotName(req.Snapshot) {
+		return fmt.Errorf("%q isn't a snapshot: %w", req.Snapshot, system.ErrInvalid)
+	}
+	src, _, err := v.diskPath(c, req.Instance, req.Disk, req.Snapshot)
 	if err != nil {
 		return err
 	}
@@ -1042,13 +1382,17 @@ func (v *virt) CompleteSend(ctx context.Context, name string) error {
 	op, ok := v.sends[name]
 	delete(v.sends, name)
 	v.mu.Unlock()
-	if !ok {
-		return fmt.Errorf("instance %s isn't being moved: %w", name, system.ErrNotFound)
+	if ok {
+		if err := op.WaitContext(ctx); err != nil {
+			return incusErr("moving "+name, err)
+		}
 	}
-	if err := op.WaitContext(ctx); err != nil {
-		return incusErr("moving "+name, err)
+	// The receiving server has the instance, so the copy here goes even
+	// when the agent restarted since the move began and lost track of it.
+	if err := v.DeleteInstance(ctx, name); err != nil && !errors.Is(err, system.ErrNotFound) {
+		return err
 	}
-	return v.DeleteInstance(ctx, name)
+	return v.stopListening(ctx)
 }
 
 func (v *virt) AbortSend(ctx context.Context, name string) error {
@@ -1059,7 +1403,33 @@ func (v *virt) AbortSend(ctx context.Context, name string) error {
 	if ok {
 		_ = op.Cancel()
 	}
-	return nil
+	return v.stopListening(ctx)
+}
+
+// stopListening has Incus stop answering other servers once no move is
+// left, when it listens on the port moves use, which only moves set.
+func (v *virt) stopListening(ctx context.Context) error {
+	v.mu.Lock()
+	left := len(v.sends)
+	v.mu.Unlock()
+	if left > 0 {
+		return nil
+	}
+	c, err := v.server(ctx)
+	if err != nil {
+		return err
+	}
+	srv, etag, err := c.GetServer()
+	if err != nil {
+		return incusErr("incus", err)
+	}
+	ap, err := netip.ParseAddrPort(srv.Config["core.https_address"])
+	if err != nil || ap.Port() != system.MigrationPort {
+		return nil
+	}
+	put := srv.Writable()
+	delete(put.Config, "core.https_address")
+	return incusErr("incus", c.UpdateServer(put, etag))
 }
 
 var _ io.Closer = (*incusConsole)(nil)

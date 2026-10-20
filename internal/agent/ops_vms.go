@@ -389,6 +389,11 @@ type InstanceStateInput struct {
 	// IfPresent leaves an instance that isn't there, or an Incus that isn't
 	// installed, alone, as when a module is turned off.
 	IfPresent bool `json:"ifPresent,omitempty" doc:"Whether to leave an instance that isn't there alone rather than fail"`
+	// SeenRunning is when the panel last saw the instance running. A
+	// stopped instance that should run isn't started when the server
+	// booted since: Incus starts those that autostart as the server boots,
+	// in their order, and the others stay stopped.
+	SeenRunning time.Time `json:"seenRunning,omitzero" doc:"When the panel last saw the instance running: one the server stopped as it restarted since is left to Incus, which starts those that autostart, in their order"`
 }
 
 // Validate implements Input.
@@ -411,6 +416,9 @@ type StateOutput struct {
 	// Waiting names the bridge a network card waits for, when the instance
 	// couldn't start because it isn't there yet.
 	Waiting string `json:"waiting,omitempty" doc:"The bridge a network card waits for, when the instance couldn't start because it isn't there yet"`
+	// Rebooted says the instance was left stopped because the server
+	// restarted since it was last seen running.
+	Rebooted bool `json:"rebooted,omitempty" doc:"Whether the instance was left stopped because the server restarted since it was last seen running"`
 }
 
 // SetInstanceState starts, stops, pauses or resumes an instance as asked.
@@ -418,7 +426,8 @@ var SetInstanceState = Register(Def[InstanceStateInput, StateOutput]{
 	Name:    "vms.SetInstanceState",
 	Summary: "Start, stop or pause a machine",
 	Description: "Brings an instance to the state asked for: running, stopped or paused. A clean stop asks the guest to shut down and cuts its power when it doesn't in time. " +
-		"An instance whose network card's bridge isn't there yet waits for it, which the answer says. Nothing happens when the instance is in that state.",
+		"An instance whose network card's bridge isn't there yet waits for it, which the answer says. Nothing happens when the instance is in that state, " +
+		"or when it should run but the server restarted since it was last seen running, since Incus starts the instances that autostart as the server boots.",
 	Effects: func(in InstanceStateInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectService, Action: stateVerb(in.State), Target: in.Name}}
 	},
@@ -453,6 +462,11 @@ var SetInstanceState = Register(Def[InstanceStateInput, StateOutput]{
 		}
 		if len(steps) == 0 {
 			return StateOutput{}, nil
+		}
+		if in.State == "running" && cur.State == system.StateStopped && !in.SeenRunning.IsZero() {
+			if f, err := env.System.Facts.Facts(ctx); err == nil && f.BootTime.After(in.SeenRunning) {
+				return StateOutput{Rebooted: true}, nil
+			}
 		}
 		effect := system.Effect{Type: system.EffectService, Action: stateVerb(in.State), Target: in.Name}
 		if env.Check {
@@ -728,6 +742,8 @@ var DeleteInstanceSnapshot = Register(Def[SnapshotName, Result]{
 type ExportInput struct {
 	InstanceName
 	Path string `json:"path" doc:"The file to write the backup to"`
+	// Volumes are the volumes made for the instance to back up beside it.
+	Volumes []system.VolumeFile `json:"volumes,omitempty" doc:"The volumes made for the instance to back up beside it, each to a file of its own"`
 }
 
 // Validate implements Input.
@@ -735,40 +751,69 @@ func (in ExportInput) Validate() error {
 	if err := in.InstanceName.Validate(); err != nil {
 		return err
 	}
+	if err := system.ValidVolumeFiles(in.Name, in.Volumes); err != nil {
+		return err
+	}
+	for _, v := range in.Volumes {
+		if err := checkWrite(v.Path); err != nil {
+			return err
+		}
+	}
 	return checkWrite(in.Path)
 }
 
 // ExportInstance writes a backup of an instance as a compressed tarball.
 var ExportInstance = Register(Def[ExportInput, Result]{
-	Name:        "vms.ExportInstance",
-	Summary:     "Write a machine's backup",
-	Description: "Writes a backup of an instance, its config and disks without its snapshots, as a compressed tarball inside a location Racksail manages.",
+	Name:    "vms.ExportInstance",
+	Summary: "Write a machine's backup",
+	Description: "Writes a backup of an instance, its config and root disk without its snapshots, as a compressed tarball inside a location Racksail manages, " +
+		"and one of each of the volumes made for it that are asked for beside it.",
 	Effects: func(in ExportInput) []system.Effect {
-		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: in.Path, Detail: "a backup of " + in.Name}}
+		return exportEffects(in)
 	},
 	Run: func(ctx context.Context, env *Env, in ExportInput) (Result, error) {
 		if _, err := owned(ctx, env, "vms.ExportInstance", in.InstanceName); err != nil {
 			return Result{}, err
 		}
-		if err := checkNoSymlinks(ctx, env, path.Dir(in.Path)); err != nil {
-			return Result{}, err
+		for _, p := range append([]string{in.Path}, volumePaths(in.Volumes)...) {
+			if err := checkNoSymlinks(ctx, env, path.Dir(p)); err != nil {
+				return Result{}, err
+			}
 		}
-		effect := system.Effect{Type: system.EffectFile, Action: "write", Target: in.Path, Detail: "a backup of " + in.Name}
 		if env.Check {
-			return Changed(effect), nil
+			return Changed(exportEffects(in)...), nil
 		}
-		if err := env.System.Virt.ExportInstance(ctx, in.Name, in.Path); err != nil {
+		if err := env.System.Virt.ExportInstance(ctx, system.ExportRequest{Name: in.Name, Path: in.Path, Volumes: in.Volumes}); err != nil {
 			return Result{}, err
 		}
-		return Changed(effect), nil
+		return Changed(exportEffects(in)...), nil
 	},
 })
+
+func exportEffects(in ExportInput) []system.Effect {
+	out := []system.Effect{{Type: system.EffectFile, Action: "write", Target: in.Path, Detail: "a backup of " + in.Name}}
+	for _, v := range in.Volumes {
+		out = append(out, system.Effect{Type: system.EffectFile, Action: "write", Target: v.Path, Detail: "a backup of " + v.Volume})
+	}
+	return out
+}
+
+func volumePaths(files []system.VolumeFile) []string {
+	var out []string
+	for _, f := range files {
+		out = append(out, f.Path)
+	}
+	return out
+}
 
 // ImportInput makes an instance from a backup.
 type ImportInput struct {
 	InstanceName
 	Pool string `json:"pool" doc:"The storage pool its disks go in"`
-	Path string `json:"path" doc:"The backup ExportInstance wrote"`
+	Path string `json:"path" doc:"The backup, one ExportInstance wrote or another Incus server's"`
+	// Volumes are backups of the volumes made for it, made into its
+	// volumes first.
+	Volumes []system.VolumeFile `json:"volumes,omitempty" doc:"Backups of the volumes made for it, made into its volumes first"`
 	// Replace puts the backup in place of an instance that is there, as a
 	// restore does; otherwise one that is there is left as it is.
 	Replace bool `json:"replace,omitempty" doc:"Whether to replace the instance when it is there, as a restore does; otherwise it is left as it is"`
@@ -782,70 +827,72 @@ func (in ImportInput) Validate() error {
 	if !virtPoolPattern.MatchString(in.Pool) {
 		return fmt.Errorf("%q isn't a storage pool's name", in.Pool)
 	}
+	if err := system.ValidVolumeFiles(in.Name, in.Volumes); err != nil {
+		return err
+	}
+	for _, v := range in.Volumes {
+		if err := checkRead(v.Path); err != nil {
+			return err
+		}
+	}
 	return checkRead(in.Path)
 }
 
-// ImportInstance makes an instance from a backup, and makes it the owner's.
-var ImportInstance = Register(Def[ImportInput, Result]{
-	Name:        "vms.ImportInstance",
-	Summary:     "Restore a machine from its backup",
-	Description: "Makes an instance from a backup ExportInstance wrote, with its disks in a storage pool. An instance of the machine already there is left as it is, or replaced when asked, as a restore does.",
+// ImportOutput says what of a backup didn't come with the instance.
+type ImportOutput struct {
+	Result
+	// Dropped is what the backup had that Racksail doesn't give an
+	// instance, such as config raw.lxc or a device of the server.
+	Dropped []string `json:"dropped,omitempty" doc:"What the backup had that Racksail doesn't give an instance and was left out, such as config raw.lxc or device hostfs"`
+}
+
+// ImportInstance makes an instance from a backup, as the owner's. A backup
+// is anyone's file, so only what Racksail would give an instance itself
+// comes with it.
+var ImportInstance = Register(Def[ImportInput, ImportOutput]{
+	Name:    "vms.ImportInstance",
+	Summary: "Restore a machine from its backup",
+	Description: "Makes a stopped instance from a backup, with its disks in a storage pool, and its volumes from their backups. " +
+		"Before anything can start it, every config key and device Racksail wouldn't give an instance, its profiles and its snapshots are dropped, " +
+		"and a backup without a root disk, or of a container that would map the server's root user, is refused. " +
+		"An instance of the machine already there is left as it is, or replaced when asked, as a restore does.",
 	Effects: func(in ImportInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectService, Action: "create", Target: in.Name, Detail: "from " + in.Path, Destructive: true}}
 	},
-	Run: func(ctx context.Context, env *Env, in ImportInput) (Result, error) {
-		if err := checkNoSymlinks(ctx, env, in.Path); err != nil {
-			return Result{}, err
+	Run: func(ctx context.Context, env *Env, in ImportInput) (ImportOutput, error) {
+		for _, p := range append([]string{in.Path}, volumePaths(in.Volumes)...) {
+			if err := checkNoSymlinks(ctx, env, p); err != nil {
+				return ImportOutput{}, err
+			}
 		}
 		effect := system.Effect{Type: system.EffectService, Action: "create", Target: in.Name, Detail: "from " + in.Path, Destructive: true}
 		cur, err := env.System.Virt.Instance(ctx, in.Name)
 		switch {
 		case err == nil && cur.Owner == in.Owner && !in.Replace:
-			return Unchanged(), nil
+			return ImportOutput{}, nil
 		case err == nil && cur.Owner != in.Owner:
-			return Result{}, ErrConflict.New("op", "vms.ImportInstance", "reason", fmt.Sprintf("an instance called %s is already there and isn't this machine", in.Name))
+			return ImportOutput{}, ErrConflict.New("op", "vms.ImportInstance", "reason", fmt.Sprintf("an instance called %s is already there and isn't this machine", in.Name))
 		case err != nil && !errors.Is(err, system.ErrNotFound):
-			return Result{}, err
+			return ImportOutput{}, err
 		}
 		if env.Check {
-			return Changed(effect), nil
+			return ImportOutput{Result: Changed(effect)}, nil
 		}
 		if err == nil {
 			if err := env.System.Virt.DeleteInstance(ctx, in.Name); err != nil {
-				return Result{}, err
+				return ImportOutput{}, err
 			}
 		}
-		if err := env.System.Virt.ImportInstance(ctx, in.Name, in.Pool, in.Path); err != nil {
-			return Result{}, err
-		}
-		imported, err := env.System.Virt.Instance(ctx, in.Name)
+		res, err := env.System.Virt.ImportInstance(ctx, system.ImportRequest{Name: in.Name, Pool: in.Pool, Path: in.Path, Owner: in.Owner, Volumes: in.Volumes})
 		if err != nil {
-			return Result{}, err
+			return ImportOutput{}, err
 		}
-		if imported.Owner != in.Owner {
-			spec := specOf(imported)
-			spec.Owner = in.Owner
-			if err := env.System.Virt.UpdateInstance(ctx, spec); err != nil {
-				return Result{}, err
-			}
+		if len(res.Dropped) > 0 {
+			effect.Detail += ", without " + strings.Join(res.Dropped, ", ")
 		}
-		return Changed(effect), nil
+		return ImportOutput{Result: Changed(effect), Dropped: res.Dropped}, nil
 	},
 })
-
-// specOf is what Racksail asks of an instance that is there.
-func specOf(in system.Instance) system.InstanceSpec {
-	cfg := map[string]string{}
-	for k, v := range in.Config {
-		if system.ManagedInstanceConfig(k) && k != system.InstanceOwnerKey {
-			cfg[k] = v
-		}
-	}
-	return system.InstanceSpec{
-		Name: in.Name, Type: in.Type, Description: in.Description, Owner: in.Owner, Pool: in.Pool,
-		Config: cfg, Devices: maps.Clone(in.Devices), Volumes: slices.Clone(in.Volumes), Source: system.InstanceSource{Type: "empty"},
-	}
-}
 
 // DiskWriteInput writes a disk image into one of an instance's disks.
 type DiskWriteInput struct {
@@ -933,14 +980,18 @@ func (in DiskReadInput) Validate() error {
 	if in.Disk.Format != "raw" && in.Disk.Format != "qcow2" {
 		return fmt.Errorf("disk format %q", in.Disk.Format)
 	}
+	if in.Disk.Snapshot != "" && !system.ValidSnapshotName(in.Disk.Snapshot) {
+		return fmt.Errorf("snapshot %q", in.Disk.Snapshot)
+	}
 	return checkWrite(in.Disk.Path)
 }
 
-// ReadInstanceDisk writes one of a stopped instance's disks to a file.
+// ReadInstanceDisk writes one of an instance's disks to a file.
 var ReadInstanceDisk = Register(Def[DiskReadInput, Result]{
-	Name:        "vms.ReadDisk",
-	Summary:     "Write a machine's disk to a file",
-	Description: "Writes one of a stopped virtual machine's disks to a file inside a location Racksail manages, as raw or qcow2, for archives other hypervisors read.",
+	Name:    "vms.ReadDisk",
+	Summary: "Write a machine's disk to a file",
+	Description: "Writes one of a virtual machine's disks to a file inside a location Racksail manages, as raw or qcow2, for archives other hypervisors read: " +
+		"as it is while the machine is stopped, or as one of its snapshots has it while it runs.",
 	Effects: func(in DiskReadInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: in.Disk.Path, Detail: "the disk " + in.Disk.Disk + " of " + in.Name}}
 	},
@@ -1051,6 +1102,32 @@ type FetchMediaInput struct {
 	URL      string   `json:"url" doc:"Where the file comes from, over https"`
 	Path     string   `json:"path" doc:"Where to keep it, in the ISO library"`
 	Checksum Checksum `json:"checksum" doc:"What the file is checked against"`
+	// Public downloads the file and its checksums from addresses anyone on
+	// the internet reaches and from nowhere else, for URLs an account gave.
+	Public bool `json:"public,omitempty" doc:"Whether to download only from public addresses, for URLs an account gave"`
+	// Have is the file as it was when it was last checked.
+	Have *MediaFile `json:"have,omitempty" doc:"The file as it was when it was last checked; when it is there unchanged, it is neither read nor downloaded again"`
+}
+
+// MediaFile is a file of the ISO library as it was when it was checked.
+type MediaFile struct {
+	SHA256    string    `json:"sha256" doc:"Its SHA-256"`
+	SizeBytes int64     `json:"sizeBytes" doc:"Its size, in bytes"`
+	ModTime   time.Time `json:"modTime" doc:"When it was last written"`
+}
+
+// unchanged reports whether a file is there as it was when it was checked,
+// by its size and when it was written, which reading it again to hash it
+// would only confirm.
+func (h *MediaFile) unchanged(ctx context.Context, files system.Files, p string) (MediaOutput, bool) {
+	if h == nil || !sha256Pattern.MatchString(h.SHA256) {
+		return MediaOutput{}, false
+	}
+	info, err := files.Stat(ctx, p)
+	if err != nil || !info.Mode.IsRegular() || info.Size != h.SizeBytes || !info.ModTime.Equal(h.ModTime) {
+		return MediaOutput{}, false
+	}
+	return MediaOutput{SHA256: h.SHA256, SizeBytes: info.Size, ModTime: info.ModTime}, true
 }
 
 // MaxMediaBytes bounds a download.
@@ -1058,8 +1135,17 @@ const MaxMediaBytes = 64 << 30
 
 // Validate implements Input.
 func (in FetchMediaInput) Validate() error {
-	if err := system.CheckFetchURL(in.URL); err != nil {
+	check := system.CheckFetchURL
+	if in.Public {
+		check = system.CheckPublicURL
+	}
+	if err := check(in.URL); err != nil {
 		return err
+	}
+	if in.Checksum.List != "" {
+		if err := check(in.Checksum.List); err != nil {
+			return err
+		}
 	}
 	if !strings.HasPrefix(in.Path, system.VirtDir+"/isos/") {
 		return fmt.Errorf("%s isn't in the ISO library", in.Path)
@@ -1073,8 +1159,9 @@ func (in FetchMediaInput) Validate() error {
 // MediaOutput is what a downloaded or assembled file is.
 type MediaOutput struct {
 	Result
-	SHA256    string `json:"sha256" doc:"The file's SHA-256"`
-	SizeBytes int64  `json:"sizeBytes" doc:"The file's size, in bytes"`
+	SHA256    string    `json:"sha256" doc:"The file's SHA-256"`
+	SizeBytes int64     `json:"sizeBytes" doc:"The file's size, in bytes"`
+	ModTime   time.Time `json:"modTime,omitzero" doc:"When the file was last written"`
 }
 
 // FetchMedia downloads a file into the ISO library and checks it.
@@ -1082,7 +1169,8 @@ var FetchMedia = Register(Def[FetchMediaInput, MediaOutput]{
 	Name:    "vms.FetchMedia",
 	Summary: "Download an ISO image",
 	Description: "Downloads a file over https into the ISO library and checks it against its SHA-256 or SHA-512, given or read from the list of checksums published beside it. " +
-		"A file that doesn't match is thrown away. Nothing is downloaded when the file is there and matches.",
+		"A file that doesn't match is thrown away. Nothing is downloaded when the file is there and matches, and nothing is read when it is there as it was last checked. " +
+		"A download for an account only reaches public addresses.",
 	Effects: func(in FetchMediaInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectDownload, Action: "download", Target: in.Path, Source: in.URL}}
 	},
@@ -1092,9 +1180,16 @@ var FetchMedia = Register(Def[FetchMediaInput, MediaOutput]{
 		if err != nil {
 			return MediaOutput{}, err
 		}
+		if out, ok := in.Have.unchanged(ctx, files, in.Path); ok {
+			return out, nil
+		}
+		fetch, err := fetcher(env, in.Public)
+		if err != nil {
+			return MediaOutput{}, err
+		}
 		want := in.Checksum.Value
 		if want == "" && !env.Check {
-			list, err := fetchSmall(ctx, env, in.Checksum.List, system.MaxChecksumsBytes)
+			list, err := fetchSmall(ctx, fetch, in.Checksum.List, system.MaxChecksumsBytes)
 			if err != nil {
 				return MediaOutput{}, err
 			}
@@ -1103,23 +1198,19 @@ var FetchMedia = Register(Def[FetchMediaInput, MediaOutput]{
 			}
 		}
 		if info, err := files.Stat(ctx, in.Path); err == nil && info.Mode.IsRegular() {
-			sum, size, err := fileSum(ctx, env, in.Path, in.Checksum.Algorithm)
-			if err == nil && (sum == want || env.Check) {
-				out := MediaOutput{SizeBytes: size}
-				out.SHA256, _, _ = fileSum(ctx, env, in.Path, "sha256")
-				return out, nil
+			sums, size, err := fileSums(ctx, env, in.Path, in.Checksum.Algorithm)
+			if err == nil && (sums[0] == want || env.Check) {
+				return MediaOutput{SHA256: sums[1], SizeBytes: size, ModTime: info.ModTime}, nil
 			}
 		}
 		if env.Check {
 			// The preview says how much is downloaded when the server says.
-			if sizer, ok := env.System.Packages.(system.FetchSizer); ok {
-				if n, err := sizer.FetchSize(ctx, in.URL); err == nil {
-					effect.DownloadBytes, effect.DiskBytes = n, n
-				}
+			if n, err := fetch.size(ctx, in.URL); err == nil {
+				effect.DownloadBytes, effect.DiskBytes = n, n
 			}
 			return MediaOutput{Result: Changed(effect)}, nil
 		}
-		body, err := env.System.Packages.Fetch(ctx, in.URL)
+		body, err := fetch.get(ctx, in.URL)
 		if err != nil {
 			return MediaOutput{}, err
 		}
@@ -1147,13 +1238,63 @@ var FetchMedia = Register(Def[FetchMediaInput, MediaOutput]{
 			return MediaOutput{}, err
 		}
 		effect.DownloadBytes, effect.DiskBytes = info.Size, info.Size
-		return MediaOutput{Result: Changed(effect), SHA256: hex.EncodeToString(s256.Sum(nil)), SizeBytes: info.Size}, nil
+		return MediaOutput{Result: Changed(effect), SHA256: hex.EncodeToString(s256.Sum(nil)), SizeBytes: info.Size, ModTime: info.ModTime}, nil
 	},
 })
 
+// mediaFetcher downloads media, from anywhere Fetch reaches or from public
+// addresses only.
+type mediaFetcher struct {
+	get  func(ctx context.Context, url string) (io.ReadCloser, error)
+	size func(ctx context.Context, url string) (int64, error)
+}
+
+func fetcher(env *Env, public bool) (mediaFetcher, error) {
+	if public {
+		pf, ok := env.System.Packages.(system.PublicFetcher)
+		if !ok {
+			return mediaFetcher{}, fmt.Errorf("this server can't limit downloads to public addresses: %w", system.ErrInvalid)
+		}
+		return mediaFetcher{get: pf.FetchPublic, size: pf.FetchPublicSize}, nil
+	}
+	f := mediaFetcher{get: env.System.Packages.Fetch, size: func(context.Context, string) (int64, error) { return 0, system.ErrNotFound }}
+	if sizer, ok := env.System.Packages.(system.FetchSizer); ok {
+		f.size = sizer.FetchSize
+	}
+	return f, nil
+}
+
+// fileSums reads a file once for its checksum in an algorithm and its
+// SHA-256, in that order, and its size.
+func fileSums(ctx context.Context, env *Env, p, algorithm string) ([2]string, int64, error) {
+	files, err := beneath(env, p, true)
+	if err != nil {
+		return [2]string{}, 0, err
+	}
+	f, err := files.Open(ctx, p)
+	if err != nil {
+		return [2]string{}, 0, err
+	}
+	defer f.Close()
+	h, s256 := newHash(algorithm), sha256.New()
+	w := io.Writer(h)
+	if algorithm != "sha256" {
+		w = io.MultiWriter(h, s256)
+	}
+	n, err := io.Copy(w, f)
+	if err != nil {
+		return [2]string{}, 0, err
+	}
+	sum := hex.EncodeToString(h.Sum(nil))
+	if algorithm != "sha256" {
+		return [2]string{sum, hex.EncodeToString(s256.Sum(nil))}, n, nil
+	}
+	return [2]string{sum, sum}, n, nil
+}
+
 // fetchSmall downloads a small file, such as a list of checksums.
-func fetchSmall(ctx context.Context, env *Env, url string, max int64) ([]byte, error) {
-	body, err := env.System.Packages.Fetch(ctx, url)
+func fetchSmall(ctx context.Context, fetch mediaFetcher, url string, max int64) ([]byte, error) {
+	body, err := fetch.get(ctx, url)
 	if err != nil {
 		return nil, err
 	}
@@ -1189,6 +1330,8 @@ type AssembleInput struct {
 	// SHA256 is checked when it is given.
 	SHA256 string `json:"sha256,omitempty" doc:"The whole file's SHA-256, checked when given"`
 	Path   string `json:"path" doc:"Where to keep the file, in the ISO library"`
+	// Have is the file as it was when it was last checked.
+	Have *MediaFile `json:"have,omitempty" doc:"The file as it was when it was last checked; when it is there unchanged, it isn't read again"`
 }
 
 // Validate implements Input.
@@ -1224,10 +1367,13 @@ var AssembleUpload = Register(Def[AssembleInput, MediaOutput]{
 		if err != nil {
 			return MediaOutput{}, err
 		}
+		if out, ok := in.Have.unchanged(ctx, files, in.Path); ok && out.SizeBytes == in.SizeBytes && (in.SHA256 == "" || out.SHA256 == in.SHA256) {
+			return out, nil
+		}
 		if info, err := files.Stat(ctx, in.Path); err == nil && info.Mode.IsRegular() && info.Size == in.SizeBytes {
 			sum, _, err := fileSum(ctx, env, in.Path, "sha256")
 			if err == nil && (in.SHA256 == "" || sum == in.SHA256) {
-				return MediaOutput{SHA256: sum, SizeBytes: info.Size}, nil
+				return MediaOutput{SHA256: sum, SizeBytes: info.Size, ModTime: info.ModTime}, nil
 			}
 		}
 		dir := UploadDir(in.Upload)
@@ -1284,7 +1430,11 @@ var AssembleUpload = Register(Def[AssembleInput, MediaOutput]{
 		if err := pieces.RemoveAll(ctx, dir); err != nil {
 			return MediaOutput{}, err
 		}
-		return MediaOutput{Result: Changed(effect), SHA256: sum, SizeBytes: counted.n}, nil
+		out := MediaOutput{Result: Changed(effect), SHA256: sum, SizeBytes: counted.n}
+		if info, err := files.Stat(ctx, in.Path); err == nil {
+			out.ModTime = info.ModTime
+		}
+		return out, nil
 	},
 })
 

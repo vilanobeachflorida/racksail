@@ -198,7 +198,10 @@ func TestMediaPath(t *testing.T) {
 }
 
 func TestMigrationChecks(t *testing.T) {
-	for addr, ok := range map[string]bool{"10.0.0.2:8443": true, "[fd00::2]:8443": true, "127.0.0.1:8443": false, "0.0.0.0:8443": false, "10.0.0.2": false, "10.0.0.2:0": false} {
+	for addr, ok := range map[string]bool{
+		"10.0.0.2:8446": true, "[fd00::2]:8446": true, "127.0.0.1:8446": false, "0.0.0.0:8446": false, "10.0.0.2": false,
+		"10.0.0.2:0": false, "10.0.0.2:8443": false, "10.0.0.2:22": false, "[ff02::1]:8446": false,
+	} {
 		if err := (MigrationSend{Listen: addr}).Validate(); (err == nil) != ok {
 			t.Errorf("listen %q: %v", addr, err)
 		}
@@ -213,17 +216,9 @@ func TestMigrationChecks(t *testing.T) {
 	}
 }
 
-// Devices gather in their IOMMU groups, and the panel names their classes.
-func TestIOMMUGroups(t *testing.T) {
-	groups := IOMMUGroups([]PCIDeviceFact{
-		{Address: "0000:01:00.1", IOMMUGroup: 2, Class: "0403"},
-		{Address: "0000:00:02.0", IOMMUGroup: 1, Class: "0300"},
-		{Address: "0000:01:00.0", IOMMUGroup: 2, Class: "0300"},
-		{Address: "0000:05:00.0", IOMMUGroup: -1, Class: "0200"},
-	})
-	if len(groups) != 2 || groups[0].ID != 1 || groups[1].Devices[0].Address != "0000:01:00.0" || groups[1].Devices[0].Function() != "0000:01:00" {
-		t.Errorf("groups = %+v", groups)
-	}
+// The panel names devices' classes, and tells graphics cards and bridges
+// apart.
+func TestPCIClasses(t *testing.T) {
 	for class, want := range map[string]string{"0300": "VGA compatible controller", "0C03": "USB controller", "0280": "Network controller", "0390": "Display controller", "ff00": ""} {
 		if got := PCIClassName(class); got != want {
 			t.Errorf("PCIClassName(%s) = %q", class, got)
@@ -231,5 +226,79 @@ func TestIOMMUGroups(t *testing.T) {
 	}
 	if !(PCIDeviceFact{Class: "0302"}).GPU() || (PCIDeviceFact{Class: "0403"}).GPU() || !(PCIDeviceFact{Class: "0604"}).Bridge() {
 		t.Error("device kinds")
+	}
+}
+
+// What an instance made from a backup has beyond what Racksail sets is
+// found, whatever it is: config that makes it privileged or gives it raw
+// settings, values Racksail wouldn't set, and devices it wouldn't attach,
+// such as the server's directories or another instance's volume.
+func TestUnmanaged(t *testing.T) {
+	in := Instance{
+		Name: "web1", Type: InstanceContainer, Pool: "racksail", Owner: "vm_01k3web1",
+		Config: map[string]string{
+			"limits.cpu": "2", "security.nesting": "true", InstanceOwnerKey: "vm_01k3web1", "user.racksail.note": "kept",
+			"volatile.eth0.hwaddr": "10:66:6a:00:00:01", "image.os": "Debian",
+			"security.privileged": "true", "raw.lxc": "lxc.apparmor.profile=unconfined", "raw.idmap": "both 0 0",
+			"security.idmap.isolated": "false", "linux.kernel_modules": "zfs", "limits.memory": "lots",
+		},
+		Devices: map[string]Device{
+			"root":      {"type": "disk", "path": "/", "pool": "racksail", "size": "8GiB"},
+			"nic-eth0":  {"type": "nic", "nictype": "bridged", "parent": "rsbr0", "name": "eth0"},
+			"disk-data": {"type": "disk", "pool": "racksail", "source": "web1-data", "path": "/data"},
+			"theirs":    {"type": "disk", "pool": "racksail", "source": "web1-db", "path": "/db"},
+			"hostfs":    {"type": "disk", "source": "/", "path": "/mnt/host"},
+			"kmsg":      {"type": "unix-char", "source": "/dev/kmsg"},
+			"eth1":      {"type": "nic", "nictype": "physical", "parent": "eth0"},
+			"tunnel":    {"type": "proxy", "listen": "tcp:0.0.0.0:2222", "connect": "tcp:127.0.0.1:22"},
+		},
+		Volumes: []VolumeSpec{{Name: "web1-data", Size: "4GiB"}},
+	}
+	keys, devices := Unmanaged(in)
+	if want := []string{"limits.memory", "linux.kernel_modules", "raw.idmap", "raw.lxc", "security.idmap.isolated", "security.privileged"}; !slices.Equal(keys, want) {
+		t.Errorf("keys = %v, want %v", keys, want)
+	}
+	if want := []string{"eth1", "hostfs", "kmsg", "theirs", "tunnel"}; !slices.Equal(devices, want) {
+		t.Errorf("devices = %v, want %v", devices, want)
+	}
+	vm := Instance{Name: "w", Type: InstanceVM, Pool: "racksail", Config: map[string]string{"raw.qemu": "-device x", "security.nesting": "true", "limits.cpu": "0-1"},
+		Devices: map[string]Device{"root": {"type": "disk", "path": "/", "pool": "racksail"}, "cd0": {"type": "disk", "source": "/srv/racksail/vms/isos/a.iso"}, "tpm": {"type": "tpm", "path": "/dev/tpm0"}}}
+	if keys, devices := Unmanaged(vm); !slices.Equal(keys, []string{"raw.qemu", "security.nesting"}) || len(devices) != 0 {
+		t.Errorf("a virtual machine = %v %v", keys, devices)
+	}
+	if !RootDisk(in.Devices, "racksail") || RootDisk(map[string]Device{"cd0": {"type": "disk", "source": "/srv/racksail/vms/isos/a.iso"}}, "racksail") || RootDisk(in.Devices, "other") {
+		t.Error("root disks")
+	}
+	for idmap, want := range map[string]bool{
+		"":   false,
+		"[]": false,
+		`[{"Isuid":true,"Isgid":false,"Hostid":1000000,"Nsid":0,"Maprange":1000000000},{"Isuid":false,"Isgid":true,"Hostid":1000000,"Nsid":0,"Maprange":1000000000}]`: false,
+		`[{"Isuid":true,"Isgid":true,"Hostid":0,"Nsid":0,"Maprange":65536}]`:                                                                                          true,
+		`[{"Isuid":true,"Isgid":true,"Hostid":-5,"Nsid":0,"Maprange":10}]`:                                                                                            true,
+		`not json`: true,
+	} {
+		if got := RootMapped(idmap); got != want {
+			t.Errorf("RootMapped(%s) = %v", idmap, got)
+		}
+	}
+	if !IncusConfig("volatile.idmap.next") || !IncusConfig("image.os") || IncusConfig("raw.lxc") {
+		t.Error("Incus's own config")
+	}
+}
+
+// An instance made from a backup says so, and names nothing else.
+func TestBackupSource(t *testing.T) {
+	s := vmSpec()
+	s.Source = InstanceSource{Type: "backup"}
+	if err := s.Validate(); err != nil {
+		t.Errorf("a virtual machine from a backup: %v", err)
+	}
+	s.Type, s.Config = InstanceContainer, map[string]string{"limits.cpu": "1"}
+	if err := s.Validate(); err != nil {
+		t.Errorf("a container from a backup: %v", err)
+	}
+	s.Source.Image = "debian/13"
+	if err := s.Validate(); err == nil {
+		t.Error("a backup that names an image is allowed")
 	}
 }

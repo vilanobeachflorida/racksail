@@ -1,9 +1,6 @@
 package system
 
-import (
-	"slices"
-	"strings"
-)
+import "strings"
 
 // PCIDeviceFact is a PCI device of the server, which can be passed through
 // to a virtual machine when the IOMMU keeps it apart from the rest.
@@ -36,16 +33,6 @@ func (d PCIDeviceFact) GPU() bool { return strings.HasPrefix(d.Class, "03") }
 // may hold beside the devices behind it without stopping passthrough.
 func (d PCIDeviceFact) Bridge() bool { return d.Class == "0604" || d.Class == "0600" }
 
-// Function returns the device's address without its function, such as
-// 0000:01:00 for 0000:01:00.1, which a graphics card shares with its audio
-// device.
-func (d PCIDeviceFact) Function() string {
-	if i := strings.LastIndexByte(d.Address, '.'); i > 0 {
-		return d.Address[:i]
-	}
-	return d.Address
-}
-
 // USBDeviceFact is a USB device plugged into the server.
 type USBDeviceFact struct {
 	// Path is where it is plugged in, such as 1-2.3, and Bus and Device
@@ -72,31 +59,6 @@ type HugepagesFact struct {
 	PageBytes int64 `json:"pageBytes,omitempty" doc:"The size of a huge page, in bytes"`
 	Total     int   `json:"total,omitempty" doc:"How many huge pages the kernel keeps"`
 	Free      int   `json:"free,omitempty" doc:"How many of them nothing uses"`
-}
-
-// IOMMUGroup is a group of devices the IOMMU can't keep apart.
-type IOMMUGroup struct {
-	ID      int             `json:"id" doc:"The group's number"`
-	Devices []PCIDeviceFact `json:"devices" doc:"The devices in it"`
-}
-
-// IOMMUGroups gathers PCI devices into their IOMMU groups, in the groups'
-// order and each group's devices by address. Devices outside any group
-// are left out.
-func IOMMUGroups(devices []PCIDeviceFact) []IOMMUGroup {
-	by := map[int][]PCIDeviceFact{}
-	for _, d := range devices {
-		if d.IOMMUGroup >= 0 {
-			by[d.IOMMUGroup] = append(by[d.IOMMUGroup], d)
-		}
-	}
-	out := make([]IOMMUGroup, 0, len(by))
-	for id, devs := range by {
-		slices.SortFunc(devs, func(a, b PCIDeviceFact) int { return strings.Compare(a.Address, b.Address) })
-		out = append(out, IOMMUGroup{ID: id, Devices: devs})
-	}
-	slices.SortFunc(out, func(a, b IOMMUGroup) int { return a.ID - b.ID })
-	return out
 }
 
 // pciClasses names the PCI classes servers have, by the class code's first

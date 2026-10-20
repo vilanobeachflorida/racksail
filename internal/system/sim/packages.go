@@ -466,6 +466,7 @@ func (m *Machine) rebootLocked() {
 	for _, name := range names {
 		m.startUnit(name)
 	}
+	m.bootInstances(now)
 }
 
 // newestKernel is the newest kernel in /boot. The caller holds m.mu.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"net/url"
 	"path"
 	"regexp"
@@ -59,6 +60,75 @@ type FetchSizer interface {
 	// FetchSize returns the size of what Fetch would download from url;
 	// ErrNotFound when the server doesn't say.
 	FetchSize(ctx context.Context, url string) (int64, error)
+}
+
+// PublicFetcher is implemented by package adapters that can download from
+// addresses anyone on the internet reaches and from nowhere else, for URLs
+// that aren't the server's admins' own, such as an ISO image an account
+// adds: a name that resolves to the server itself, the network behind it or
+// a cloud's metadata service is refused when it is connected to, redirects
+// included, and no proxy stands in between.
+type PublicFetcher interface {
+	// FetchPublic is Fetch, from public addresses only. The URL passes
+	// CheckPublicURL.
+	FetchPublic(ctx context.Context, url string) (io.ReadCloser, error)
+	// FetchPublicSize is FetchSize, from public addresses only.
+	FetchPublicSize(ctx context.Context, url string) (int64, error)
+}
+
+// reservedNetworks aren't private but aren't the public internet either:
+// shared, documentation, benchmarking and reserved space, and the IPv6
+// ranges that carry IPv4 addresses inside them.
+var reservedNetworks = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("192.88.99.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("64:ff9b::/96"),
+	netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("100::/64"),
+	netip.MustParsePrefix("2001::/32"),
+	netip.MustParsePrefix("2001:db8::/32"),
+	netip.MustParsePrefix("2002::/16"),
+}
+
+// PublicAddress reports whether anyone on the internet could reach an
+// address: it isn't loopback, private, link-local, multicast or set aside
+// for special uses.
+func PublicAddress(addr netip.Addr) bool {
+	addr = addr.Unmap()
+	if !addr.IsGlobalUnicast() || addr.IsPrivate() {
+		return false
+	}
+	for _, p := range reservedNetworks {
+		if p.Contains(addr) {
+			return false
+		}
+	}
+	return true
+}
+
+// CheckPublicURL accepts what FetchPublic downloads from: https URLs whose
+// host isn't written as an address that isn't public, or as a name that
+// always means this machine. Other names are checked once they resolve.
+func CheckPublicURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.Scheme != "https" || u.User != nil {
+		return fmt.Errorf("%q isn't an https URL: %w", raw, ErrInvalid)
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return fmt.Errorf("%s is this server, not a public address: %w", u.Hostname(), ErrInvalid)
+	}
+	if addr, err := netip.ParseAddr(host); err == nil && !PublicAddress(addr) {
+		return fmt.Errorf("%s isn't a public address: %w", addr, ErrInvalid)
+	}
+	return nil
 }
 
 // CheckFetchURL accepts what Fetch downloads from: https URLs, and plain

@@ -2,6 +2,7 @@ package system
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -36,10 +37,13 @@ type Virt interface {
 	// does once an instance was made from it.
 	Image(ctx context.Context, src InstanceSource, t InstanceType) (ImageInfo, error)
 	// CreateInstance makes an instance as spec says, from its source, and
-	// leaves it stopped.
+	// leaves it stopped. A copy has exactly spec's config and devices, none
+	// of the instance it copies that spec doesn't name. An instance made
+	// from a backup is ImportInstance's to make.
 	CreateInstance(ctx context.Context, spec InstanceSpec) error
-	// UpdateInstance gives an instance spec's config, devices and
-	// volumes. A running instance whose change can't be applied while it
+	// UpdateInstance gives an instance spec's config, devices and volumes,
+	// and drops every config key besides them that Incus doesn't keep for
+	// itself. A running instance whose change can't be applied while it
 	// runs is restarted, which UpdateNeedsRestart predicts.
 	UpdateInstance(ctx context.Context, spec InstanceSpec) error
 	// DeleteInstance removes an instance, stopping it first, with its
@@ -48,23 +52,37 @@ type Virt interface {
 	// SetInstanceState starts, stops, restarts, freezes or unfreezes an
 	// instance.
 	SetInstanceState(ctx context.Context, name string, change StateChange) error
-	// CreateSnapshot takes a snapshot of an instance.
+	// CreateSnapshot takes a snapshot of an instance and, under the same
+	// name, of each volume made for it, so the snapshot keeps every disk.
 	CreateSnapshot(ctx context.Context, name string, snap SnapshotRequest) error
-	// RestoreSnapshot puts an instance back as one of its snapshots has it.
+	// RestoreSnapshot puts an instance back as one of its snapshots has it,
+	// and its volumes as their snapshots of that name have them, refusing a
+	// snapshot whose config or devices Racksail wouldn't give the instance,
+	// since restoring it would bring them back.
 	RestoreSnapshot(ctx context.Context, name, snapshot string) error
-	// DeleteSnapshot removes one of an instance's snapshots.
+	// DeleteSnapshot removes one of an instance's snapshots, with its
+	// volumes' of that name.
 	DeleteSnapshot(ctx context.Context, name, snapshot string) error
 	// ExportInstance writes a backup of an instance, without its
-	// snapshots, as a compressed tarball at path.
-	ExportInstance(ctx context.Context, name, path string) error
-	// ImportInstance makes an instance from a backup ExportInstance wrote,
-	// with its disks in pool.
-	ImportInstance(ctx context.Context, name, pool, path string) error
+	// snapshots, as a compressed tarball at req.Path, and one of each
+	// volume req.Volumes names at the path it gives.
+	ExportInstance(ctx context.Context, req ExportRequest) error
+	// ImportInstance makes a stopped instance for req.Owner from a backup,
+	// one ExportInstance wrote or another Incus server's, with its disks in
+	// req.Pool. Only what InstanceSpec allows comes with it: before
+	// anything can start it, every config key Racksail doesn't set and
+	// Incus doesn't keep for itself is dropped, as is every device Racksail
+	// wouldn't attach, its profiles and its snapshots. A backup whose
+	// instance has no root disk left, or would still map the server's root
+	// user, is refused, and what it made removed. It answers what it
+	// dropped.
+	ImportInstance(ctx context.Context, req ImportRequest) (ImportResult, error)
 	// WriteDisk converts a disk image into one of a stopped instance's
 	// disks, replacing what the disk held.
 	WriteDisk(ctx context.Context, req DiskWrite) error
-	// ReadDisk writes one of a stopped instance's disks to a file, as raw
-	// or qcow2.
+	// ReadDisk writes one of an instance's disks to a file, as raw or
+	// qcow2: as it is while the instance is stopped, or as one of its
+	// snapshots has it while it runs.
 	ReadDisk(ctx context.Context, req DiskRead) error
 	// DiskImage says what a disk image file is: its format and the size
 	// of the disk it holds.
@@ -73,16 +91,169 @@ type Virt interface {
 	// which speaks the SPICE protocol.
 	Console(ctx context.Context, name string, kind ConsoleKind) (Console, error)
 	// SendInstance gets an instance ready to move to another server, which
-	// pulls it with what this answers. Incus listens on req.Listen for it.
+	// pulls it with what this answers. Incus listens on req.Listen for it
+	// until the move is done.
 	SendInstance(ctx context.Context, name string, req MigrationSend) (MigrationSource, error)
 	// ReceiveInstance pulls an instance from the server src describes and
 	// makes it here as spec says.
 	ReceiveInstance(ctx context.Context, spec InstanceSpec, src MigrationSource) error
 	// CompleteSend finishes moving an instance away once the receiving
-	// server has it, deleting the copy here.
+	// server has it, deleting the copy here, even when this server no
+	// longer knows of the move, as after its agent restarted. Once no move
+	// is left, Incus stops answering other servers.
 	CompleteSend(ctx context.Context, name string) error
-	// AbortSend gives up moving an instance away, keeping it here.
+	// AbortSend gives up moving an instance away, keeping it here; once no
+	// move is left, Incus stops answering other servers.
 	AbortSend(ctx context.Context, name string) error
+}
+
+// MigrationPort is where Incus answers the server a machine moves to, on
+// the sending server's address in the cluster, while the move lasts. It is
+// the VMs module's own, apart from the panel's 8443 and the agents' hub's
+// 8444, and the cluster's servers reach each other on it.
+const MigrationPort = 8446
+
+// ExportRequest asks for an instance's backup.
+type ExportRequest struct {
+	// Name is the instance.
+	Name string `json:"name" doc:"The instance"`
+	// Path is where its backup goes.
+	Path string `json:"path" doc:"Where the instance's backup goes"`
+	// Volumes are the volumes made for it to back up beside it, each to a
+	// file of its own.
+	Volumes []VolumeFile `json:"volumes,omitempty" doc:"The volumes made for it to back up too, each to a file of its own"`
+}
+
+// VolumeFile is a backup of one of an instance's volumes.
+type VolumeFile struct {
+	// Volume is the volume's name in the pool, which starts with the
+	// instance's name.
+	Volume string `json:"volume" doc:"The volume's name in the pool"`
+	Path   string `json:"path" doc:"Its backup's file"`
+}
+
+// ImportRequest asks for an instance to be made from a backup.
+type ImportRequest struct {
+	// Name is the instance's name, whatever the backup calls it.
+	Name string `json:"name" doc:"The instance's name"`
+	// Pool is the storage pool its disks go in.
+	Pool string `json:"pool" doc:"The storage pool its disks go in"`
+	// Path is the backup's file.
+	Path string `json:"path" doc:"The backup's file"`
+	// Owner is the resource the instance belongs to.
+	Owner string `json:"owner" doc:"The resource the instance belongs to"`
+	// Volumes are its volumes' backups, made into its volumes first.
+	Volumes []VolumeFile `json:"volumes,omitempty" doc:"Backups of its volumes, made into its volumes before it"`
+}
+
+// ValidVolumeFiles checks that volume backups name volumes of an instance,
+// each once.
+func ValidVolumeFiles(instance string, files []VolumeFile) error {
+	seen := map[string]bool{}
+	for _, f := range files {
+		if !ValidInstanceName(f.Volume) || !strings.HasPrefix(f.Volume, instance+"-") || seen[f.Volume] {
+			return fmt.Errorf("%q isn't a volume of %s named once", f.Volume, instance)
+		}
+		seen[f.Volume] = true
+		if !path.IsAbs(f.Path) || path.Clean(f.Path) != f.Path {
+			return fmt.Errorf("%q isn't an absolute path", f.Path)
+		}
+	}
+	return nil
+}
+
+// ImportResult says what of a backup didn't come with the instance made
+// from it.
+type ImportResult struct {
+	// Dropped names what was left out: config keys, such as
+	// config raw.lxc, devices, profiles and snapshots.
+	Dropped []string `json:"dropped,omitempty" doc:"What of the backup was left out, such as config raw.lxc or device hostfs"`
+}
+
+// IncusConfig reports whether Incus keeps a config key of an instance for
+// itself, such as volatile.eth0.hwaddr or image.os, which updates leave as
+// Incus has them.
+func IncusConfig(k string) bool {
+	return strings.HasPrefix(k, "volatile.") || strings.HasPrefix(k, "image.")
+}
+
+// Unmanaged lists what an instance, or one of its snapshots, has beyond what
+// Racksail allows: config keys it doesn't set and Incus doesn't keep for
+// itself, such as security.privileged or raw.lxc, keys with values it
+// wouldn't set, and devices it wouldn't attach, such as a directory of the
+// server, a volume of another instance or a network card of another kind.
+// Whatever an instance is made from, Racksail runs it only once Unmanaged
+// finds nothing.
+func Unmanaged(in Instance) (keys, devices []string) {
+	for k, v := range in.Config {
+		switch {
+		case k == InstanceOwnerKey:
+			if !userValuePattern.MatchString(v) || len(v) > 100 {
+				keys = append(keys, k)
+			}
+		case IncusConfig(k):
+		case userConfigPattern.MatchString(k):
+			if len(v) > 1000 {
+				keys = append(keys, k)
+			}
+		default:
+			if check, ok := instanceConfig[k]; !ok || check(in.Type, v) != nil {
+				keys = append(keys, k)
+			}
+		}
+	}
+	s := InstanceSpec{Name: in.Name, Type: in.Type, Pool: in.Pool}
+	// A disk device may only attach the volumes made for the instance.
+	volumes := map[string]VolumeSpec{}
+	for _, v := range in.Volumes {
+		if strings.HasPrefix(v.Name, in.Name+"-") && ValidInstanceName(v.Name) {
+			volumes[v.Name] = v
+		}
+	}
+	used := map[string]bool{}
+	for name, d := range in.Devices {
+		if !devicePattern.MatchString(name) || s.checkDevice(name, d, volumes, used) != nil {
+			devices = append(devices, name)
+		}
+	}
+	slices.Sort(keys)
+	slices.Sort(devices)
+	return keys, devices
+}
+
+// RootDisk reports whether an instance's devices give it the one root disk
+// it boots from, in its pool.
+func RootDisk(devices map[string]Device, pool string) bool {
+	roots := 0
+	for _, d := range devices {
+		if d["type"] == "disk" && d["path"] == "/" && d["source"] == "" && d["pool"] == pool && pool != "" {
+			roots++
+		}
+	}
+	return roots == 1
+}
+
+// RootMapped reports whether an Incus ID map, as volatile.idmap.next and
+// volatile.idmap.current hold it, maps the server's root user or group
+// into a container, which would make the container's root the server's.
+// A map that can't be read counts as one that does.
+func RootMapped(idmap string) bool {
+	if idmap == "" {
+		return false
+	}
+	var entries []struct {
+		HostID   int64 `json:"Hostid"`
+		MapRange int64 `json:"Maprange"`
+	}
+	if err := json.Unmarshal([]byte(idmap), &entries); err != nil {
+		return true
+	}
+	for _, e := range entries {
+		if e.HostID <= 0 && e.HostID+e.MapRange > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // Racksail's names in Incus.
@@ -205,8 +376,9 @@ type VolumeSpec struct {
 
 // InstanceSource is what an instance is made from.
 type InstanceSource struct {
-	// Type is image, empty or copy.
-	Type string `json:"type" enum:"image,empty,copy" doc:"image, empty or copy"`
+	// Type is image, empty, copy, or backup for an instance ImportInstance
+	// makes, which CreateInstance never does.
+	Type string `json:"type" enum:"image,empty,copy,backup" doc:"image, empty, copy, or backup for one made from a backup, which only importing it makes"`
 	// Server and Image are an image server and an alias on it, such as
 	// debian/13/cloud.
 	Server string `json:"server,omitempty" doc:"The image server"`
@@ -681,6 +853,10 @@ func (src InstanceSource) validate(t InstanceType) error {
 		if src.Snapshot != "" && !ValidSnapshotName(src.Snapshot) {
 			return fmt.Errorf("%q isn't a snapshot", src.Snapshot)
 		}
+	case "backup":
+		if src.Server != "" || src.Image != "" || src.Instance != "" || src.Snapshot != "" {
+			return errors.New("an instance made from a backup names nothing else it is made from")
+		}
 	default:
 		return fmt.Errorf("source type %q", src.Type)
 	}
@@ -778,6 +954,9 @@ type Instance struct {
 	Config      map[string]string `json:"config,omitempty" doc:"Its config keys, Racksail's own and those Incus keeps"`
 	Devices     map[string]Device `json:"devices,omitempty" doc:"Its devices"`
 	Volumes     []VolumeSpec      `json:"volumes,omitempty" doc:"The volumes made for it"`
+	// Profiles are the Incus profiles it takes config and devices from,
+	// which Racksail's instances have none of.
+	Profiles []string `json:"profiles,omitempty" doc:"The Incus profiles it takes config and devices from"`
 	// State is Running, Stopped, Frozen or Error.
 	State     string              `json:"state" doc:"Running, Stopped, Frozen or Error"`
 	CreatedAt time.Time           `json:"createdAt,omitzero" doc:"When it was made"`
@@ -887,6 +1066,9 @@ type DiskWrite struct {
 type DiskRead struct {
 	Instance string `json:"instance" doc:"The instance"`
 	Disk     string `json:"disk" doc:"root, or one of its volumes"`
+	// Snapshot reads the disk as one of the instance's snapshots has it,
+	// which works while the instance runs.
+	Snapshot string `json:"snapshot,omitempty" doc:"The snapshot to read the disk as it has it; the disk as it is, while the instance is stopped, when left out"`
 	// Path is the file to write, and Format raw or qcow2.
 	Path   string `json:"path" doc:"Where to write the disk"`
 	Format string `json:"format" enum:"raw,qcow2" doc:"raw or qcow2"`
@@ -925,18 +1107,21 @@ type Console interface {
 
 // MigrationSend asks an instance to get ready to move.
 type MigrationSend struct {
-	// Listen is the address Incus answers the receiving server on, such
-	// as the server's address in the cluster with port 8443.
-	Listen string `json:"listen" doc:"Where Incus answers the receiving server, such as 10.0.0.2:8443"`
+	// Listen is the address Incus answers the receiving server on: the
+	// server's address in the cluster, with MigrationPort.
+	Listen string `json:"listen" doc:"Where Incus answers the receiving server: the server's address in the cluster with port 8446, such as 10.0.0.2:8446"`
 	// Live moves a running virtual machine without stopping it.
 	Live bool `json:"live,omitempty" doc:"Whether to move a running virtual machine without stopping it"`
 }
 
-// Validate checks the address.
+// Validate checks the address: one other servers reach, on MigrationPort.
 func (m MigrationSend) Validate() error {
 	ap, err := netip.ParseAddrPort(m.Listen)
-	if err != nil || !ap.Addr().IsValid() || ap.Addr().IsUnspecified() || ap.Addr().IsLoopback() || ap.Port() == 0 {
+	if err != nil || !ap.Addr().IsValid() || ap.Addr().IsUnspecified() || ap.Addr().IsLoopback() || ap.Addr().IsMulticast() {
 		return fmt.Errorf("%q isn't an address and port other servers reach", m.Listen)
+	}
+	if ap.Port() != MigrationPort {
+		return fmt.Errorf("other servers reach Incus on port %d, not %d", MigrationPort, ap.Port())
 	}
 	return nil
 }
