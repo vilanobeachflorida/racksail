@@ -11,6 +11,7 @@ import { changeSet } from "@/test/resources";
 import type { HostReport, PCIReport } from "./api";
 import vms from "./index";
 import english from "./messages/en.json";
+import errors from "./messages/errors/en.json";
 import screens from "./screens/messages/en.json";
 
 const messages = { ...shellMessages, ...english };
@@ -330,15 +331,21 @@ function show(path: string, routes: Record<string, Route> = {}) {
 }
 
 describe("the module's catalogs", () => {
-  it("are valid messages under the module's id, with no id in both", () => {
+  it("are valid messages under the module's id, with no id in two", () => {
     for (const catalog of [english, screens]) {
       for (const [id, text] of Object.entries(catalog)) {
-        expect(id.startsWith("vms.") || id.startsWith("error.vms."), id).toBe(true);
+        expect(id.startsWith("vms."), id).toBe(true);
         expect(() => parse(text, { requiresOtherClause: true }), id).not.toThrow();
       }
     }
-    const shared = Object.keys(english).filter((id) => Object.hasOwn(screens, id));
-    expect(shared).toEqual([]);
+    // Error codes' messages load only for other languages, since the
+    // panel's answers explain errors in English.
+    for (const [id, text] of Object.entries(errors)) {
+      expect(id.startsWith("error.vms."), id).toBe(true);
+      expect(() => parse(text, { requiresOtherClause: true }), id).not.toThrow();
+    }
+    const ids = [english, screens, errors].flatMap((c) => Object.keys(c));
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
   });
 });
 
