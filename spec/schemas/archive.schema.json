@@ -503,11 +503,15 @@
       }
     },
     "vm": {
-      "description": "A virtual machine, whose disks are its vm-disk data.",
+      "description": "A virtual machine, whose disks are its vm-disk data, or a system container, whose data is its backup as Incus writes it, app-data in tar called backup.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "cpus", "memoryMB", "firmware"],
+      "required": ["name", "cpus", "memoryMB"],
+      "if": { "properties": { "container": { "const": true } }, "required": ["container"] },
+      "then": { "not": { "anyOf": [{ "required": ["firmware"] }, { "required": ["disks"] }] } },
+      "else": { "required": ["firmware"] },
       "properties": {
+        "container": { "description": "Whether it is a system container, which has no firmware or disks.", "type": "boolean" },
         "name": { "$ref": "#/$defs/text", "maxLength": 128 },
         "cpus": { "type": "integer", "minimum": 1, "maximum": 1024 },
         "memoryMB": { "type": "integer", "minimum": 1, "maximum": 16777216 },

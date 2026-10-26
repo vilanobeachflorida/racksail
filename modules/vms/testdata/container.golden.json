@@ -1,0 +1,52 @@
+{
+  "name": "builder",
+  "type": "container",
+  "owner": "vm_01k3container",
+  "pool": "racksail",
+  "config": {
+    "boot.autostart": "false",
+    "limits.cpu": "4",
+    "limits.memory": "4096MiB",
+    "security.nesting": "true",
+    "snapshots.pattern": "auto-%d",
+    "snapshots.schedule": "0 3 * * *",
+    "snapshots.schedule.stopped": "true"
+  },
+  "devices": {
+    "disk-cache": {
+      "path": "/var/cache/build",
+      "pool": "racksail",
+      "source": "builder-cache",
+      "type": "disk"
+    },
+    "gpu0": {
+      "gputype": "physical",
+      "pci": "0000:00:02.0",
+      "type": "gpu"
+    },
+    "nic-eth0": {
+      "hwaddr": "10:66:6a:36:4b:ed",
+      "name": "eth0",
+      "nictype": "bridged",
+      "parent": "rsbr0",
+      "type": "nic"
+    },
+    "root": {
+      "path": "/",
+      "pool": "racksail",
+      "size": "30GiB",
+      "type": "disk"
+    }
+  },
+  "volumes": [
+    {
+      "name": "builder-cache",
+      "size": "100GiB"
+    }
+  ],
+  "source": {
+    "type": "image",
+    "server": "https://images.linuxcontainers.org",
+    "image": "ubuntu/24.04"
+  }
+}

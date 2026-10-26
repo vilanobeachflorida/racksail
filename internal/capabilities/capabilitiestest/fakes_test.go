@@ -34,6 +34,7 @@ func TestFakesProvide(t *testing.T) {
 		capabilities.Suspensions.Provide(NewSuspensions()), capabilities.Plans.Provide(NewPlans()),
 		capabilities.Runtimes.Provide(NewRuntimes()), capabilities.VPN.Provide(NewVPN()), capabilities.Power.Provide(NewPower()),
 		capabilities.SingleSignOn.Provide(NewSignOn("https://panel.example.com/api/v1/home/oidc")),
+		capabilities.Servers.Provide(NewCluster(capabilities.ClusterServer{Name: "panel"}, nil)),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -288,6 +289,42 @@ func TestAddressesAndBridgesAndFirewall(t *testing.T) {
 	}
 	if _, err := b.Ensure(ctx, nil, capabilities.BridgeRequest{Owner: vm1, Mode: "wifi"}); err == nil {
 		t.Error("a bridge of an unknown mode was made")
+	}
+
+	// A separate bridge is one account's: its machines share it, and
+	// neither the server's own nor another account's attach to it.
+	acme, other := store.Scope{Level: store.ScopeAccount, ID: "acct_1"}, store.Scope{Level: store.ScopeAccount, ID: "acct_2"}
+	tenant := func(scope store.Scope) capabilities.Owner {
+		o := owner("vms.machine")
+		o.Scope = scope
+		return o
+	}
+	a1, a2, b1 := tenant(acme), tenant(acme), tenant(other)
+	own1, _ := b.Ensure(ctx, nil, capabilities.BridgeRequest{Owner: a1, Mode: capabilities.BridgeNAT, Separate: true})
+	own2, _ := b.Ensure(ctx, nil, capabilities.BridgeRequest{Owner: a2, Mode: capabilities.BridgeNAT, Separate: true})
+	theirs, _ := b.Ensure(ctx, nil, capabilities.BridgeRequest{Owner: b1, Mode: capabilities.BridgeNAT, Separate: true})
+	if own1.Bridge.ID != own2.Bridge.ID || theirs.Bridge.ID == own1.Bridge.ID {
+		t.Errorf("separate bridges = %+v, %+v, %+v", own1.Bridge, own2.Bridge, theirs.Bridge)
+	}
+	if own1.Bridge.ID == again.Bridge.ID {
+		t.Errorf("an account's machine shares %+v with the server's", own1.Bridge)
+	}
+	if _, err := b.Ensure(ctx, nil, capabilities.BridgeRequest{Owner: a1, Mode: capabilities.BridgeLAN, Separate: true}); err == nil {
+		t.Error("an account's machine was put on a bridge of the local network")
+	}
+	// Leaving one bridge keeps the owner on its others.
+	both := tenant(acme)
+	b.Ensure(ctx, nil, capabilities.BridgeRequest{Owner: both, Mode: capabilities.BridgeNAT, Separate: true})
+	iso, _ := b.Ensure(ctx, nil, capabilities.BridgeRequest{Owner: both, Mode: capabilities.BridgeIsolated, Separate: true})
+	b.Leave(ctx, nil, both.ID, iso.Bridge.ID)
+	list, _ := b.Bridges(ctx, nil)
+	for _, br := range list {
+		if br.ID == iso.Bridge.ID {
+			t.Errorf("the bridge it left, which nothing else uses, stayed: %+v", br)
+		}
+		if br.ID == own1.Bridge.ID && !slices.Contains(br.Users, both.ID) {
+			t.Errorf("leaving one bridge took it off %+v", br)
+		}
 	}
 
 	f := NewFirewall()
