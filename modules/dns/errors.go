@@ -7,9 +7,9 @@ import (
 )
 
 // Errors the DNS module answers with. Each has a message of the same
-// English text in ui/src/modules/dns/messages/screens/en.json, as
-// error.<code>, which loads with the module's screens; before they load,
-// the panel's answer explains the error in English itself.
+// English text in ui/src/modules/dns/messages/errors/en.json, as
+// error.<code>, which only other languages load: in English the panel's
+// answer explains the error itself.
 var (
 	ErrZoneTaken         = i18n.Define("dns.zone_taken", http.StatusConflict, "{value} is already a zone on this server.")
 	ErrZoneMissing       = i18n.Define("dns.zone_missing", http.StatusUnprocessableEntity, "The zone {zone} doesn't exist or is being deleted.")

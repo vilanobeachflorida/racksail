@@ -75,6 +75,385 @@
         ],
         "type": "object"
       },
+      "AppItem": {
+        "additionalProperties": false,
+        "properties": {
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Its environment, secrets left out",
+            "type": "object"
+          },
+          "image": {
+            "description": "The container image",
+            "examples": [
+              "docker.io/jellyfin/jellyfin:10.10"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "The app's name",
+            "examples": [
+              "jellyfin"
+            ],
+            "type": "string"
+          },
+          "network": {
+            "description": "The network it attaches to",
+            "type": "string"
+          },
+          "ports": {
+            "description": "The ports it publishes",
+            "items": {
+              "$ref": "#/components/schemas/AppPort"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "volumes": {
+            "description": "What it mounts",
+            "items": {
+              "$ref": "#/components/schemas/AppVolume"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "webPort": {
+            "description": "The container port its web interface listens on",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "image"
+        ],
+        "type": "object"
+      },
+      "AppPort": {
+        "additionalProperties": false,
+        "properties": {
+          "container": {
+            "description": "The port in the container",
+            "examples": [
+              8096
+            ],
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "host": {
+            "description": "The port on the server",
+            "examples": [
+              8096
+            ],
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "protocol": {
+            "description": "tcp or udp; tcp when left out",
+            "enum": [
+              "tcp",
+              "udp"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "container"
+        ],
+        "type": "object"
+      },
+      "AppVolume": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "description": "The name of the item's data mounted",
+            "type": "string"
+          },
+          "path": {
+            "description": "Where it is mounted in the container",
+            "examples": [
+              "/config"
+            ],
+            "type": "string"
+          },
+          "readOnly": {
+            "description": "Whether it is mounted read-only",
+            "type": "boolean"
+          },
+          "share": {
+            "description": "The key of the share item mounted",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "ArchiveItem": {
+        "additionalProperties": false,
+        "properties": {
+          "app": {
+            "$ref": "#/components/schemas/AppItem",
+            "description": "A container app"
+          },
+          "autoresponder": {
+            "$ref": "#/components/schemas/AutoresponderItem",
+            "description": "An automatic reply"
+          },
+          "certificate": {
+            "$ref": "#/components/schemas/CertificateItem",
+            "description": "A certificate"
+          },
+          "cronJob": {
+            "$ref": "#/components/schemas/CronJobItem",
+            "description": "A scheduled job"
+          },
+          "data": {
+            "description": "What the item's data is",
+            "items": {
+              "$ref": "#/components/schemas/ItemData"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "database": {
+            "$ref": "#/components/schemas/DatabaseItem",
+            "description": "A database"
+          },
+          "databaseUser": {
+            "$ref": "#/components/schemas/DatabaseUserItem",
+            "description": "A database user with its grants"
+          },
+          "dnsZone": {
+            "$ref": "#/components/schemas/DNSZoneItem",
+            "description": "A DNS zone with its records"
+          },
+          "key": {
+            "description": "What identifies the item, and how other items refer to it",
+            "examples": [
+              "site:example.com"
+            ],
+            "type": "string"
+          },
+          "mailAlias": {
+            "$ref": "#/components/schemas/MailAliasItem",
+            "description": "An alias or forwarder"
+          },
+          "mailDomain": {
+            "$ref": "#/components/schemas/MailDomainItem",
+            "description": "A domain that receives mail"
+          },
+          "mailbox": {
+            "$ref": "#/components/schemas/MailboxItem",
+            "description": "A mailbox"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/PlanItem",
+            "description": "A hosting plan"
+          },
+          "pool": {
+            "$ref": "#/components/schemas/PoolItem",
+            "description": "A pool of disks a source keeps its data on"
+          },
+          "resource": {
+            "description": "The resource the item was exported from, when Racksail made the archive",
+            "type": "string"
+          },
+          "sftpUser": {
+            "$ref": "#/components/schemas/SFTPUserItem",
+            "description": "A user who reaches files over SFTP"
+          },
+          "share": {
+            "$ref": "#/components/schemas/ShareItem",
+            "description": "A file share"
+          },
+          "shareUser": {
+            "$ref": "#/components/schemas/ShareUserItem",
+            "description": "A user of file shares"
+          },
+          "site": {
+            "$ref": "#/components/schemas/SiteItem",
+            "description": "A website"
+          },
+          "title": {
+            "description": "What the item is called, for people",
+            "examples": [
+              "example.com"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "description": "What the item is",
+            "enum": [
+              "pool",
+              "plan",
+              "dns_zone",
+              "certificate",
+              "database",
+              "database_user",
+              "mail_domain",
+              "mailbox",
+              "mail_alias",
+              "autoresponder",
+              "site",
+              "cron_job",
+              "sftp_user",
+              "share_user",
+              "share",
+              "app",
+              "vm"
+            ],
+            "type": "string"
+          },
+          "vm": {
+            "$ref": "#/components/schemas/VMItem",
+            "description": "A virtual machine"
+          }
+        },
+        "required": [
+          "type",
+          "key",
+          "title"
+        ],
+        "type": "object"
+      },
+      "ArchiveSource": {
+        "additionalProperties": false,
+        "properties": {
+          "hostname": {
+            "description": "The server it ran on",
+            "examples": [
+              "old.example.com"
+            ],
+            "maxLength": 253,
+            "type": "string"
+          },
+          "product": {
+            "description": "racksail, or the migration source it comes from",
+            "examples": [
+              "racksail"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "description": "The product's version",
+            "examples": [
+              "1.0.0"
+            ],
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "product"
+        ],
+        "type": "object"
+      },
+      "ArchivedAccount": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "description": "Its owner's email address",
+            "maxLength": 254,
+            "type": "string"
+          },
+          "name": {
+            "description": "The account's display name",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "plan": {
+            "description": "The key of the plan item the account is on",
+            "maxLength": 255,
+            "type": "string"
+          },
+          "slug": {
+            "description": "The account's name on the server it comes from",
+            "examples": [
+              "acme"
+            ],
+            "maxLength": 64,
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug"
+        ],
+        "type": "object"
+      },
+      "AutoresponderItem": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The address that replies",
+            "examples": [
+              "jo@example.com"
+            ],
+            "type": "string"
+          },
+          "body": {
+            "description": "The reply's text",
+            "type": "string"
+          },
+          "end": {
+            "description": "When it stops",
+            "format": "date-time",
+            "type": "string"
+          },
+          "start": {
+            "description": "When it starts replying",
+            "format": "date-time",
+            "type": "string"
+          },
+          "subject": {
+            "description": "The reply's subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "subject",
+          "body"
+        ],
+        "type": "object"
+      },
+      "CertificateItem": {
+        "additionalProperties": false,
+        "properties": {
+          "hosts": {
+            "description": "The names it is for",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "notAfter": {
+            "description": "When it expires",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hosts"
+        ],
+        "type": "object"
+      },
       "ChangeSet": {
         "additionalProperties": false,
         "properties": {
@@ -310,6 +689,342 @@
         ],
         "type": "object"
       },
+      "CronJobItem": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "description": "The command it runs",
+            "type": "string"
+          },
+          "schedule": {
+            "description": "When it runs, as the five fields of a crontab line",
+            "examples": [
+              "*/15 * * * *"
+            ],
+            "type": "string"
+          },
+          "site": {
+            "description": "The key of the site it belongs to",
+            "type": "string"
+          }
+        },
+        "required": [
+          "schedule",
+          "command"
+        ],
+        "type": "object"
+      },
+      "DNSRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The record's fully qualified name, without the final dot",
+            "examples": [
+              "www.example.com"
+            ],
+            "type": "string"
+          },
+          "owner": {
+            "description": "The resource the record is kept for; left out for records people added",
+            "type": "string"
+          },
+          "ttl": {
+            "description": "How long resolvers may keep the record, in seconds; the zone's default when left out",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": {
+            "description": "The record type",
+            "enum": [
+              "A",
+              "AAAA",
+              "CNAME",
+              "ALIAS",
+              "MX",
+              "TXT",
+              "SRV",
+              "CAA",
+              "NS",
+              "PTR",
+              "TLSA",
+              "HTTPS",
+              "SVCB",
+              "DS"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "description": "The record's data as a zone file writes it, names without the final dot and TXT text without quotes",
+            "examples": [
+              "203.0.113.10"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "value"
+        ],
+        "type": "object"
+      },
+      "DNSRecordList": {
+        "additionalProperties": false,
+        "properties": {
+          "records": {
+            "description": "The zone's records, each in the zone and without an owner",
+            "items": {
+              "$ref": "#/components/schemas/DNSRecord"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "records"
+        ],
+        "type": "object"
+      },
+      "DNSRecordSet": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The records' fully qualified name, without the final dot",
+            "examples": [
+              "home.example.com"
+            ],
+            "type": "string"
+          },
+          "ttl": {
+            "description": "How long resolvers may keep the records, in seconds",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": {
+            "description": "The record type",
+            "examples": [
+              "A"
+            ],
+            "type": "string"
+          },
+          "values": {
+            "description": "The records' data, as a zone file writes them",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "values"
+        ],
+        "type": "object"
+      },
+      "DNSSetRecords": {
+        "additionalProperties": false,
+        "properties": {
+          "set": {
+            "$ref": "#/components/schemas/DNSRecordSet",
+            "description": "The records of one name and type, which replace what the zone has of them"
+          },
+          "zone": {
+            "description": "The zone the records are in",
+            "examples": [
+              "example.com"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone",
+          "set"
+        ],
+        "type": "object"
+      },
+      "DNSZoneItem": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The zone's name",
+            "examples": [
+              "example.com"
+            ],
+            "type": "string"
+          },
+          "records": {
+            "description": "The zone's records, those Racksail makes for what it serves left out",
+            "items": {
+              "$ref": "#/components/schemas/DNSRecord"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "ttl": {
+            "description": "The zone's default TTL, in seconds",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "DNSZoneList": {
+        "additionalProperties": false,
+        "properties": {
+          "zones": {
+            "description": "The zones' names, in lowercase without the final dot",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "zones"
+        ],
+        "type": "object"
+      },
+      "DNSZoneName": {
+        "additionalProperties": false,
+        "properties": {
+          "zone": {
+            "description": "The zone's name, in lowercase without the final dot",
+            "examples": [
+              "example.com"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone"
+        ],
+        "type": "object"
+      },
+      "DatabaseGrant": {
+        "additionalProperties": false,
+        "properties": {
+          "database": {
+            "description": "The key of the database item",
+            "examples": [
+              "database:acme_wp"
+            ],
+            "type": "string"
+          },
+          "privileges": {
+            "description": "The privileges, as the engine names them, or ALL",
+            "examples": [
+              [
+                "ALL"
+              ]
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "database",
+          "privileges"
+        ],
+        "type": "object"
+      },
+      "DatabaseItem": {
+        "additionalProperties": false,
+        "properties": {
+          "charset": {
+            "description": "Its default character set",
+            "type": "string"
+          },
+          "engine": {
+            "description": "The engine it ran on",
+            "examples": [
+              "mariadb"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "The database's name",
+            "examples": [
+              "acme_wp"
+            ],
+            "type": "string"
+          },
+          "version": {
+            "description": "The engine's version it ran on",
+            "type": "string"
+          }
+        },
+        "required": [
+          "engine",
+          "name"
+        ],
+        "type": "object"
+      },
+      "DatabaseUserItem": {
+        "additionalProperties": false,
+        "properties": {
+          "engine": {
+            "description": "The engine it is a user of",
+            "examples": [
+              "mariadb"
+            ],
+            "type": "string"
+          },
+          "grants": {
+            "description": "What it may do in which databases",
+            "items": {
+              "$ref": "#/components/schemas/DatabaseGrant"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "hosts": {
+            "description": "Where it may connect from",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "username": {
+            "description": "The user's name",
+            "examples": [
+              "acme_wp"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "engine",
+          "username"
+        ],
+        "type": "object"
+      },
       "Effect": {
         "additionalProperties": false,
         "properties": {
@@ -456,6 +1171,47 @@
         ],
         "type": "object"
       },
+      "HTTPEndpoint": {
+        "additionalProperties": false,
+        "properties": {
+          "certSha256": {
+            "description": "The SHA-256 of the source's certificate, for one no authority signed",
+            "type": "string"
+          },
+          "header": {
+            "description": "The header that signs the request in",
+            "examples": [
+              "Authorization"
+            ],
+            "type": "string"
+          },
+          "prefix": {
+            "description": "What the header holds before the secret",
+            "examples": [
+              "whm root:"
+            ],
+            "type": "string"
+          },
+          "secret": {
+            "description": "The secret setting whose value the header holds",
+            "examples": [
+              "apiToken"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "description": "What is fetched, over HTTPS",
+            "examples": [
+              "https://old.example.com:2087/download?file=backup-acme.tar.gz"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
       "HealthCheck": {
         "additionalProperties": false,
         "properties": {
@@ -571,6 +1327,311 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "IMAPEndpoint": {
+        "additionalProperties": false,
+        "properties": {
+          "host": {
+            "description": "The IMAP server",
+            "examples": [
+              "mail.example.com"
+            ],
+            "type": "string"
+          },
+          "password": {
+            "description": "The secret setting that holds the mailbox's password; people type it when left out",
+            "type": "string"
+          },
+          "port": {
+            "description": "Its port; 993 when left out",
+            "format": "int64",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "username": {
+            "description": "The mailbox's user: one line of text, not starting with - or a space",
+            "examples": [
+              "jo@example.com"
+            ],
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "username"
+        ],
+        "type": "object"
+      },
+      "ImportAccount": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "$ref": "#/components/schemas/ArchivedAccount",
+            "description": "The account, by its name on the source"
+          },
+          "items": {
+            "description": "What the account has",
+            "items": {
+              "$ref": "#/components/schemas/ArchiveItem"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "account",
+          "items"
+        ],
+        "type": "object"
+      },
+      "ImportInventory": {
+        "additionalProperties": false,
+        "properties": {
+          "accounts": {
+            "description": "The source's accounts with what each has",
+            "items": {
+              "$ref": "#/components/schemas/ImportAccount"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "items": {
+            "description": "What the source holds besides its accounts, such as plans, pools, shares, apps and VMs",
+            "items": {
+              "$ref": "#/components/schemas/ArchiveItem"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/ArchiveSource",
+            "description": "What the source is"
+          },
+          "warnings": {
+            "description": "What won't come over as it is",
+            "items": {
+              "$ref": "#/components/schemas/ImportWarning"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "source",
+          "accounts"
+        ],
+        "type": "object"
+      },
+      "ImportItems": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "description": "The items chosen for import, as the scan answered them",
+            "items": {
+              "$ref": "#/components/schemas/ArchiveItem"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ImportTransfer": {
+        "additionalProperties": false,
+        "properties": {
+          "archive": {
+            "description": "The download an archive transfer takes data out of; the uploaded archive when left out",
+            "type": "string"
+          },
+          "command": {
+            "description": "What a dump runs on the source, as an argument vector",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "data": {
+            "description": "The name of the item's data it fills",
+            "examples": [
+              "files"
+            ],
+            "type": "string"
+          },
+          "exclude": {
+            "description": "Patterns of what is left out",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "http": {
+            "$ref": "#/components/schemas/HTTPEndpoint",
+            "description": "What a download fetches over HTTPS"
+          },
+          "id": {
+            "description": "The name of a download that archive transfers take data out of",
+            "examples": [
+              "acme-backup"
+            ],
+            "type": "string"
+          },
+          "imap": {
+            "$ref": "#/components/schemas/IMAPEndpoint",
+            "description": "The IMAP server and user a mailbox is copied from"
+          },
+          "item": {
+            "description": "The key of the item whose data it is",
+            "type": "string"
+          },
+          "method": {
+            "description": "How the data comes over",
+            "enum": [
+              "rsync",
+              "dump",
+              "imap",
+              "download",
+              "archive",
+              "mounted",
+              "adopt"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "description": "The path on the source, inside the archive, or in the source's pools, starting with a pool's name or a disk's slot",
+            "examples": [
+              "/home/acme/public_html"
+            ],
+            "type": "string"
+          },
+          "sizeBytes": {
+            "description": "About how much comes over, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "ssh": {
+            "$ref": "#/components/schemas/SSHEndpoint",
+            "description": "How the source is reached over SSH"
+          }
+        },
+        "required": [
+          "method"
+        ],
+        "type": "object"
+      },
+      "ImportTransferList": {
+        "additionalProperties": false,
+        "properties": {
+          "transfers": {
+            "description": "How each piece of the items' data comes over, once each",
+            "items": {
+              "$ref": "#/components/schemas/ImportTransfer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "transfers"
+        ],
+        "type": "object"
+      },
+      "ImportWarning": {
+        "additionalProperties": false,
+        "properties": {
+          "item": {
+            "description": "The key of the item it is about",
+            "type": "string"
+          },
+          "message": {
+            "description": "What won't come over, and what happens instead, on one line",
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "type": "object"
+      },
+      "ItemData": {
+        "additionalProperties": false,
+        "properties": {
+          "engine": {
+            "description": "The database engine and version a dump comes from",
+            "examples": [
+              "mariadb 11.4"
+            ],
+            "type": "string"
+          },
+          "format": {
+            "description": "How the data is written",
+            "enum": [
+              "tar",
+              "sql",
+              "maildir",
+              "zone",
+              "pem",
+              "raw"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "What the data is, among the item's",
+            "examples": [
+              "files"
+            ],
+            "type": "string"
+          },
+          "sizeBytes": {
+            "description": "About how much the data takes, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "type": {
+            "description": "What the data is",
+            "enum": [
+              "files",
+              "database",
+              "mailbox",
+              "dns-zone",
+              "certificate",
+              "app-data",
+              "vm-disk"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "format"
+        ],
         "type": "object"
       },
       "KindAction": {
@@ -707,6 +1768,202 @@
           "scope",
           "generation",
           "spec"
+        ],
+        "type": "object"
+      },
+      "MailAliasItem": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The address mail comes to",
+            "examples": [
+              "sales@example.com"
+            ],
+            "type": "string"
+          },
+          "destinations": {
+            "description": "Where it goes on to",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "address",
+          "destinations"
+        ],
+        "type": "object"
+      },
+      "MailDomainItem": {
+        "additionalProperties": false,
+        "properties": {
+          "catchAll": {
+            "description": "Where mail to addresses nobody has goes",
+            "type": "string"
+          },
+          "domain": {
+            "description": "The domain",
+            "examples": [
+              "example.com"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain"
+        ],
+        "type": "object"
+      },
+      "MailboxItem": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The mailbox's address",
+            "examples": [
+              "jo@example.com"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "description": "Its owner's name",
+            "type": "string"
+          },
+          "quotaBytes": {
+            "description": "Its quota in bytes; none when left out",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "type": "object"
+      },
+      "PlanItem": {
+        "additionalProperties": false,
+        "properties": {
+          "features": {
+            "description": "What the plan turns on, such as shell access",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "limits": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": "Its limits, by the name of the meter each caps",
+            "type": "object"
+          },
+          "name": {
+            "description": "The plan's name",
+            "examples": [
+              "Starter"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "PoolDisk": {
+        "additionalProperties": false,
+        "properties": {
+          "fileSystem": {
+            "description": "The file system of a parity pool's data disk",
+            "enum": [
+              "xfs",
+              "btrfs",
+              "zfs"
+            ],
+            "type": "string"
+          },
+          "role": {
+            "description": "Whether the disk holds files or parity",
+            "enum": [
+              "data",
+              "parity"
+            ],
+            "type": "string"
+          },
+          "serial": {
+            "description": "The disk's serial number, which finds it once it is moved in",
+            "examples": [
+              "WD-WX12D3456789"
+            ],
+            "type": "string"
+          },
+          "sizeBytes": {
+            "description": "The disk's size, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "slot": {
+            "description": "The disk's place in the pool on the source",
+            "examples": [
+              "disk1"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "slot",
+          "role",
+          "serial",
+          "sizeBytes"
+        ],
+        "type": "object"
+      },
+      "PoolItem": {
+        "additionalProperties": false,
+        "properties": {
+          "disks": {
+            "description": "Its disks",
+            "items": {
+              "$ref": "#/components/schemas/PoolDisk"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "encrypted": {
+            "description": "Whether its file systems are encrypted, opened with the key the source keeps",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The pool's name on the source",
+            "examples": [
+              "array"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "description": "How the source keeps the pool: disks with file systems of their own and parity, or one file system",
+            "enum": [
+              "parity",
+              "btrfs",
+              "zfs",
+              "xfs"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "type",
+          "disks"
         ],
         "type": "object"
       },
@@ -922,6 +2179,91 @@
         ],
         "type": "object"
       },
+      "SFTPUserItem": {
+        "additionalProperties": false,
+        "properties": {
+          "home": {
+            "description": "The directory it is kept to, within the account's",
+            "type": "string"
+          },
+          "sshKeys": {
+            "description": "Its SSH public keys",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "username": {
+            "description": "The user's name",
+            "examples": [
+              "acme-designer"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "username"
+        ],
+        "type": "object"
+      },
+      "SSHEndpoint": {
+        "additionalProperties": false,
+        "properties": {
+          "host": {
+            "description": "The source's address",
+            "examples": [
+              "old.example.com"
+            ],
+            "type": "string"
+          },
+          "hostKey": {
+            "description": "The SHA256 fingerprint of the source's host key, as ssh-keygen -l prints it",
+            "examples": [
+              "SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8"
+            ],
+            "pattern": "^SHA256:[A-Za-z0-9+/]{43}$",
+            "type": "string"
+          },
+          "key": {
+            "description": "The secret setting that holds the private key it signs in with",
+            "examples": [
+              "ssh.key"
+            ],
+            "type": "string"
+          },
+          "password": {
+            "description": "The secret setting that holds the password it signs in with",
+            "examples": [
+              "ssh.password"
+            ],
+            "type": "string"
+          },
+          "port": {
+            "description": "Its SSH port; 22 when left out",
+            "format": "int64",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "user": {
+            "description": "The user to sign in as: letters, digits, _, . and -, starting with a letter or _",
+            "examples": [
+              "root"
+            ],
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,31}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "user",
+          "hostKey"
+        ],
+        "type": "object"
+      },
       "Scope": {
         "additionalProperties": false,
         "properties": {
@@ -941,6 +2283,137 @@
         },
         "required": [
           "level"
+        ],
+        "type": "object"
+      },
+      "ShareItem": {
+        "additionalProperties": false,
+        "properties": {
+          "guest": {
+            "description": "Whether people reach it without signing in",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The share's name",
+            "examples": [
+              "media"
+            ],
+            "type": "string"
+          },
+          "protocols": {
+            "description": "How it is shared: smb, nfs or webdav",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "readOnly": {
+            "description": "Whether nobody may write to it",
+            "type": "boolean"
+          },
+          "timeMachine": {
+            "description": "Whether Macs back up to it",
+            "type": "boolean"
+          },
+          "users": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Who may reach it, read or write, by the key of their share user item",
+            "type": "object"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "ShareUserItem": {
+        "additionalProperties": false,
+        "properties": {
+          "username": {
+            "description": "The user's name",
+            "examples": [
+              "jo"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "username"
+        ],
+        "type": "object"
+      },
+      "SiteItem": {
+        "additionalProperties": false,
+        "properties": {
+          "aliases": {
+            "description": "Other names it answers on",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "certificate": {
+            "description": "The key of its certificate item",
+            "type": "string"
+          },
+          "databases": {
+            "description": "The keys of the database items it uses",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "domain": {
+            "description": "The site's main domain",
+            "examples": [
+              "example.com"
+            ],
+            "type": "string"
+          },
+          "htaccess": {
+            "description": "Whether the site relies on .htaccess files",
+            "type": "boolean"
+          },
+          "root": {
+            "description": "The document root, within the site's files",
+            "examples": [
+              "public_html"
+            ],
+            "type": "string"
+          },
+          "runtime": {
+            "description": "What runs the site",
+            "enum": [
+              "static",
+              "php",
+              "node",
+              "python",
+              "ruby"
+            ],
+            "type": "string"
+          },
+          "runtimeVersion": {
+            "description": "The runtime's version",
+            "examples": [
+              "8.2"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "domain",
+          "runtime"
         ],
         "type": "object"
       },
@@ -1025,6 +2498,106 @@
         },
         "required": [
           "step"
+        ],
+        "type": "object"
+      },
+      "VMDisk": {
+        "additionalProperties": false,
+        "properties": {
+          "bus": {
+            "description": "How it is attached",
+            "enum": [
+              "virtio",
+              "sata",
+              "scsi"
+            ],
+            "type": "string"
+          },
+          "data": {
+            "description": "The name of the item's disk image",
+            "examples": [
+              "disk0"
+            ],
+            "type": "string"
+          },
+          "sizeBytes": {
+            "description": "The disk's size, in bytes",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "data",
+          "sizeBytes"
+        ],
+        "type": "object"
+      },
+      "VMItem": {
+        "additionalProperties": false,
+        "properties": {
+          "cpus": {
+            "description": "Its virtual CPUs",
+            "format": "int64",
+            "type": "integer"
+          },
+          "definition": {
+            "description": "The source's own description of the VM, such as libvirt's XML",
+            "type": "string"
+          },
+          "disks": {
+            "description": "Its disks, in boot order",
+            "items": {
+              "$ref": "#/components/schemas/VMDisk"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "firmware": {
+            "description": "How it boots",
+            "enum": [
+              "bios",
+              "uefi"
+            ],
+            "type": "string"
+          },
+          "memoryMB": {
+            "description": "Its memory, in MB",
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "description": "The VM's name",
+            "examples": [
+              "windows11"
+            ],
+            "type": "string"
+          },
+          "networks": {
+            "description": "How each of its network cards reaches the network: lan, nat or isolated",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "secureBoot": {
+            "description": "Whether Secure Boot is on",
+            "type": "boolean"
+          },
+          "tpm": {
+            "description": "Whether it has a virtual TPM",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "cpus",
+          "memoryMB",
+          "firmware"
         ],
         "type": "object"
       }
@@ -1218,6 +2791,361 @@
         "summary": "Plan a resource of a kind the add-on adds",
         "tags": [
           "Add-on"
+        ]
+      }
+    },
+    "/provide/dns/records": {
+      "post": {
+        "description": "Answers with every record of the zone asked about. Each must be valid and in that zone, with no owner: only the panel knows which records it keeps for what.",
+        "operationId": "provideDnsRecords",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "additionalProperties": false,
+                    "description": "What the call needs: the provider's settings and the method's input",
+                    "properties": {
+                      "input": {
+                        "$ref": "#/components/schemas/DNSZoneName"
+                      },
+                      "settings": {
+                        "additionalProperties": true,
+                        "description": "The settings an admin saved when they connected the add-on, with its secret settings filled in; null when none were saved",
+                        "type": [
+                          "object",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "settings",
+                      "input"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DNSRecordList"
+                }
+              }
+            },
+            "description": "What the method answers"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The method failed, which the panel reports to whoever used the capability"
+          }
+        },
+        "summary": "List a zone's records",
+        "tags": [
+          "Capabilities"
+        ]
+      }
+    },
+    "/provide/dns/set-records": {
+      "post": {
+        "description": "Makes the records of the name and type in the zone the values given, replacing what is there; no values removes them. Answers with an empty object once done.",
+        "operationId": "provideDnsSetRecords",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "additionalProperties": false,
+                    "description": "What the call needs: the provider's settings and the method's input",
+                    "properties": {
+                      "input": {
+                        "$ref": "#/components/schemas/DNSSetRecords"
+                      },
+                      "settings": {
+                        "additionalProperties": true,
+                        "description": "The settings an admin saved when they connected the add-on, with its secret settings filled in; null when none were saved",
+                        "type": [
+                          "object",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "settings",
+                      "input"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The method answers with nothing: an empty object",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "What the method answers"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The method failed, which the panel reports to whoever used the capability"
+          }
+        },
+        "summary": "Set the records of one name and type",
+        "tags": [
+          "Capabilities"
+        ]
+      }
+    },
+    "/provide/dns/zones": {
+      "post": {
+        "description": "Answers with the zones of the provider's account: names in lowercase without the final dot, no wildcards, each once.",
+        "operationId": "provideDnsZones",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "additionalProperties": false,
+                    "description": "What the call needs: the provider's settings and the method's input",
+                    "properties": {
+                      "input": {
+                        "additionalProperties": false,
+                        "description": "The method takes nothing: an empty object",
+                        "type": "object"
+                      },
+                      "settings": {
+                        "additionalProperties": true,
+                        "description": "The settings an admin saved when they connected the add-on, with its secret settings filled in; null when none were saved",
+                        "type": [
+                          "object",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "settings",
+                      "input"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DNSZoneList"
+                }
+              }
+            },
+            "description": "What the method answers"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The method failed, which the panel reports to whoever used the capability"
+          }
+        },
+        "summary": "List the zones the DNS service holds",
+        "tags": [
+          "Capabilities"
+        ]
+      }
+    },
+    "/provide/importer/scan": {
+      "post": {
+        "description": "Answers with the source's accounts, each with its items, and what it holds besides, as items of the portable account archive, changing nothing on the source. The panel checks every field: item keys are unique, accounts have items of types kept in an account, plans and pools are the source's own.",
+        "operationId": "provideImporterScan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "additionalProperties": false,
+                    "description": "What the call needs: the provider's settings and the method's input",
+                    "properties": {
+                      "input": {
+                        "additionalProperties": false,
+                        "description": "The method takes nothing: an empty object",
+                        "type": "object"
+                      },
+                      "settings": {
+                        "additionalProperties": true,
+                        "description": "The settings an admin saved when they connected the add-on, with its secret settings filled in; null when none were saved",
+                        "type": [
+                          "object",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "settings",
+                      "input"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportInventory"
+                }
+              }
+            },
+            "description": "What the method answers"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The method failed, which the panel reports to whoever used the capability"
+          }
+        },
+        "summary": "Read what a migration's source holds",
+        "tags": [
+          "Capabilities"
+        ]
+      }
+    },
+    "/provide/importer/transfers": {
+      "post": {
+        "description": "Answers with a transfer for each piece of data of the items chosen for import. The panel refuses an answer whose transfers fill data the items don't have, sign in with anything but the migration's own secret settings, name this server, or carry what ssh, rsync or IMAP would read as an option or a second line.",
+        "operationId": "provideImporterTransfers",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "input": {
+                    "additionalProperties": false,
+                    "description": "What the call needs: the provider's settings and the method's input",
+                    "properties": {
+                      "input": {
+                        "$ref": "#/components/schemas/ImportItems"
+                      },
+                      "settings": {
+                        "additionalProperties": true,
+                        "description": "The settings an admin saved when they connected the add-on, with its secret settings filled in; null when none were saved",
+                        "type": [
+                          "object",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "settings",
+                      "input"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "input"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportTransferList"
+                }
+              }
+            },
+            "description": "What the method answers"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The method failed, which the panel reports to whoever used the capability"
+          }
+        },
+        "summary": "Say how the chosen items' data comes over",
+        "tags": [
+          "Capabilities"
         ]
       }
     },

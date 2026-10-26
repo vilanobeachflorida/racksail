@@ -31,6 +31,7 @@ func TestFakesProvide(t *testing.T) {
 		capabilities.Edge.Provide(NewEdge()), capabilities.Certificates.Provide(NewCertificates()), capabilities.Mail.Provide(NewMail("127.0.0.1", 25)),
 		capabilities.Data.Provide(NewData()), capabilities.Monitoring.Provide(NewMonitoring()), capabilities.Usage.Provide(NewUsage()),
 		capabilities.Snapshots.Provide(NewSnapshots()), capabilities.Files.Provide(NewFiles()), capabilities.Archive.Provide(NewArchive(nil)),
+		capabilities.Runtimes.Provide(NewRuntimes()),
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -310,19 +311,6 @@ func TestAddressesAndBridgesAndFirewall(t *testing.T) {
 func TestEdgeAndCertificates(t *testing.T) {
 	e := NewEdge()
 	app := owner("containers.app")
-	web := capabilities.EdgePublication{Name: "web", Upstream: capabilities.EdgeUpstream{Network: "tcp", Address: "127.0.0.1:8096"}, Access: capabilities.EdgePanel}
-	// Until the edge can ask the panel about requests, panel access is
-	// refused rather than published without its check.
-	if e.Supports(capabilities.EdgePanel) || !e.Supports(capabilities.EdgePublic) {
-		t.Error("the fake supports panel access from the start")
-	}
-	if _, err := e.Publish(ctx, nil, capabilities.PublishRequest{Owner: app, Publications: []capabilities.EdgePublication{web}}); !capabilities.ErrPanelAccessUnavailable.Is(err) {
-		t.Errorf("panel access without forward authentication = %v", err)
-	}
-	if list, _ := e.Publications(ctx, nil, app.ID); len(list) != 0 {
-		t.Errorf("a refused publication was kept: %+v", list)
-	}
-	e.PanelAccess = true
 	plan, err := e.Publish(ctx, nil, capabilities.PublishRequest{Owner: app, Publications: []capabilities.EdgePublication{
 		{Name: "web", Upstream: capabilities.EdgeUpstream{Network: "tcp", Address: "127.0.0.1:8096"}, Access: capabilities.EdgePanel},
 		{Name: "api", Host: "media.example.com", Path: "/api", Upstream: capabilities.EdgeUpstream{Network: "unix", Address: "/run/app.sock"}, Access: capabilities.EdgePublic},
@@ -338,6 +326,34 @@ func TestEdgeAndCertificates(t *testing.T) {
 	}
 	if _, err := e.Publish(ctx, nil, capabilities.PublishRequest{Owner: app, Publications: []capabilities.EdgePublication{{Name: "web", Access: capabilities.EdgePublic}}}); err == nil {
 		t.Error("a publication without an upstream was taken")
+	}
+	// Another account can't have a host this one publishes, nor anyone
+	// the server's own names.
+	other := owner("containers.app")
+	other.Scope = store.AccountScope(store.NewID("acct"))
+	taken := capabilities.EdgePublication{Name: "web", Host: "media.example.com", Path: "/", Upstream: capabilities.EdgeUpstream{Network: "tcp", Address: "127.0.0.1:9000"}, Access: capabilities.EdgePublic}
+	if _, err := e.Publish(ctx, nil, capabilities.PublishRequest{Owner: other, Publications: []capabilities.EdgePublication{taken}}); !capabilities.ErrHostTaken.Is(err) {
+		t.Errorf("another account's host = %v", err)
+	}
+	taken.Host = "x.server.example.com"
+	if _, err := e.Publish(ctx, nil, capabilities.PublishRequest{Owner: other, Publications: []capabilities.EdgePublication{taken}}); !capabilities.ErrHostReserved.Is(err) {
+		t.Errorf("a name under the server's = %v", err)
+	}
+	// The server's own resources may have names under its hostname, but
+	// not the hostname itself, where the panel is.
+	server := owner("home.service")
+	server.Scope = store.ServerScope()
+	if _, err := e.Publish(ctx, nil, capabilities.PublishRequest{Owner: server, Publications: []capabilities.EdgePublication{taken}}); err != nil {
+		t.Errorf("the server's own name under its hostname = %v", err)
+	}
+	taken.Host = "server.example.com"
+	if _, err := e.Publish(ctx, nil, capabilities.PublishRequest{Owner: server, Publications: []capabilities.EdgePublication{taken}}); !capabilities.ErrHostReserved.Is(err) {
+		t.Errorf("the panel's own hostname = %v", err)
+	}
+	// What Publications answers can be sent back as it is.
+	list, _ := e.Publications(ctx, nil, app.ID)
+	if again, err := e.Publish(ctx, nil, capabilities.PublishRequest{Owner: app, Publications: list}); err != nil || again.Publications[0].Host != list[0].Host {
+		t.Errorf("publishing what Publications answered again = %+v, %v", again, err)
 	}
 	e.Unpublish(ctx, nil, app.ID)
 	if list, _ := e.Publications(ctx, nil, app.ID); len(list) != 0 {
@@ -361,6 +377,9 @@ func TestEdgeAndCertificates(t *testing.T) {
 	}
 	if _, err := c.Request(ctx, nil, capabilities.CertificateRequest{Owner: mail, Name: "x", Hosts: []string{"Mail.example.com"}}); err == nil {
 		t.Error("a bad host name was taken")
+	}
+	if _, err := c.Request(ctx, nil, capabilities.CertificateRequest{Owner: owner("dns.zone"), Name: "mail", Hosts: []string{"ns1.example.com"}}); !capabilities.ErrCertificateNameTaken.Is(err) {
+		t.Errorf("another owner's certificate name = %v", err)
 	}
 	c.Release(ctx, nil, mail.ID)
 	if list, _ := c.Certificates(ctx, nil, mail.ID); len(list) != 0 || len(c.Requests()) != 1 {

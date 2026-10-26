@@ -25,6 +25,11 @@ type Command struct {
 	// Args are passed to the program as they are; no shell is involved.
 	Args  []string
 	Stdin []byte
+	// StdinFile, in place of Stdin, is a file the agent opens and the
+	// program reads on its standard input, never following a link: large
+	// inputs stay out of memory, and a program running as another user
+	// needs no access to the file.
+	StdinFile string
 	// Env adds KEY=value entries to a minimal environment.
 	Env []string
 	Dir string
@@ -86,6 +91,9 @@ func (c Command) Validate() error {
 	}
 	if c.Timeout < 0 || c.MaxOutput < 0 {
 		return fmt.Errorf("negative timeout or output limit: %w", ErrInvalid)
+	}
+	if c.StdinFile != "" && (!path.IsAbs(c.StdinFile) || path.Clean(c.StdinFile) != c.StdinFile || len(c.Stdin) > 0) {
+		return fmt.Errorf("standard input file %q must be absolute and come alone: %w", c.StdinFile, ErrInvalid)
 	}
 	return nil
 }

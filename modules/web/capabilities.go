@@ -2,8 +2,6 @@ package web
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,11 +27,6 @@ func mustJSON(v any) json.RawMessage {
 		panic(err)
 	}
 	return b
-}
-
-func fingerprint(der []byte) string {
-	sum := sha256.Sum256(der)
-	return hex.EncodeToString(sum[:])
 }
 
 // eachSite calls fn for every site that isn't being deleted.
@@ -402,7 +395,9 @@ func (a accountArchive) Import(ctx context.Context, rd store.Reader, req capabil
 		change := changeset.Change{Op: changeset.OpCreate, Kind: Site.Name(), ID: id, Scope: req.Scope, Spec: mustJSON(spec)}
 		if it.Resource != "" {
 			if res, ok := req.Resources[it.Resource]; ok {
-				change.Labels = res.Labels
+				// Reserved labels name the other server's resources, and only
+				// the panel sets them.
+				change.Labels = store.UnreservedLabels(res.Labels)
 			}
 			for _, s := range req.Secrets {
 				field, ok := strings.CutPrefix(s.Name, "spec.")

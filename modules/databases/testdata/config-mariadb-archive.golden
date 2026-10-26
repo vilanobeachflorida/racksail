@@ -1,0 +1,20 @@
+==> /etc/racksail/databases/legacy/my.cnf
+# Managed by Racksail. Changes made here are overwritten.
+[mysqld]
+basedir = /opt/racksail/runtimes/mariadb-archive/10.11
+bind_address = 127.0.0.1
+character_set_server = utf8mb4
+datadir = /var/lib/racksail-db/legacy/data
+innodb_buffer_pool_size = 153M
+innodb_file_per_table = ON
+local_infile = OFF
+log_error = /var/lib/racksail-db/legacy/log/error.log
+log_slow_admin_statements = OFF
+long_query_time = 2
+max_connections = 150
+pid_file = /run/racksail-db/legacy/mysqld.pid
+port = 3307
+skip_name_resolve = ON
+slow_query_log = ON
+slow_query_log_file = /var/lib/racksail-db/legacy/log/slow.log
+socket = /run/racksail-db/legacy/mysqld.sock

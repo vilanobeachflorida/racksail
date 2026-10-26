@@ -74,7 +74,7 @@ func newDevCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			srv := newHTTPServer(cfg.Panel.Listen, apiServer, log)
+			srv := newHTTPServer(cfg.Panel.Listen, d.core.handler(apiServer), apiServer, log)
 			log.Info("racksail dev is running", "panel", "http://"+cfg.Panel.Listen, "data", dataDir, "edge", "https://"+cfg.Edge.HTTPS)
 			return serveUntilDone(ctx, srv, false)
 		},
@@ -142,7 +142,7 @@ func newDevServer(ctx context.Context, cfg config.Config, dataDir string, fresh 
 		machine.Close()
 		return nil, err
 	}
-	if d.core, err = newCore(ctx, cfg, log, agent.NewLocalRuntime(d.runtime), devRouter{Table: table, edge: d.edge}); err != nil {
+	if d.core, err = newCore(ctx, cfg, log, agent.NewLocalRuntime(d.runtime), devRouter{Table: table, edge: d.edge}, false); err != nil {
 		machine.Close()
 		return nil, err
 	}
@@ -216,6 +216,11 @@ func (r devRouter) PurgeCache(_ context.Context, owner store.ID, paths []string)
 // AccessLog reads an owner's access log.
 func (r devRouter) AccessLog(_ context.Context, owner store.ID, q edge.AccessQuery) ([]edge.AccessEntry, error) {
 	return r.edge.AccessLog(owner, q)
+}
+
+// RouteCertificate returns a bundle route's certificate and key.
+func (r devRouter) RouteCertificate(ctx context.Context, owner store.ID, route string) (edge.ExportedCertificate, error) {
+	return r.edge.RouteCertificate(ctx, owner, route)
 }
 
 // close stops the edge and the sockets, then the panel's modules, and

@@ -143,6 +143,8 @@ func TestBrokenRecipes(t *testing.T) {
 		"resource check of nothing":        wordpress + "health:\n  - {type: resource, target: cache}\n",
 		"resource check that expects":      wordpress + "health:\n  - {type: resource, target: site, expect: ready}\n",
 		"health check without a target":    wordpress + "health:\n  - {type: unit, target: \"\"}\n",
+		"a label Racksail sets itself":     strings.Replace(wordpress, "dependsOn: [db]", "dependsOn: [db]\n    labels: {racksail.com/owner: app_01h455vb4pex5vsknk084sn02q}", 1),
+		"another installation's label":     strings.Replace(wordpress, "dependsOn: [db]", "dependsOn: [db]\n    labels: {racksail.com/installation: inst_01h455vb4pex5vsknk084sn02q}", 1),
 	}
 	for name, doc := range broken {
 		if _, err := Parse([]byte(doc)); err == nil {

@@ -10,6 +10,7 @@ import { changeSet } from "@/test/resources";
 import type { DnsRecord, Zone } from "./api";
 import dns from "./index";
 import entry from "./messages/en.json";
+import errors from "./messages/errors/en.json";
 import screens from "./messages/screens/en.json";
 
 const zoneId = "zone_01jq0000000000000000000001";
@@ -146,18 +147,24 @@ function render(
 }
 
 describe("the DNS module's catalogs", () => {
-  it("keep the screens' words apart from what loads with the shell, all valid", () => {
+  it("keep the screens' words and the errors' apart from what loads with the shell, all valid", () => {
     const broken: string[] = [];
-    for (const [id, text] of Object.entries(screens)) {
-      expect(id.startsWith("dns.") || id.startsWith("error.dns."), id).toBe(true);
-      expect(Object.hasOwn(entry, id), id).toBe(false);
-      try {
-        parse(text, { requiresOtherClause: true });
-      } catch (error) {
-        broken.push(`${id}: ${(error as Error).message}`);
+    const check = (catalog: Record<string, string>, prefix: string) => {
+      for (const [id, text] of Object.entries(catalog)) {
+        expect(id.startsWith(prefix), id).toBe(true);
+        try {
+          parse(text, { requiresOtherClause: true });
+        } catch (error) {
+          broken.push(`${id}: ${(error as Error).message}`);
+        }
       }
-    }
+    };
+    check(screens, "dns.");
+    check(errors, "error.dns.");
     expect(broken).toEqual([]);
+    const ids = [entry, screens, errors].flatMap((catalog) => Object.keys(catalog));
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+    expect(Object.keys(entry).filter((id) => id.startsWith("error."))).toEqual([]);
   });
 
   it("name the module's kinds", () => {

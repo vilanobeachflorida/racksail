@@ -108,7 +108,7 @@ func (m *Module) serverName() (string, string) {
 
 // Kinds implements modules.KindProvider.
 func (m *Module) Kinds() []store.Kind {
-	return []store.Kind{Site, Runtime, Preview, Publication, Certificate}
+	return []store.Kind{Site, Runtime, Preview}
 }
 
 // Reconcilers implements modules.ReconcilerProvider.
@@ -118,8 +118,6 @@ func (m *Module) Reconcilers() []reconcile.Reconciler {
 		sites,
 		&runtimeReconciler{m: m},
 		&previewReconciler{site: sites},
-		reconcile.Typed(Publication, publicationReconciler{m: m}),
-		reconcile.Typed(Certificate, certificateReconciler{m: m}),
 	}
 }
 
@@ -127,8 +125,6 @@ func (m *Module) Reconcilers() []reconcile.Reconciler {
 func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 	m.setServices(svc)
 	return []capabilities.Provision{
-		capabilities.Edge.Provide(edgePublishing{m: m}),
-		capabilities.Certificates.Provide(serviceCertificates{m: m}),
 		capabilities.Monitoring.Provide(monitoringTargets{m: m}),
 		capabilities.Usage.Provide(usageReporter{}),
 		capabilities.Archive.Provide(accountArchive{m: m}),
@@ -312,7 +308,7 @@ func (m *Module) expirePreviews(ctx context.Context, now time.Time) error {
 }
 
 // approveName tells the edge whether a name may get a certificate on
-// demand: a site's, a preview's or a publication's.
+// demand: a site's or a preview's.
 func (m *Module) approveName(ctx context.Context, name string) (bool, error) {
 	svc := m.svc()
 	if svc == nil {
@@ -336,8 +332,7 @@ func (m *Module) approveName(ctx context.Context, name string) (bool, error) {
 			return true, nil
 		}
 	}
-	pubs, _, err := Publication.List(ctx, svc.Store, store.Query{Kind: Publication.Name(), Index: map[string]string{"host": name}, Limit: 1})
-	return err == nil && len(pubs) > 0, err
+	return false, nil
 }
 
 func containsHost(hosts []string, name string) bool {

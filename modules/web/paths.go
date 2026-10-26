@@ -94,6 +94,18 @@ func verificationRecord(domain string) string { return "_racksail-verification."
 
 var hostLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
+// shortID is the end of a resource's ID, for names that must be short.
+func shortID(id store.ID) string {
+	s := strings.ToLower(string(id))
+	if i := strings.LastIndexByte(s, '_'); i >= 0 {
+		s = s[i+1:]
+	}
+	if len(s) > 8 {
+		s = s[len(s)-8:]
+	}
+	return s
+}
+
 // temporaryHost is a site's address before any domain points here: a name
 // under the server's own when it has a fully qualified one, otherwise one
 // that resolves to its address through sslip.io, otherwise one under
