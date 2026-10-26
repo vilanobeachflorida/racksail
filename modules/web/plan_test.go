@@ -65,11 +65,15 @@ func TestSitesFollowTheirPlansFeatures(t *testing.T) {
 	if got := planRefusals(t, e, createSite(t, e, image)); !slices.Equal(got, []string{"spec.stack=capabilities.not_in_plan"}) {
 		t.Errorf("a container image = %v", got)
 	}
-	// What the refusal says names the plan and the feature.
+	// What the refusal says names the plan and the feature, for forms to
+	// mark the field and everywhere else to show.
 	_, err := e.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{createSite(t, e, SiteSpec{Name: "on", AlwaysOn: true})}})
 	f := i18n.From(err).Fields
 	if len(f) != 1 || f[0].Params["plan"] != "Basic" || f[0].Params["feature"] != "always_on" {
 		t.Errorf("refusal = %+v", f)
+	}
+	if reason := i18n.From(err).Params["reason"]; reason != "The account's plan, Basic, doesn't include sites that stay on when nobody visits. Choose a plan that does, or leave it off." {
+		t.Errorf("refused with %v", reason)
 	}
 	// A disabled job runs nothing, so it needs no scheduled jobs.
 	if got := planRefusals(t, e, createSite(t, e, SiteSpec{Name: "off", Schedules: []Schedule{{Name: "later", When: "@daily", Command: "x", Disabled: true}}})); got != nil {

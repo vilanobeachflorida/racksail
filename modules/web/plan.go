@@ -148,17 +148,26 @@ func (m *Module) checkPlan(ctx context.Context, c *hooks.Context) error {
 	if err != nil || !has {
 		return err
 	}
+	var refusals []*i18n.Error
 	var fields []i18n.FieldError
+	refuse := func(err *i18n.Error, path string) {
+		refusals = append(refusals, err)
+		fields = append(fields, err.At(path))
+	}
 	for _, u := range added(siteFeatures(after), siteFeatures(before)) {
 		if !plan.Has(u.name) {
-			fields = append(fields, plan.NotInPlan(u.name).At(u.path))
+			refuse(plan.NotInPlan(u.name), u.path)
 		}
 	}
 	for _, u := range added(outsideIsolation(after, plan.Isolation), outsideIsolation(before, plan.Isolation)) {
-		fields = append(fields, i18n.Field(u.path, ErrPlanIsolation, "plan", plan.Name, "isolation", string(plan.Isolation), "what", u.name))
+		refuse(ErrPlanIsolation.New("plan", plan.Name, "isolation", string(plan.Isolation), "what", u.name), u.path)
 	}
-	if len(fields) > 0 {
-		return i18n.Invalid(fields...)
+	if len(refusals) == 0 {
+		return nil
 	}
-	return nil
+	// The first refusal says what is wrong where no form marks fields, as
+	// for a staging copy made with a button, and forms mark every field.
+	first := refusals[0]
+	first.Fields = fields
+	return first
 }
