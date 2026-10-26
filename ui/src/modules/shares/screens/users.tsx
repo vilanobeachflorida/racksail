@@ -31,16 +31,20 @@ import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState, ErrorState, StatusDot } from "@/design/components/ui/states";
 import { useApi } from "@/lib/api/context";
 import {
+  accountName,
   asResource,
   kindNames,
+  ownerScope,
   paths,
   type ShareGroup,
   type ShareUser,
+  sameScope,
+  useOwners,
   useShareGroups,
   useShareKinds,
   useShareUsers,
 } from "../api";
-import { m, Section, useChange, withScreenMessages } from "../parts";
+import { m, OwnerField, Section, useChange, withScreenMessages } from "../parts";
 
 const namePattern = /^[a-z][a-z0-9._-]{0,16}$/;
 const reservedNames = ["root", "nobody", "guest", "admin", "administrator"];
@@ -55,6 +59,7 @@ function UsersScreen() {
   const groups = useShareGroups();
   const changes = useResourceChanges();
   const change = useChange();
+  const owners = useOwners();
   const [adding, setAdding] = useState(false);
   const [addingGroup, setAddingGroup] = useState(false);
   const [password, setPassword] = useState<ShareUser | null>(null);
@@ -71,6 +76,18 @@ function UsersScreen() {
     );
   }
   const groupName = (id: string) => groups.groups.find((g) => g.id === id)?.spec.name ?? id;
+  // Whose a share user or group is, when the person sees more than their own.
+  const ownedBy = (scope: ShareUser["scope"]) =>
+    owners.choose && scope?.level === "account" ? (
+      <Badge variant="neutral">
+        {intl.formatMessage(m("shares.users.ownedBy"), {
+          name: accountName(
+            owners.accounts.find((a) => a.id === scope.id),
+            scope.id,
+          ),
+        })}
+      </Badge>
+    ) : null;
   const toggle = (u: ShareUser) => {
     const kind = kinds.user;
     if (!kind) {
@@ -146,6 +163,7 @@ function UsersScreen() {
                       {u.spec.fullName ? (
                         <span className="text-muted-foreground text-sm">{u.spec.fullName}</span>
                       ) : null}
+                      {ownedBy(u.scope)}
                     </span>
                     <span className="flex flex-wrap gap-1">
                       {(u.spec.groups ?? []).map((g) => (
@@ -213,8 +231,11 @@ function UsersScreen() {
                 className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-4 py-3"
               >
                 <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="font-medium" translate="no">
-                    {g.spec.name}
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium" translate="no">
+                      {g.spec.name}
+                    </span>
+                    {ownedBy(g.scope)}
                   </span>
                   <span className="text-muted-foreground text-sm">
                     {g.spec.description ||
@@ -407,11 +428,15 @@ function AddUser({
 }) {
   const intl = useIntl();
   const api = useApi();
+  const owners = useOwners();
+  const [owner, setOwner] = useState("");
   const [name, setName] = useState("");
   const [fullName, setFullName] = useState("");
   const [pw, setPw] = useState("");
   const [repeat, setRepeat] = useState("");
   const [chosen, setChosen] = useState<string[]>([]);
+  const account = owner || owners.only;
+  const ownGroups = groups.filter((g) => sameScope(g.scope, ownerScope(account)));
   const nameError =
     name && (!namePattern.test(name) || reservedNames.includes(name))
       ? intl.formatMessage(m("shares.users.nameInvalid"))
@@ -427,6 +452,17 @@ function AddUser({
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4">
+          {owners.choose ? (
+            <OwnerField
+              value={owner}
+              accounts={owners.accounts}
+              description={intl.formatMessage(m("shares.users.ownerHelp"))}
+              onChange={(next) => {
+                setOwner(next);
+                setChosen([]);
+              }}
+            />
+          ) : null}
           <Field
             label={intl.formatMessage(m("shares.users.name"))}
             description={intl.formatMessage(m("shares.users.nameHelp"))}
@@ -454,8 +490,8 @@ function AddUser({
             )}
           </Field>
           <PasswordFields value={pw} repeat={repeat} onValue={setPw} onRepeat={setRepeat} />
-          {groups.length > 0 ? (
-            <GroupChoices groups={groups} chosen={chosen} onChange={setChosen} />
+          {ownGroups.length > 0 ? (
+            <GroupChoices groups={ownGroups} chosen={chosen} onChange={setChosen} />
           ) : null}
         </div>
         <DialogFooter>
@@ -474,7 +510,16 @@ function AddUser({
               start(intl.formatMessage(m("shares.users.addChange"), { name }), undefined, {
                 carriesSecrets: true,
                 send: (options) =>
-                  createResource(api, kind, { spec, secrets: { password: pw } }, options),
+                  createResource(
+                    api,
+                    kind,
+                    {
+                      spec,
+                      secrets: { password: pw },
+                      ...(account ? { scope: ownerScope(account) } : {}),
+                    },
+                    options,
+                  ),
               });
             }}
           >
@@ -597,6 +642,7 @@ function Membership({
   const intl = useIntl();
   const api = useApi();
   const [chosen, setChosen] = useState<string[]>(user.spec.groups ?? []);
+  const ownGroups = groups.filter((g) => sameScope(g.scope, user.scope));
   return (
     <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
       <DialogContent>
@@ -608,12 +654,12 @@ function Membership({
             {intl.formatMessage(m("shares.users.groupsDescription"))}
           </DialogDescription>
         </DialogHeader>
-        {groups.length === 0 ? (
+        {ownGroups.length === 0 ? (
           <p className="text-muted-foreground text-sm">
             {intl.formatMessage(m("shares.groups.empty"))}
           </p>
         ) : (
-          <GroupChoices groups={groups} chosen={chosen} onChange={setChosen} />
+          <GroupChoices groups={ownGroups} chosen={chosen} onChange={setChosen} />
         )}
         <DialogFooter>
           <Button variant="ghost" onClick={onClose}>
@@ -649,6 +695,9 @@ function Membership({
 function AddGroup({ kind, onClose, start }: { kind: Kind; onClose: () => void; start: Start }) {
   const intl = useIntl();
   const api = useApi();
+  const owners = useOwners();
+  const [owner, setOwner] = useState("");
+  const account = owner || owners.only;
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const nameError =
@@ -665,6 +714,14 @@ function AddGroup({ kind, onClose, start }: { kind: Kind; onClose: () => void; s
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4">
+          {owners.choose ? (
+            <OwnerField
+              value={owner}
+              accounts={owners.accounts}
+              description={intl.formatMessage(m("shares.users.ownerHelp"))}
+              onChange={setOwner}
+            />
+          ) : null}
           <Field label={intl.formatMessage(m("shares.groups.name"))} error={nameError}>
             {(control) => (
               <Input
@@ -700,7 +757,13 @@ function AddGroup({ kind, onClose, start }: { kind: Kind; onClose: () => void; s
               };
               onClose();
               start(intl.formatMessage(m("shares.groups.addChange"), { name }), undefined, {
-                send: (options) => createResource(api, kind, { spec }, options),
+                send: (options) =>
+                  createResource(
+                    api,
+                    kind,
+                    { spec, ...(account ? { scope: ownerScope(account) } : {}) },
+                    options,
+                  ),
               });
             }}
           >

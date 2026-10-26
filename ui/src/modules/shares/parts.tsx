@@ -4,15 +4,24 @@ import { useIntl } from "react-intl";
 import { ScreenMessages } from "@/app/screens/catalog";
 import { ChangeDialog } from "@/app/screens/changes/dialog";
 import { type ChangeRequest, useChangeFlow } from "@/app/screens/changes/flow";
+import type { Resource } from "@/app/screens/resources/kinds";
 import { phaseOf } from "@/app/screens/resources/kinds";
 import { useKindLabels } from "@/app/screens/resources/labels";
 import { Button } from "@/design/components/ui/button";
 import { Badge } from "@/design/components/ui/display";
+import { Field } from "@/design/components/ui/field";
 import { Tooltip } from "@/design/components/ui/overlay";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/design/components/ui/select";
 import { type Status, StatusDot } from "@/design/components/ui/states";
 import { toast } from "@/design/components/ui/toaster";
 import type { ChangeSet } from "@/lib/changes";
-import { asResource, protocolsOf, type Share, type ShareSpec } from "./api";
+import { accountName, asResource, protocolsOf, type Share, type ShareSpec } from "./api";
 import { SharesMessages } from "./catalog";
 import { m } from "./messages";
 
@@ -52,6 +61,43 @@ export function ProtocolBadges({ spec }: { spec: ShareSpec }) {
         </Badge>
       ))}
     </span>
+  );
+}
+
+/** Chooses whom something new belongs to: the server, or one of the accounts. */
+export function OwnerField({
+  value,
+  onChange,
+  accounts,
+  description,
+}: {
+  /** The account's ID; empty for the server. */
+  value: string;
+  onChange: (account: string) => void;
+  accounts: Resource[];
+  description: string;
+}) {
+  const intl = useIntl();
+  return (
+    <Field label={intl.formatMessage(m("shares.form.owner"))} description={description}>
+      {(control) => (
+        <Select value={value || "server"} onValueChange={(v) => onChange(v === "server" ? "" : v)}>
+          <SelectTrigger {...control} className="max-w-md">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="server">
+              {intl.formatMessage(m("shares.form.ownerServer"))}
+            </SelectItem>
+            {accounts.map((a) => (
+              <SelectItem key={a.id} value={a.id}>
+                {accountName(a)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+    </Field>
   );
 }
 

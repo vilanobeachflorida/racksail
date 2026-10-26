@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import type { Kind } from "@/app/screens/resources/kinds";
 import { shellMessages } from "@/lib/i18n";
 import { fakeApi, json, renderShell, renderWithProviders } from "@/test/render";
-import { changeSet } from "@/test/resources";
+import { accountKind, changeSet } from "@/test/resources";
 import { macAddress, protocolsOf, quotaShare, type Share } from "./api";
 import shares from "./index";
 import messages from "./messages/en.json";
@@ -203,11 +203,50 @@ function panel(routes: Record<string, Route> = {}) {
   return { api: fakeApi(recorded), sent };
 }
 
-function show(path: string, routes: Record<string, Route> = {}) {
+function show(
+  path: string,
+  routes: Record<string, Route> = {},
+  can?: (permission: string) => boolean,
+) {
   const p = panel(routes);
-  renderShell({ modules: [shares], messages: { ...shellMessages, ...messages }, path, api: p.api });
+  renderShell({
+    modules: [shares],
+    messages: { ...shellMessages, ...messages },
+    path,
+    api: p.api,
+    ...(can ? { can } : {}),
+  });
   return p;
 }
+
+const acme = {
+  id: "acct_01k70000000000000000000001",
+  kind: "core.account",
+  scope: { level: "account", id: "acct_01k70000000000000000000001" },
+  generation: 1,
+  revision: 1,
+  createdAt: "2026-10-01T10:00:00Z",
+  updatedAt: "2026-10-01T10:00:00Z",
+  spec: { name: "Acme" },
+};
+
+/** The routes of a panel whose accounts are Acme's, with Acme's own share group. */
+const withAccounts: Record<string, Route> = {
+  "GET /api/v1/kinds": () => json({ kinds: [shareKind, userKind, groupKind, accountKind] }),
+  "GET /api/v1/core/accounts": () => json({ items: [acme] }),
+  "GET /api/v1/shares/groups": () =>
+    json({
+      items: [
+        family,
+        {
+          ...family,
+          id: "shgroup_01k70000000000000000000002",
+          scope: { level: "account", id: acme.id },
+          spec: { name: "staff" },
+        },
+      ],
+    }),
+};
 
 /** The first request sent to a path with a method, once it has been sent. */
 async function request(
@@ -518,6 +557,63 @@ describe("the share users", () => {
       spec: alice.spec,
       secrets: { password: "battery staple" },
       revision: alice.revision,
+    });
+  });
+});
+
+describe("shares, users and groups of an account", () => {
+  it("are made for the person's own account when that is all they make things for", async () => {
+    const { sent } = show(
+      "/shares/users",
+      {
+        ...withAccounts,
+        "POST /api/v1/shares/users": () =>
+          json(changeSet({ id: "chg_user", title: "Add the share user dana" })),
+      },
+      (permission) => permission !== "core.account.create",
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Add a share user" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("combobox", { name: "Belongs to" })).not.toBeInTheDocument();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "dana");
+    await userEvent.type(within(dialog).getByLabelText("Password"), "correct horse");
+    await userEvent.type(within(dialog).getByLabelText("Repeat the password"), "correct horse");
+    // Only the account's own groups are offered.
+    expect(within(dialog).queryByRole("checkbox", { name: "family" })).not.toBeInTheDocument();
+    await userEvent.click(await within(dialog).findByRole("checkbox", { name: "staff" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Review" }));
+    const sentRequest = await request(sent, "POST", "/api/v1/shares/users");
+    expect(sentRequest.body).toEqual({
+      spec: { name: "dana", groups: ["shgroup_01k70000000000000000000002"] },
+      secrets: { password: "correct horse" },
+      scope: { level: "account", id: acme.id },
+    });
+  });
+
+  it("belong to the account an administrator chooses, which NFS doesn't reach", async () => {
+    const { sent } = show("/shares/shares/new", {
+      ...withAccounts,
+      "POST /api/v1/shares/shares": () =>
+        json(changeSet({ id: "chg_new", title: "Share Projects" })),
+    });
+    await userEvent.type(await screen.findByRole("textbox", { name: "Name" }), "Projects");
+    expect(screen.getByRole("checkbox", { name: "NFS" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("combobox", { name: "Belongs to" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Acme" }));
+    expect(screen.queryByRole("checkbox", { name: "NFS" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Give someone access" }));
+    await userEvent.click(screen.getByRole("combobox", { name: "Share user or group 1" }));
+    expect(screen.queryByRole("option", { name: "Group family" })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("option", { name: "Group staff" }));
+    await userEvent.click(screen.getByRole("button", { name: "Review the share" }));
+    const sentRequest = await request(sent, "POST", "/api/v1/shares/shares");
+    expect(sentRequest.body).toMatchObject({
+      scope: { level: "account", id: acme.id },
+      spec: {
+        name: "Projects",
+        protocols: { smb: true, nfs: false, webdav: false },
+        access: [{ group: "shgroup_01k70000000000000000000002", access: "read" }],
+      },
     });
   });
 });

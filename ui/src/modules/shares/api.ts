@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { usePermission } from "@/app/modules";
 import { listResources } from "@/app/screens/resources/api";
 import { type Kind, type Resource, useKinds } from "@/app/screens/resources/kinds";
 import { useResource, useResourceList } from "@/app/screens/resources/queries";
@@ -146,6 +147,34 @@ export function useAccounts() {
       account ? (await listResources(api, account, { limit: 1000 })).items : [],
     enabled: kinds.isSuccess,
   });
+}
+
+/**
+ * Whom new shares, share users and groups can belong to: the accounts the
+ * person sees, the one account that is theirs when they make things only
+ * for it, and whether they choose.
+ */
+export function useOwners(): { accounts: Resource[]; only: string; choose: boolean } {
+  const allowed = usePermission();
+  const accounts = useAccounts();
+  return useMemo(() => {
+    const list = accounts.data ?? [];
+    const only = !allowed("core.account.create") && list.length === 1 ? (list[0]?.id ?? "") : "";
+    return { accounts: list, only, choose: list.length > 0 && only === "" };
+  }, [accounts.data, allowed]);
+}
+
+/** An account's name, for lists of owners. */
+export function accountName(account: Resource | undefined, id = ""): string {
+  const name = (account?.spec as { name?: unknown } | undefined)?.name;
+  return typeof name === "string" && name !== "" ? name : (account?.id ?? id);
+}
+
+/** The scope of something new that belongs to an account, or to the server. */
+export function ownerScope(account: string): NonNullable<Resource["scope"]> {
+  return (account ? { level: "account", id: account } : { level: "server" }) as NonNullable<
+    Resource["scope"]
+  >;
 }
 
 /** Whether two scopes are the same owner. */

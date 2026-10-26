@@ -2,7 +2,6 @@ import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { ArrowLeft, FolderTree, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useIntl } from "react-intl";
-import { usePermission } from "@/app/modules";
 import { createResource, updateResource } from "@/app/screens/resources/api";
 import { newResourceID } from "@/app/screens/resources/ids";
 import { Button } from "@/design/components/ui/button";
@@ -24,18 +23,19 @@ import { useApi } from "@/lib/api/context";
 import { useFormat } from "@/lib/format";
 import {
   type NFSClient,
+  ownerScope,
   paths,
   type Share,
   type ShareSpec,
   sameScope,
-  useAccounts,
+  useOwners,
   usePools,
   useShare,
   useShareGroups,
   useShareKinds,
   useShareUsers,
 } from "../api";
-import { asGigabytes, gigabytes, m, useChange, withScreenMessages } from "../parts";
+import { asGigabytes, gigabytes, m, OwnerField, useChange, withScreenMessages } from "../parts";
 
 const namePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const reserved = ["global", "homes", "printers"];
@@ -248,9 +248,8 @@ function Form({ share }: { share?: Share }) {
   const api = useApi();
   const format = useFormat();
   const navigate = useNavigate();
-  const allowed = usePermission();
   const kinds = useShareKinds();
-  const accounts = useAccounts();
+  const owners = useOwners();
   const { users } = useShareUsers();
   const { groups } = useShareGroups();
   const [id] = useState(() => share?.id ?? newResourceID("share"));
@@ -262,18 +261,14 @@ function Form({ share }: { share?: Share }) {
   });
   // An account's own people make shares for their account; an admin
   // makes the server's unless they choose an account.
-  const onlyAccount =
-    !share && !allowed("core.account.create") && accounts.data?.length === 1
-      ? (accounts.data[0]?.id ?? "")
-      : "";
-  const owner = form.owner || onlyAccount;
+  const owner = form.owner || (share ? "" : owners.only);
   const pools = usePools(owner || undefined);
   const change = useChange({ onApplied: () => void navigate({ to: paths.share(id) }) });
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
-  const scope = owner ? { level: "account", id: owner } : { level: "server" };
-  const ownUsers = users.filter((u) => sameScope(u.scope, scope as Share["scope"]));
-  const ownGroups = groups.filter((g) => sameScope(g.scope, scope as Share["scope"]));
+  const scope = ownerScope(owner);
+  const ownUsers = users.filter((u) => sameScope(u.scope, scope));
+  const ownGroups = groups.filter((g) => sameScope(g.scope, scope));
   const found = problems(form, intl);
   const ready = form.name !== "" && Object.keys(found).length === 0 && kinds.share !== undefined;
   const chosenPool = pools.data?.pools.find((p) => p.id === form.pool) ?? pools.data?.pools[0];
@@ -335,40 +330,21 @@ function Form({ share }: { share?: Share }) {
           <CardTitle>{intl.formatMessage(m("shares.form.what"))}</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          {!share && (accounts.data?.length ?? 0) > 0 && !onlyAccount ? (
-            <Field
-              label={intl.formatMessage(m("shares.form.owner"))}
+          {!share && owners.choose ? (
+            <OwnerField
+              value={form.owner}
+              accounts={owners.accounts}
               description={intl.formatMessage(m("shares.form.ownerHelp"))}
-            >
-              {(control) => (
-                <Select
-                  value={form.owner || "server"}
-                  onValueChange={(v) =>
-                    setForm((f) => ({
-                      ...f,
-                      owner: v === "server" ? "" : v,
-                      pool: "",
-                      members: [],
-                      nfs: v === "server" ? f.nfs : false,
-                    }))
-                  }
-                >
-                  <SelectTrigger {...control} className="max-w-md">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="server">
-                      {intl.formatMessage(m("shares.form.ownerServer"))}
-                    </SelectItem>
-                    {(accounts.data ?? []).map((a) => (
-                      <SelectItem key={a.id} value={a.id}>
-                        {String((a.spec as { name?: string }).name ?? a.id)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              )}
-            </Field>
+              onChange={(account) =>
+                setForm((f) => ({
+                  ...f,
+                  owner: account,
+                  pool: "",
+                  members: [],
+                  nfs: account ? false : f.nfs,
+                }))
+              }
+            />
           ) : null}
           <Field
             label={intl.formatMessage(m("shares.form.name"))}
