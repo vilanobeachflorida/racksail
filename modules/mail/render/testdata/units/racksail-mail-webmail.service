@@ -1,0 +1,40 @@
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Racksail webmail (Roundcube)
+StopWhenUnneeded=yes
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/php-cgi8.4 -b /run/racksail-webmail/php-cgi.sock -c /etc/racksail/generated/mail/webmail/php.ini
+RuntimeDirectory=racksail-webmail
+RuntimeDirectoryMode=0750
+Environment="PHP_FCGI_CHILDREN=4"
+Environment="PHP_FCGI_MAX_REQUESTS=1000"
+Restart=on-failure
+TimeoutStopSec=30s
+SyslogIdentifier=racksail-webmail
+User=racksail-webmail
+Group=racksail-webmail
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/run/racksail
+MemoryDenyWriteExecute=yes
+BindPaths=/var/lib/racksail-webmail
+SocketBindDeny=any

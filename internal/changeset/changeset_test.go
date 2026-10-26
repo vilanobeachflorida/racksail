@@ -1288,3 +1288,23 @@ func TestActionChecks(t *testing.T) {
 		t.Errorf("a failing check fails the change, which can then be undone: %+v", failed)
 	}
 }
+
+func TestChangeTitle(t *testing.T) {
+	info := &store.KindInfo{Name: "test.pool", Title: "Pool"}
+	cases := []struct {
+		op     Op
+		action store.Action
+		want   string
+	}{
+		{OpCreate, store.Action{}, "Create pool"},
+		{OpAction, store.Action{Name: "scrub", Title: "Scrub"}, "Scrub pool"},
+		{OpAction, store.Action{Name: "add_disk", Title: "Add a disk", ChangeTitle: "Add a disk to a pool"}, "Add a disk to a pool"},
+		{OpAction, store.Action{Name: "roll_back", Title: "Roll back"}, "Roll back pool"},
+		{OpAction, store.Action{Name: "sync"}, "Sync pool"},
+	}
+	for _, c := range cases {
+		if got := changeTitle(info, c.op, c.action); got != c.want {
+			t.Errorf("changeTitle(%s, %+v) = %q, want %q", c.op, c.action, got, c.want)
+		}
+	}
+}

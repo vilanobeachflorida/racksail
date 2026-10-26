@@ -19,7 +19,7 @@ The catalogs are JSON files, one per part of the panel. Those of the screens are
 | `ui/src/app/identity/messages/en.json` | Signing in, your account, people and access |
 | `ui/src/design/messages/en.json` | The words of the parts screens are made of: change previews, forms, tables, charts, the code editor, the terminal and job logs |
 | `ui/src/modules/<id>/messages/en.json` | Each module's screens, and its error codes |
-| `ui/src/modules/<id>/screens/messages/en.json` | The words of a module's screens, for modules that load them with their screens, as web hosting, the builder and the network module do |
+| `ui/src/modules/<id>/screens/messages/en.json` | The words of a module's screens, for modules that load them with their screens, as web hosting, the builder, the network module and mail do |
 | `ui/src/modules/<id>/messages/errors/en.json` | A module's error codes, for modules that keep them apart, as the builder, Databases and the network module do; only other languages load them |
 | `ui/src/modules/builder/options/messages/en.json` | The builder's words for every PHP extension and build option, which its build form loads |
 | `ui/src/modules/<id>/messages/screens/en.json` | A module's screens, when it keeps their words apart to load with them, as Databases does; its `messages/en.json` then holds the rest, such as its name and its home card |

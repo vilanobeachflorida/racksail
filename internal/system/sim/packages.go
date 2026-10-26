@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/url"
 	"path"
 	"slices"
@@ -31,6 +32,31 @@ type PackageInfo struct {
 	Units []string
 	// Depends lists packages installed along with it.
 	Depends []string
+	// Users are the system users the package creates when it is installed,
+	// as Debian's maintainer scripts do, with their groups. Purging the
+	// package removes them again unless another installed package names
+	// them too.
+	Users []PackageUser
+	// Dirs are directories the package ships, such as its configuration
+	// directory, made with their parents when it is installed. Purging it
+	// removes those that are empty and that no other installed package
+	// ships.
+	Dirs []string
+	// Files are files the package ships that software set up for it reads,
+	// such as a schema to load, by path, made with their directories when
+	// it is installed and removed with it.
+	Files map[string]string
+}
+
+// PackageUser is a system user a simulated package creates.
+type PackageUser struct {
+	Name string
+	// Group is the user's primary group, which is created when missing; a
+	// group of the user's own name when empty.
+	Group string
+	// Groups are supplementary groups, created when missing.
+	Groups []string
+	Home   string
 }
 
 type catalogItem struct {
@@ -40,6 +66,9 @@ type catalogItem struct {
 	installed int64
 	units     []string
 	depends   []string
+	users     []PackageUser
+	dirs      []string
+	files     map[string]string
 }
 
 func (c catalogItem) pkg(name, arch string) system.Package {
@@ -90,6 +119,7 @@ var (
 		"mdadm":                  {version: "4.4-11", download: 500 << 10, installed: 1 << 20, units: []string{"mdmonitor.service"}},
 		"snapraid":               {version: "12.4-1", download: 300 << 10, installed: 900 << 10},
 		"mergerfs":               {version: "2.40.2-5", download: 300 << 10, installed: 900 << 10},
+		"cryptsetup-bin":         {version: "2:2.7.5-2", download: 220 << 10, installed: 700 << 10},
 		"smartmontools":          {version: "7.4-3", download: 600 << 10, installed: 2 << 20, units: []string{"smartmontools.service"}},
 		"hd-idle":                {version: "1.21+ds-3", download: 1 << 20, installed: 3 << 20, units: []string{"hd-idle.service"}},
 		"zfs-dkms":               {version: "2.3.2-2", origin: debianOrigin, download: 3 << 20, installed: 20 << 20},
@@ -114,6 +144,24 @@ var (
 		"php8.2-fpm":             {version: "8.2.29-1+0~20250707", origin: "packages.sury.org", download: 2 << 20, installed: 7 << 20, units: []string{"php8.2-fpm.service"}},
 		"php7.4-fpm":             {version: "7.4.33-24+0~20250707", origin: "packages.sury.org", download: 2 << 20, installed: 6 << 20, units: []string{"php7.4-fpm.service"}},
 	}
+
+	// packageUsers are the system users packages of the archive create,
+	// as their maintainer scripts do on Debian.
+	packageUsers = map[string][]PackageUser{
+		"valkey-server": {{Name: "valkey", Home: "/var/lib/valkey"}},
+		"postfix":       {{Name: "postfix", Groups: []string{"postdrop"}, Home: "/var/spool/postfix"}},
+		"cyrus-imapd":   {{Name: "cyrus", Group: "mail", Home: "/var/spool/cyrus"}},
+		"rspamd":        {{Name: "_rspamd", Home: "/var/lib/rspamd"}},
+	}
+
+	// packageDirs are the directories packages of the archive ship that
+	// software set up for them writes into.
+	packageDirs = map[string][]string{
+		"valkey-server": {"/etc/valkey", "/var/lib/valkey"},
+		"postfix":       {"/etc/postfix", "/var/spool/postfix"},
+		"cyrus-imapd":   {"/var/lib/cyrus", "/var/spool/cyrus", "/var/spool/cyrus/mail", "/var/spool/sieve"},
+		"rspamd":        {"/etc/rspamd", "/etc/rspamd/local.d", "/var/lib/rspamd"},
+	}
 )
 
 // RegisterPackage adds or replaces a package in the simulated archive.
@@ -127,6 +175,7 @@ func RegisterPackage(name string, info PackageInfo) {
 	catalog[name] = catalogItem{
 		version: info.Version, origin: info.Origin, download: info.DownloadBytes,
 		installed: info.InstalledBytes, units: slices.Clone(info.Units), depends: slices.Clone(info.Depends),
+		users: slices.Clone(info.Users), dirs: slices.Clone(info.Dirs), files: maps.Clone(info.Files),
 	}
 }
 
@@ -139,6 +188,12 @@ func catalogEntry(name string) catalogItem {
 	if c, ok := catalog[name]; ok {
 		if c.origin == "" {
 			c.origin = debianOrigin
+		}
+		if c.users == nil {
+			c.users = packageUsers[name]
+		}
+		if c.dirs == nil {
+			c.dirs = packageDirs[name]
 		}
 		return c
 	}
@@ -276,6 +331,12 @@ func (p simPackages) Install(ctx context.Context, pkgs ...system.PackageRequest)
 	for _, pkg := range add {
 		pkg.Version = m.newestVersion(pkg.Name)
 		m.packages[pkg.Name] = pkg
+		m.addPackageUsers(catalogEntry(pkg.Name).users)
+		m.addPackageDirs(catalogEntry(pkg.Name).dirs)
+		for name, content := range catalogEntry(pkg.Name).files {
+			m.addPackageDirs([]string{path.Dir(name)})
+			m.files[name] = &node{mode: 0o644, modTime: m.now(), data: []byte(content)}
+		}
 		// Debian starts and enables the services a package ships.
 		for _, u := range catalogEntry(pkg.Name).units {
 			if strings.Contains(u, "@.") {
@@ -312,8 +373,132 @@ func (p simPackages) Remove(ctx context.Context, purge bool, names ...string) er
 			delete(m.enabled, u)
 		}
 		delete(m.packages, n)
+		for name := range catalogEntry(n).files {
+			delete(m.files, name)
+		}
+		if purge {
+			m.removePackageUsers(catalogEntry(n).users)
+			m.removePackageDirs(catalogEntry(n).dirs)
+		}
 	}
 	return nil
+}
+
+// addPackageDirs makes the directories a package ships, with their
+// parents, owned by root. The caller holds m.mu.
+func (m *Machine) addPackageDirs(dirs []string) {
+	for _, d := range dirs {
+		for p := path.Clean(d); p != "/"; p = path.Dir(p) {
+			if _, ok := m.files[p]; ok {
+				break
+			}
+			m.files[p] = &node{mode: fs.ModeDir | 0o755, modTime: m.now()}
+		}
+	}
+}
+
+// removePackageDirs removes the directories of a purged package that are
+// empty and that no installed package ships, deepest first. The caller
+// holds m.mu.
+func (m *Machine) removePackageDirs(dirs []string) {
+	kept := map[string]bool{}
+	for name := range m.packages {
+		for _, d := range catalogEntry(name).dirs {
+			kept[d] = true
+		}
+	}
+	sorted := slices.Clone(dirs)
+	slices.SortFunc(sorted, func(a, b string) int { return len(b) - len(a) })
+	for _, d := range sorted {
+		n, ok := m.files[d]
+		if !ok || kept[d] || !n.mode.IsDir() {
+			continue
+		}
+		empty := true
+		for p := range m.files {
+			if strings.HasPrefix(p, d+"/") {
+				empty = false
+				break
+			}
+		}
+		if empty {
+			delete(m.files, d)
+		}
+	}
+}
+
+// addPackageUsers creates the system users a package's maintainer scripts
+// would, with their groups, leaving alone any that exist. The caller holds
+// m.mu.
+func (m *Machine) addPackageUsers(users []PackageUser) {
+	for _, pu := range users {
+		group := pu.Group
+		if group == "" {
+			group = pu.Name
+		}
+		for _, g := range append([]string{group}, pu.Groups...) {
+			if _, ok := m.groups[g]; !ok {
+				m.groups[g] = &system.Group{Name: g, GID: m.freeID(true), System: true}
+			}
+		}
+		if _, ok := m.users[pu.Name]; ok {
+			continue
+		}
+		home := pu.Home
+		if home == "" {
+			home = "/nonexistent"
+		}
+		m.users[pu.Name] = &system.User{Name: pu.Name, UID: m.freeID(true), GID: m.groups[group].GID, Groups: slices.Clone(pu.Groups),
+			Home: home, Shell: "/usr/sbin/nologin", System: true, Locked: true}
+		for _, g := range pu.Groups {
+			if grp := m.groups[g]; !slices.Contains(grp.Members, pu.Name) {
+				grp.Members = append(grp.Members, pu.Name)
+			}
+		}
+	}
+}
+
+// removePackageUsers removes what addPackageUsers created for a package
+// that was purged, keeping the users and groups another installed package
+// names. The caller holds m.mu.
+func (m *Machine) removePackageUsers(users []PackageUser) {
+	kept := map[string]bool{}
+	for name := range m.packages {
+		for _, pu := range catalogEntry(name).users {
+			kept[pu.Name], kept[pu.Group] = true, true
+			for _, g := range pu.Groups {
+				kept[g] = true
+			}
+		}
+	}
+	for _, pu := range users {
+		if !kept[pu.Name] {
+			delete(m.users, pu.Name)
+			for _, g := range m.groups {
+				g.Members = slices.DeleteFunc(g.Members, func(n string) bool { return n == pu.Name })
+			}
+		}
+		group := pu.Group
+		if group == "" {
+			group = pu.Name
+		}
+		for _, g := range append([]string{group}, pu.Groups...) {
+			if grp, ok := m.groups[g]; ok && !kept[g] && len(grp.Members) == 0 && !m.primaryGroup(grp.GID) {
+				delete(m.groups, g)
+			}
+		}
+	}
+}
+
+// primaryGroup reports whether a user has the group as its primary group.
+// The caller holds m.mu.
+func (m *Machine) primaryGroup(gid int) bool {
+	for _, u := range m.users {
+		if u.GID == gid {
+			return true
+		}
+	}
+	return false
 }
 
 func (p simPackages) Upgradable(ctx context.Context, full bool) ([]system.Package, error) {
@@ -439,6 +624,11 @@ func (m *Machine) rebootLocked() {
 		m.stopUnit(name)
 		rt.applied = nil
 	}
+	// Encrypted volumes stay closed until someone opens them again.
+	for name := range m.crypts {
+		m.mounts = slices.DeleteFunc(m.mounts, func(mt system.Mount) bool { return mt.Source == m.crypts[name].Volume.Path })
+		m.closeVolume(name)
+	}
 	// /run is empty again, and with it what a runtime set-property kept.
 	m.removeTree(system.RuntimeControlDir)
 	for pid := range m.procs {
@@ -451,6 +641,11 @@ func (m *Machine) rebootLocked() {
 	m.facts.BootID = fmt.Sprintf("%016x%016x", hash(m.hostname+"boot"), hash(now.String()))
 	if newest := m.newestKernel(); newest != "" {
 		m.facts.Kernel = newest
+	}
+	// The firmware enrolls a key that waited for the boot once the person
+	// confirms it, which the simulator takes as done.
+	if m.mok != nil && m.mok.Pending {
+		m.mok.Pending, m.mok.Enrolled = false, true
 	}
 	m.logSystemd("", system.PriorityInfo, "Booting %s %s.", m.facts.OS.PrettyName, m.facts.Kernel)
 	names := make([]string, 0, len(m.enabled))

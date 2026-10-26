@@ -1,0 +1,766 @@
+package system
+
+import (
+	"bytes"
+	"fmt"
+	"path"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// Where the storage module keeps what it renders.
+const (
+	// StorageConfigDir holds generated storage configuration, such as each
+	// parity pool's SnapRAID configuration.
+	StorageConfigDir = GeneratedDir + "/storage"
+	// MDConfigDir is read by mdadm after mdadm.conf, so each array Racksail
+	// made or assembled is named the same at every boot.
+	MDConfigDir = "/etc/mdadm/mdadm.conf.d"
+	// SmartdConfigFile is what smartd, from smartmontools, reads.
+	SmartdConfigFile = "/etc/smartd.conf"
+	// SpinDownUnit runs hd-idle with the disks' idle times.
+	SpinDownUnit = "racksail-hd-idle.service"
+)
+
+// Schedule is when a timer runs: every hour, day, week or month, at a
+// time of day.
+type Schedule struct {
+	// Every is hourly, daily, weekly or monthly.
+	Every string `json:"every" enum:"hourly,daily,weekly,monthly" doc:"How often it runs"`
+	// At is the time of day, HH:MM; ignored for hourly.
+	At string `json:"at,omitempty" pattern:"^([01][0-9]|2[0-3]):[0-5][0-9]$" doc:"The time of day it runs, as HH:MM" example:"03:30"`
+	// Weekday is the day of weekly runs, mon to sun.
+	Weekday string `json:"weekday,omitempty" enum:"mon,tue,wed,thu,fri,sat,sun" doc:"The day of the week of weekly runs"`
+	// Day is the day of the month of monthly runs, 1 to 28.
+	Day int `json:"day,omitempty" minimum:"0" maximum:"28" doc:"The day of the month of monthly runs"`
+}
+
+var weekdays = []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
+
+// Validate checks a schedule.
+func (s Schedule) Validate() error {
+	switch s.Every {
+	case "hourly":
+		return nil
+	case "daily", "weekly", "monthly":
+	default:
+		return fmt.Errorf("schedule %q isn't hourly, daily, weekly or monthly: %w", s.Every, ErrInvalid)
+	}
+	if s.At != "" && !timeOfDayPattern.MatchString(s.At) {
+		return fmt.Errorf("time of day %q isn't HH:MM: %w", s.At, ErrInvalid)
+	}
+	if s.Every == "weekly" && s.Weekday != "" && !slices.Contains(weekdays, s.Weekday) {
+		return fmt.Errorf("weekday %q: %w", s.Weekday, ErrInvalid)
+	}
+	if s.Every == "monthly" && (s.Day < 0 || s.Day > 28) {
+		return fmt.Errorf("day of the month %d isn't between 1 and 28: %w", s.Day, ErrInvalid)
+	}
+	return nil
+}
+
+// OnCalendar returns the schedule as systemd timers write it.
+func (s Schedule) OnCalendar() string {
+	at := s.At
+	if at == "" {
+		at = "03:00"
+	}
+	switch s.Every {
+	case "hourly":
+		return "hourly"
+	case "weekly":
+		day := s.Weekday
+		if day == "" {
+			day = "sun"
+		}
+		return strings.ToUpper(day[:1]) + day[1:] + " *-*-* " + at + ":00"
+	case "monthly":
+		day := s.Day
+		if day == 0 {
+			day = 1
+		}
+		return fmt.Sprintf("*-*-%02d %s:00", day, at)
+	}
+	return "*-*-* " + at + ":00"
+}
+
+// MountUnit is a filesystem on a data disk that systemd mounts at boot.
+type MountUnit struct {
+	Description string
+	// What is the device, by its link under /dev/disk.
+	What string
+	// Where is /mnt/racksail/<name>.
+	Where   string
+	Type    string
+	Options []string
+}
+
+// Name is the unit's name, which systemd derives from where it mounts.
+func (m MountUnit) Name() string { return UnitNameForPath(m.Where) + ".mount" }
+
+var descriptionPattern = regexp.MustCompile(`^[^\n\r%\\]{1,200}$`)
+
+// Render writes the unit. Options always include nosuid and nodev.
+func (m MountUnit) Render() ([]byte, error) {
+	if err := dataMountPoint(m.Where); err != nil {
+		return nil, err
+	}
+	checked, err := CheckMount(Mount{Source: m.What, Target: m.Where, FSType: m.Type, Options: m.Options})
+	if err != nil {
+		return nil, err
+	}
+	if !descriptionPattern.MatchString(m.Description) {
+		return nil, fmt.Errorf("unit description %q: %w", m.Description, ErrInvalid)
+	}
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "[Unit]\nDescription=%s\n\n[Mount]\nWhat=%s\nWhere=%s\nType=%s\nOptions=%s\n\n[Install]\nWantedBy=multi-user.target\n",
+		m.Description, checked.Source, checked.Target, checked.FSType, strings.Join(checked.Options, ","))
+	return b.Bytes(), nil
+}
+
+// UnionBranch is a directory a mergerfs pool joins.
+type UnionBranch struct {
+	Path string `json:"path" doc:"The directory, a disk's mount point or a directory on another pool"`
+	// Mode is RW, RO or NC: read and written, only read, or read and
+	// written but never given new files.
+	Mode string `json:"mode,omitempty" enum:"RW,RO,NC" doc:"RW, RO or NC: read and written, only read, or never given new files"`
+	// MinFreeGB keeps new files off the branch when it has less free.
+	MinFreeGB int `json:"minFreeGB,omitempty" minimum:"0" doc:"New files go elsewhere when the branch has less free than this, in GB"`
+}
+
+// UnionMount joins directories into one with mergerfs, the way a parity
+// pool shows its data disks, and a cache in front of them, as one.
+type UnionMount struct {
+	Description string
+	// Where is /mnt/racksail/<name>.
+	Where    string
+	Branches []UnionBranch
+	// Create picks the branch new files go to: ff (the first with room,
+	// so a cache in front gets them), epmfs (where their directory is,
+	// most free first) or mfs (most free).
+	Create   string
+	ReadOnly bool
+}
+
+// Name is the unit's name.
+func (u UnionMount) Name() string { return UnitNameForPath(u.Where) + ".mount" }
+
+var unionCreatePolicies = []string{"ff", "epmfs", "mfs", "lfs", "epff"}
+
+// Validate checks the union's directories and policy.
+func (u UnionMount) Validate() error {
+	if err := dataMountPoint(u.Where); err != nil {
+		return err
+	}
+	if len(u.Branches) == 0 || len(u.Branches) > 64 {
+		return fmt.Errorf("a union takes between 1 and 64 directories: %w", ErrInvalid)
+	}
+	seen := map[string]bool{}
+	for _, b := range u.Branches {
+		if err := dataPath(b.Path); err != nil {
+			return err
+		}
+		if b.Path == u.Where || strings.HasPrefix(b.Path, u.Where+"/") || seen[b.Path] || strings.ContainsAny(b.Path, ":=,") {
+			return fmt.Errorf("union directory %q: %w", b.Path, ErrInvalid)
+		}
+		seen[b.Path] = true
+		switch b.Mode {
+		case "", "RW", "RO", "NC":
+		default:
+			return fmt.Errorf("union directory mode %q: %w", b.Mode, ErrInvalid)
+		}
+		if b.MinFreeGB < 0 || b.MinFreeGB > 100000 {
+			return fmt.Errorf("union directory free space %d GB: %w", b.MinFreeGB, ErrInvalid)
+		}
+	}
+	if !slices.Contains(unionCreatePolicies, u.Create) {
+		return fmt.Errorf("mergerfs create policy %q: %w", u.Create, ErrInvalid)
+	}
+	if !descriptionPattern.MatchString(u.Description) {
+		return fmt.Errorf("unit description %q: %w", u.Description, ErrInvalid)
+	}
+	return nil
+}
+
+// Render writes the mount unit, which mounts the union once its
+// directories' own mounts are there.
+func (u UnionMount) Render() ([]byte, error) {
+	if err := u.Validate(); err != nil {
+		return nil, err
+	}
+	branches := make([]string, len(u.Branches))
+	var needs []string
+	for i, b := range u.Branches {
+		branches[i] = b.Path
+		mode := b.Mode
+		if u.ReadOnly {
+			mode = "RO"
+		}
+		// A branch's own free space keeps new files off it alone, such as a
+		// cache in front of the disks; the others keep mergerfs's default.
+		if b.MinFreeGB > 0 && mode == "" {
+			mode = "RW"
+		}
+		if mode != "" {
+			branches[i] += "=" + mode
+		}
+		if b.MinFreeGB > 0 {
+			branches[i] += "," + strconv.Itoa(b.MinFreeGB) + "G"
+		}
+		needs = append(needs, b.Path)
+	}
+	opts := []string{"allow_other", "cache.files=off", "category.create=" + u.Create, "dropcacheonclose=true",
+		"func.getattr=newest", "moveonenospc=true", "fsname=" + path.Base(u.Where)}
+	if u.ReadOnly {
+		opts = append(opts, "ro")
+	}
+	opts = append(opts, "nosuid", "nodev")
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "[Unit]\nDescription=%s\nRequiresMountsFor=%s\n\n[Mount]\nWhat=%s\nWhere=%s\nType=fuse.mergerfs\nOptions=%s\n\n[Install]\nWantedBy=multi-user.target\n",
+		u.Description, strings.Join(needs, " "), strings.Join(branches, ":"), u.Where, strings.Join(opts, ","))
+	return b.Bytes(), nil
+}
+
+// dataMountPoint checks a mount point Racksail makes for a data disk or
+// pool: /mnt/racksail/<name>.
+func dataMountPoint(p string) error {
+	if path.Clean(p) != p || path.Dir(p) != DataDisksDir || !mountNamePattern.MatchString(path.Base(p)) {
+		return fmt.Errorf("mount point %q isn't %s/<name>: %w", p, DataDisksDir, ErrInvalid)
+	}
+	return nil
+}
+
+// dataPath checks a path on a data disk or pool, below /mnt/racksail.
+func dataPath(p string) error {
+	if !path.IsAbs(p) || path.Clean(p) != p || !strings.HasPrefix(p, DataDisksDir+"/") || strings.ContainsAny(p, " \t\n\r\"'\\%$`") {
+		return fmt.Errorf("path %q isn't on a data disk: %w", p, ErrInvalid)
+	}
+	return nil
+}
+
+var mountNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
+
+// SnapraidData is a data disk of a parity pool.
+type SnapraidData struct {
+	Name string `json:"name" doc:"The disk's name in the pool, such as disk1"`
+	Dir  string `json:"dir" doc:"Where its file system is mounted"`
+}
+
+// SnapraidConfig is the SnapRAID configuration of a parity pool.
+type SnapraidConfig struct {
+	Pool string
+	// Parity are the parity files, one per level of parity, each on a
+	// disk of its own.
+	Parity  []string
+	Content []string
+	Data    []SnapraidData
+	Exclude []string
+	// BlockSizeKiB is SnapRAID's block size; 256 when zero.
+	BlockSizeKiB int
+	// AutosaveGB saves the state every so many gigabytes of a sync, so an
+	// interrupted one doesn't start over; 500 when zero.
+	AutosaveGB int
+}
+
+var (
+	snapraidNamePattern    = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+	snapraidExcludePattern = regexp.MustCompile(`^[^\n\r\x00]{1,200}$`)
+	snapraidParityKeywords = []string{"parity", "2-parity", "3-parity", "4-parity", "5-parity", "6-parity"}
+)
+
+// Validate checks the configuration.
+func (c SnapraidConfig) Validate() error {
+	if !snapraidNamePattern.MatchString(c.Pool) {
+		return fmt.Errorf("pool name %q: %w", c.Pool, ErrInvalid)
+	}
+	if len(c.Parity) == 0 || len(c.Parity) > len(snapraidParityKeywords) {
+		return fmt.Errorf("a parity pool has between 1 and 6 parity disks, not %d: %w", len(c.Parity), ErrInvalid)
+	}
+	if len(c.Data) == 0 || len(c.Data) > 64 {
+		return fmt.Errorf("a parity pool has between 1 and 64 data disks: %w", ErrInvalid)
+	}
+	if len(c.Content) == 0 {
+		return fmt.Errorf("a parity pool keeps at least one content file: %w", ErrInvalid)
+	}
+	for _, p := range slices.Concat(c.Parity, c.Content) {
+		if err := dataPath(p); err != nil {
+			return err
+		}
+	}
+	names := map[string]bool{}
+	for _, d := range c.Data {
+		if !snapraidNamePattern.MatchString(d.Name) || names[d.Name] {
+			return fmt.Errorf("data disk name %q: %w", d.Name, ErrInvalid)
+		}
+		names[d.Name] = true
+		if err := dataPath(d.Dir); err != nil {
+			return err
+		}
+	}
+	for _, e := range c.Exclude {
+		if !snapraidExcludePattern.MatchString(e) {
+			return fmt.Errorf("exclude pattern %q: %w", e, ErrInvalid)
+		}
+	}
+	if c.BlockSizeKiB < 0 || c.BlockSizeKiB > 16384 || c.AutosaveGB < 0 || c.AutosaveGB > 100000 {
+		return fmt.Errorf("block size or autosave out of range: %w", ErrInvalid)
+	}
+	return nil
+}
+
+// Render writes the configuration as SnapRAID reads it.
+func (c SnapraidConfig) Render() ([]byte, error) {
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	var b bytes.Buffer
+	b.WriteString(GeneratedHeader + "\n")
+	fmt.Fprintf(&b, "# The parity pool %s.\n\n", c.Pool)
+	for i, p := range c.Parity {
+		fmt.Fprintf(&b, "%s %s\n", snapraidParityKeywords[i], p)
+	}
+	b.WriteString("\n")
+	for _, p := range c.Content {
+		fmt.Fprintf(&b, "content %s\n", p)
+	}
+	b.WriteString("\n")
+	for _, d := range c.Data {
+		fmt.Fprintf(&b, "data %s %s/\n", d.Name, d.Dir)
+	}
+	b.WriteString("\n")
+	for _, e := range slices.Concat([]string{"*.unrecoverable", "/lost+found/", "/.snapraid.content", "/.snapraid.content.tmp"}, c.Exclude) {
+		fmt.Fprintf(&b, "exclude %s\n", e)
+	}
+	block, autosave := c.BlockSizeKiB, c.AutosaveGB
+	if block == 0 {
+		block = 256
+	}
+	if autosave == 0 {
+		autosave = 500
+	}
+	fmt.Fprintf(&b, "\nblocksize %d\nautosave %d\n", block, autosave)
+	return b.Bytes(), nil
+}
+
+// SnapraidConfigPath is where a parity pool's configuration is written.
+func SnapraidConfigPath(pool string) string { return StorageConfigDir + "/snapraid-" + pool + ".conf" }
+
+// SnapraidLockPath is the lock a parity pool's sync, scrub, rebuild and
+// mover take in turn. SnapRAID refuses to start while another run holds its
+// own lock, so each waits here for the one before it to finish instead, and
+// the mover changes no data disk while SnapRAID reads them.
+func SnapraidLockPath(pool string) string { return "/run/lock/racksail-snapraid-" + pool + ".lock" }
+
+// snapraidCommand runs SnapRAID on a pool's configuration once no other
+// run of the pool's holds its lock.
+func snapraidCommand(pool string, args ...string) string {
+	return strings.Join(append([]string{"/usr/bin/flock", SnapraidLockPath(pool), "/usr/bin/snapraid", "--conf", SnapraidConfigPath(pool)}, args...), " ")
+}
+
+// ParitySchedule is when a parity pool's parity is updated and checked.
+type ParitySchedule struct {
+	Pool string
+	// Needs are the mount points the runs need.
+	Needs []string
+	Sync  Schedule
+	Scrub Schedule
+	// ScrubPercent is how much of the array a scrub reads, and
+	// ScrubOlderThanDays how old a block's last check must be.
+	ScrubPercent       int
+	ScrubOlderThanDays int
+}
+
+// SnapraidUnitName names the service or timer of a parity pool's sync or
+// scrub.
+func SnapraidUnitName(pool, run, suffix string) string {
+	return "racksail-snapraid-" + pool + "-" + run + "." + suffix
+}
+
+// Units renders the services and timers that sync and scrub the pool.
+func (s ParitySchedule) Units() (map[string][]byte, error) {
+	if !snapraidNamePattern.MatchString(s.Pool) {
+		return nil, fmt.Errorf("pool name %q: %w", s.Pool, ErrInvalid)
+	}
+	for _, sch := range []Schedule{s.Sync, s.Scrub} {
+		if err := sch.Validate(); err != nil {
+			return nil, err
+		}
+	}
+	for _, n := range s.Needs {
+		if err := dataPath(n); err != nil {
+			return nil, err
+		}
+	}
+	if s.ScrubPercent < 1 || s.ScrubPercent > 100 || s.ScrubOlderThanDays < 0 || s.ScrubOlderThanDays > 365 {
+		return nil, fmt.Errorf("scrub of %d%% of blocks older than %d days: %w", s.ScrubPercent, s.ScrubOlderThanDays, ErrInvalid)
+	}
+	out := map[string][]byte{}
+	runs := []struct {
+		run, title string
+		args       []string
+		sch        Schedule
+	}{
+		{"sync", "Update the parity of the pool " + s.Pool, []string{"sync"}, s.Sync},
+		{"scrub", "Check the data of the pool " + s.Pool + " against its parity", []string{"scrub", "--plan", strconv.Itoa(s.ScrubPercent), "--older-than", strconv.Itoa(s.ScrubOlderThanDays)}, s.Scrub},
+	}
+	for _, r := range runs {
+		var svc bytes.Buffer
+		fmt.Fprintf(&svc, "[Unit]\nDescription=%s\n", r.title)
+		if len(s.Needs) > 0 {
+			fmt.Fprintf(&svc, "RequiresMountsFor=%s\n", strings.Join(s.Needs, " "))
+		}
+		// A sync and a scrub of one pool never run at once: one that starts
+		// while the other runs waits for it rather than stopping it.
+		fmt.Fprintf(&svc, "\n[Service]\nType=oneshot\nExecStart=%s\nNice=19\nIOSchedulingClass=idle\n", snapraidCommand(s.Pool, r.args...))
+		out[SnapraidUnitName(s.Pool, r.run, "service")] = svc.Bytes()
+		var timer bytes.Buffer
+		fmt.Fprintf(&timer, "[Unit]\nDescription=%s on schedule\n\n[Timer]\nOnCalendar=%s\nRandomizedDelaySec=10min\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
+			r.title, r.sch.OnCalendar())
+		out[SnapraidUnitName(s.Pool, r.run, "timer")] = timer.Bytes()
+	}
+	return out, nil
+}
+
+// SpinDownDisk is a disk hd-idle spins down when it was idle long enough.
+type SpinDownDisk struct {
+	// Device is the disk's link under /dev/disk/by-id.
+	Device string `json:"device" doc:"The disk, by its link under /dev/disk/by-id"`
+	// IdleMinutes is how long it must be idle; zero never spins it down.
+	IdleMinutes int `json:"idleMinutes" minimum:"0" maximum:"1440" doc:"How long the disk must be idle before it spins down, in minutes"`
+}
+
+// SpinDownUnitFile renders the service that runs hd-idle for the disks,
+// leaving every other disk spinning.
+func SpinDownUnitFile(disks []SpinDownDisk) ([]byte, error) {
+	if len(disks) == 0 || len(disks) > 256 {
+		return nil, fmt.Errorf("give between 1 and 256 disks: %w", ErrInvalid)
+	}
+	args := []string{"/usr/sbin/hd-idle", "-i", "0"}
+	seen := map[string]bool{}
+	for _, d := range disks {
+		if !strings.HasPrefix(d.Device, DiskByIDDir+"/") || !StableDevicePath(d.Device) || seen[d.Device] {
+			return nil, fmt.Errorf("disk %q: %w", d.Device, ErrInvalid)
+		}
+		if d.IdleMinutes < 0 || d.IdleMinutes > 1440 {
+			return nil, fmt.Errorf("idle time %d minutes: %w", d.IdleMinutes, ErrInvalid)
+		}
+		seen[d.Device] = true
+		args = append(args, "-a", d.Device, "-i", strconv.Itoa(d.IdleMinutes*60))
+	}
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "[Unit]\nDescription=Spin down idle disks\nAfter=local-fs.target\n\n[Service]\nExecStart=%s\nRestart=on-failure\nRestartSec=10\n\n[Install]\nWantedBy=multi-user.target\n",
+		strings.Join(args, " "))
+	return b.Bytes(), nil
+}
+
+// Mover moves what a cache holds onto the disks behind it.
+type Mover struct {
+	Pool string
+	// From is the cache's directory and To where its files go, both on
+	// data disks.
+	From     string
+	To       string
+	Schedule Schedule
+}
+
+// MoverUnitName names the service or timer of a pool's mover.
+func MoverUnitName(pool, suffix string) string { return "racksail-mover-" + pool + "." + suffix }
+
+// Units renders the mover's service and timer.
+func (m Mover) Units() (map[string][]byte, error) {
+	if !snapraidNamePattern.MatchString(m.Pool) {
+		return nil, fmt.Errorf("pool name %q: %w", m.Pool, ErrInvalid)
+	}
+	for _, p := range []string{m.From, m.To} {
+		if err := dataPath(p); err != nil {
+			return nil, err
+		}
+	}
+	if m.From == m.To || strings.HasPrefix(m.To, m.From+"/") || strings.HasPrefix(m.From, m.To+"/") {
+		return nil, fmt.Errorf("the mover moves between two separate places, not %s and %s: %w", m.From, m.To, ErrInvalid)
+	}
+	if err := m.Schedule.Validate(); err != nil {
+		return nil, err
+	}
+	var svc bytes.Buffer
+	fmt.Fprintf(&svc, "[Unit]\nDescription=Move the files of the pool %s from its cache to its disks\nRequiresMountsFor=%s %s\n\n"+
+		"[Service]\nType=oneshot\nExecStart=/usr/bin/flock %s /usr/bin/rsync --archive --hard-links --acls --xattrs --remove-source-files -- %s/ %s/\nNice=19\nIOSchedulingClass=idle\n",
+		m.Pool, m.From, m.To, SnapraidLockPath(m.Pool), m.From, m.To)
+	var timer bytes.Buffer
+	fmt.Fprintf(&timer, "[Unit]\nDescription=Move the files of the pool %s from its cache on schedule\n\n[Timer]\nOnCalendar=%s\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
+		m.Pool, m.Schedule.OnCalendar())
+	return map[string][]byte{MoverUnitName(m.Pool, "service"): svc.Bytes(), MoverUnitName(m.Pool, "timer"): timer.Bytes()}, nil
+}
+
+// SmartdConfig is how smartd watches the disks.
+type SmartdConfig struct {
+	// ShortTest is daily, weekly or off; LongTest weekly, monthly or off.
+	ShortTest string `json:"shortTest" enum:"daily,weekly,off" doc:"How often disks run their short self-test"`
+	LongTest  string `json:"longTest" enum:"weekly,monthly,off" doc:"How often disks run their long self-test"`
+	// Hour is when tests start, 0 to 23.
+	Hour int `json:"hour" minimum:"0" maximum:"23" doc:"The hour self-tests start at"`
+	// WarnC and CritC are the temperatures smartd logs a warning and a
+	// critical message at.
+	WarnC int `json:"warnC" minimum:"30" maximum:"80" doc:"The temperature smartd warns at, in °C"`
+	CritC int `json:"critC" minimum:"35" maximum:"90" doc:"The temperature smartd reports as critical, in °C"`
+}
+
+// Validate checks the settings.
+func (s SmartdConfig) Validate() error {
+	switch {
+	case !slices.Contains([]string{"daily", "weekly", "off"}, s.ShortTest):
+		return fmt.Errorf("short test schedule %q: %w", s.ShortTest, ErrInvalid)
+	case !slices.Contains([]string{"weekly", "monthly", "off"}, s.LongTest):
+		return fmt.Errorf("long test schedule %q: %w", s.LongTest, ErrInvalid)
+	case s.Hour < 0 || s.Hour > 23:
+		return fmt.Errorf("hour %d: %w", s.Hour, ErrInvalid)
+	case s.WarnC < 30 || s.CritC > 90 || s.WarnC >= s.CritC:
+		return fmt.Errorf("temperatures %d and %d °C: %w", s.WarnC, s.CritC, ErrInvalid)
+	}
+	return nil
+}
+
+// Render writes smartd.conf: every disk is watched, sleeping disks aren't
+// woken for it, and self-tests run on schedule. Problems go to the
+// journal, where Racksail reads them.
+func (s SmartdConfig) Render() ([]byte, error) {
+	if err := s.Validate(); err != nil {
+		return nil, err
+	}
+	var tests []string
+	hour := fmt.Sprintf("%02d", s.Hour)
+	switch s.ShortTest {
+	case "daily":
+		tests = append(tests, "S/../.././"+hour)
+	case "weekly":
+		tests = append(tests, "S/../../7/"+hour)
+	}
+	longHour := fmt.Sprintf("%02d", (s.Hour+1)%24)
+	switch s.LongTest {
+	case "weekly":
+		tests = append(tests, "L/../../6/"+longHour)
+	case "monthly":
+		tests = append(tests, "L/../01/./"+longHour)
+	}
+	var b bytes.Buffer
+	b.WriteString(GeneratedHeader + "\n")
+	b.WriteString("DEVICESCAN -a -o on -S on -n standby,q")
+	if len(tests) > 0 {
+		fmt.Fprintf(&b, " -s (%s)", strings.Join(tests, "|"))
+	}
+	fmt.Fprintf(&b, " -W 4,%d,%d\n", s.WarnC, s.CritC)
+	return b.Bytes(), nil
+}
+
+// MDConfig is the line that names an array at every boot.
+func MDConfig(name, uuid string) ([]byte, error) {
+	if !ValidMDName(name) || !ValidMDUUID(uuid) {
+		return nil, fmt.Errorf("array %q with UUID %q: %w", name, uuid, ErrInvalid)
+	}
+	return []byte(GeneratedHeader + "\nARRAY /dev/md/" + name + " metadata=1.2 UUID=" + uuid + "\n"), nil
+}
+
+// MDConfigPath is where an array's line goes.
+func MDConfigPath(name string) string { return MDConfigDir + "/racksail-" + name + ".conf" }
+
+// Pool types, as the storage module names them.
+const (
+	PoolBtrfs  = "btrfs"
+	PoolMD     = "mdadm"
+	PoolZFS    = "zfs"
+	PoolParity = "parity"
+)
+
+// PoolTask is one of a pool's long jobs, run by a oneshot service that a
+// timer or a person starts: a scrub, a Btrfs balance or device removal, or
+// rebuilding a parity pool's data disk from its parity.
+type PoolTask struct {
+	Pool string
+	// Kind is scrub, balance, remove or fix.
+	Kind string
+	// Type is the pool's: btrfs, mdadm, zfs or parity.
+	Type string
+	// Profiles are what a balance converts a Btrfs pool to, and what a
+	// removal leaves it with: chunks it wrote with fewer copies while it
+	// ran without a disk are converted back once the disk is out.
+	Profiles BtrfsProfiles
+	// Before are the profiles a removal converts the pool to first, as the
+	// metadata of a pool going down to one disk needs dup rather than
+	// raid1, which btrfs won't keep on one device.
+	Before BtrfsProfiles
+	// Disk is the data disk a fix rebuilds, by its name in the pool.
+	Disk string
+	// Device is the device a removal takes out of a Btrfs pool, by its
+	// link under /dev/disk, or missing for the devices that are gone.
+	Device string
+}
+
+// convertArgs are a balance's arguments that convert chunks to profiles.
+// soft leaves chunks that have them already, so converting again, or a
+// pool that is mostly converted, only rewrites what isn't.
+func convertArgs(p BtrfsProfiles) ([]string, error) {
+	var args []string
+	for _, c := range []struct{ flag, profile string }{{"-dconvert=", p.Data}, {"-mconvert=", p.Metadata}} {
+		if c.profile == "" {
+			continue
+		}
+		if !btrfsProfile(c.profile) {
+			return nil, fmt.Errorf("btrfs profile %q: %w", c.profile, ErrInvalid)
+		}
+		args = append(args, c.flag+c.profile+",soft")
+	}
+	return args, nil
+}
+
+// PoolTaskUnit names the service of a pool's task.
+func PoolTaskUnit(pool, kind, disk string) string {
+	if kind == "fix" {
+		return "racksail-snapraid-" + pool + "-fix-" + disk + ".service"
+	}
+	return "racksail-" + kind + "-" + pool + ".service"
+}
+
+// Unit renders the task's service.
+func (t PoolTask) Unit() (string, []byte, error) {
+	if !snapraidNamePattern.MatchString(t.Pool) {
+		return "", nil, fmt.Errorf("pool name %q: %w", t.Pool, ErrInvalid)
+	}
+	mount := DataDisksDir + "/" + t.Pool
+	var title string
+	var args, pre, post []string
+	switch {
+	case t.Kind == "scrub" && t.Type == PoolBtrfs:
+		title, args = "Scrub the pool "+t.Pool, []string{"/usr/bin/btrfs", "scrub", "start", "-B", "--", mount}
+	case t.Kind == "scrub" && t.Type == PoolZFS:
+		title, args = "Scrub the pool "+t.Pool, []string{"/usr/sbin/zpool", "scrub", "-w", "--", t.Pool}
+	case t.Kind == "scrub" && t.Type == PoolMD:
+		title, args = "Check the redundancy of the pool "+t.Pool, []string{"/usr/sbin/mdadm", "--action=check", "--", "/dev/md/" + t.Pool}
+	case t.Kind == "balance" && t.Type == PoolBtrfs:
+		if !btrfsProfile(t.Profiles.Data) || !btrfsProfile(t.Profiles.Metadata) {
+			return "", nil, fmt.Errorf("btrfs profiles %q and %q: %w", t.Profiles.Data, t.Profiles.Metadata, ErrInvalid)
+		}
+		convert, err := convertArgs(t.Profiles)
+		if err != nil {
+			return "", nil, err
+		}
+		title = "Convert the pool " + t.Pool + " to " + t.Profiles.Data
+		args = append(append([]string{"/usr/bin/btrfs", "balance", "start"}, convert...), "--", mount)
+	case t.Kind == "remove" && t.Type == PoolBtrfs:
+		if t.Device != "missing" && !StableDevicePath(t.Device) {
+			return "", nil, fmt.Errorf("device %q: %w", t.Device, ErrInvalid)
+		}
+		title = "Move the data off a disk of the pool " + t.Pool + " and take it out"
+		args = []string{"/usr/bin/btrfs", "device", "remove", "--", t.Device, mount}
+		for _, step := range []struct {
+			profiles BtrfsProfiles
+			to       *[]string
+		}{{t.Before, &pre}, {t.Profiles, &post}} {
+			convert, err := convertArgs(step.profiles)
+			if err != nil {
+				return "", nil, err
+			}
+			if len(convert) > 0 {
+				*step.to = append(append([]string{"/usr/bin/btrfs", "balance", "start"}, convert...), "--", mount)
+			}
+		}
+	case t.Kind == "fix" && t.Type == PoolParity:
+		if !snapraidNamePattern.MatchString(t.Disk) {
+			return "", nil, fmt.Errorf("data disk name %q: %w", t.Disk, ErrInvalid)
+		}
+		title = "Rebuild the disk " + t.Disk + " of the pool " + t.Pool + " from its parity"
+		args = []string{snapraidCommand(t.Pool, "fix", "-d", t.Disk)}
+	default:
+		return "", nil, fmt.Errorf("a %s pool has no %s task: %w", t.Type, t.Kind, ErrInvalid)
+	}
+	var b bytes.Buffer
+	fmt.Fprintf(&b, "[Unit]\nDescription=%s\n", title)
+	if t.Type == PoolBtrfs || t.Type == PoolParity {
+		fmt.Fprintf(&b, "RequiresMountsFor=%s\n", mount)
+	}
+	b.WriteString("\n[Service]\nType=oneshot\n")
+	if len(pre) > 0 {
+		fmt.Fprintf(&b, "ExecStartPre=%s\n", strings.Join(pre, " "))
+	}
+	fmt.Fprintf(&b, "ExecStart=%s\n", strings.Join(args, " "))
+	if len(post) > 0 {
+		fmt.Fprintf(&b, "ExecStartPost=%s\n", strings.Join(post, " "))
+	}
+	b.WriteString("Nice=19\nIOSchedulingClass=idle\n")
+	return PoolTaskUnit(t.Pool, t.Kind, t.Disk), b.Bytes(), nil
+}
+
+// RemovalDevice is the device the service of a Btrfs pool's removal takes
+// out, as Unit wrote it: a link under /dev/disk, or missing.
+func RemovalDevice(unit []byte) string {
+	for _, line := range strings.Split(string(unit), "\n") {
+		rest, ok := strings.CutPrefix(line, "ExecStart=/usr/bin/btrfs device remove -- ")
+		if !ok {
+			continue
+		}
+		if f := strings.Fields(rest); len(f) == 2 {
+			return f[0]
+		}
+	}
+	return ""
+}
+
+var fsUUIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// DegradedRulePath is where the rule that lets a Btrfs pool mount without
+// one of its devices goes.
+func DegradedRulePath(pool string) string {
+	return UdevRulesDir + "/65-racksail-degraded-" + pool + ".rules"
+}
+
+// DegradedRule renders the udev rule that marks the devices of a Btrfs
+// filesystem ready while one of them is gone. udev's own rule holds every
+// device of a filesystem back until all of them are there, and systemd
+// waits for a device that is held back, so without this rule a pool that
+// lost a disk never mounts, degraded or not. It runs after that rule.
+func DegradedRule(pool, uuid string) ([]byte, error) {
+	if !snapraidNamePattern.MatchString(pool) {
+		return nil, fmt.Errorf("pool name %q: %w", pool, ErrInvalid)
+	}
+	if !fsUUIDPattern.MatchString(uuid) {
+		return nil, fmt.Errorf("filesystem UUID %q: %w", uuid, ErrInvalid)
+	}
+	return fmt.Appendf(nil, "%s\n# The Btrfs pool %s runs without one of its disks until it is replaced.\n"+
+		"SUBSYSTEM==\"block\", ENV{ID_FS_TYPE}==\"btrfs\", ENV{ID_FS_UUID}==\"%s\", ENV{SYSTEMD_READY}=\"1\"\n", GeneratedHeader, pool, uuid), nil
+}
+
+func btrfsProfile(p string) bool {
+	return slices.Contains([]string{"single", "dup", "raid1", "raid1c3", "raid1c4", "raid10"}, p)
+}
+
+// ScrubTimerUnit names the timer of a pool's scrub.
+func ScrubTimerUnit(pool string) string { return "racksail-scrub-" + pool + ".timer" }
+
+// ScrubTimer renders the timer that scrubs a pool on schedule.
+func ScrubTimer(pool string, s Schedule) ([]byte, error) {
+	if !snapraidNamePattern.MatchString(pool) {
+		return nil, fmt.Errorf("pool name %q: %w", pool, ErrInvalid)
+	}
+	if err := s.Validate(); err != nil {
+		return nil, err
+	}
+	return fmt.Appendf(nil, "[Unit]\nDescription=Scrub the pool %s on schedule\n\n[Timer]\nOnCalendar=%s\nRandomizedDelaySec=30min\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
+		pool, s.OnCalendar()), nil
+}
+
+// FilesystemLabel is the label a pool gives the filesystem it makes on a
+// device, short enough for every filesystem it makes: XFS takes 12
+// characters.
+func FilesystemLabel(seed string) string {
+	h := fnvHash(seed)
+	return fmt.Sprintf("rs%010x", h&0xffffffffff)
+}
+
+func fnvHash(s string) uint64 {
+	h := uint64(14695981039346656037)
+	for i := 0; i < len(s); i++ {
+		h ^= uint64(s[i])
+		h *= 1099511628211
+	}
+	return h
+}
