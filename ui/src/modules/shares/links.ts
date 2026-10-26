@@ -17,7 +17,4 @@ export const paths = {
   share: (id: string) => `/shares/shares/${encodeURIComponent(id)}`,
   editShare: (id: string) => `/shares/shares/${encodeURIComponent(id)}/edit`,
   users: "/shares/users",
-  /** The generic screens of share groups. */
-  groups: "/shares/groups",
-  settings: "/settings/shares/general",
 } as const;
