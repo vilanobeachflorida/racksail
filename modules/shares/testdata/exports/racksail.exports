@@ -1,4 +1,0 @@
-# Written by Racksail from the shares module's settings. Changes made here are replaced.
-/mnt/racksail/tank/shares/odd\040name/data 192.168.1.30(ro,sync,no_subtree_check,sec=sys,root_squash,fsid=477aad8d-693a-597f-a1b9-1a2dffd1ba8d)
-/mnt/racksail/tank/shares/share_backup/data 192.168.1.0/24(ro,sync,no_subtree_check,sec=sys,all_squash,fsid=87f9917b-aca1-5291-aa52-c524dd61ae15) fd00::/64(ro,sync,no_subtree_check,sec=sys,root_squash,fsid=87f9917b-aca1-5291-aa52-c524dd61ae15)
-/mnt/racksail/tank/shares/share_media/data 10.0.0.5(rw,sync,no_subtree_check,sec=sys,no_root_squash,fsid=f697b206-efe4-59b8-8f86-946a7ddf8e03) 192.168.1.0/24(rw,sync,no_subtree_check,sec=sys,root_squash,fsid=f697b206-efe4-59b8-8f86-946a7ddf8e03)

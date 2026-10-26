@@ -7,23 +7,26 @@ license: AGPL-3.0-or-later
 category: storage
 dependencies:
   requires: [storage]
+  note: >-
+    Shares keep their data in volumes of the storage module's pools. WebDAV is published through
+    the edge, which the panel provides itself, and the firewall's openings come from the network
+    module.
 profiles: [all-in-one, home-server]
 hardware:
   arch: [amd64, arm64]
 cost:
   idleMemoryMB: 5
   activeMemoryMB: 60
-  diskMB: 80
+  diskMB: 90
   notes: >-
     Samba takes about 20 MB of memory, and about 15 MB more for each computer connected; the NFS
-    server runs in the kernel. WebDAV is served by the edge. Snapshots take space only for what
-    changed since they were taken.
-ports:
-  - {port: 445, protocol: tcp, description: SMB file sharing}
-  - {port: 2049, protocol: tcp, description: NFS file sharing}
+    server runs in the kernel. The WebDAV server sleeps until a client connects and takes about
+    15 MB while it is awake. Snapshots take space only for what changed since they were taken.
 services:
-  - {unit: smbd.service, description: Serves the SMB shares.}
-  - {unit: nfs-server.service, description: Serves the NFS shares.}
+  - {unit: smbd.service, description: Serves the shares reached over SMB.}
+  - {unit: nfs-server.service, description: Serves the shares reached over NFS.}
+  - {unit: racksail-webdav.socket, description: "Holds the socket the edge reaches the WebDAV server at, which wakes it."}
+  - {unit: racksail-webdav.service, description: Runs Apache serving the shares reached over WebDAV while clients use it.}
 upstream:
   - id: samba
     name: Samba
@@ -32,7 +35,9 @@ upstream:
     source:
       type: debian
       packages: [samba]
-    install: When the first share reached over SMB is created; removed with the last one.
+    install: >-
+      When the first share reached over SMB is created. Its NetBIOS service stays off; smbd stops
+      while no share is reached over SMB, and removing the module uninstalls it.
     downloadMB: 4
     diskMB: 20
   - id: nfs-kernel-server
@@ -42,14 +47,60 @@ upstream:
     source:
       type: debian
       packages: [nfs-kernel-server]
-    install: When the first share reached over NFS is created; removed with the last one.
+    install: >-
+      When the first share reached over NFS is created. It serves NFS version 4 alone, on port 2049,
+      and stops while no share is reached over NFS.
     downloadMB: 1
     diskMB: 1
+  - id: apache2
+    name: Apache HTTP Server
+    license: Apache-2.0
+    homepage: https://httpd.apache.org/
+    source:
+      type: debian
+      packages: [apache2]
+    install: >-
+      When the first share reached over WebDAV is created. It serves WebDAV with its own dav module
+      behind the edge, sleeping until a client connects; the server Debian's package starts stays
+      stopped.
+    downloadMB: 2
+    diskMB: 8
 capabilities:
-  provides: [shares.smb, shares.nfs, shares.webdav]
-  needs: [storage.pools]
+  provides: [shares.smb, shares.nfs, shares.webdav, monitoring.targets, accounts.archive]
+  needs: [storage.pools, network.firewall]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    workgroup:
+      type: string
+      pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,14}$"
+      default: WORKGROUP
+      description: The workgroup Windows computers see the server in.
+    serverString:
+      type: string
+      maxLength: 64
+      pattern: "^[^\\r\\n\\\\]*$"
+      default: Racksail
+      description: How computers on the network describe the server.
+    allowFrom:
+      type: array
+      maxItems: 64
+      items:
+        type: string
+        pattern: "^[0-9A-Fa-f.:]+(/[0-9]{1,3})?$"
+      description: >-
+        The addresses and networks that may reach SMB and NFS shares through the firewall; the
+        private and link-local networks when left out.
+    webdavHost:
+      type: string
+      maxLength: 253
+      pattern: "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$"
+      description: >-
+        The host name WebDAV shares are served at through the edge; a name under the server's own
+        when left out.
 hooks:
   - point: system.samba.global
-    description: "Patches to Samba's global settings."
+    description: "Patches to Samba's global settings, from the settings hooks may set: the protocol floor, encryption, signing, logging and the networks let in."
   - point: system.samba.share
-    description: "Patches to one share's Samba settings."
+    description: "Patches to one share's Samba settings, from the settings hooks may set, such as the networks let in and the files hidden or refused."

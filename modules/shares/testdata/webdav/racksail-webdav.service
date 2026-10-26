@@ -1,0 +1,42 @@
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Apache serving the shares over WebDAV
+StopWhenUnneeded=yes
+
+[Service]
+Type=exec
+ExecStart=/usr/sbin/apache2 -f /etc/racksail/generated/shares/webdav/httpd.conf -D FOREGROUND
+ExecReload=/usr/bin/kill -s USR1 $MAINPID
+RuntimeDirectory=racksail-webdav-app
+RuntimeDirectoryMode=0750
+WorkingDirectory=/etc/racksail/generated/shares/webdav
+Restart=on-failure
+RestartSec=2s
+SyslogIdentifier=racksail-webdav
+UMask=0007
+User=racksail-webdav
+Group=racksail-shares
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/run/racksail
+MemoryDenyWriteExecute=yes
+BindPaths=/mnt/racksail
+SocketBindDeny=any
+SocketBindAllow=tcp:8733

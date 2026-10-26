@@ -2,32 +2,45 @@ package shares
 
 import (
 	"fmt"
+	"net/netip"
 	"path"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // smbd runs as root, so the agent takes only the smb.conf renderSamba
-// writes: its sections, its directives, and values that can't name a
-// program, a path outside the data disks, or root. Directives such as
-// root preexec, add user script or force user never pass.
+// writes: its sections, its directives, the settings hooks may patch in,
+// and values that can't name a program, a path outside the data disks, or
+// root. Directives such as root preexec, add user script or force user
+// never pass.
 
 type sambaRule func(value string) bool
 
 func fixed(want string) sambaRule { return func(v string) bool { return v == want } }
 
 func oneOf(values ...string) sambaRule {
+	return func(v string) bool { return slices.Contains(values, v) }
+}
+
+func intRange(lo, hi int) sambaRule {
 	return func(v string) bool {
-		for _, w := range values {
-			if v == w {
-				return true
-			}
-		}
-		return false
+		n, err := strconv.Atoi(v)
+		return err == nil && n >= lo && n <= hi && strconv.Itoa(n) == v
 	}
 }
+
+// either takes what any of the rules takes.
+func either(rules ...sambaRule) sambaRule {
+	return func(v string) bool {
+		return slices.ContainsFunc(rules, func(r sambaRule) bool { return r(v) })
+	}
+}
+
+var yesOrNo = oneOf("yes", "no")
 
 // freeText is a description: smb.conf runs nothing from these.
 func freeText(v string) bool {
@@ -35,17 +48,24 @@ func freeText(v string) bool {
 }
 
 func dataPath(v string) bool {
-	return path.Clean(v) == v && strings.HasPrefix(v, system.DataDisksDir+"/") && !strings.Contains(v, "%")
+	return path.Clean(v) == v && strings.HasPrefix(v, system.DataDisksDir+"/") && !strings.ContainsAny(v, "%\\\x00")
 }
 
 var sambaPrincipal = regexp.MustCompile(`^[@+&]{0,2}[a-z][a-z0-9._-]{0,40}$`)
 
+// principals are the users and groups a share lets in: share users' and
+// share groups' Linux names alone, never root or anyone else the server
+// has, who have no Samba account anyway.
 func principals(v string) bool {
 	if v == "" {
 		return false
 	}
 	for _, p := range strings.Fields(v) {
-		if !sambaPrincipal.MatchString(p) || strings.TrimLeft(p, "@+&") == "root" {
+		if !sambaPrincipal.MatchString(p) {
+			return false
+		}
+		name := strings.TrimLeft(p, "@+&")
+		if !strings.HasPrefix(name, unixUserPrefix) && !strings.HasPrefix(name, unixGroupPrefix) {
 			return false
 		}
 	}
@@ -61,30 +81,87 @@ func vfsObjects(v string) bool {
 	return v != ""
 }
 
+// networks are addresses and networks, as hosts allow and hosts deny take
+// them.
+func networks(v string) bool {
+	if v == "" {
+		return false
+	}
+	for _, n := range strings.Fields(strings.ReplaceAll(v, ",", " ")) {
+		if _, err := netip.ParsePrefix(n); err == nil {
+			continue
+		}
+		if _, err := netip.ParseAddr(n); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+var vetoPattern = regexp.MustCompile(`^(/[A-Za-z0-9 ._*?~$#-]+)+/$`)
+
+// vetoList is a list of names as veto files and hide files take them,
+// such as /.DS_Store/Thumbs.db/: plain names and wildcards, never a %
+// that Samba would expand.
+func vetoList(v string) bool { return vetoPattern.MatchString(v) && len(v) <= 1024 }
+
 var sambaSizePattern = regexp.MustCompile(`^[0-9]{1,15}[KMGT]?$`)
 
 var sambaWorkgroup = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,14}$`)
 
-var sambaGlobalRules = map[string]sambaRule{
+// sambaGlobalPatches are what system.samba.global hooks may set, and to
+// what: only ever as strict as Racksail's own settings or stricter.
+var sambaGlobalPatches = map[string]sambaRule{
+	"server min protocol":          oneOf("SMB2_10", "SMB3", "SMB3_00", "SMB3_02", "SMB3_11"),
+	"smb encrypt":                  oneOf("desired", "required"),
+	"server signing":               oneOf("default", "desired", "mandatory"),
+	"log level":                    intRange(0, 3),
+	"deadtime":                     intRange(0, 1440),
+	"hosts allow":                  networks,
+	"hosts deny":                   networks,
+	"server multi channel support": yesOrNo,
+	"strict sync":                  yesOrNo,
+	"aio read size":                intRange(0, 1<<20),
+	"aio write size":               intRange(0, 1<<20),
+}
+
+// sambaSharePatches are what system.samba.share hooks may set on a share.
+var sambaSharePatches = map[string]sambaRule{
+	"hosts allow":             networks,
+	"hosts deny":              networks,
+	"max connections":         intRange(0, 100000),
+	"veto files":              vetoList,
+	"hide files":              vetoList,
+	"case sensitive":          oneOf("auto", "yes", "no"),
+	"strict sync":             yesOrNo,
+	"oplocks":                 yesOrNo,
+	"level2 oplocks":          yesOrNo,
+	"smb encrypt":             oneOf("desired", "required"),
+	"access based share enum": yesOrNo,
+	"hide unreadable":         yesOrNo,
+	"store dos attributes":    yesOrNo,
+}
+
+var sambaGlobalRules = withPatches(map[string]sambaRule{
 	"workgroup":     sambaWorkgroup.MatchString,
 	"server string": freeText,
 	"server role":   fixed("standalone server"), "security": fixed("user"), "passdb backend": fixed("tdbsam"),
 	"username map": fixed(sambaUserMap), "server min protocol": fixed("SMB2_10"), "smb encrypt": fixed("desired"),
 	"disable netbios": fixed("yes"), "smb ports": fixed("445"), "load printers": fixed("no"),
 	"printing": fixed("bsd"), "printcap name": fixed("/dev/null"), "disable spoolss": fixed("yes"),
-	"logging": fixed("systemd"), "log level": fixed("1"), "unix extensions": fixed("no"), "ea support": fixed("yes"),
-	"map to guest": oneOf("Bad User", "Never"), "guest account": fixed("nobody"), "vfs objects": vfsObjects,
-	"fruit:metadata": fixed("stream"), "fruit:model": fixed("MacSamba"), "fruit:posix_rename": fixed("yes"),
-	"fruit:veto_appledouble": fixed("no"), "fruit:nfs_aces": fixed("no"),
+	"logging": fixed("systemd"), "log level": fixed("1"), "unix extensions": fixed("no"), "wide links": fixed("no"),
+	"ea support": fixed("yes"), "map to guest": oneOf("Bad User", "Never"), "guest account": fixed("nobody"),
+	"vfs objects": vfsObjects, "fruit:metadata": fixed("stream"), "fruit:model": fixed("MacSamba"),
+	"fruit:posix_rename": fixed("yes"), "fruit:veto_appledouble": fixed("no"), "fruit:nfs_aces": fixed("no"),
 	"fruit:wipe_intentionally_left_blank_rfork": fixed("yes"), "fruit:delete_empty_adfiles": fixed("yes"),
-}
+}, sambaGlobalPatches)
 
-var sambaShareRules = map[string]sambaRule{
+var sambaShareRules = withPatches(map[string]sambaRule{
 	"path": dataPath, "comment": freeText,
-	"browseable": oneOf("yes", "no"), "read only": oneOf("yes", "no"), "guest ok": oneOf("yes", "no"),
+	"browseable": yesOrNo, "read only": yesOrNo, "guest ok": yesOrNo,
 	"available": fixed("no"), "valid users": principals, "write list": principals, "read list": principals,
-	"force group": fixed(sharesGroup), "create mask": fixed("0664"), "force create mode": fixed("0660"),
-	"directory mask": fixed("2775"), "force directory mode": fixed("2770"), "inherit acls": fixed("no"),
+	"force group": fixed(sharesGroup), "create mask": fixed("0660"), "force create mode": fixed("0660"),
+	"directory mask": fixed("0770"), "force directory mode": fixed("0770"), "inherit acls": fixed("no"),
 	"hide dot files": fixed("yes"), "vfs objects": vfsObjects,
 	"fruit:time machine": fixed("yes"), "fruit:time machine max size": sambaSizePattern.MatchString,
 	"recycle:repository": fixed(recycleDir + "/%U"), "recycle:keeptree": fixed("yes"), "recycle:versions": fixed("yes"),
@@ -93,15 +170,51 @@ var sambaShareRules = map[string]sambaRule{
 	"recycle:exclude_dir": fixed("/tmp,/temp,/cache"),
 	"shadow:mountpoint":   dataPath, "shadow:snapdir": dataPath, "shadow:format": fixed("@GMT-%Y.%m.%d-%H.%M.%S"),
 	"shadow:sort": fixed("desc"), "shadow:localtime": fixed("no"),
+}, sambaSharePatches)
+
+// withPatches adds what hooks may patch in to the rules of what Racksail
+// writes itself: a setting both have takes either's values.
+func withPatches(own, patches map[string]sambaRule) map[string]sambaRule {
+	out := map[string]sambaRule{}
+	for k, r := range own {
+		out[k] = r
+	}
+	for k, r := range patches {
+		if have, ok := out[k]; ok {
+			out[k] = either(have, r)
+			continue
+		}
+		out[k] = r
+	}
+	return out
 }
 
 var sambaSection = regexp.MustCompile(`^\[([^\]]*)\]$`)
+
+// sambaPaths returns the paths smb.conf names, for the agent to check
+// against links.
+func sambaPaths(conf []byte) []string {
+	var out []string
+	for _, line := range strings.Split(string(conf), "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), " = ")
+		if !ok {
+			continue
+		}
+		switch strings.TrimSpace(key) {
+		case "path", "shadow:mountpoint", "shadow:snapdir":
+			out = append(out, strings.TrimSpace(value))
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
 
 // checkSambaConfig reports the first thing in an smb.conf that renderSamba
 // wouldn't have written.
 func checkSambaConfig(conf []byte) error {
 	section := ""
 	seen := map[string]bool{}
+	keys := map[string]bool{}
 	for n, line := range strings.Split(string(conf), "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
@@ -115,29 +228,35 @@ func checkSambaConfig(conf []byte) error {
 			switch {
 			case section == "" && name != "global":
 				return fmt.Errorf("line %d: the configuration starts with [global]", n+1)
-			case section != "" && (!shareNamePattern.MatchString(m[1]) || name == "global" || name == "homes" || name == "printers"):
+			case section != "" && (!shareNamePattern.MatchString(m[1]) || slices.Contains(reservedShareNames, name)):
 				return fmt.Errorf("line %d: %q isn't a share name", n+1, m[1])
 			case seen[name]:
 				return fmt.Errorf("line %d: [%s] appears twice", n+1, m[1])
 			}
 			seen[name] = true
 			section = name
+			keys = map[string]bool{}
 			continue
 		}
 		key, value, ok := strings.Cut(trimmed, " = ")
 		if !ok || section == "" {
 			return fmt.Errorf("line %d isn't a setting Racksail writes", n+1)
 		}
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
 		rules := sambaShareRules
 		if section == "global" {
 			rules = sambaGlobalRules
 		}
-		rule, ok := rules[strings.TrimSpace(key)]
+		rule, ok := rules[key]
 		if !ok {
-			return fmt.Errorf("line %d: %q isn't a setting Racksail writes there", n+1, strings.TrimSpace(key))
+			return fmt.Errorf("line %d: %q isn't a setting Racksail writes there", n+1, key)
 		}
-		if !rule(strings.TrimSpace(value)) {
-			return fmt.Errorf("line %d: %s can't be %q", n+1, strings.TrimSpace(key), strings.TrimSpace(value))
+		if keys[key] {
+			return fmt.Errorf("line %d: %s is set twice in [%s]", n+1, key, section)
+		}
+		keys[key] = true
+		if !rule(value) {
+			return fmt.Errorf("line %d: %s can't be %q", n+1, key, value)
 		}
 	}
 	if !seen["global"] {
@@ -161,4 +280,41 @@ func checkUserMap(m []byte) error {
 		}
 	}
 	return nil
+}
+
+// checkSambaPatch checks the settings a hook patched into a section's
+// document against what hooks may set there.
+func checkSambaPatch(rules map[string]sambaRule, doc map[string]any) (map[string]string, error) {
+	raw, ok := doc["settings"].(map[string]any)
+	if !ok {
+		if doc["settings"] != nil {
+			return nil, fmt.Errorf("the settings aren't a map of names to values")
+		}
+		return nil, nil
+	}
+	out := map[string]string{}
+	for k, v := range raw {
+		rule, ok := rules[k]
+		if !ok {
+			return nil, fmt.Errorf("%s isn't a setting hooks may patch", k)
+		}
+		var value string
+		switch x := v.(type) {
+		case string:
+			value = x
+		case bool:
+			value = yesNo(x)
+		case float64:
+			value = strconv.FormatFloat(x, 'f', -1, 64)
+		case int:
+			value = strconv.Itoa(x)
+		default:
+			return nil, fmt.Errorf("%s needs a value of one line", k)
+		}
+		if !rule(value) {
+			return nil, fmt.Errorf("%s can't be %q", k, value)
+		}
+		out[k] = value
+	}
+	return out, nil
 }

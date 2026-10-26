@@ -68,7 +68,7 @@ func TestValidateUserAndGroup(t *testing.T) {
 	if got := invalidPaths(t, validateUser(ctx, user, nil)); len(got) != 1 || got[0] != "spec.groups[0]" {
 		t.Errorf("a user's ID as a group: %v", got)
 	}
-	renamed := &store.Object[UserSpec, UserStatus]{Spec: UserSpec{Name: "alicia"}}
+	renamed := &store.Object[UserSpec, UserStatus]{Spec: UserSpec{Name: "alicia", Password: user.Spec.Password}}
 	if got := invalidPaths(t, validateUser(ctx, renamed, &store.Object[UserSpec, UserStatus]{Spec: UserSpec{Name: "alice"}})); len(got) != 1 || got[0] != "spec.name" {
 		t.Errorf("renaming a user: %v", got)
 	}

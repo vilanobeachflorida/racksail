@@ -39,7 +39,7 @@ func TestUserSteps(t *testing.T) {
 	family := store.ID("shgroup_01k7000000000000000000000001")
 	groups := map[store.ID]GroupSpec{family: {Name: "family"}}
 	alice := UserSpec{Name: "alice", FullName: "Alice", Groups: []store.ID{family, "shgroup_01k7000000000000000000000009"}}
-	acct := userAccount{Groups: groups, Password: "correct horse", Samba: true}
+	acct := userAccount{Groups: groups, Password: "correct horse"}
 
 	steps := append(groupSteps(groups[family]), userSteps(alice, acct)...)
 	if !runSteps(t, c, steps) {
@@ -64,7 +64,11 @@ func TestUserSteps(t *testing.T) {
 	if !runSteps(t, c, userSteps(alice, acct)) {
 		t.Error("disabling the user changed nothing")
 	}
-	if !runSteps(t, c, append(userDeleteSteps(alice, true), groupDeleteSteps(groups[family])...)) {
+	signIns, _ := m.Backend().Files.ReadFile(ctx, webdavUsersFile, maxConfig)
+	if strings.Contains(string(signIns), "alice:") {
+		t.Errorf("a user who is turned off can still sign in over WebDAV:\n%s", signIns)
+	}
+	if !runSteps(t, c, append(userDeleteSteps(alice), groupDeleteSteps(groups[family])...)) {
 		t.Error("removing the user changed nothing")
 	}
 	if _, err := m.Backend().Users.LookupUser(ctx, unixUser("alice")); err == nil {
@@ -75,16 +79,32 @@ func TestUserSteps(t *testing.T) {
 	}
 }
 
+// Before Samba is installed a user's Samba account waits, and their WebDAV
+// sign-in is there already.
 func TestUserStepsWithoutSamba(t *testing.T) {
-	steps := userSteps(UserSpec{Name: "bob"}, userAccount{})
-	for _, s := range steps {
-		if s.Op == EnsureSambaUser.Name() {
-			t.Fatal("a Samba account is made before Samba is installed")
-		}
+	ctx := context.Background()
+	m, c := newSim(t)
+	bob := UserSpec{Name: "bob"}
+	if !runSteps(t, c, userSteps(bob, userAccount{Password: "correct horse"})) {
+		t.Fatal("making the user changed nothing")
 	}
-	for _, s := range userDeleteSteps(UserSpec{Name: "bob"}, false) {
-		if s.Op == DeleteSambaUser.Name() {
-			t.Fatal("a Samba account is removed without Samba")
-		}
+	if passdb, err := m.Backend().Files.ReadFile(ctx, simPassdb, maxConfig); err == nil {
+		t.Errorf("a Samba account was made without Samba: %q", passdb)
+	}
+	signIns, err := m.Backend().Files.ReadFile(ctx, webdavUsersFile, maxConfig)
+	if err != nil || !strings.HasPrefix(string(signIns), "bob:$2y$") {
+		t.Fatalf("WebDAV sign-ins = %q, %v", signIns, err)
+	}
+	if runSteps(t, c, userSteps(bob, userAccount{Password: "correct horse", SetPassword: true})) {
+		t.Error("giving the same password again changed something")
+	}
+	if !runSteps(t, c, userSteps(bob, userAccount{Password: "battery staple", SetPassword: true})) {
+		t.Error("a new password changed nothing")
+	}
+	if !runSteps(t, c, userDeleteSteps(bob)) {
+		t.Error("removing the user changed nothing")
+	}
+	if signIns, _ := m.Backend().Files.ReadFile(ctx, webdavUsersFile, maxConfig); strings.Contains(string(signIns), "bob:") {
+		t.Errorf("bob can still sign in over WebDAV: %q", signIns)
 	}
 }

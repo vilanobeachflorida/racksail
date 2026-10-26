@@ -15,7 +15,13 @@ var (
 	ErrShareNameTaken = i18n.Define("shares.name_taken", http.StatusConflict, "There is already a share called {value}.")
 	ErrUserNameTaken  = i18n.Define("shares.user_taken", http.StatusConflict, "There is already a share user called {value}.")
 	ErrGroupNameTaken = i18n.Define("shares.group_taken", http.StatusConflict, "There is already a share group called {value}.")
-	ErrNoSnapshots    = i18n.Define("shares.no_snapshots", http.StatusConflict, "{share}'s pool can't take snapshots, so the share has none.")
+	ErrNoSnapshots    = i18n.Define("shares.no_snapshots", http.StatusConflict, "{share}'s pool can't take snapshots, so the share has none. Snapshots need a Btrfs pool.")
+	ErrNoQuotas       = i18n.Define("shares.no_quotas", http.StatusConflict, "The pool {pool} can't give a share a quota. Leave the quota out, or choose a pool that keeps quotas.")
+	ErrNoPool         = i18n.Define("shares.no_pool", http.StatusConflict, "There is no storage pool to keep shares in yet. Make one on the storage screen first.")
+	ErrPoolReadOnly   = i18n.Define("shares.pool_read_only", http.StatusConflict, "The pool {pool} is read-only until someone makes it writable, so shares can't be made in it.")
+	ErrNoVolume       = i18n.Define("shares.no_volume", http.StatusConflict, "{share} has no volume yet. Wait until the storage module made it, and try again.")
+	ErrForeignMember  = i18n.Define("shares.foreign_member", http.StatusUnprocessableEntity, "{name} belongs to someone else, so it can't be given access here. Choose share users and groups of the share's own owner.")
+	ErrNFSAccount     = i18n.Define("shares.nfs_account", http.StatusUnprocessableEntity, "NFS trusts whole machines rather than people, so only the server's own shares are reached over it. Use SMB or WebDAV for an account's shares.")
 )
 
 // Action names.
@@ -35,12 +41,6 @@ type EmptyRecycleInput struct {
 	OlderThanDays int `json:"olderThanDays,omitempty" minimum:"0" maximum:"3650" doc:"Remove only files deleted at least this many days ago; everything when left out"`
 }
 
-// EmptyRecycleOutput says what emptying removed.
-type EmptyRecycleOutput struct {
-	Files int   `json:"files" doc:"How many files were removed"`
-	Bytes int64 `json:"bytes" doc:"The space freed, in bytes"`
-}
-
 // SnapshotInfo is a snapshot of a share.
 type SnapshotInfo struct {
 	Name  string    `json:"name" doc:"The snapshot's name, as Windows' previous versions list it"`
@@ -52,32 +52,43 @@ type ShareStatus struct {
 	store.Status
 	Volume    store.ID `json:"volume,omitempty" doc:"The storage volume that holds the share's data"`
 	Path      string   `json:"path,omitempty" doc:"Where the share's data is on the server"`
-	UsedBytes int64    `json:"usedBytes,omitempty" doc:"What the share's data takes, in bytes"`
+	UsedBytes int64    `json:"usedBytes,omitempty" doc:"What the share's data takes, in bytes, as the storage module last measured it"`
 	// SMB, NFS and WebDAV are where clients reach the share.
 	SMB       string         `json:"smb,omitempty" doc:"The share's SMB address" example:"\\\\nas\\Media"`
 	NFS       string         `json:"nfs,omitempty" doc:"What NFS clients mount" example:"nas:/mnt/racksail/tank/shares/share_01k7/data"`
-	WebDAV    string         `json:"webdav,omitempty" doc:"The share's WebDAV address" example:"https://nas.example.com/dav/Media/"`
+	WebDAV    string         `json:"webdav,omitempty" doc:"The share's WebDAV address" example:"https://webdav-0a1b2c3d.nas.example.com/Media/"`
 	Snapshots []SnapshotInfo `json:"snapshots,omitempty" doc:"The share's snapshots, newest first"`
-	// RecycleBytes is what the recycle bin holds.
+	// RecycleFiles and RecycleBytes are what the recycle bin holds.
+	RecycleFiles int   `json:"recycleFiles,omitempty" doc:"How many files the recycle bin holds"`
 	RecycleBytes int64 `json:"recycleBytes,omitempty" doc:"What the recycle bin holds, in bytes"`
+	// SnapshotError says why the last scheduled snapshot failed.
+	SnapshotError string `json:"snapshotError,omitempty" doc:"Why the last scheduled snapshot couldn't be taken"`
+	// The housekeeping's own times, so a restart neither repeats nor skips
+	// what it does.
+	SnapshotTriedAt  time.Time `json:"snapshotTriedAt,omitzero" doc:"When a scheduled snapshot was last tried"`
+	RecycleCleanedAt time.Time `json:"recycleCleanedAt,omitzero" doc:"When the recycle bin was last rid of what it had kept long enough"`
+	MeasuredAt       time.Time `json:"measuredAt,omitzero" doc:"When what the share takes was last measured"`
+	// QuotaWarned is set while the share takes most of its quota, so it is
+	// told once.
+	QuotaWarned bool `json:"quotaWarned,omitempty" doc:"Whether the share takes most of its quota"`
 }
 
 // UserStatus is what the module found a share user to be.
 type UserStatus struct {
 	store.Status
 	// UnixUser is the Linux user the share user's files belong to.
-	UnixUser string `json:"unixUser,omitempty" doc:"The Linux user the share user's files belong to"`
-	UID      int    `json:"uid,omitempty" doc:"Its user ID, which NFS clients see"`
-	// PasswordSet is the password reference last given to Samba, so a new
-	// password is set once.
-	PasswordSet string `json:"passwordSet,omitempty" doc:"The version of the password Samba has"`
+	UnixUser string `json:"unixUser,omitempty" doc:"The Linux user the share user signs in to Samba as"`
+	UID      int    `json:"uid,omitempty" doc:"Its user ID"`
+	// PasswordApplied is the password reference last given to Samba and
+	// the WebDAV server, so a new password is set once.
+	PasswordApplied string `json:"passwordApplied,omitempty" doc:"The version of the password Samba and the WebDAV server have"`
 }
 
 // GroupStatus is what the module found a share group to be.
 type GroupStatus struct {
 	store.Status
 	UnixGroup string `json:"unixGroup,omitempty" doc:"The Linux group of the share group"`
-	GID       int    `json:"gid,omitempty" doc:"Its group ID, which NFS clients see"`
+	GID       int    `json:"gid,omitempty" doc:"Its group ID"`
 	Members   int    `json:"members,omitempty" doc:"How many share users are in it"`
 }
 
@@ -98,12 +109,12 @@ var Share = store.Define[ShareSpec, ShareStatus](store.KindInfo{
 	Risks: store.Risks{Create: store.RiskLow, Update: store.RiskMedium, Delete: store.RiskCritical},
 	Actions: []store.Action{
 		{Name: actionSnapshot, Title: "Take a snapshot", Summary: "Take a snapshot of the share now", Past: "snapshotted",
-			Description: "Takes a read-only snapshot of the share's data now, as its schedule would. Windows lists it among the " +
-				"previous versions of the share's files and folders.",
+			Description: "Takes a read-only snapshot of the share's data now, as its schedule would, and removes the oldest past how " +
+				"many the share keeps. Windows lists it among the previous versions of the share's files and folders.",
 			Risk: store.RiskLow, Output: SnapshotOutput{}},
 		{Name: actionEmptyRecycle, Title: "Empty the recycle bin", Summary: "Remove the files in the share's recycle bin", Past: "recycle_bin_emptied",
 			Description: "Removes the files deleted over SMB that the share's recycle bin keeps, all of them or those deleted a while ago. They can't be brought back.",
-			Risk:        store.RiskHigh, Input: EmptyRecycleInput{}, Output: EmptyRecycleOutput{}, Destructive: true},
+			Risk:        store.RiskHigh, Input: EmptyRecycleInput{}, Destructive: true},
 	},
 	UI: store.UIHints{
 		Icon: "folder-tree", TitleField: "name", SubtitleField: "description",
@@ -112,7 +123,7 @@ var Share = store.Define[ShareSpec, ShareStatus](store.KindInfo{
 		Fields: map[string]store.FieldHint{
 			"name":                 {Order: 0},
 			"description":          {Order: 1},
-			"pool":                 {Widget: "resource", Kind: "storage.pool", CreateOnly: true},
+			"pool":                 {CreateOnly: true},
 			"quotaBytes":           {Widget: "size"},
 			"access.user":          {Widget: "resource", Kind: "shares.user"},
 			"access.group":         {Widget: "resource", Kind: "shares.group"},
@@ -127,7 +138,7 @@ var User = store.Define[UserSpec, UserStatus](store.KindInfo{
 	Name: "shares.user", Prefix: "shuser", Scope: store.ScopeServer, Levels: []store.ScopeLevel{store.ScopeAccount},
 	Title: "Share user", Plural: "users",
 	Description: "Someone who signs in to shares over SMB and WebDAV with a name and password of their own. Share users " +
-		"aren't people who sign in to the panel; each is a Linux user without a shell or home, so their files keep their owner.",
+		"aren't people who sign in to the panel; each is a Linux user without a shell or home, so they can't sign in to the server any other way.",
 	Indexes: []store.Index{
 		{Name: "name", Path: "name", Unique: true, Conflict: ErrUserNameTaken},
 		{Name: "group", Path: "groups"},
@@ -180,16 +191,46 @@ func validateShare(ctx context.Context, obj, old *store.Object[ShareSpec, ShareS
 	if old != nil && old.Spec.Pool != obj.Spec.Pool {
 		fields = append(fields, i18n.Field("spec.pool", i18n.ErrImmutable))
 	}
+	if obj.Scope.Level == store.ScopeAccount && obj.Spec.Protocols.NFS {
+		fields = append(fields, i18n.Field("spec.protocols", ErrNFSAccount))
+	}
+	rd, _ := store.ReaderFrom(ctx)
 	for i, g := range obj.Spec.Access {
 		switch {
 		case g.User != "" && g.User.Valid() && g.User.Prefix() != User.Info().Prefix:
 			fields = append(fields, i18n.Field(fmt.Sprintf("spec.access[%d].user", i), i18n.ErrBadValue, "reason", "it isn't a share user's ID"))
 		case g.Group != "" && g.Group.Valid() && g.Group.Prefix() != Group.Info().Prefix:
 			fields = append(fields, i18n.Field(fmt.Sprintf("spec.access[%d].group", i), i18n.ErrBadValue, "reason", "it isn't a share group's ID"))
+		case rd != nil:
+			if f := checkMember(ctx, rd, obj.Scope, g, fmt.Sprintf("spec.access[%d]", i)); f != nil {
+				fields = append(fields, *f)
+			}
 		}
 	}
 	if len(fields) > 0 {
 		return i18n.Invalid(fields...)
+	}
+	return nil
+}
+
+// checkMember checks that a grant names a share user or group there is,
+// of the share's own owner: an account's shares are its own people's.
+func checkMember(ctx context.Context, rd store.Reader, scope store.Scope, g Grant, at string) *i18n.FieldError {
+	id, field := g.User, at+".user"
+	if g.Group != "" {
+		id, field = g.Group, at+".group"
+	}
+	if id == "" || !id.Valid() {
+		return nil
+	}
+	r, err := rd.Get(ctx, id)
+	if err != nil || r.Deleted() {
+		f := i18n.Field(field, i18n.ErrNotFound, "what", string(id))
+		return &f
+	}
+	if r.Scope != scope {
+		f := i18n.Field(field, ErrForeignMember, "name", string(id))
+		return &f
 	}
 	return nil
 }
@@ -199,12 +240,19 @@ func validateUser(ctx context.Context, obj, old *store.Object[UserSpec, UserStat
 	if old != nil && old.Spec.Name != obj.Spec.Name {
 		fields = append(fields, i18n.Field("spec.name", i18n.ErrImmutable))
 	}
-	if old == nil && obj.Spec.Password == "" {
+	if obj.Spec.Password == "" {
 		fields = append(fields, i18n.Field("spec.password", i18n.ErrRequired))
 	}
+	rd, _ := store.ReaderFrom(ctx)
 	for i, g := range obj.Spec.Groups {
-		if g.Valid() && g.Prefix() != Group.Info().Prefix {
+		switch {
+		case g.Valid() && g.Prefix() != Group.Info().Prefix:
 			fields = append(fields, i18n.Field(fmt.Sprintf("spec.groups[%d]", i), i18n.ErrBadValue, "reason", "it isn't a share group's ID"))
+		case rd != nil:
+			if f := checkMember(ctx, rd, obj.Scope, Grant{Group: g}, fmt.Sprintf("spec.groups[%d]", i)); f != nil {
+				f.Path = fmt.Sprintf("spec.groups[%d]", i)
+				fields = append(fields, *f)
+			}
 		}
 	}
 	if len(fields) > 0 {

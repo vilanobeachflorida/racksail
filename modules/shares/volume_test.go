@@ -14,8 +14,8 @@ func TestVolumeRequest(t *testing.T) {
 	if req.Purpose != capabilities.VolumeShare || req.Name != volumeName || req.Pool != pool || req.QuotaBytes != 2<<40 {
 		t.Errorf("request = %+v", req)
 	}
-	if req.FileOwner.Group != sharesGroup || req.Mode != 0o2775 {
-		t.Errorf("the share's directory = %+v %o; it must keep what is made in it the shares group's", req.FileOwner, req.Mode)
+	if req.FileOwner.Group != sharesGroup || req.Mode != 0o770 {
+		t.Errorf("the share's directory = %+v %o; it must keep what is made in it the shares group's, and nobody else's", req.FileOwner, req.Mode)
 	}
 }
 

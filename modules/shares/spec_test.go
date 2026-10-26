@@ -28,6 +28,8 @@ func TestCheckShare(t *testing.T) {
 		{"a plain SMB share", ShareSpec{Name: "Media", Protocols: smb, Access: []Grant{{User: user, Access: AccessWrite}, {Group: group, Access: AccessRead}}}, ""},
 		{"a reserved name", ShareSpec{Name: "IPC$", Protocols: smb}, "spec.name"},
 		{"a name with a space", ShareSpec{Name: "My files", Protocols: smb}, "spec.name"},
+		{"a description continued", ShareSpec{Name: "Scans", Description: `Scanned letters\`, Protocols: smb}, "spec.description"},
+		{"a description of two lines", ShareSpec{Name: "Scans", Description: "one\nbrowseable = yes", Protocols: smb}, "spec.description"},
 		{"no protocol", ShareSpec{Name: "Media"}, "spec.protocols"},
 		{"guests over NFS alone", ShareSpec{Name: "Media", Protocols: Protocols{NFS: true}, Guest: GuestRead,
 			NFS: NFSSettings{Clients: []NFSClient{{Network: "192.168.1.0/24"}}}}, "spec.guest"},

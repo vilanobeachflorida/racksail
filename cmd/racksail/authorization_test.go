@@ -327,6 +327,10 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"rotateDatabasesUserPassword":    {path: map[string]string{"id": string(store.NewID("dbuser"))}, body: map[string]any{}},
 		"cloneDatabasesDatabase":         {path: map[string]string{"id": string(store.NewID("db"))}, body: map[string]any{"name": "acme_copy"}},
 		"openDatabasesDatabaseInAdminer": {path: map[string]string{"id": string(store.NewID("db"))}, body: map[string]any{}},
+
+		// The shares module: the pools new shares can go in are for who may
+		// make shares.
+		"listSharesPools": {},
 	}
 
 	do := func(who, method, path string, body any) *http.Response {

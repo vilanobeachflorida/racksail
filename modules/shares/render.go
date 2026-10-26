@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strconv"
@@ -12,15 +13,15 @@ import (
 
 // Where the module's files go on the server.
 const (
-	sambaUserMap    = "/etc/samba/racksail-users.map"
-	recycleDir      = ".recycle"
-	snapshotDirName = "snapshots"
+	sambaUserMap = "/etc/samba/racksail-users.map"
+	recycleDir   = ".recycle"
 )
 
-// snapshotDir is where a share's snapshots go: beside its volume's
-// directory, in the directory the storage module made for the share.
+// snapshotDir is where a share's snapshots go: beside its volume rather
+// than in it, so they never show up in the share or count against its
+// quota, and named after the volume, so no two shares share one.
 func snapshotDir(volumePath string) string {
-	return path.Join(path.Dir(path.Clean(volumePath)), snapshotDirName)
+	return path.Clean(volumePath) + ".snapshots"
 }
 
 // Linux names of share users and groups carry a prefix, so they never
@@ -29,8 +30,9 @@ const (
 	unixUserPrefix  = "racksail-share-"
 	unixGroupPrefix = "racksail-group-"
 	// sharesGroup owns every share's directory; every share user is a
-	// member, and Samba acts with it, so guests write where shares let
-	// them.
+	// member, Samba acts with it, the NFS clients' anonymous user and the
+	// WebDAV server belong to it, so all of them reach every file through
+	// the group while nobody else on the server does.
 	sharesGroup = "racksail-shares"
 )
 
@@ -50,6 +52,9 @@ type sambaGlobal struct {
 	// Fruit is whether any share is for Time Machine, which needs the
 	// Apple extensions for every connection of a Mac.
 	Fruit bool
+	// Extra are settings system.samba.global hooks patched in, which
+	// replace the fixed ones of the same name.
+	Extra map[string]string
 }
 
 // sambaShare is one share's section.
@@ -66,6 +71,8 @@ type sambaShare struct {
 	// SnapDir holds the share's snapshots, named as Windows' previous
 	// versions want them; empty without snapshots.
 	SnapDir string
+	// Extra are settings system.samba.share hooks patched in.
+	Extra map[string]string
 }
 
 // sambaConfig is everything smb.conf is rendered from.
@@ -74,57 +81,91 @@ type sambaConfig struct {
 	Shares []sambaShare
 }
 
+// sambaLine is one setting of a section.
+type sambaLine struct{ key, value string }
+
+// sambaLines are a section's settings in the order they are written.
+type sambaLines []sambaLine
+
+func (s *sambaLines) set(key, value string) {
+	for i := range *s {
+		if (*s)[i].key == key {
+			(*s)[i].value = value
+			return
+		}
+	}
+	*s = append(*s, sambaLine{key, value})
+}
+
+// patch applies settings hooks patched in: those Racksail writes take
+// the new value where they are, and the rest follow in name order, so the
+// file changes only when a patch does.
+func (s *sambaLines) patch(extra map[string]string) {
+	for _, k := range slices.Sorted(maps.Keys(extra)) {
+		s.set(k, sambaValue(extra[k]))
+	}
+}
+
+func (s sambaLines) write(b *bytes.Buffer) {
+	for _, l := range s {
+		fmt.Fprintf(b, "   %s = %s\n", l.key, l.value)
+	}
+}
+
 // renderSamba renders smb.conf. Shares come in name order so the file
 // changes only when a share does.
 func renderSamba(c sambaConfig) []byte {
 	var b bytes.Buffer
 	b.WriteString("# Written by Racksail from the shares module's settings. Changes made here are replaced.\n\n")
 	b.WriteString("[global]\n")
-	set := func(key, value string) { fmt.Fprintf(&b, "   %s = %s\n", key, value) }
+	var g sambaLines
 	workgroup := c.Global.Workgroup
 	if workgroup == "" {
 		workgroup = "WORKGROUP"
 	}
-	set("workgroup", workgroup)
+	g.set("workgroup", workgroup)
 	serverString := c.Global.ServerString
 	if serverString == "" {
 		serverString = "Racksail"
 	}
-	set("server string", sambaValue(serverString))
-	set("server role", "standalone server")
-	set("security", "user")
-	set("passdb backend", "tdbsam")
-	set("username map", sambaUserMap)
-	set("server min protocol", "SMB2_10")
-	set("smb encrypt", "desired")
-	set("disable netbios", "yes")
-	set("smb ports", "445")
-	set("load printers", "no")
-	set("printing", "bsd")
-	set("printcap name", "/dev/null")
-	set("disable spoolss", "yes")
-	set("logging", "systemd")
-	set("log level", "1")
-	set("unix extensions", "no")
-	set("ea support", "yes")
+	g.set("server string", sambaValue(serverString))
+	g.set("server role", "standalone server")
+	g.set("security", "user")
+	g.set("passdb backend", "tdbsam")
+	g.set("username map", sambaUserMap)
+	g.set("server min protocol", "SMB2_10")
+	g.set("smb encrypt", "desired")
+	g.set("disable netbios", "yes")
+	g.set("smb ports", "445")
+	g.set("load printers", "no")
+	g.set("printing", "bsd")
+	g.set("printcap name", "/dev/null")
+	g.set("disable spoolss", "yes")
+	g.set("logging", "systemd")
+	g.set("log level", "1")
+	g.set("unix extensions", "no")
+	g.set("wide links", "no")
+	g.set("ea support", "yes")
 	if c.Global.Guests {
-		set("map to guest", "Bad User")
-		set("guest account", "nobody")
+		g.set("map to guest", "Bad User")
+		g.set("guest account", "nobody")
 	} else {
-		set("map to guest", "Never")
+		g.set("map to guest", "Never")
 	}
 	if c.Global.Fruit {
 		// Macs negotiate the Apple extensions on their first connection, so
 		// they are on for every share once one is for Time Machine.
-		set("vfs objects", "catia fruit streams_xattr")
-		set("fruit:metadata", "stream")
-		set("fruit:model", "MacSamba")
-		set("fruit:posix_rename", "yes")
-		set("fruit:veto_appledouble", "no")
-		set("fruit:nfs_aces", "no")
-		set("fruit:wipe_intentionally_left_blank_rfork", "yes")
-		set("fruit:delete_empty_adfiles", "yes")
+		g.set("vfs objects", "catia fruit streams_xattr")
+		g.set("fruit:metadata", "stream")
+		g.set("fruit:model", "MacSamba")
+		g.set("fruit:posix_rename", "yes")
+		g.set("fruit:veto_appledouble", "no")
+		g.set("fruit:nfs_aces", "no")
+		g.set("fruit:wipe_intentionally_left_blank_rfork", "yes")
+		g.set("fruit:delete_empty_adfiles", "yes")
 	}
+	g.patch(c.Global.Extra)
+	g.write(&b)
 	shares := slices.Clone(c.Shares)
 	slices.SortFunc(shares, func(a, b sambaShare) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
 	for _, s := range shares {
@@ -135,42 +176,45 @@ func renderSamba(c sambaConfig) []byte {
 }
 
 func renderSambaShare(b *bytes.Buffer, g sambaGlobal, s sambaShare) {
-	set := func(key, value string) { fmt.Fprintf(b, "   %s = %s\n", key, value) }
+	var l sambaLines
 	fmt.Fprintf(b, "[%s]\n", s.Name)
-	set("path", sambaValue(s.Path))
-	if s.Comment != "" {
-		set("comment", sambaValue(s.Comment))
+	l.set("path", sambaValue(s.Path))
+	if c := sambaValue(s.Comment); c != "" {
+		l.set("comment", c)
 	}
-	set("browseable", yesNo(!s.Hidden))
-	set("read only", yesNo(s.ReadOnly || len(s.Write) == 0 && s.Guest != GuestWrite))
+	l.set("browseable", yesNo(!s.Hidden))
+	l.set("read only", yesNo(s.ReadOnly || len(s.Write) == 0 && s.Guest != GuestWrite))
 	guests := s.Guest == GuestRead || s.Guest == GuestWrite
-	set("guest ok", yesNo(guests))
+	l.set("guest ok", yesNo(guests))
 	if !guests {
 		users := append(slices.Clone(s.Read), s.Write...)
 		slices.Sort(users)
 		users = slices.Compact(users)
 		if len(users) == 0 {
 			// Nobody was given access, so nobody gets in.
-			set("available", "no")
+			l.set("available", "no")
 		} else {
-			set("valid users", strings.Join(users, " "))
+			l.set("valid users", strings.Join(users, " "))
 		}
 	}
 	if !s.ReadOnly && len(s.Write) > 0 {
-		set("write list", strings.Join(sorted(s.Write), " "))
+		l.set("write list", strings.Join(sorted(s.Write), " "))
 	}
 	if len(s.Read) > 0 && (!s.ReadOnly && (len(s.Write) > 0 || s.Guest == GuestWrite)) {
 		// Those who may only read can't write where the share otherwise
 		// lets people.
-		set("read list", strings.Join(sorted(s.Read), " "))
+		l.set("read list", strings.Join(sorted(s.Read), " "))
 	}
-	set("force group", sharesGroup)
-	set("create mask", "0664")
-	set("force create mode", "0660")
-	set("directory mask", "2775")
-	set("force directory mode", "2770")
-	set("inherit acls", "no")
-	set("hide dot files", "yes")
+	// Everything in a share belongs to its group and nobody else, so every
+	// share user, guests, NFS clients and the WebDAV server reach the same
+	// files through it.
+	l.set("force group", sharesGroup)
+	l.set("create mask", "0660")
+	l.set("force create mode", "0660")
+	l.set("directory mask", "0770")
+	l.set("force directory mode", "0770")
+	l.set("inherit acls", "no")
+	l.set("hide dot files", "yes")
 	var vfs []string
 	if g.Fruit {
 		vfs = append(vfs, "catia", "fruit", "streams_xattr")
@@ -182,41 +226,43 @@ func renderSambaShare(b *bytes.Buffer, g sambaGlobal, s sambaShare) {
 		vfs = append(vfs, "shadow_copy2")
 	}
 	if len(vfs) > 0 {
-		set("vfs objects", strings.Join(vfs, " "))
+		l.set("vfs objects", strings.Join(vfs, " "))
 	}
 	if s.TimeMachine {
-		set("fruit:time machine", "yes")
+		l.set("fruit:time machine", "yes")
 		if s.TimeMachineMax > 0 {
-			set("fruit:time machine max size", sambaSize(s.TimeMachineMax))
+			l.set("fruit:time machine max size", sambaSize(s.TimeMachineMax))
 		}
 	}
 	if s.Recycle {
-		set("recycle:repository", recycleDir+"/%U")
-		set("recycle:keeptree", "yes")
-		set("recycle:versions", "yes")
-		set("recycle:touch", "yes")
-		set("recycle:touch_mtime", "no")
-		set("recycle:directory_mode", "0770")
-		set("recycle:subdir_mode", "0770")
-		set("recycle:exclude", "*.tmp,*.temp,~$*,*.~*")
-		set("recycle:exclude_dir", "/tmp,/temp,/cache")
+		l.set("recycle:repository", recycleDir+"/%U")
+		l.set("recycle:keeptree", "yes")
+		l.set("recycle:versions", "yes")
+		l.set("recycle:touch", "yes")
+		l.set("recycle:touch_mtime", "no")
+		l.set("recycle:directory_mode", "0770")
+		l.set("recycle:subdir_mode", "0770")
+		l.set("recycle:exclude", "*.tmp,*.temp,~$*,*.~*")
+		l.set("recycle:exclude_dir", "/tmp,/temp,/cache")
 	}
 	if s.SnapDir != "" {
 		// Snapshots live beside the share rather than inside it, so they
 		// never show up in it or count against its quota twice.
-		set("shadow:mountpoint", sambaValue(s.Path))
-		set("shadow:snapdir", sambaValue(s.SnapDir))
-		set("shadow:format", "@GMT-%Y.%m.%d-%H.%M.%S")
-		set("shadow:sort", "desc")
-		set("shadow:localtime", "no")
+		l.set("shadow:mountpoint", sambaValue(s.Path))
+		l.set("shadow:snapdir", sambaValue(s.SnapDir))
+		l.set("shadow:format", "@GMT-%Y.%m.%d-%H.%M.%S")
+		l.set("shadow:sort", "desc")
+		l.set("shadow:localtime", "no")
 	}
+	l.patch(s.Extra)
+	l.write(b)
 }
 
 // sambaValue keeps a value on its line: smb.conf has no quoting, so line
 // breaks are what would let a value add settings, and a trailing backslash
 // would continue the value onto the next setting's line.
 func sambaValue(s string) string {
-	s = strings.NewReplacer("\r", " ", "\n", " ").Replace(strings.TrimSpace(s))
+	s = strings.NewReplacer("\r", " ", "\n", " ", "\x00", "").Replace(strings.TrimSpace(s))
 	return strings.TrimSpace(strings.TrimRight(s, "\\"))
 }
 
@@ -270,7 +316,7 @@ func renderUserMap(users []userMapping) []byte {
 	return b.Bytes()
 }
 
-// nfsExport is one share's line in the exports file.
+// nfsExport is one share's export.
 type nfsExport struct {
 	// ID is the share's resource ID, which its file system ID comes from,
 	// so clients' file handles stay valid across reboots and moves.
@@ -280,42 +326,42 @@ type nfsExport struct {
 	Clients  []NFSClient
 }
 
-// renderExports renders the module's exports file.
-func renderExports(exports []nfsExport) []byte {
+// nobodyUID is the anonymous user squashed clients act as.
+const nobodyUID = 65534
+
+// renderExport renders a share's exports file. Squashed clients act as
+// nobody in the shares' group, anonGID, so they reach the share's files
+// as the share's other users do; a share without clients exports nothing.
+func renderExport(e nfsExport, anonGID int) []byte {
 	var b bytes.Buffer
-	b.WriteString("# Written by Racksail from the shares module's settings. Changes made here are replaced.\n")
-	list := slices.Clone(exports)
-	slices.SortFunc(list, func(a, b nfsExport) int { return strings.Compare(a.Path, b.Path) })
-	for _, e := range list {
-		clients := slices.Clone(e.Clients)
-		slices.SortFunc(clients, func(a, b NFSClient) int { return strings.Compare(a.Network, b.Network) })
-		var parts []string
-		for _, c := range clients {
-			network, err := parseNetwork(c.Network)
-			if err != nil {
-				// Validation keeps these out; a bad one is left out rather
-				// than breaking every export.
-				continue
-			}
-			opts := []string{"rw"}
-			if e.ReadOnly || c.ReadOnly {
-				opts[0] = "ro"
-			}
-			opts = append(opts, "sync", "no_subtree_check", "sec=sys")
-			switch c.squash() {
-			case SquashAll:
-				opts = append(opts, "all_squash")
-			case SquashNone:
-				opts = append(opts, "no_root_squash")
-			default:
-				opts = append(opts, "root_squash")
-			}
-			opts = append(opts, "fsid="+exportFSID(e.ID))
-			parts = append(parts, network+"("+strings.Join(opts, ",")+")")
-		}
-		if len(parts) == 0 {
+	b.WriteString("# Written by Racksail from the share's settings. Changes made here are replaced.\n")
+	clients := slices.Clone(e.Clients)
+	slices.SortFunc(clients, func(a, b NFSClient) int { return strings.Compare(a.Network, b.Network) })
+	var parts []string
+	for _, c := range clients {
+		network, err := parseNetwork(c.Network)
+		if err != nil {
+			// Validation keeps these out; a bad one is left out rather than
+			// breaking the export.
 			continue
 		}
+		opts := []string{"rw"}
+		if e.ReadOnly || c.ReadOnly {
+			opts[0] = "ro"
+		}
+		opts = append(opts, "sync", "no_subtree_check", "sec=sys")
+		switch c.squash() {
+		case SquashRoot:
+			opts = append(opts, "root_squash")
+		case SquashNone:
+			opts = append(opts, "no_root_squash")
+		default:
+			opts = append(opts, "all_squash")
+		}
+		opts = append(opts, "anonuid="+strconv.Itoa(nobodyUID), "anongid="+strconv.Itoa(anonGID), "fsid="+exportFSID(e.ID))
+		parts = append(parts, network+"("+strings.Join(opts, ",")+")")
+	}
+	if len(parts) > 0 {
 		fmt.Fprintf(&b, "%s %s\n", exportPath(e.Path), strings.Join(parts, " "))
 	}
 	return b.Bytes()
@@ -343,3 +389,15 @@ func exportFSID(id string) string {
 	h[8] = h[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", h[0:4], h[4:6], h[6:8], h[8:10], h[10:16])
 }
+
+// nfsServerConf keeps the NFS server to version 4, which needs port 2049
+// alone: version 3 would also need rpcbind and mountd's ports, which the
+// firewall never opens.
+const nfsServerConf = `# Written by Racksail. The shares module serves NFS version 4 only.
+[nfsd]
+vers3=n
+vers4=y
+vers4.0=y
+vers4.1=y
+vers4.2=y
+`

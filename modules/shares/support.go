@@ -1,0 +1,230 @@
+package shares
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// Events the module publishes beyond its kinds' own.
+const (
+	EventSnapshotTaken  = "shares.share.snapshot_taken"
+	EventSnapshotFailed = "shares.share.snapshot_failed"
+	EventRecycleCleaned = "shares.share.recycle_bin_cleaned"
+	EventQuotaReached   = "shares.share.quota_reached"
+)
+
+// SnapshotTaken says a share's schedule took a snapshot.
+type SnapshotTaken struct {
+	Share    string   `json:"share" doc:"The share's name"`
+	Snapshot string   `json:"snapshot" doc:"The snapshot, named by when it was taken"`
+	Pruned   []string `json:"pruned,omitempty" doc:"The snapshots removed for being past how many the share keeps"`
+}
+
+// SnapshotFailed says a share's scheduled snapshot couldn't be taken.
+type SnapshotFailed struct {
+	Share  string `json:"share" doc:"The share's name"`
+	Reason string `json:"reason" doc:"Why the snapshot couldn't be taken"`
+}
+
+// RecycleCleaned says what a share's recycle bin let go of once it had
+// kept it long enough.
+type RecycleCleaned struct {
+	Share string `json:"share" doc:"The share's name"`
+	Files int    `json:"files" doc:"How many files were removed"`
+	Bytes int64  `json:"bytes" doc:"The space freed, in bytes"`
+}
+
+// QuotaReached says a share takes most of its quota.
+type QuotaReached struct {
+	Share      string `json:"share" doc:"The share's name"`
+	UsedBytes  int64  `json:"usedBytes" doc:"What the share takes, in bytes"`
+	QuotaBytes int64  `json:"quotaBytes" doc:"Its quota, in bytes"`
+	Percent    int    `json:"percent" doc:"How much of its quota it takes, in percent"`
+}
+
+// Events implements modules.EventProvider.
+func (m *Module) Events() []events.Type {
+	return []events.Type{
+		{Name: EventSnapshotTaken, Description: "A share's schedule took a snapshot of it.", Severity: events.SeverityInfo, Data: SnapshotTaken{}},
+		{Name: EventSnapshotFailed, Description: "A share's scheduled snapshot couldn't be taken.", Severity: events.SeverityWarning, Data: SnapshotFailed{}},
+		{Name: EventRecycleCleaned, Description: "A share's recycle bin removed files it had kept as long as it keeps them.", Severity: events.SeverityInfo, Data: RecycleCleaned{}},
+		{Name: EventQuotaReached, Description: "A share takes most of its quota.", Severity: events.SeverityWarning, Data: QuotaReached{}},
+	}
+}
+
+// publish publishes one of the module's events, logging what it couldn't.
+func publish(ctx context.Context, svc *modules.Services, e events.Event, data any) {
+	if svc == nil || svc.Events == nil {
+		return
+	}
+	if data != nil {
+		if raw, err := json.Marshal(data); err == nil {
+			e.Data = raw
+		}
+	}
+	if err := svc.Events.Publish(ctx, e); err != nil && svc.Log != nil {
+		svc.Log.Warn("publishing an event", "type", e.Type, "subject", e.Subject, "error", err)
+	}
+}
+
+// Backups implements modules.BackupProvider: a share's data is its
+// volume's files, less its recycle bin, which holds what people deleted.
+// Its snapshots live beside it and aren't backups. Share users and groups
+// hold nothing beyond their settings and passwords, which the panel keeps,
+// and their Linux users, Samba accounts and WebDAV sign-ins are made again
+// from those.
+func (m *Module) Backups() []modules.Backup {
+	return []modules.Backup{{
+		Kind:    Share.Name(),
+		Exclude: []string{recycleDir},
+		Paths: func(ctx context.Context, r *store.Resource) ([]string, error) {
+			s, err := Share.Decode(r)
+			if err != nil {
+				return nil, err
+			}
+			if s.Status.Path != "" {
+				return []string{s.Status.Path}, nil
+			}
+			storage, err := m.storage()
+			svc := m.services()
+			if err != nil || storage == nil || svc == nil {
+				return nil, err
+			}
+			p, err := volumePath(ctx, svc.Store, storage, s.ID)
+			if err != nil || p == "" {
+				return nil, err
+			}
+			return []string{p}, nil
+		},
+	}}
+}
+
+// HealthChecks implements modules.HealthProvider: the services shares use
+// run, and no share failed its last reconcile.
+func (m *Module) HealthChecks() []modules.HealthCheck {
+	return []modules.HealthCheck{
+		{Name: "shares", Check: func(ctx context.Context, svc *modules.Services) error {
+			var failing []string
+			if err := each(ctx, svc.Store, Share, func(s *store.Object[ShareSpec, ShareStatus]) error {
+				if s.Status.Phase == store.PhaseFailed {
+					failing = append(failing, s.Spec.Name)
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+			if len(failing) > 0 {
+				return fmt.Errorf("shares that failed: %s", strings.Join(failing, ", "))
+			}
+			return nil
+		}},
+		{Name: "samba", Check: m.serviceRuns(smb, smbdUnit, "Samba")},
+		{Name: "nfs", Check: m.serviceRuns(nfs, nfsUnit, "The NFS server")},
+		{Name: "webdav", Check: m.serviceRuns(webdav, webdavUnits[0], "The WebDAV server")},
+	}
+}
+
+// serviceRuns checks that a service runs while a share is reached over
+// it.
+func (m *Module) serviceRuns(protocol func(Protocols) bool, unit, what string) func(ctx context.Context, svc *modules.Services) error {
+	return func(ctx context.Context, svc *modules.Services) error {
+		used := false
+		if err := each(ctx, svc.Store, Share, func(s *store.Object[ShareSpec, ShareStatus]) error {
+			used = used || protocol(s.Spec.Protocols)
+			return nil
+		}); err != nil || !used || svc.Agent == nil {
+			return err
+		}
+		st, err := agent.UnitStatus.Call(ctx, svc.Agent, agent.UnitStatusInput{Name: unit}, agent.CallOptions{})
+		if err != nil {
+			return err
+		}
+		if !st.Active() {
+			return fmt.Errorf("%s isn't running: %s is %s", what, unit, st.ActiveState)
+		}
+		return nil
+	}
+}
+
+// Hints implements modules.HintProvider.
+func (m *Module) Hints() []modules.Hint {
+	return []modules.Hint{
+		{Kind: Share.Name(), Description: "A folder shared over SMB (Windows, macOS, Linux, phones), NFS (Unix machines on the network; the server's own shares only) " +
+			"or WebDAV (through the edge with HTTPS). Its data is a volume in a storage pool, so it has a quota and, on a Btrfs pool, snapshots. " +
+			"access gives share users and share groups read or write; guest lets people in without signing in; readOnly lets nobody change files. " +
+			"timeMachine makes it a backup destination for Macs; recycleBin keeps files deleted over SMB for keepDays. listSharesPools lists the pools.",
+			Examples: []string{"Share a folder called Media over SMB for the family group to read", "Make a Time Machine share for alice with a 1 TB limit",
+				"Let 192.168.1.40 mount Media over NFS read-only", "Turn on hourly snapshots for Documents, keeping 48"}},
+		{Kind: Share.Name(), Action: actionSnapshot, Description: "Takes a snapshot of the share now, which Windows lists among previous versions.",
+			Examples: []string{"Take a snapshot of Documents before I reorganize it"}},
+		{Kind: Share.Name(), Action: actionEmptyRecycle, Description: "Removes files from the share's recycle bin for good: all of them, or those deleted at least olderThanDays ago.",
+			Examples: []string{"Empty the recycle bin of Media", "Remove what was deleted from Documents more than a month ago"}},
+		{Kind: User.Name(), Description: "Someone who signs in to shares over SMB and WebDAV with a name and password, never to the panel or the server. " +
+			"Set a password with the password secret; disabled keeps them out without removing them; groups puts them in share groups.",
+			Examples: []string{"Add a share user bob in the family group", "Turn off the share user carol", "Set a new password for alice"}},
+		{Kind: Group.Name(), Description: "Share users given access to shares together; a share's access can name the group instead of each member.",
+			Examples: []string{"Make a share group called family", "Give the family group write access to Photos"}},
+	}
+}
+
+// PlanTransition implements modules.TransitionPlanner. Turning the module
+// off stops the services shares use, keeping every share's data and
+// settings; turning it on again starts them. Removing it also removes the
+// WebDAV server's units, the share users' and groups' Linux users and
+// groups and the configuration the module wrote; Samba, the NFS server
+// and Apache are uninstalled from what the manifest names. Shares' data
+// goes with their resources unless it is kept.
+func (m *Module) PlanTransition(ctx context.Context, req modules.TransitionRequest) (reconcile.Plan, error) {
+	w, err := loadWorld(ctx, req.Read, nil)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	var steps []agent.Step
+	switch {
+	case req.To == modules.StateOn:
+		for _, s := range []struct {
+			protocol func(Protocols) bool
+			unit     string
+		}{{smb, smbdUnit}, {nfs, nfsUnit}, {webdav, webdavUnits[0]}} {
+			if w.uses(s.protocol) {
+				steps = append(steps,
+					agent.EnableUnits.Step(agent.UnitsInput{Names: []string{s.unit}}),
+					agent.StartUnit.Step(agent.UnitInput{Name: s.unit}))
+			}
+		}
+		return reconcile.Plan{Steps: steps}, nil
+	case !req.Remove:
+		return reconcile.Plan{Steps: []agent.Step{StopServices.Titled("Stop the services shares use", UnitsInput{
+			Units: append([]string{smbdUnit, nmbdUnit, nfsUnit}, webdavUnits...),
+		})}}, nil
+	}
+	for _, name := range webdavUnits {
+		steps = append(steps, agent.RemoveUnit.Step(agent.UnitInput{Name: name}))
+	}
+	steps = append(steps,
+		RemoveWebDAV.Titled("Remove the WebDAV server's configuration and sign-ins", agent.Empty{}),
+		agent.DeleteUser.Step(agent.DeleteUserInput{Name: webdavUser}),
+	)
+	// The Linux users and groups go even when the data stays: they are
+	// made again from the share users and groups that are kept, and the
+	// shares' files are given to the group again then.
+	for _, u := range w.Users {
+		steps = append(steps, agent.DeleteUser.Step(agent.DeleteUserInput{Name: unixUser(u.Name)}))
+	}
+	for _, g := range w.Groups {
+		steps = append(steps, agent.DeleteGroup.Step(agent.NameInput{Name: unixGroup(g.Name)}))
+	}
+	steps = append(steps,
+		agent.DeleteGroup.Step(agent.NameInput{Name: sharesGroup}),
+		RemoveConfig.Titled("Remove the configuration the shares module wrote", agent.Empty{}),
+	)
+	return reconcile.Plan{Steps: steps}, nil
+}

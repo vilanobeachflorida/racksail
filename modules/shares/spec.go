@@ -24,7 +24,8 @@ const (
 	AccessWrite = "write"
 )
 
-// How NFS clients' users map to the anonymous user.
+// How NFS clients' users map to the shares' own anonymous user, which
+// belongs to the group every share's files do.
 const (
 	SquashRoot = "root"
 	SquashAll  = "all"
@@ -81,7 +82,7 @@ type Snapshots struct {
 type NFSClient struct {
 	Network  string `json:"network" maxLength:"64" doc:"An address or network allowed to mount the share" example:"192.168.1.0/24"`
 	ReadOnly bool   `json:"readOnly,omitempty" doc:"Let these clients only read"`
-	Squash   string `json:"squash,omitempty" enum:"root,all,none" doc:"Whose users map to the anonymous user: root's (the default), everyone's, or no one's"`
+	Squash   string `json:"squash,omitempty" enum:"root,all,none" doc:"Whose users act as the shares' anonymous user: everyone's (the default), only root's, or no one's"`
 }
 
 // NFSSettings are a share's NFS settings.
@@ -164,10 +165,13 @@ func (s ShareSpec) guest() string {
 	return s.Guest
 }
 
-// squash returns the client's squash setting with its default.
+// squash returns the client's squash setting with its default: every
+// user of the client acts as the shares' anonymous user, which reaches the
+// share's files through their group, since NFS clients' own user IDs mean
+// nothing on the server.
 func (c NFSClient) squash() string {
 	if c.Squash == "" {
-		return SquashRoot
+		return SquashAll
 	}
 	return c.Squash
 }
@@ -185,8 +189,12 @@ func checkShare(s ShareSpec) []i18n.FieldError {
 	case slices.Contains(reservedShareNames, strings.ToLower(s.Name)):
 		bad("name", "%s is a name SMB keeps for itself", s.Name)
 	}
-	if strings.ContainsAny(s.Description, "\r\n") {
+	switch {
+	case strings.ContainsAny(s.Description, "\r\n\x00"):
 		bad("description", "keep it to one line")
+	case strings.HasSuffix(strings.TrimSpace(s.Description), `\`):
+		// smb.conf would read the next setting as part of the description.
+		bad("description", "end it with something other than a backslash")
 	}
 	if s.QuotaBytes < 0 {
 		bad("quotaBytes", "use 0 for no limit, or a size")

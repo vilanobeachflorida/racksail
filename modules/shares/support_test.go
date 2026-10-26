@@ -1,0 +1,310 @@
+package shares
+
+import (
+	"context"
+	"path"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// The housekeeping takes a share's scheduled snapshots and prunes them,
+// lets go of what the recycle bin kept long enough, and says once when a
+// share takes most of its quota.
+func TestHousekeeping(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	docs := store.NewID("share")
+	te.apply(t, "Share Docs", create(t, Share.Name(), docs, store.ServerScope(), ShareSpec{Name: "Docs", QuotaBytes: 100,
+		Snapshots: Snapshots{Enabled: true, Schedule: ScheduleHourly, Keep: 2}, RecycleBin: RecycleBin{Enabled: true, KeepDays: 7}}, nil))
+	te.makeVolumes(t, docs)
+	dir := te.share(t, docs).Status.Path
+	files := te.Machine.Backend().Files
+	bin := path.Join(dir, recycleDir, "ann")
+	for _, d := range []string{path.Join(dir, recycleDir), bin} {
+		if err := files.Mkdir(ctx, d, 0o770, shareFiles); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := files.WriteFile(ctx, bin+"/old.txt", []byte("gone"), 0o660, shareFiles); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Now().UTC()
+	if err := te.m.housekeepOnce(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	s := te.share(t, docs)
+	if len(s.Status.Snapshots) != 1 || s.Status.SnapshotTriedAt.IsZero() || s.Status.SnapshotError != "" {
+		t.Fatalf("after the first look: %+v", s.Status)
+	}
+	if s.Status.RecycleFiles != 1 {
+		t.Errorf("the bin holds %d files, though nothing in it is a week old", s.Status.RecycleFiles)
+	}
+	// Nothing is due a minute later.
+	if err := te.m.housekeepOnce(ctx, now.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if s = te.share(t, docs); len(s.Status.Snapshots) != 1 {
+		t.Errorf("a snapshot that wasn't due was taken: %+v", s.Status.Snapshots)
+	}
+	if got := te.events(t, docs); !slices.Contains(got, EventSnapshotTaken) {
+		t.Errorf("events = %v", got)
+	}
+
+	// The share fills up: told once.
+	if err := files.WriteFile(ctx, dir+"/big.bin", make([]byte, 95), 0o660, shareFiles); err != nil {
+		t.Fatal(err)
+	}
+	te.storage.SetUsed(docs, 95)
+	for _, at := range []time.Duration{11 * time.Minute, 22 * time.Minute} {
+		if err := te.m.housekeepOnce(ctx, now.Add(at)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reached := 0
+	for _, e := range te.events(t, docs) {
+		if e == EventQuotaReached {
+			reached++
+		}
+	}
+	if s = te.share(t, docs); reached != 1 || !s.Status.QuotaWarned || s.Status.UsedBytes != 95 {
+		t.Errorf("quota warnings: %d, status %+v", reached, s.Status)
+	}
+}
+
+// Monitoring lists each share with the services that serve it, and the
+// module's own metrics.
+func TestMonitoring(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	te.apply(t, "Share Docs", create(t, Share.Name(), "", store.ServerScope(), ShareSpec{Name: "Docs", Protocols: Protocols{SMB: true, WebDAV: true}, QuotaBytes: 1 << 30}, nil))
+	mon := &monitoring{m: te.m}
+	targets, err := mon.Targets(ctx, te.Store)
+	if err != nil || len(targets) != 1 || !slices.Equal(targets[0].Units, []string{smbdUnit, webdavUnits[0]}) || len(targets[0].Checks) != 2 {
+		t.Fatalf("targets = %+v, %v", targets, err)
+	}
+	samples, err := mon.Collect(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]float64{}
+	for _, s := range samples {
+		if err := s.Validate(); err != nil {
+			t.Error(err)
+		}
+		names[s.Name+" "+s.Labels["service"]] = s.Value
+	}
+	for _, want := range []string{"racksail_shares_share_used_bytes ", "racksail_shares_share_quota_bytes ", "racksail_shares_users "} {
+		if _, ok := names[want]; !ok {
+			t.Errorf("no %s in %v", want, names)
+		}
+	}
+	if names["racksail_shares_service_up smbd"] != 1 {
+		t.Errorf("smbd isn't up: %v", names)
+	}
+	for _, check := range te.m.HealthChecks() {
+		if err := check.Check(ctx, te.Services); err != nil {
+			t.Errorf("health %s: %v", check.Name, err)
+		}
+	}
+	if _, err := agent.StopUnit.Call(ctx, te.Agent, agent.UnitInput{Name: smbdUnit}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range te.m.HealthChecks() {
+		if err := check.Check(ctx, te.Services); (err != nil) != (check.Name == "samba") {
+			t.Errorf("health %s with smbd stopped: %v", check.Name, err)
+		}
+	}
+}
+
+// A share's data is its volume, less its recycle bin.
+func TestBackups(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	docs := store.NewID("share")
+	te.apply(t, "Share Docs", create(t, Share.Name(), docs, store.ServerScope(), ShareSpec{Name: "Docs"}, nil))
+	backups := te.m.Backups()
+	if len(backups) != 1 || backups[0].Kind != Share.Name() || !slices.Equal(backups[0].Exclude, []string{recycleDir}) {
+		t.Fatalf("backups = %+v", backups)
+	}
+	r, err := te.Store.Get(ctx, docs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths, err := backups[0].Paths(ctx, r)
+	vols, _ := te.storage.Volumes(ctx, te.Store, docs)
+	if err != nil || len(paths) != 1 || paths[0] != vols[0].Path {
+		t.Errorf("the share's data = %v, %v", paths, err)
+	}
+}
+
+// A share user and a share go into an account's archive with the user's
+// password and the share's files, and come back from it.
+func TestArchive(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	acct := te.Account(t)
+	jo, shop := store.NewID("shuser"), store.NewID("share")
+	te.apply(t, "Jo and Shop",
+		create(t, User.Name(), jo, acct, UserSpec{Name: "jo", FullName: "Jo Smith"}, map[string]string{"password": "jo's password"}),
+		create(t, Share.Name(), shop, acct, ShareSpec{Name: "Shop", Protocols: Protocols{SMB: true, WebDAV: true}, Access: []Grant{{User: jo, Access: AccessWrite}}}, nil))
+	te.makeVolumes(t, shop)
+	dir := te.share(t, shop).Status.Path
+	if err := te.Machine.Backend().Files.WriteFile(ctx, dir+"/price-list.txt", []byte("apples"), 0o660, shareFiles); err != nil {
+		t.Fatal(err)
+	}
+	a := &archive{m: te.m}
+	archiveDir := "/var/lib/racksail/archives/a1"
+	ur, _ := te.Store.Get(ctx, jo)
+	userExport, err := a.Export(ctx, te.Store, ur, archiveDir)
+	if err != nil || len(userExport.Items) != 1 || userExport.Items[0].ShareUser.Username != "jo" || len(userExport.Secrets) != 1 || userExport.Secrets[0].Value != "jo's password" {
+		t.Fatalf("the user's export = %+v, %v", userExport, err)
+	}
+	sr, _ := te.Store.Get(ctx, shop)
+	shareExport, err := a.Export(ctx, te.Store, sr, archiveDir)
+	if err != nil || len(shareExport.Items) != 1 || shareExport.Items[0].Share.Users["share_user:jo"] != AccessWrite || len(shareExport.Steps) != 1 {
+		t.Fatalf("the share's export = %+v, %v", shareExport, err)
+	}
+	for _, it := range append(userExport.Items, shareExport.Items...) {
+		if err := it.Validate(); err != nil {
+			t.Errorf("item %s: %v", it.Key, err)
+		}
+	}
+	if _, err := agent.Execute(ctx, te.Agent, shareExport.Steps, agent.CallOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	packed := path.Join(archiveDir, shareExport.Contents[0].Path)
+	if !te.exists(packed) {
+		t.Fatalf("the share's files weren't packed to %s", packed)
+	}
+
+	// Into another server, where a jo is taken already.
+	other := newEnv(t)
+	target := other.Account(t)
+	other.apply(t, "Another jo", create(t, User.Name(), "", target, UserSpec{Name: "jo"}, map[string]string{"password": "theirs"}))
+	if err := other.Machine.Backend().Files.Mkdir(ctx, "/var/lib/racksail/imports", 0o750, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := te.Machine.Backend().Files.ReadFile(ctx, packed, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staged := "/var/lib/racksail/imports/shop.tar.gz"
+	if err := other.Machine.Backend().Files.WriteFile(ctx, staged, data, 0o600, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	req := capabilities.ArchiveImport{
+		Scope: target, Source: capabilities.ArchiveSource{Product: capabilities.ProductRacksail},
+		Items:   append(userExport.Items, shareExport.Items...),
+		Data:    []capabilities.ImportData{{Item: shareKey("Shop"), Name: "files", Type: capabilities.ContentFiles, Format: capabilities.FormatTar, Path: staged}},
+		Secrets: userExport.Secrets,
+	}
+	plan, err := (&archive{m: other.m}).Import(ctx, other.Store, req)
+	if err != nil || len(plan.Changes) != 2 || len(plan.Steps) != 1 || len(plan.Skipped) != 0 {
+		t.Fatalf("the import = %+v, %v", plan, err)
+	}
+	other.apply(t, "Import", plan.Changes...)
+	newJo := other.user(t, plan.IDs[userKey("jo")])
+	if newJo.Spec.Name != "jo2" || newJo.Spec.FullName != "Jo Smith" || newJo.Spec.Disabled {
+		t.Errorf("the imported user = %+v", newJo.Spec)
+	}
+	newShop := plan.IDs[shareKey("Shop")]
+	other.makeVolumes(t, newShop)
+	if _, err := agent.Execute(ctx, other.Agent, plan.Steps, agent.CallOptions{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := other.read(t, other.share(t, newShop).Status.Path+"/price-list.txt")
+	if got != "apples" {
+		t.Errorf("the imported share's file holds %q", got)
+	}
+	if s := other.share(t, newShop); len(s.Spec.Access) != 1 || s.Spec.Access[0].User != newJo.ID {
+		t.Errorf("the imported share lets in %+v", s.Spec.Access)
+	}
+	if !strings.Contains(other.read(t, simPassdb), unixUser("jo2")+":U:jo's password") {
+		t.Error("the imported user can't sign in with their password")
+	}
+}
+
+// A share whose files came from elsewhere is given to the shares' group.
+func TestAdoptShareFiles(t *testing.T) {
+	ctx := context.Background()
+	m, c := newSim(t)
+	dir := tankShares + "share_old/data"
+	makeShareDir(t, c, dir)
+	files := m.Backend().Files
+	if _, err := agent.EnsureGroup.Call(ctx, c, agent.EnsureGroupInput{Name: "racksail-old", System: true}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	old := system.Owner{User: "root", Group: "racksail-old"}
+	if err := files.Chown(ctx, dir, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Mkdir(ctx, dir+"/photos", 0o755, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.WriteFile(ctx, dir+"/photos/cat.jpg", []byte("cat"), 0o644, old); err != nil {
+		t.Fatal(err)
+	}
+	res, err := AdoptShareFiles.Call(ctx, c, SharePathInput{Path: dir}, agent.CallOptions{})
+	if err != nil || !res.Changed || res.Files != 3 {
+		t.Fatalf("adopting = %+v, %v", res, err)
+	}
+	for p, want := range map[string]string{dir + "/photos": "-rwxrwx---", dir + "/photos/cat.jpg": "-rw-rw----"} {
+		info, err := files.Stat(ctx, p)
+		if err != nil || info.Group != sharesGroup || info.Perm().String() != want {
+			t.Errorf("%s = %s %s, %v", p, info.Group, info.Perm(), err)
+		}
+	}
+	if again, err := AdoptShareFiles.Call(ctx, c, SharePathInput{Path: dir}, agent.CallOptions{}); err != nil || again.Changed {
+		t.Errorf("again = %+v, %v", again, err)
+	}
+}
+
+// The WebDAV server's configuration and sign-ins.
+func TestWebDAVOps(t *testing.T) {
+	ctx := context.Background()
+	m, c := newSim(t)
+	install(t, c, "apache2")
+	if _, err := agent.EnsureGroup.Call(ctx, c, agent.EnsureGroupInput{Name: sharesGroup, System: true}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	in := WebDAVConfigInput{Config: renderWebDAV([]webdavShare{{Name: "Docs", Path: tankShares + "d/data", WriteUsers: []string{"ann"}}})}
+	for i, want := range []bool{true, false} {
+		res, err := ApplyWebDAV.Call(ctx, c, in, agent.CallOptions{})
+		if err != nil || res.Changed != want {
+			t.Fatalf("apply %d = %+v, %v", i, res, err)
+		}
+	}
+	info, err := m.Backend().Files.Stat(ctx, webdavUsersFile)
+	if err != nil || info.Group != sharesGroup || info.Perm() != 0o640 {
+		t.Errorf("the sign-ins file = %+v, %v; only Apache and root read it", info, err)
+	}
+	if _, err := ApplyWebDAV.Call(ctx, c, WebDAVConfigInput{Config: append(in.Config, []byte("LoadModule cgi_module /x.so\n")...)}, agent.CallOptions{}); err == nil {
+		t.Error("a configuration loading a module was accepted")
+	}
+	for _, bad := range []WebDAVUserInput{
+		{User: "Ann", Password: "x"},
+		{User: "ann", Password: "colon:and\nline"},
+		{User: "ann", Password: strings.Repeat("x", 73)},
+		{User: "ann"},
+	} {
+		if bad.Validate() == nil {
+			t.Errorf("%+v was accepted", bad)
+		}
+	}
+	if res, err := RemoveWebDAV.Call(ctx, c, agent.Empty{}, agent.CallOptions{}); err != nil || !res.Changed || m.Backend().Files != nil && fileThere(ctx, m, webdavConf) {
+		t.Errorf("removing = %+v, %v", res, err)
+	}
+}
+
+func fileThere(ctx context.Context, m interface{ Backend() *system.Backend }, p string) bool {
+	_, err := m.Backend().Files.Stat(ctx, p)
+	return err == nil
+}

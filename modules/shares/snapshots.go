@@ -1,11 +1,17 @@
 package shares
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
 	"path"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // snapshotLayout names a share's snapshots the way shadow_copy2's format
@@ -35,7 +41,7 @@ func snapshotEvery(schedule string) time.Duration {
 }
 
 // snapshotDue reports whether a share's next snapshot is due, given the
-// newest one's name; a share without snapshots is due at once.
+// names of those it has; a share without snapshots is due at once.
 func snapshotDue(s Snapshots, names []string, now time.Time) bool {
 	if !s.Enabled {
 		return false
@@ -51,9 +57,9 @@ func snapshotDue(s Snapshots, names []string, now time.Time) bool {
 	return newest.IsZero() || now.Sub(newest) >= snapshotEvery(s.schedule())-time.Minute
 }
 
-// snapshotsToPrune returns the snapshots past how many the share keeps,
+// snapshotsToPrune returns the snapshots past how many a share keeps,
 // oldest first. Names the module didn't give are never pruned.
-func snapshotsToPrune(s Snapshots, names []string) []string {
+func snapshotsToPrune(keep int, names []string) []string {
 	var ours []string
 	for _, n := range names {
 		if _, ok := snapshotTime(n); ok {
@@ -62,8 +68,7 @@ func snapshotsToPrune(s Snapshots, names []string) []string {
 	}
 	// The layout sorts by time.
 	slices.Sort(ours)
-	keep := s.keep()
-	if !s.Enabled {
+	if keep < 0 {
 		keep = 0
 	}
 	if len(ours) <= keep {
@@ -72,22 +77,230 @@ func snapshotsToPrune(s Snapshots, names []string) []string {
 	return ours[:len(ours)-keep]
 }
 
-// snapshotSteps take a share's next snapshot when it is due and remove
-// those past how many it keeps. existing are the names in its snapshot
-// directory. Snapshots are read-only, so nobody changes a previous version.
-func snapshotSteps(dataPath string, s Snapshots, existing []string, now time.Time) []agent.Step {
-	dir := snapshotDir(dataPath)
-	var steps []agent.Step
-	names := existing
-	if snapshotDue(s, existing, now) {
-		name := snapshotName(now)
-		steps = append(steps,
-			agent.EnsureDir.Step(agent.EnsureDirInput{Path: dir, Mode: 0o755}),
-			agent.CreateSnapshot.Step(agent.SnapshotInput{Source: dataPath, Dest: path.Join(dir, name), ReadOnly: true}))
-		names = append(slices.Clone(existing), name)
-	}
-	for _, name := range snapshotsToPrune(s, names) {
-		steps = append(steps, agent.DeleteSubvolume.Step(agent.SubvolumeInput{Path: path.Join(dir, name)}))
-	}
-	return steps
+// SnapshotInput is a share's data and how many snapshots it keeps.
+type SnapshotInput struct {
+	// Source is the share's volume, which is snapshotted whole.
+	Source string `json:"source" doc:"The share's directory on the data disks, a Btrfs subvolume"`
+	// Keep is how many snapshots stay; the oldest beyond it go.
+	Keep int `json:"keep" minimum:"1" maximum:"1000" doc:"How many snapshots the share keeps"`
 }
+
+// Validate implements agent.Input.
+func (in SnapshotInput) Validate() error {
+	if err := checkSharePath(in.Source); err != nil {
+		return err
+	}
+	if in.Keep < 1 || in.Keep > 1000 {
+		return fmt.Errorf("keep 1 to 1000 snapshots: %w", system.ErrInvalid)
+	}
+	return nil
+}
+
+// SnapshotResult says what a snapshot took and pruned.
+type SnapshotResult struct {
+	agent.Result
+	Name   string   `json:"name,omitempty" doc:"The snapshot taken"`
+	Pruned []string `json:"pruned,omitempty" doc:"The snapshots removed for being past how many the share keeps"`
+}
+
+// TakeSnapshot takes a read-only snapshot of a share named by the time it
+// is taken, beside the share where shadow_copy2 finds it, and removes the
+// oldest past how many the share keeps. The time is the agent's, so the
+// step a preview plans is the one that runs.
+var TakeSnapshot = agent.Register(agent.Def[SnapshotInput, SnapshotResult]{
+	Name:    "shares.TakeSnapshot",
+	Summary: "Snapshot a share",
+	Description: "Takes a read-only Btrfs snapshot of a share's volume, named by the time in UTC as Windows' previous versions read it, " +
+		"in the directory beside the share, and removes the oldest of the share's snapshots past how many it keeps.",
+	Effects: func(in SnapshotInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "snapshot", Target: snapshotDir(in.Source), Detail: in.Source}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in SnapshotInput) (SnapshotResult, error) {
+		dir := snapshotDir(in.Source)
+		for _, p := range []string{in.Source, dir} {
+			if err := noLinks(ctx, env, p); err != nil {
+				return SnapshotResult{}, err
+			}
+		}
+		files := env.System.Files.Beneath(system.DataDisksDir)
+		if info, err := files.Stat(ctx, in.Source); err != nil {
+			return SnapshotResult{}, fmt.Errorf("the share's volume: %w", err)
+		} else if !info.IsDir() {
+			return SnapshotResult{}, fmt.Errorf("%s isn't a directory: %w", in.Source, system.ErrInvalid)
+		}
+		names, err := snapshotNames(ctx, env, dir)
+		if err != nil {
+			return SnapshotResult{}, err
+		}
+		name := snapshotName(machineNow(ctx, env))
+		res := SnapshotResult{Name: name}
+		effects := []system.Effect{{Type: system.EffectStorage, Action: "snapshot", Target: path.Join(dir, name), Detail: in.Source}}
+		taken := !slices.Contains(names, name)
+		if taken {
+			names = append(names, name)
+		} else {
+			effects = nil
+		}
+		res.Pruned = snapshotsToPrune(in.Keep, names)
+		for _, p := range res.Pruned {
+			effects = append(effects, system.Effect{Type: system.EffectStorage, Action: "delete-subvolume", Target: path.Join(dir, p), Destructive: true})
+		}
+		if len(effects) == 0 {
+			res.Result = agent.Unchanged()
+			return res, nil
+		}
+		res.Result = agent.Changed(effects...)
+		if env.Check {
+			return res, nil
+		}
+		if taken {
+			if err := files.Mkdir(ctx, dir, 0o750, system.Owner{User: "root", Group: sharesGroup}); err != nil && !errors.Is(err, system.ErrExists) && !errors.Is(err, fs.ErrExist) {
+				return SnapshotResult{}, err
+			}
+			if err := env.System.Btrfs.Snapshot(ctx, in.Source, path.Join(dir, name), true); err != nil {
+				return SnapshotResult{}, fmt.Errorf("snapshotting %s: %w", in.Source, err)
+			}
+		}
+		for _, p := range res.Pruned {
+			if err := env.System.Btrfs.DeleteSubvolume(ctx, path.Join(dir, p)); err != nil {
+				return SnapshotResult{}, fmt.Errorf("removing the snapshot %s: %w", p, err)
+			}
+		}
+		return res, nil
+	},
+})
+
+// snapshotNames lists the module's snapshots in a directory; none when it
+// isn't there.
+func snapshotNames(ctx context.Context, env *agent.Env, dir string) ([]string, error) {
+	entries, err := env.System.Files.Beneath(system.DataDisksDir).ReadDir(ctx, dir)
+	if errors.Is(err, system.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, e := range entries {
+		name := path.Base(e.Path)
+		if _, ok := snapshotTime(name); ok && e.Mode.IsDir() {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// SharePathInput names a share's directory.
+type SharePathInput struct {
+	Path string `json:"path" doc:"The share's directory on the data disks"`
+}
+
+// Validate implements agent.Input.
+func (in SharePathInput) Validate() error { return checkSharePath(in.Path) }
+
+// RemoveSnapshots removes every snapshot of a share and the directory that
+// held them, before the share's volume goes.
+var RemoveSnapshots = agent.Register(agent.Def[SharePathInput, agent.Result]{
+	Name:    "shares.RemoveSnapshots",
+	Summary: "Remove a share's snapshots",
+	Description: "Removes the read-only snapshots the shares module took of a share, and the directory beside the share they were " +
+		"in once it is empty. Nothing happens when there are none.",
+	Effects: func(in SharePathInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectStorage, Action: "delete-subvolume", Target: snapshotDir(in.Path), Destructive: true}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in SharePathInput) (agent.Result, error) {
+		dir := snapshotDir(in.Path)
+		if err := noLinks(ctx, env, dir); err != nil {
+			return agent.Result{}, err
+		}
+		there, err := exists(ctx, env, dir)
+		if err != nil || !there {
+			return agent.Unchanged(), err
+		}
+		names, err := snapshotNames(ctx, env, dir)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		var effects []system.Effect
+		for _, n := range names {
+			effects = append(effects, system.Effect{Type: system.EffectStorage, Action: "delete-subvolume", Target: path.Join(dir, n), Destructive: true})
+		}
+		effects = append(effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: dir})
+		if env.Check {
+			return agent.Changed(effects...), nil
+		}
+		for _, n := range names {
+			if err := env.System.Btrfs.DeleteSubvolume(ctx, path.Join(dir, n)); err != nil {
+				return agent.Result{}, fmt.Errorf("removing the snapshot %s: %w", n, err)
+			}
+		}
+		files := env.System.Files.Beneath(system.DataDisksDir)
+		if err := files.Remove(ctx, dir); err != nil && !errors.Is(err, system.ErrNotFound) {
+			return agent.Result{}, fmt.Errorf("removing %s: %w", dir, err)
+		}
+		return agent.Changed(effects...), nil
+	},
+})
+
+// ShareInfo is what the server has of a share.
+type ShareInfo struct {
+	// Hostname is the server's, which clients reach the share at.
+	Hostname string `json:"hostname,omitempty" doc:"The server's host name"`
+	// Exists is false until the share's volume is made.
+	Exists    bool     `json:"exists" doc:"Whether the share's directory is there"`
+	Snapshots []string `json:"snapshots,omitempty" doc:"The share's snapshots, oldest first"`
+	// RecycleFiles and RecycleBytes are what the recycle bin holds.
+	RecycleFiles int   `json:"recycleFiles,omitempty" doc:"How many files the recycle bin holds"`
+	RecycleBytes int64 `json:"recycleBytes,omitempty" doc:"What the recycle bin holds, in bytes"`
+}
+
+// InspectShare describes a share as the server has it: whether its volume
+// is there, its snapshots and what its recycle bin holds.
+var InspectShare = agent.Register(agent.Def[SharePathInput, ShareInfo]{
+	Name:     "shares.InspectShare",
+	Summary:  "Describe a share on the server",
+	ReadOnly: true,
+	Run: func(ctx context.Context, env *agent.Env, in SharePathInput) (ShareInfo, error) {
+		var info ShareInfo
+		if facts, err := env.System.Facts.Facts(ctx); err == nil {
+			info.Hostname = facts.Hostname
+		}
+		there, err := exists(ctx, env, in.Path)
+		if err != nil || !there {
+			return info, err
+		}
+		info.Exists = true
+		if info.Snapshots, err = snapshotNames(ctx, env, snapshotDir(in.Path)); err != nil {
+			return info, err
+		}
+		files := env.System.Files.Beneath(in.Path)
+		var walk func(dir string) error
+		walk = func(dir string) error {
+			entries, err := files.ReadDir(ctx, dir)
+			if err != nil {
+				return err
+			}
+			for _, e := range entries {
+				p := e.Path
+				if !strings.HasPrefix(p, "/") {
+					p = path.Join(dir, path.Base(e.Path))
+				}
+				switch {
+				case e.Mode.IsDir():
+					if err := walk(p); err != nil {
+						return err
+					}
+				case e.Mode.IsRegular():
+					info.RecycleFiles++
+					info.RecycleBytes += e.Size
+				}
+			}
+			return nil
+		}
+		if err := walk(path.Join(in.Path, recycleDir)); err != nil && !errors.Is(err, system.ErrNotFound) && !errors.Is(err, fs.ErrNotExist) {
+			return info, err
+		}
+		return info, nil
+	},
+})

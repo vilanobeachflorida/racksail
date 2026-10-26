@@ -1,31 +1,164 @@
 package shares
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
 // world is what the module's shared files are rendered from: every share,
-// share user and share group as the change set being planned leaves them.
-// smb.conf, the username map and the exports file each hold all of them,
-// so any one resource's plan renders them whole.
+// share user and share group as the change set being planned leaves them,
+// and the module's settings. smb.conf, the username map and the WebDAV
+// server's files each hold all of them, so any one resource's plan renders
+// them whole.
 type world struct {
-	Workgroup    string
-	ServerString string
-	Shares       []shareView
-	Users        map[store.ID]UserSpec
-	Groups       map[store.ID]GroupSpec
+	Settings settings
+	Shares   []shareView
+	Users    map[store.ID]UserSpec
+	Groups   map[store.ID]GroupSpec
 }
 
 // shareView is a share with where its data is.
 type shareView struct {
-	ID   store.ID
-	Spec ShareSpec
-	// Path is its volume's directory; empty until the storage module
-	// made the volume, which keeps the share out of the files.
+	ID    store.ID
+	Scope store.Scope
+	Spec  ShareSpec
+	// Path is its volume's directory; empty until the storage module was
+	// asked for the volume, which keeps the share out of the files.
 	Path string
+}
+
+// settings are the module's settings, as its manifest's schema describes
+// them.
+type settings struct {
+	Workgroup    string   `json:"workgroup,omitempty"`
+	ServerString string   `json:"serverString,omitempty"`
+	AllowFrom    []string `json:"allowFrom,omitempty"`
+	WebDAVHost   string   `json:"webdavHost,omitempty"`
+}
+
+// localNetworks are where SMB and NFS clients may connect from unless the
+// settings say otherwise: the private and link-local networks, so a server
+// on the internet never offers its shares to it by default.
+var localNetworks = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7", "fe80::/10"}
+
+// allowed returns the networks SMB and NFS clients may connect from.
+func (s settings) allowed() []netip.Prefix {
+	list := s.AllowFrom
+	if len(list) == 0 {
+		list = localNetworks
+	}
+	var out []netip.Prefix
+	for _, n := range list {
+		if p, err := netip.ParsePrefix(n); err == nil {
+			out = append(out, p.Masked())
+		} else if a, err := netip.ParseAddr(n); err == nil {
+			out = append(out, netip.PrefixFrom(a, a.BitLen()))
+		}
+	}
+	return out
+}
+
+// moduleID is the module's id, which its core.module resource carries.
+const moduleID = "shares"
+
+// moduleSettings reads the module's settings from its core.module resource
+// as rd has it, with their defaults.
+func moduleSettings(ctx context.Context, rd store.Reader) (settings, error) {
+	var s settings
+	objs, _, err := modules.Kind.List(ctx, rd, store.Query{Index: map[string]string{"module": moduleID}, Limit: 1})
+	if err != nil || len(objs) == 0 {
+		return s, err
+	}
+	raw, err := json.Marshal(objs[0].Spec.Settings)
+	if err != nil {
+		return s, err
+	}
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return settings{}, fmt.Errorf("reading the shares module's settings: %w", err)
+	}
+	return s, nil
+}
+
+// loadWorld reads the world as rd has it. Volumes come from the storage
+// module; a share whose volume it can't say yet has no path.
+func loadWorld(ctx context.Context, rd store.Reader, storage capabilities.StorageAllocation) (world, error) {
+	w := world{Users: map[store.ID]UserSpec{}, Groups: map[store.ID]GroupSpec{}}
+	var err error
+	if w.Settings, err = moduleSettings(ctx, rd); err != nil {
+		return w, err
+	}
+	if err := each(ctx, rd, User, func(o *store.Object[UserSpec, UserStatus]) error {
+		w.Users[o.ID] = o.Spec
+		return nil
+	}); err != nil {
+		return w, err
+	}
+	if err := each(ctx, rd, Group, func(o *store.Object[GroupSpec, GroupStatus]) error {
+		w.Groups[o.ID] = o.Spec
+		return nil
+	}); err != nil {
+		return w, err
+	}
+	err = each(ctx, rd, Share, func(o *store.Object[ShareSpec, ShareStatus]) error {
+		v := shareView{ID: o.ID, Scope: o.Scope, Spec: o.Spec}
+		if storage != nil {
+			path, err := volumePath(ctx, rd, storage, o.ID)
+			if err != nil {
+				return err
+			}
+			v.Path = path
+		}
+		w.Shares = append(w.Shares, v)
+		return nil
+	})
+	slices.SortFunc(w.Shares, func(a, b shareView) int { return strings.Compare(string(a.ID), string(b.ID)) })
+	return w, err
+}
+
+// volumePath is where the storage module keeps a share's data; empty
+// before it was asked for the volume.
+func volumePath(ctx context.Context, rd store.Reader, storage capabilities.StorageAllocation, share store.ID) (string, error) {
+	vols, err := storage.Volumes(ctx, rd, share)
+	if err != nil {
+		return "", fmt.Errorf("asking the storage module where %s keeps its data: %w", share, err)
+	}
+	for _, v := range vols {
+		if v.Name == volumeName {
+			return v.Path, nil
+		}
+	}
+	return "", nil
+}
+
+// each calls fn for every resource of a kind that isn't being deleted.
+func each[S, T any](ctx context.Context, rd store.Reader, kind *store.KindOf[S, T], fn func(*store.Object[S, T]) error) error {
+	q := store.Query{Kind: kind.Name(), Limit: store.MaxLimit}
+	for {
+		objs, next, err := kind.List(ctx, rd, q)
+		if err != nil {
+			return err
+		}
+		for _, o := range objs {
+			if o.Deleted() {
+				continue
+			}
+			if err := fn(o); err != nil {
+				return err
+			}
+		}
+		if next == "" {
+			return nil
+		}
+		q.Cursor = next
+	}
 }
 
 // member returns the name smb.conf knows a grant's user or group by;
@@ -39,9 +172,9 @@ func (w world) member(g Grant) (string, bool) {
 	return "@" + unixGroup(grp.Name), ok
 }
 
-// samba is smb.conf's configuration for the world.
+// samba is smb.conf's configuration for the world, before hooks patch it.
 func (w world) samba() sambaConfig {
-	c := sambaConfig{Global: sambaGlobal{Workgroup: w.Workgroup, ServerString: w.ServerString}}
+	c := sambaConfig{Global: sambaGlobal{Workgroup: w.Settings.Workgroup, ServerString: w.Settings.ServerString}}
 	for _, s := range w.Shares {
 		spec := s.Spec
 		if !spec.Protocols.SMB || s.Path == "" {
@@ -94,25 +227,39 @@ func (w world) userMap() []userMapping {
 	return out
 }
 
-// exports are the world's NFS exports.
-func (w world) exports() []nfsExport {
-	var out []nfsExport
-	for _, s := range w.Shares {
-		if !s.Spec.Protocols.NFS || s.Path == "" || len(s.Spec.NFS.Clients) == 0 {
-			continue
-		}
-		out = append(out, nfsExport{ID: string(s.ID), Path: s.Path, ReadOnly: s.Spec.ReadOnly, Clients: s.Spec.NFS.Clients})
+// export is a share's NFS export.
+func (s shareView) export() nfsExport {
+	return nfsExport{ID: string(s.ID), Path: s.Path, ReadOnly: s.Spec.ReadOnly, Clients: s.Spec.NFS.Clients}
+}
+
+// uses reports whether any share is reached over a protocol, which is when
+// its software is installed and runs.
+func (w world) uses(protocol func(Protocols) bool) bool {
+	return slices.ContainsFunc(w.Shares, func(s shareView) bool { return protocol(s.Spec.Protocols) })
+}
+
+func smb(p Protocols) bool    { return p.SMB }
+func nfs(p Protocols) bool    { return p.NFS }
+func webdav(p Protocols) bool { return p.WebDAV }
+
+// share returns a share of the world by its ID.
+func (w world) share(id store.ID) (shareView, bool) {
+	i := slices.IndexFunc(w.Shares, func(s shareView) bool { return s.ID == id })
+	if i < 0 {
+		return shareView{}, false
 	}
+	return w.Shares[i], true
+}
+
+// membersOf lists the names of a share group's members who may sign in,
+// sorted.
+func (w world) membersOf(group store.ID) []string {
+	var out []string
+	for _, u := range w.Users {
+		if !u.Disabled && slices.Contains(u.Groups, group) {
+			out = append(out, u.Name)
+		}
+	}
+	slices.Sort(out)
 	return out
-}
-
-// needsSamba reports whether any share is reached over SMB, which is when
-// Samba is installed and runs.
-func (w world) needsSamba() bool {
-	return slices.ContainsFunc(w.Shares, func(s shareView) bool { return s.Spec.Protocols.SMB })
-}
-
-// needsNFS reports whether any share is reached over NFS.
-func (w world) needsNFS() bool {
-	return slices.ContainsFunc(w.Shares, func(s shareView) bool { return s.Spec.Protocols.NFS })
 }

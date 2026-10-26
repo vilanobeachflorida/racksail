@@ -1,0 +1,2 @@
+# Written by Racksail from the share's settings. Changes made here are replaced.
+/mnt/racksail/tank/shares/share_media/data 10.0.0.5(rw,sync,no_subtree_check,sec=sys,no_root_squash,anonuid=65534,anongid=998,fsid=f697b206-efe4-59b8-8f86-946a7ddf8e03) 10.0.0.6(rw,sync,no_subtree_check,sec=sys,root_squash,anonuid=65534,anongid=998,fsid=f697b206-efe4-59b8-8f86-946a7ddf8e03) 192.168.1.0/24(rw,sync,no_subtree_check,sec=sys,all_squash,anonuid=65534,anongid=998,fsid=f697b206-efe4-59b8-8f86-946a7ddf8e03)

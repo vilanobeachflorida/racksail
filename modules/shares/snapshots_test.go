@@ -1,11 +1,14 @@
 package shares
 
 import (
+	"context"
+	"path"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
 )
 
 func TestSnapshotNames(t *testing.T) {
@@ -55,42 +58,68 @@ func TestSnapshotsToPrune(t *testing.T) {
 	}
 	names = append(names, "manual")
 	slices.Reverse(names)
-	got := snapshotsToPrune(Snapshots{Enabled: true, Keep: 3}, names)
+	got := snapshotsToPrune(3, names)
 	want := []string{snapshotName(start), snapshotName(start.Add(24 * time.Hour))}
 	if !slices.Equal(got, want) {
 		t.Errorf("pruned %v, want %v", got, want)
 	}
-	if got := snapshotsToPrune(Snapshots{Enabled: true}, names); got != nil {
+	if got := snapshotsToPrune((Snapshots{Enabled: true}).keep(), names); got != nil {
 		t.Errorf("the default keeps 14, but %v were pruned", got)
-	}
-	if got := snapshotsToPrune(Snapshots{}, names); len(got) != 5 {
-		t.Errorf("turning snapshots off prunes the module's, got %v", got)
 	}
 }
 
-func TestSnapshotSteps(t *testing.T) {
-	data := tankShares + "share_media/data"
+// A share's snapshots are taken read-only beside it, named for previous
+// versions by the server's clock, pruned past how many it keeps, and
+// removed with it.
+func TestTakeAndRemoveSnapshots(t *testing.T) {
+	ctx := context.Background()
 	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
-	var existing []string
+	m := sim.New(sim.Options{Hostname: "nas", Clock: func() time.Time { return now }})
+	c := agent.NewLocal(m.Backend(), nil)
+	dir := tankShares + "share_media/data"
+	makeShareDir(t, c, dir)
+	if err := m.Backend().Files.WriteFile(ctx, dir+"/report.txt", []byte("draft"), 0o660, shareFiles); err != nil {
+		t.Fatal(err)
+	}
+	in := SnapshotInput{Source: dir, Keep: 2}
+	var taken []string
 	for i := range 3 {
-		existing = append(existing, snapshotName(now.Add(-time.Duration(3-i)*24*time.Hour)))
+		now = now.Add(time.Duration(i+1) * time.Hour)
+		check, err := TakeSnapshot.Call(ctx, c, in, agent.CallOptions{Check: true})
+		if err != nil || !check.Changed {
+			t.Fatalf("check %d = %+v, %v", i, check, err)
+		}
+		res, err := TakeSnapshot.Call(ctx, c, in, agent.CallOptions{})
+		if err != nil || res.Name != snapshotName(now) {
+			t.Fatalf("snapshot %d = %+v, %v", i, res, err)
+		}
+		taken = append(taken, res.Name)
+		if i == 2 && !slices.Equal(res.Pruned, taken[:1]) {
+			t.Errorf("the third snapshot pruned %v, want the oldest", res.Pruned)
+		}
 	}
-	steps := snapshotSteps(data, Snapshots{Enabled: true, Keep: 3}, existing, now)
-	var ops []string
-	for _, s := range steps {
-		ops = append(ops, s.Op)
+	info, err := InspectShare.Call(ctx, c, SharePathInput{Path: dir}, agent.CallOptions{})
+	if err != nil || !info.Exists || !slices.Equal(info.Snapshots, taken[1:]) || info.Hostname != "nas" {
+		t.Fatalf("the share = %+v, %v; want %v", info, err, taken[1:])
 	}
-	want := []string{agent.EnsureDir.Name(), agent.CreateSnapshot.Name(), agent.DeleteSubvolume.Name()}
-	if !slices.Equal(ops, want) {
-		t.Fatalf("steps = %v, want %v", ops, want)
+	snap := path.Join(snapshotDir(dir), taken[2], "report.txt")
+	if got, err := m.Backend().Files.ReadFile(ctx, snap, 0); err != nil || string(got) != "draft" {
+		t.Errorf("the snapshot holds %q, %v", got, err)
 	}
-	if in := steps[1].Input.(agent.SnapshotInput); in.Dest != tankShares+"share_media/snapshots/@GMT-2026.10.20-12.00.00" || !in.ReadOnly {
-		t.Errorf("snapshot = %+v", in)
+	// The same second takes no second snapshot.
+	if again, err := TakeSnapshot.Call(ctx, c, in, agent.CallOptions{}); err != nil || again.Changed {
+		t.Errorf("again in the same second = %+v, %v", again, err)
 	}
-	if in := steps[2].Input.(agent.SubvolumeInput); in.Path != tankShares+"share_media/snapshots/"+existing[0] {
-		t.Errorf("pruned %s, want the oldest", in.Path)
+	for i, want := range []bool{true, false} {
+		res, err := RemoveSnapshots.Call(ctx, c, SharePathInput{Path: dir}, agent.CallOptions{})
+		if err != nil || res.Changed != want {
+			t.Fatalf("removing %d = %+v, %v", i, res, err)
+		}
 	}
-	if steps := snapshotSteps(data, Snapshots{Enabled: true, Keep: 3}, existing[1:], now.Add(-time.Hour)); len(steps) != 0 {
-		t.Errorf("nothing was due, but the steps were %v", steps)
+	if _, err := m.Backend().Files.Stat(ctx, snapshotDir(dir)); err == nil {
+		t.Error("the snapshots' directory is still there")
+	}
+	if (SnapshotInput{Source: "/etc", Keep: 1}).Validate() == nil || (SnapshotInput{Source: dir}).Validate() == nil {
+		t.Error("a snapshot outside the data disks, or keeping none, was accepted")
 	}
 }

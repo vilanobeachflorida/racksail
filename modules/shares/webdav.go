@@ -1,0 +1,673 @@
+package shares
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// WebDAV is served by Apache's mod_dav behind the edge, which terminates
+// HTTPS and publishes it at a host name of its own. Apache sleeps until a
+// client connects: systemd holds the socket the edge reaches it at, and
+// Racksail's wake proxy starts it. It runs as a user of its own in the
+// shares' group, so it reaches the shares' files as Samba's users do, and
+// signs share users in with HTTP basic authentication against bcrypt
+// hashes of their passwords, which only it and root can read. Guests may
+// read a guest share over WebDAV but never write to one, since the edge
+// can make it reachable from anywhere.
+const (
+	apacheUnit      = "apache2.service"
+	apacheCleanUnit = "apache-htcacheclean.service"
+	apacheBinary    = "/usr/sbin/apache2"
+	apacheModules   = "/usr/lib/apache2/modules"
+	// webdavUser runs Apache for WebDAV.
+	webdavUser = "racksail-webdav"
+	// webdavBase names its units: the socket, the wake proxy and Apache.
+	webdavBase   = "racksail-webdav"
+	webdavSocket = "/run/racksail-webdav/edge.sock"
+	// webdavRun is Apache's runtime directory, with its lock database.
+	webdavRun  = "racksail-webdav-app"
+	webdavPort = 8733
+	// webdavDir holds Apache's configuration and the sign-in files.
+	webdavDir        = system.GeneratedDir + "/shares/webdav"
+	webdavConf       = webdavDir + "/httpd.conf"
+	webdavUsersFile  = webdavDir + "/users"
+	webdavGroupsFile = webdavDir + "/groups"
+	// webdavIdle is how long Apache stays up without a client.
+	webdavIdle = 10 * time.Minute
+	// racksailBinary runs the wake proxy.
+	racksailBinary = "/usr/bin/racksail"
+	// bcryptCost keeps a guess at a password slow without making signing
+	// in so.
+	bcryptCost = 10
+)
+
+// webdavUnits are the WebDAV server's units, in the order they start.
+var webdavUnits = system.WakeUnitNames(webdavBase)
+
+// readMethods are what a share user who may only read, or a guest, may do.
+const readMethods = "GET HEAD OPTIONS PROPFIND"
+
+// webdavShare is one share as Apache serves it.
+type webdavShare struct {
+	Name, Path string
+	ReadOnly   bool
+	// GuestRead lets anyone read without signing in.
+	GuestRead bool
+	// ReadUsers, WriteUsers, ReadGroups and WriteGroups are share users'
+	// and share groups' names.
+	ReadUsers, WriteUsers, ReadGroups, WriteGroups []string
+}
+
+// webdav is the WebDAV server's view of the world.
+func (w world) webdav() []webdavShare {
+	var out []webdavShare
+	for _, s := range w.Shares {
+		spec := s.Spec
+		if !spec.Protocols.WebDAV || s.Path == "" {
+			continue
+		}
+		ws := webdavShare{Name: spec.Name, Path: s.Path, ReadOnly: spec.ReadOnly, GuestRead: spec.guest() != GuestOff}
+		for _, g := range spec.Access {
+			switch {
+			case g.User != "":
+				u, ok := w.Users[g.User]
+				if !ok {
+					continue
+				}
+				if g.Access == AccessWrite {
+					ws.WriteUsers = append(ws.WriteUsers, u.Name)
+				} else {
+					ws.ReadUsers = append(ws.ReadUsers, u.Name)
+				}
+			default:
+				grp, ok := w.Groups[g.Group]
+				if !ok {
+					continue
+				}
+				if g.Access == AccessWrite {
+					ws.WriteGroups = append(ws.WriteGroups, grp.Name)
+				} else {
+					ws.ReadGroups = append(ws.ReadGroups, grp.Name)
+				}
+			}
+		}
+		out = append(out, ws)
+	}
+	slices.SortFunc(out, func(a, b webdavShare) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	return out
+}
+
+// apacheModuleNames are the Apache modules WebDAV needs, which Debian's
+// apache2 package ships.
+var apacheModuleNames = []string{
+	"mpm_event", "authz_core", "authz_user", "authz_groupfile", "authn_core", "authn_file", "auth_basic",
+	"mime", "setenvif", "dav", "dav_fs",
+}
+
+// renderWebDAV renders Apache's configuration for the WebDAV shares.
+func renderWebDAV(shares []webdavShare) []byte {
+	var b bytes.Buffer
+	b.WriteString("# Written by Racksail from the shares module's settings. Changes made here are replaced.\n")
+	fmt.Fprintf(&b, "ServerRoot %q\n", webdavDir)
+	fmt.Fprintf(&b, "DocumentRoot %q\n", webdavDir)
+	b.WriteString("ServerName localhost\n")
+	fmt.Fprintf(&b, "Listen 127.0.0.1:%d\n", webdavPort)
+	fmt.Fprintf(&b, "PidFile /run/%s/apache2.pid\n", webdavRun)
+	fmt.Fprintf(&b, "DefaultRuntimeDir /run/%s\n", webdavRun)
+	fmt.Fprintf(&b, "Mutex file:/run/%s default\n", webdavRun)
+	b.WriteString("ErrorLog /dev/stderr\nLogLevel warn\n")
+	for _, m := range apacheModuleNames {
+		fmt.Fprintf(&b, "LoadModule %s_module %s/mod_%s.so\n", m, apacheModules, m)
+	}
+	b.WriteString("TypesConfig /etc/mime.types\n")
+	fmt.Fprintf(&b, "DavLockDB /run/%s/davlock\n", webdavRun)
+	b.WriteString(`ServerTokens Prod
+ServerSignature Off
+TraceEnable Off
+Timeout 3600
+KeepAlive On
+LimitRequestBody 0
+StartServers 1
+ServerLimit 2
+ThreadsPerChild 25
+MaxRequestWorkers 50
+MinSpareThreads 5
+MaxSpareThreads 25
+# Clients whose WebDAV needs redirects kept to the letter.
+BrowserMatch "Microsoft Data Access Internet Publishing Provider" redirect-carefully
+BrowserMatch "MS FrontPage" redirect-carefully
+BrowserMatch "^WebDrive" redirect-carefully
+BrowserMatch "^WebDAVFS/1.[01234]" redirect-carefully
+BrowserMatch "^gnome-vfs/1.0" redirect-carefully
+
+<Directory />
+    Options None
+    AllowOverride None
+    Require all denied
+</Directory>
+# The recycle bins keep what was deleted over SMB, which WebDAV doesn't
+# show; Macs' own dot files stay reachable, since Finder writes them.
+<LocationMatch "^/[^/]+/\.recycle(/|$)">
+    Require all denied
+</LocationMatch>
+`)
+	for _, s := range shares {
+		b.WriteString("\n")
+		fmt.Fprintf(&b, "Alias %q %q\n", "/"+s.Name, s.Path)
+		fmt.Fprintf(&b, "<Directory %q>\n", s.Path)
+		b.WriteString("    Dav On\n    Options None\n    AllowOverride None\n")
+		b.WriteString("    AuthType Basic\n")
+		fmt.Fprintf(&b, "    AuthName %q\n", s.Name)
+		b.WriteString("    AuthBasicProvider file\n")
+		fmt.Fprintf(&b, "    AuthUserFile %q\n    AuthGroupFile %q\n", webdavUsersFile, webdavGroupsFile)
+		readers := requires(append(slices.Clone(s.ReadUsers), s.WriteUsers...), append(slices.Clone(s.ReadGroups), s.WriteGroups...))
+		if s.GuestRead {
+			readers = []string{"Require all granted"}
+		}
+		writers := requires(s.WriteUsers, s.WriteGroups)
+		if s.ReadOnly {
+			writers = nil
+		}
+		writeBlock(&b, "<Limit "+readMethods+">", "</Limit>", readers)
+		writeBlock(&b, "<LimitExcept "+readMethods+">", "</LimitExcept>", writers)
+		b.WriteString("</Directory>\n")
+	}
+	return b.Bytes()
+}
+
+// requires are the Require lines letting users and groups in.
+func requires(users, groups []string) []string {
+	var out []string
+	if u := sorted(users); len(u) > 0 {
+		out = append(out, "Require user "+strings.Join(u, " "))
+	}
+	if g := sorted(groups); len(g) > 0 {
+		out = append(out, "Require group "+strings.Join(g, " "))
+	}
+	return out
+}
+
+func writeBlock(b *bytes.Buffer, open, close string, lines []string) {
+	if len(lines) == 0 {
+		lines = []string{"Require all denied"}
+	}
+	fmt.Fprintf(b, "    %s\n", open)
+	for _, l := range lines {
+		fmt.Fprintf(b, "        %s\n", l)
+	}
+	fmt.Fprintf(b, "    %s\n", close)
+}
+
+// renderWebDAVGroups renders the share groups and the members who may
+// sign in, as Apache's group file has them.
+func renderWebDAVGroups(w world) []byte {
+	var b bytes.Buffer
+	b.WriteString("# Written by Racksail from the share groups. Changes made here are replaced.\n")
+	type line struct{ name, members string }
+	var lines []line
+	for id, g := range w.Groups {
+		if m := w.membersOf(id); len(m) > 0 {
+			lines = append(lines, line{g.Name, strings.Join(m, " ")})
+		}
+	}
+	slices.SortFunc(lines, func(a, b line) int { return strings.Compare(a.name, b.name) })
+	for _, l := range lines {
+		fmt.Fprintf(&b, "%s: %s\n", l.name, l.members)
+	}
+	return b.Bytes()
+}
+
+// webdavUnitFiles renders the WebDAV server's units: the socket the edge
+// connects to, the wake proxy and Apache, sandboxed as the shares' group,
+// writing files only that group may change, and reaching the data disks'
+// shares, which their group's permissions keep it to.
+func webdavUnitFiles() (map[string][]byte, error) {
+	app := system.ServiceSpec{
+		Description:      "Apache serving the shares over WebDAV",
+		ExecStart:        []string{apacheBinary, "-f", webdavConf, "-D", "FOREGROUND"},
+		ReloadSignal:     system.SIGUSR1,
+		RuntimeDirectory: webdavRun,
+		WorkingDirectory: webdavDir,
+		Restart:          "on-failure",
+		RestartDelay:     2 * time.Second,
+		SyslogIdentifier: webdavBase,
+		UMask:            "0007",
+		Sandbox: &system.Sandbox{
+			User: webdavUser, Group: sharesGroup, BindPaths: []string{system.DataDisksDir},
+			SocketBindAllow: []string{"tcp:" + strconv.Itoa(webdavPort)},
+		},
+	}
+	return system.WakeSpec{
+		Name: webdavBase, Description: app.Description, Socket: webdavSocket, SocketGroup: "racksail-edge",
+		Upstream: "127.0.0.1:" + strconv.Itoa(webdavPort), IdleTimeout: webdavIdle, StartTimeout: 30 * time.Second,
+		Binary: racksailBinary, App: app,
+	}.Units()
+}
+
+// WebDAVConfigInput is Apache's configuration for WebDAV.
+type WebDAVConfigInput struct {
+	Config []byte `json:"config" doc:"Apache's configuration, as the shares module renders it"`
+}
+
+var (
+	webdavAliasLine = regexp.MustCompile(`^Alias "/([A-Za-z0-9][A-Za-z0-9._-]{0,63})" "([^"]+)"$`)
+	webdavDirLine   = regexp.MustCompile(`^<Directory "([^"]+)">$`)
+	webdavRequire   = regexp.MustCompile(`^Require (all granted|all denied|(user|group)( [a-z][a-z0-9._-]{0,16})+)$`)
+)
+
+// webdavFixed are the lines of Apache's configuration that don't depend
+// on the shares, as renderWebDAV writes them.
+var webdavFixed = func() map[string]bool {
+	out := map[string]bool{}
+	for _, l := range strings.Split(string(renderWebDAV(nil)), "\n") {
+		out[strings.TrimSpace(l)] = true
+	}
+	for _, l := range []string{"Dav On", "Options None", "AllowOverride None", "AuthType Basic", "AuthBasicProvider file",
+		"</Directory>", "<Limit " + readMethods + ">", "</Limit>", "<LimitExcept " + readMethods + ">", "</LimitExcept>",
+		fmt.Sprintf("AuthUserFile %q", webdavUsersFile), fmt.Sprintf("AuthGroupFile %q", webdavGroupsFile)} {
+		out[l] = true
+	}
+	return out
+}()
+
+// checkWebDAVConfig takes only a configuration renderWebDAV would write:
+// its fixed lines, and shares aliased to directories on the data disks with
+// the sign-ins they take. Apache loads modules and runs programs from its
+// configuration, so nothing else passes.
+func checkWebDAVConfig(conf []byte) error {
+	for n, line := range strings.Split(string(conf), "\n") {
+		l := strings.TrimSpace(line)
+		switch {
+		case l == "" || strings.HasPrefix(l, "#") || webdavFixed[l]:
+		case webdavRequire.MatchString(l):
+		case strings.HasPrefix(l, "AuthName "):
+			name, err := strconv.Unquote(strings.TrimPrefix(l, "AuthName "))
+			if err != nil || !shareNamePattern.MatchString(name) {
+				return fmt.Errorf("line %d names a realm Racksail doesn't write", n+1)
+			}
+		default:
+			p := ""
+			if m := webdavAliasLine.FindStringSubmatch(l); m != nil {
+				p = m[2]
+			} else if m := webdavDirLine.FindStringSubmatch(l); m != nil {
+				p = m[1]
+			} else {
+				return fmt.Errorf("line %d isn't one Racksail writes", n+1)
+			}
+			if err := checkSharePath(p); err != nil {
+				return fmt.Errorf("line %d: %w", n+1, err)
+			}
+		}
+	}
+	return nil
+}
+
+// webdavPaths are the share directories Apache's configuration names.
+func webdavPaths(conf []byte) []string {
+	var out []string
+	for _, line := range strings.Split(string(conf), "\n") {
+		if m := webdavAliasLine.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
+			out = append(out, m[2])
+		}
+	}
+	return out
+}
+
+// Validate implements agent.Input.
+func (in WebDAVConfigInput) Validate() error {
+	if len(in.Config) == 0 || len(in.Config) > maxConfig {
+		return fmt.Errorf("the configuration is empty or too large: %w", system.ErrInvalid)
+	}
+	if err := checkWebDAVConfig(in.Config); err != nil {
+		return fmt.Errorf("%w: %w", err, system.ErrInvalid)
+	}
+	return nil
+}
+
+// ApplyWebDAV installs Apache's configuration for WebDAV: it checks it
+// with Apache before it replaces the one in use, and has Apache reload it
+// when it runs. It also makes sure of the sign-in files, which only Apache
+// and root may read.
+var ApplyWebDAV = agent.Register(agent.Def[WebDAVConfigInput, agent.Result]{
+	Name:    "shares.ApplyWebDAV",
+	Summary: "Install the WebDAV server's configuration",
+	Description: "Writes the configuration of Apache serving shares over WebDAV, which may only hold what the shares module renders: " +
+		"shares on the data disks and who may sign in to each. It checks the file with Apache before it replaces the one in use and " +
+		"has Apache reload it when it runs. Nothing happens when the file already says the same.",
+	Effects: func(in WebDAVConfigInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: webdavConf}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in WebDAVConfigInput) (agent.Result, error) {
+		for _, p := range webdavPaths(in.Config) {
+			if err := noLinks(ctx, env, p); err != nil {
+				return agent.Result{}, err
+			}
+		}
+		files := env.System.Files
+		var effects []system.Effect
+		for _, f := range []string{webdavUsersFile, webdavGroupsFile} {
+			changed, err := ensureSignInFile(ctx, env, f, true)
+			if err != nil {
+				return agent.Result{}, err
+			}
+			if changed {
+				effects = append(effects, system.Effect{Type: system.EffectFile, Action: "write", Target: f})
+			}
+		}
+		same, err := sameContent(ctx, files, webdavConf, in.Config)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		if same {
+			if len(effects) == 0 {
+				return agent.Unchanged(), nil
+			}
+			return agent.Changed(effects...), nil
+		}
+		effects = append(effects, system.Effect{Type: system.EffectFile, Action: "write", Target: webdavConf})
+		app := webdavBase + ".service"
+		running, err := unitActive(ctx, env, app)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		if running {
+			effects = append(effects, system.Effect{Type: system.EffectService, Action: "reload", Target: app})
+		}
+		if env.Check {
+			return agent.Changed(effects...), nil
+		}
+		if err := mkdirs(ctx, files, webdavDir); err != nil {
+			return agent.Result{}, err
+		}
+		candidate := webdavConf + ".racksail-new"
+		if err := files.WriteFile(ctx, candidate, in.Config, 0o644, system.Owner{}); err != nil {
+			return agent.Result{}, err
+		}
+		if out, err := env.System.Exec.Run(ctx, system.Command{Path: apacheBinary, Args: []string{"-t", "-f", candidate}}); err != nil {
+			_ = files.Remove(ctx, candidate)
+			return agent.Result{}, fmt.Errorf("Apache refused the WebDAV configuration: %s: %w", firstLine(out.Stderr), err)
+		}
+		if err := files.Rename(ctx, candidate, webdavConf); err != nil {
+			return agent.Result{}, err
+		}
+		if running {
+			if err := env.System.Units.Reload(ctx, app); err != nil {
+				return agent.Result{}, err
+			}
+		}
+		return agent.Changed(effects...), nil
+	},
+})
+
+// RemoveWebDAV removes the WebDAV server's configuration and sign-in files
+// once no share is reached over WebDAV, or the module is removed.
+var RemoveWebDAV = agent.Register(agent.Def[agent.Empty, agent.Result]{
+	Name:        "shares.RemoveWebDAV",
+	Summary:     "Remove the WebDAV server's configuration",
+	Description: "Removes the configuration of Apache serving shares over WebDAV and the share users' WebDAV sign-ins. Nothing happens when they are gone.",
+	Effects: func(agent.Empty) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "delete", Target: webdavDir}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, _ agent.Empty) (agent.Result, error) {
+		files := env.System.Files
+		var effects []system.Effect
+		for _, f := range []string{webdavConf, webdavConf + ".racksail-new", webdavUsersFile, webdavGroupsFile} {
+			if _, err := files.Stat(ctx, f); err != nil {
+				continue
+			}
+			effects = append(effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: f})
+			if !env.Check {
+				if err := files.Remove(ctx, f); err != nil {
+					return agent.Result{}, err
+				}
+			}
+		}
+		for _, dir := range []string{webdavDir, path.Dir(webdavDir)} {
+			if entries, err := files.ReadDir(ctx, dir); err == nil && len(entries) == 0 {
+				effects = append(effects, system.Effect{Type: system.EffectFile, Action: "delete", Target: dir})
+				if !env.Check {
+					if err := files.Remove(ctx, dir); err != nil {
+						return agent.Result{}, err
+					}
+				}
+			}
+		}
+		if len(effects) == 0 {
+			return agent.Unchanged(), nil
+		}
+		return agent.Changed(effects...), nil
+	},
+})
+
+// WebDAVUserInput is a share user's WebDAV sign-in.
+type WebDAVUserInput struct {
+	User        string `json:"user" doc:"The name the share user signs in with"`
+	Password    string `json:"password,omitempty" doc:"The user's password"`
+	SetPassword bool   `json:"setPassword,omitempty" doc:"Check the password and replace the sign-in when it is a new one"`
+	Disabled    bool   `json:"disabled,omitempty" doc:"Remove the sign-in, so the user can't sign in"`
+}
+
+// Validate implements agent.Input.
+func (in WebDAVUserInput) Validate() error {
+	if !userNamePattern.MatchString(in.User) {
+		return fmt.Errorf("%q isn't a share user's name: %w", in.User, system.ErrInvalid)
+	}
+	// bcrypt reads at most 72 bytes, and a colon or line break would
+	// break the file's lines.
+	if strings.ContainsAny(in.Password, "\r\n\x00") || len(in.Password) > 72 {
+		return fmt.Errorf("the password can't hold line breaks or be longer than 72 bytes: %w", system.ErrInvalid)
+	}
+	if !in.Disabled && in.Password == "" {
+		return fmt.Errorf("a sign-in needs its password: %w", system.ErrInvalid)
+	}
+	return nil
+}
+
+// EnsureWebDAVUser keeps a share user's WebDAV sign-in: a bcrypt hash of
+// their password in the file Apache checks, made the first time, made
+// again when the password is new, and taken away while they're turned
+// off. A password that already matches its hash changes nothing.
+var EnsureWebDAVUser = agent.Register(agent.Def[WebDAVUserInput, agent.Result]{
+	Name:    "shares.EnsureWebDAVUser",
+	Summary: "Keep a share user's WebDAV sign-in",
+	Description: "Adds a bcrypt hash of the share user's password to the file the WebDAV server signs share users in with, replaces " +
+		"it when the password changed, and removes it while the user is turned off. Nothing happens when the file already holds it.",
+	Sensitive: true,
+	Effects: func(in WebDAVUserInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectUser, Action: "webdav-sign-in", Target: in.User}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in WebDAVUserInput) (agent.Result, error) {
+		entries, err := readSignIns(ctx, env.System.Files)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		hash, has := entries.get(in.User)
+		effect := system.Effect{Type: system.EffectUser, Action: "webdav-sign-in", Target: in.User}
+		switch {
+		case in.Disabled && !has:
+			return agent.Unchanged(), nil
+		case in.Disabled:
+			effect.Action = "remove-webdav-sign-in"
+			entries = entries.without(in.User)
+		case has && (!in.SetPassword || bcrypt.CompareHashAndPassword([]byte(hash), []byte(in.Password)) == nil):
+			return agent.Unchanged(), nil
+		default:
+			if env.Check {
+				return agent.Changed(effect), nil
+			}
+			made, err := bcrypt.GenerateFromPassword([]byte(in.Password), bcryptCost)
+			if err != nil {
+				return agent.Result{}, err
+			}
+			// Apache's own htpasswd writes the 2y variant; the hash is
+			// the same.
+			entries = entries.with(in.User, "$2y$"+strings.TrimPrefix(string(made), "$2a$"))
+		}
+		if env.Check {
+			return agent.Changed(effect), nil
+		}
+		return agent.Changed(effect), writeSignIns(ctx, env, entries)
+	},
+})
+
+// WebDAVUserName names a share user's WebDAV sign-in.
+type WebDAVUserName struct {
+	User string `json:"user" doc:"The name the share user signs in with"`
+}
+
+// Validate implements agent.Input.
+func (in WebDAVUserName) Validate() error {
+	if !userNamePattern.MatchString(in.User) {
+		return fmt.Errorf("%q isn't a share user's name: %w", in.User, system.ErrInvalid)
+	}
+	return nil
+}
+
+// DeleteWebDAVUser removes a share user's WebDAV sign-in.
+var DeleteWebDAVUser = agent.Register(agent.Def[WebDAVUserName, agent.Result]{
+	Name:        "shares.DeleteWebDAVUser",
+	Summary:     "Remove a share user's WebDAV sign-in",
+	Description: "Removes the share user from the file the WebDAV server signs share users in with. Nothing happens when they aren't in it.",
+	Effects: func(in WebDAVUserName) []system.Effect {
+		return []system.Effect{{Type: system.EffectUser, Action: "remove-webdav-sign-in", Target: in.User}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in WebDAVUserName) (agent.Result, error) {
+		entries, err := readSignIns(ctx, env.System.Files)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		if _, has := entries.get(in.User); !has {
+			return agent.Unchanged(), nil
+		}
+		effect := system.Effect{Type: system.EffectUser, Action: "remove-webdav-sign-in", Target: in.User}
+		if env.Check {
+			return agent.Changed(effect), nil
+		}
+		return agent.Changed(effect), writeSignIns(ctx, env, entries.without(in.User))
+	},
+})
+
+// signIns are the lines of the WebDAV server's password file.
+type signIns [][2]string
+
+var signInLine = regexp.MustCompile(`^([a-z][a-z0-9._-]{0,16}):(\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53})$`)
+
+func (s signIns) get(user string) (string, bool) {
+	for _, e := range s {
+		if e[0] == user {
+			return e[1], true
+		}
+	}
+	return "", false
+}
+
+func (s signIns) without(user string) signIns {
+	return slices.DeleteFunc(slices.Clone(s), func(e [2]string) bool { return e[0] == user })
+}
+
+func (s signIns) with(user, hash string) signIns {
+	out := s.without(user)
+	out = append(out, [2]string{user, hash})
+	slices.SortFunc(out, func(a, b [2]string) int { return strings.Compare(a[0], b[0]) })
+	return out
+}
+
+// readSignIns reads the password file, leaving out lines Racksail didn't
+// write; none when there is no file yet.
+func readSignIns(ctx context.Context, files system.Files) (signIns, error) {
+	data, err := files.ReadFile(ctx, webdavUsersFile, maxConfig)
+	if errors.Is(err, system.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out signIns
+	for _, line := range strings.Split(string(data), "\n") {
+		if m := signInLine.FindStringSubmatch(line); m != nil {
+			out = append(out, [2]string{m[1], m[2]})
+		}
+	}
+	return out, nil
+}
+
+func writeSignIns(ctx context.Context, env *agent.Env, entries signIns) error {
+	var b bytes.Buffer
+	for _, e := range entries {
+		b.WriteString(e[0] + ":" + e[1] + "\n")
+	}
+	files := env.System.Files
+	if err := mkdirs(ctx, files, webdavDir); err != nil {
+		return err
+	}
+	return files.WriteFile(ctx, webdavUsersFile, b.Bytes(), 0o640, signInOwner(ctx, env))
+}
+
+// signInOwner owns the sign-in files: root, with the WebDAV server's group
+// reading them once there is one.
+func signInOwner(ctx context.Context, env *agent.Env) system.Owner {
+	if _, err := env.System.Users.LookupGroup(ctx, sharesGroup); err == nil {
+		return system.Owner{User: "root", Group: sharesGroup}
+	}
+	return system.Owner{User: "root", Group: "root"}
+}
+
+// ensureSignInFile makes a sign-in file when it is missing and gives it
+// to the shares' group once that exists, so Apache can read it.
+func ensureSignInFile(ctx context.Context, env *agent.Env, file string, create bool) (bool, error) {
+	files := env.System.Files
+	owner := signInOwner(ctx, env)
+	info, err := files.Stat(ctx, file)
+	switch {
+	case errors.Is(err, system.ErrNotFound) || errors.Is(err, fs.ErrNotExist):
+		if !create {
+			return false, nil
+		}
+		if env.Check {
+			return true, nil
+		}
+		if err := mkdirs(ctx, files, webdavDir); err != nil {
+			return false, err
+		}
+		return true, files.WriteFile(ctx, file, nil, 0o640, owner)
+	case err != nil:
+		return false, err
+	case info.Owner == owner.User && info.Group == owner.Group && info.Mode.Perm() == 0o640:
+		return false, nil
+	}
+	if env.Check {
+		return true, nil
+	}
+	if err := files.Chown(ctx, file, owner); err != nil {
+		return false, err
+	}
+	return true, files.Chmod(ctx, file, 0o640)
+}
+
+// mkdirs makes a directory of Racksail's configuration and those above it.
+func mkdirs(ctx context.Context, files system.Files, dir string) error {
+	if dir == "/" || dir == "." {
+		return nil
+	}
+	if _, err := files.Stat(ctx, dir); err == nil {
+		return nil
+	}
+	if err := mkdirs(ctx, files, path.Dir(dir)); err != nil {
+		return err
+	}
+	return ensureDir(ctx, files, dir)
+}

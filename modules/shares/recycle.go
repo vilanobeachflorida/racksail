@@ -17,14 +17,19 @@ import (
 type PurgeRecycleInput struct {
 	// Dir is the share's data directory, whose .recycle folder is the bin.
 	Dir string `json:"dir" doc:"The share's data directory"`
-	// Before keeps what was deleted since; the zero time empties the bin.
-	Before time.Time `json:"before,omitzero" doc:"Remove only files deleted before this time; everything when left out"`
+	// OlderThanDays keeps what was deleted since; zero empties the bin. It
+	// is a number of days rather than a time, so a preview and its apply
+	// plan the same step.
+	OlderThanDays int `json:"olderThanDays,omitempty" minimum:"0" maximum:"3650" doc:"Remove only files deleted at least this many days ago; everything when 0"`
 }
 
 // Validate implements agent.Input.
 func (in PurgeRecycleInput) Validate() error {
-	if in.Dir == "" || path.Clean(in.Dir) != in.Dir || !strings.HasPrefix(in.Dir, system.DataDisksDir+"/") {
-		return fmt.Errorf("%q isn't a share's directory under %s: %w", in.Dir, system.DataDisksDir, system.ErrInvalid)
+	if err := checkSharePath(in.Dir); err != nil {
+		return err
+	}
+	if in.OlderThanDays < 0 || in.OlderThanDays > 3650 {
+		return fmt.Errorf("keep files for 0 to 3650 days: %w", system.ErrInvalid)
 	}
 	return nil
 }
@@ -42,12 +47,16 @@ type PurgeResult struct {
 var PurgeRecycleBin = agent.Register(agent.Def[PurgeRecycleInput, PurgeResult]{
 	Name:    "shares.PurgeRecycleBin",
 	Summary: "Empty a share's recycle bin",
-	Description: "Removes the files in a share's .recycle folder that were deleted before a time, or all of them, and the " +
+	Description: "Removes the files in a share's .recycle folder that were deleted at least some days ago, or all of them, and the " +
 		"folders left empty. Nothing happens when there are none.",
 	Effects: func(in PurgeRecycleInput) []system.Effect {
 		return []system.Effect{{Type: system.EffectFile, Action: "delete", Target: path.Join(in.Dir, recycleDir), Destructive: true}}
 	},
 	Run: func(ctx context.Context, env *agent.Env, in PurgeRecycleInput) (PurgeResult, error) {
+		var before time.Time
+		if in.OlderThanDays > 0 {
+			before = machineNow(ctx, env).Add(-time.Duration(in.OlderThanDays) * 24 * time.Hour)
+		}
 		files := env.System.Files.Beneath(in.Dir)
 		bin := path.Join(in.Dir, recycleDir)
 		var res PurgeResult
@@ -79,7 +88,7 @@ var PurgeRecycleBin = agent.Register(agent.Def[PurgeRecycleInput, PurgeResult]{
 					}
 					continue
 				}
-				if !in.Before.IsZero() && !e.ModTime.Before(in.Before) {
+				if !before.IsZero() && !e.ModTime.Before(before) {
 					kept++
 					continue
 				}
@@ -108,3 +117,12 @@ var PurgeRecycleBin = agent.Register(agent.Def[PurgeRecycleInput, PurgeResult]{
 		return res, nil
 	},
 })
+
+// machineNow is the time on the server, which names snapshots and says
+// how long the recycle bin kept a file.
+func machineNow(ctx context.Context, env *agent.Env) time.Time {
+	if facts, err := env.System.Facts.Facts(ctx); err == nil && !facts.CollectedAt.IsZero() {
+		return facts.CollectedAt.UTC()
+	}
+	return time.Now().UTC()
+}

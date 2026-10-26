@@ -1,0 +1,15 @@
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Apache serving the shares over WebDAV (socket)
+
+[Socket]
+ListenStream=/run/racksail-webdav/edge.sock
+SocketUser=root
+SocketGroup=racksail-edge
+SocketMode=0660
+Service=racksail-webdav-proxy.service
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

@@ -15135,6 +15135,1181 @@
         ],
         "type": "object"
       },
+      "SharePoolsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "description": "Whether the storage module offers pools at all",
+            "type": "boolean"
+          },
+          "pools": {
+            "description": "The pools, the default first",
+            "items": {
+              "$ref": "#/components/schemas/SharesPool"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "pools",
+          "available"
+        ],
+        "type": "object"
+      },
+      "SharesEmptyRecycleInput": {
+        "additionalProperties": false,
+        "properties": {
+          "olderThanDays": {
+            "description": "Remove only files deleted at least this many days ago; everything when left out",
+            "format": "int64",
+            "maximum": 3650,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "SharesGrant": {
+        "additionalProperties": false,
+        "properties": {
+          "access": {
+            "description": "Whether they may only read files or also change them",
+            "enum": [
+              "read",
+              "write"
+            ],
+            "type": "string"
+          },
+          "group": {
+            "description": "A share group, whose members all get the access",
+            "type": "string"
+          },
+          "user": {
+            "description": "A share user",
+            "type": "string"
+          }
+        },
+        "required": [
+          "access"
+        ],
+        "type": "object"
+      },
+      "SharesGroup": {
+        "additionalProperties": false,
+        "description": "Share group: Share users given access to shares together, such as a family or a team. A share's access can name a group instead of each of its members.",
+        "properties": {
+          "createdAt": {
+            "description": "When the resource was created",
+            "format": "date-time",
+            "type": "string"
+          },
+          "deletedAt": {
+            "description": "Set when the resource has been deleted and its system state is being removed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "generation": {
+            "description": "Increases whenever the desired state changes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Immutable TypeID",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Kind name, \u003cmodule\u003e.\u003cname\u003e",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Free-form labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "Increases on every write except status updates; send it back to detect conflicting edits",
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "Who the resource belongs to: the server, a reseller or an account"
+          },
+          "server": {
+            "description": "Cluster server the resource is placed on; empty for the panel's own server",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/SharesGroupSpec",
+            "description": "What the share group should be: its settings"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SharesGroupStatus",
+            "description": "What Racksail last saw of the share group, as its reconciler reports"
+          },
+          "updatedAt": {
+            "description": "When its settings, labels or placement last changed",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec",
+          "id",
+          "kind",
+          "scope",
+          "generation",
+          "revision",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "SharesGroupCreateRequest": {
+        "additionalProperties": false,
+        "description": "A new share group.",
+        "properties": {
+          "id": {
+            "description": "An ID chosen up front, starting with shgroup_; one is made when left out",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "scope": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Scope"
+              }
+            ],
+            "description": "Where it belongs: the server or the account; the server when left out"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
+            "type": "object"
+          },
+          "server": {
+            "description": "The cluster server to place it on; the panel's own server when left out",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/SharesGroupSpec",
+            "description": "The new share group's settings"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
+      "SharesGroupList": {
+        "additionalProperties": false,
+        "description": "One page of groups.",
+        "properties": {
+          "items": {
+            "description": "The groups on this page",
+            "items": {
+              "$ref": "#/components/schemas/SharesGroup"
+            },
+            "type": "array"
+          },
+          "next": {
+            "description": "The cursor of the next page; empty on the last one",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "SharesGroupSpec": {
+        "additionalProperties": false,
+        "description": "The settings: what should exist, which Racksail puts in place",
+        "properties": {
+          "description": {
+            "description": "Who the group is for",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "name": {
+            "description": "The group's name",
+            "examples": [
+              "family"
+            ],
+            "pattern": "^[a-z][a-z0-9._-]{0,16}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "SharesGroupStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The error code that translates the message, when it has one",
+            "type": "string"
+          },
+          "conditions": {
+            "description": "What the reconciler found about each aspect of the resource, such as whether it is Ready",
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "gid": {
+            "description": "Its group ID",
+            "format": "int64",
+            "type": "integer"
+          },
+          "members": {
+            "description": "How many share users are in it",
+            "format": "int64",
+            "type": "integer"
+          },
+          "message": {
+            "description": "English summary of the current state",
+            "type": "string"
+          },
+          "observedGeneration": {
+            "description": "The generation the reconciler last acted on",
+            "format": "int64",
+            "type": "integer"
+          },
+          "phase": {
+            "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
+            "enum": [
+              "pending",
+              "applying",
+              "ready",
+              "degraded",
+              "failed",
+              "deleting"
+            ],
+            "type": "string"
+          },
+          "unixGroup": {
+            "description": "The Linux group of the share group",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SharesGroupUpdateRequest": {
+        "additionalProperties": false,
+        "description": "New settings for a share group.",
+        "properties": {
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "The revision the settings were read at; when someone changed them since, the update fails with a conflict",
+            "format": "int64",
+            "type": "integer"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
+            "type": "object"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/SharesGroupSpec",
+            "description": "The share group's new settings, which replace the old ones whole"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
+      "SharesNFSClient": {
+        "additionalProperties": false,
+        "properties": {
+          "network": {
+            "description": "An address or network allowed to mount the share",
+            "examples": [
+              "192.168.1.0/24"
+            ],
+            "maxLength": 64,
+            "type": "string"
+          },
+          "readOnly": {
+            "description": "Let these clients only read",
+            "type": "boolean"
+          },
+          "squash": {
+            "description": "Whose users act as the shares' anonymous user: everyone's (the default), only root's, or no one's",
+            "enum": [
+              "root",
+              "all",
+              "none"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "network"
+        ],
+        "type": "object"
+      },
+      "SharesNFSSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "clients": {
+            "description": "Who may mount the share over NFS",
+            "items": {
+              "$ref": "#/components/schemas/SharesNFSClient"
+            },
+            "maxItems": 64,
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "SharesPool": {
+        "additionalProperties": false,
+        "properties": {
+          "default": {
+            "description": "Whether shares go in it when they name no pool",
+            "type": "boolean"
+          },
+          "freeBytes": {
+            "description": "The space left in it, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "healthy": {
+            "description": "Whether the pool and its disks are healthy",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The pool's ID",
+            "type": "string"
+          },
+          "name": {
+            "description": "The pool's name",
+            "examples": [
+              "tank"
+            ],
+            "type": "string"
+          },
+          "quotas": {
+            "description": "Whether shares in it can have a quota",
+            "type": "boolean"
+          },
+          "readOnly": {
+            "description": "Whether the pool is read-only, so no share can be made in it",
+            "type": "boolean"
+          },
+          "sizeBytes": {
+            "description": "The pool's usable size, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "snapshots": {
+            "description": "Whether shares in it can take snapshots, which Windows shows as previous versions",
+            "type": "boolean"
+          },
+          "type": {
+            "description": "How the pool keeps its data",
+            "enum": [
+              "btrfs",
+              "zfs",
+              "mdadm",
+              "parity"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "type",
+          "sizeBytes",
+          "freeBytes",
+          "snapshots",
+          "quotas",
+          "healthy"
+        ],
+        "type": "object"
+      },
+      "SharesProtocols": {
+        "additionalProperties": false,
+        "properties": {
+          "nfs": {
+            "description": "Share it over NFS, for Linux and other Unix machines on the network",
+            "type": "boolean"
+          },
+          "smb": {
+            "description": "Share it over SMB, for Windows, macOS, Linux and phones",
+            "type": "boolean"
+          },
+          "webdav": {
+            "description": "Share it over WebDAV through the edge, with HTTPS and a share user's sign-in",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "SharesRecycleBin": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "description": "Move files deleted over SMB to the share's recycle bin instead of deleting them",
+            "type": "boolean"
+          },
+          "keepDays": {
+            "description": "How many days deleted files are kept; until the bin is emptied when 0",
+            "format": "int64",
+            "maximum": 3650,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "SharesShare": {
+        "additionalProperties": false,
+        "description": "Share: A folder shared over the network: over SMB for Windows, macOS, Linux and phones, over NFS for Unix machines, and over WebDAV through the edge with HTTPS. Its data is a volume in a storage pool with its own quota. Share users and groups are given read or write access; guests can be let in; a share can be a Time Machine destination, keep deleted files in a recycle bin and take snapshots that Windows shows as previous versions.",
+        "properties": {
+          "createdAt": {
+            "description": "When the resource was created",
+            "format": "date-time",
+            "type": "string"
+          },
+          "deletedAt": {
+            "description": "Set when the resource has been deleted and its system state is being removed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "generation": {
+            "description": "Increases whenever the desired state changes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Immutable TypeID",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Kind name, \u003cmodule\u003e.\u003cname\u003e",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Free-form labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "Increases on every write except status updates; send it back to detect conflicting edits",
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "Who the resource belongs to: the server, a reseller or an account"
+          },
+          "server": {
+            "description": "Cluster server the resource is placed on; empty for the panel's own server",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/SharesShareSpec",
+            "description": "What the share should be: its settings"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SharesShareStatus",
+            "description": "What Racksail last saw of the share, as its reconciler reports"
+          },
+          "updatedAt": {
+            "description": "When its settings, labels or placement last changed",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec",
+          "id",
+          "kind",
+          "scope",
+          "generation",
+          "revision",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "SharesShareCreateRequest": {
+        "additionalProperties": false,
+        "description": "A new share.",
+        "properties": {
+          "id": {
+            "description": "An ID chosen up front, starting with share_; one is made when left out",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "scope": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Scope"
+              }
+            ],
+            "description": "Where it belongs: the server or the account; the server when left out"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
+            "type": "object"
+          },
+          "server": {
+            "description": "The cluster server to place it on; the panel's own server when left out",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/SharesShareSpec",
+            "description": "The new share's settings"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
+      "SharesShareList": {
+        "additionalProperties": false,
+        "description": "One page of shares.",
+        "properties": {
+          "items": {
+            "description": "The shares on this page",
+            "items": {
+              "$ref": "#/components/schemas/SharesShare"
+            },
+            "type": "array"
+          },
+          "next": {
+            "description": "The cursor of the next page; empty on the last one",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "SharesShareSpec": {
+        "additionalProperties": false,
+        "description": "The settings: what should exist, which Racksail puts in place",
+        "properties": {
+          "access": {
+            "description": "Which share users and groups may read or change the share",
+            "items": {
+              "$ref": "#/components/schemas/SharesGrant"
+            },
+            "maxItems": 200,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "description": {
+            "description": "What the share holds, shown next to its name",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "guest": {
+            "description": "What people without a share user may do: nothing (the default), read, or read and write",
+            "enum": [
+              "off",
+              "read",
+              "write"
+            ],
+            "type": "string"
+          },
+          "hidden": {
+            "description": "Leave the share out of the list computers browse; it can still be opened by name",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "The share's name, as computers on the network see it",
+            "examples": [
+              "Media"
+            ],
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+            "type": "string"
+          },
+          "nfs": {
+            "$ref": "#/components/schemas/SharesNFSSettings",
+            "description": "Who may mount the share over NFS"
+          },
+          "pool": {
+            "description": "The storage pool the share's data is kept in; the default pool when left out",
+            "type": "string"
+          },
+          "protocols": {
+            "$ref": "#/components/schemas/SharesProtocols",
+            "description": "How the share is reached"
+          },
+          "quotaBytes": {
+            "description": "The most the share may hold, in bytes; no limit when left out",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "readOnly": {
+            "description": "Let nobody change the share's files over the network, whatever their access",
+            "type": "boolean"
+          },
+          "recycleBin": {
+            "$ref": "#/components/schemas/SharesRecycleBin",
+            "description": "Keeping files deleted over SMB for a while"
+          },
+          "snapshots": {
+            "$ref": "#/components/schemas/SharesSnapshots",
+            "description": "Snapshots of the share, shown in Windows as previous versions"
+          },
+          "timeMachine": {
+            "$ref": "#/components/schemas/SharesTimeMachine",
+            "description": "Time Machine backups of Macs into the share"
+          }
+        },
+        "required": [
+          "name",
+          "protocols"
+        ],
+        "type": "object"
+      },
+      "SharesShareStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The error code that translates the message, when it has one",
+            "type": "string"
+          },
+          "conditions": {
+            "description": "What the reconciler found about each aspect of the resource, such as whether it is Ready",
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "measuredAt": {
+            "description": "When what the share takes was last measured",
+            "format": "date-time",
+            "type": "string"
+          },
+          "message": {
+            "description": "English summary of the current state",
+            "type": "string"
+          },
+          "nfs": {
+            "description": "What NFS clients mount",
+            "examples": [
+              "nas:/mnt/racksail/tank/shares/share_01k7/data"
+            ],
+            "type": "string"
+          },
+          "observedGeneration": {
+            "description": "The generation the reconciler last acted on",
+            "format": "int64",
+            "type": "integer"
+          },
+          "path": {
+            "description": "Where the share's data is on the server",
+            "type": "string"
+          },
+          "phase": {
+            "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
+            "enum": [
+              "pending",
+              "applying",
+              "ready",
+              "degraded",
+              "failed",
+              "deleting"
+            ],
+            "type": "string"
+          },
+          "quotaWarned": {
+            "description": "Whether the share takes most of its quota",
+            "type": "boolean"
+          },
+          "recycleBytes": {
+            "description": "What the recycle bin holds, in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "recycleCleanedAt": {
+            "description": "When the recycle bin was last rid of what it had kept long enough",
+            "format": "date-time",
+            "type": "string"
+          },
+          "recycleFiles": {
+            "description": "How many files the recycle bin holds",
+            "format": "int64",
+            "type": "integer"
+          },
+          "smb": {
+            "description": "The share's SMB address",
+            "examples": [
+              "\\\\nas\\Media"
+            ],
+            "type": "string"
+          },
+          "snapshotError": {
+            "description": "Why the last scheduled snapshot couldn't be taken",
+            "type": "string"
+          },
+          "snapshotTriedAt": {
+            "description": "When a scheduled snapshot was last tried",
+            "format": "date-time",
+            "type": "string"
+          },
+          "snapshots": {
+            "description": "The share's snapshots, newest first",
+            "items": {
+              "$ref": "#/components/schemas/SharesSnapshotInfo"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "usedBytes": {
+            "description": "What the share's data takes, in bytes, as the storage module last measured it",
+            "format": "int64",
+            "type": "integer"
+          },
+          "volume": {
+            "description": "The storage volume that holds the share's data",
+            "type": "string"
+          },
+          "webdav": {
+            "description": "The share's WebDAV address",
+            "examples": [
+              "https://webdav-0a1b2c3d.nas.example.com/Media/"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SharesShareUpdateRequest": {
+        "additionalProperties": false,
+        "description": "New settings for a share.",
+        "properties": {
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "The revision the settings were read at; when someone changed them since, the update fails with a conflict",
+            "format": "int64",
+            "type": "integer"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again",
+            "type": "object"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/SharesShareSpec",
+            "description": "The share's new settings, which replace the old ones whole"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
+      "SharesSnapshotInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The snapshot's name, as Windows' previous versions list it",
+            "type": "string"
+          },
+          "taken": {
+            "description": "When it was taken",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "taken"
+        ],
+        "type": "object"
+      },
+      "SharesSnapshotOutput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "The snapshot, named by when it was taken",
+            "examples": [
+              "@GMT-2026.10.20-05.30.00"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "SharesSnapshots": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "description": "Take snapshots of the share on a schedule, shown in Windows as previous versions",
+            "type": "boolean"
+          },
+          "keep": {
+            "description": "How many snapshots are kept, newest first; 14 when 0",
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "schedule": {
+            "description": "How often a snapshot is taken; daily when left out",
+            "enum": [
+              "hourly",
+              "daily",
+              "weekly"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SharesTimeMachine": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "description": "Offer the share to Macs as a Time Machine destination",
+            "type": "boolean"
+          },
+          "maxBytes": {
+            "description": "The most the backups may take, in bytes; the share's quota when left out",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "SharesUser": {
+        "additionalProperties": false,
+        "description": "Share user: Someone who signs in to shares over SMB and WebDAV with a name and password of their own. Share users aren't people who sign in to the panel; each is a Linux user without a shell or home, so they can't sign in to the server any other way.",
+        "properties": {
+          "createdAt": {
+            "description": "When the resource was created",
+            "format": "date-time",
+            "type": "string"
+          },
+          "deletedAt": {
+            "description": "Set when the resource has been deleted and its system state is being removed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "generation": {
+            "description": "Increases whenever the desired state changes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Immutable TypeID",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Kind name, \u003cmodule\u003e.\u003cname\u003e",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Free-form labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "Increases on every write except status updates; send it back to detect conflicting edits",
+            "format": "int64",
+            "type": "integer"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "Who the resource belongs to: the server, a reseller or an account"
+          },
+          "server": {
+            "description": "Cluster server the resource is placed on; empty for the panel's own server",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/SharesUserSpec",
+            "description": "What the share user should be: its settings"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SharesUserStatus",
+            "description": "What Racksail last saw of the share user, as its reconciler reports"
+          },
+          "updatedAt": {
+            "description": "When its settings, labels or placement last changed",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spec",
+          "id",
+          "kind",
+          "scope",
+          "generation",
+          "revision",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "SharesUserCreateRequest": {
+        "additionalProperties": false,
+        "description": "A new share user.",
+        "properties": {
+          "id": {
+            "description": "An ID chosen up front, starting with shuser_; one is made when left out",
+            "type": "string"
+          },
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "scope": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Scope"
+              }
+            ],
+            "description": "Where it belongs: the server or the account; the server when left out"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password",
+            "type": "object"
+          },
+          "server": {
+            "description": "The cluster server to place it on; the panel's own server when left out",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/SharesUserSpec",
+            "description": "The new share user's settings"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
+      "SharesUserList": {
+        "additionalProperties": false,
+        "description": "One page of users.",
+        "properties": {
+          "items": {
+            "description": "The users on this page",
+            "items": {
+              "$ref": "#/components/schemas/SharesUser"
+            },
+            "type": "array"
+          },
+          "next": {
+            "description": "The cursor of the next page; empty on the last one",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "SharesUserSpec": {
+        "additionalProperties": false,
+        "description": "The settings: what should exist, which Racksail puts in place",
+        "properties": {
+          "disabled": {
+            "description": "Keep the user from signing in, without removing them",
+            "type": "boolean"
+          },
+          "fullName": {
+            "description": "The person's name, for lists",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "groups": {
+            "description": "The share groups the user is a member of",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 64,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The name the user signs in to shares with",
+            "examples": [
+              "alice"
+            ],
+            "pattern": "^[a-z][a-z0-9._-]{0,16}$",
+            "type": "string"
+          },
+          "password": {
+            "description": "The password the user signs in to shares with",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "SharesUserStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The error code that translates the message, when it has one",
+            "type": "string"
+          },
+          "conditions": {
+            "description": "What the reconciler found about each aspect of the resource, such as whether it is Ready",
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "English summary of the current state",
+            "type": "string"
+          },
+          "observedGeneration": {
+            "description": "The generation the reconciler last acted on",
+            "format": "int64",
+            "type": "integer"
+          },
+          "passwordApplied": {
+            "description": "The version of the password Samba and the WebDAV server have",
+            "type": "string"
+          },
+          "phase": {
+            "description": "Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed",
+            "enum": [
+              "pending",
+              "applying",
+              "ready",
+              "degraded",
+              "failed",
+              "deleting"
+            ],
+            "type": "string"
+          },
+          "uid": {
+            "description": "Its user ID",
+            "format": "int64",
+            "type": "integer"
+          },
+          "unixUser": {
+            "description": "The Linux user the share user signs in to Samba as",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SharesUserUpdateRequest": {
+        "additionalProperties": false,
+        "description": "New settings for a share user.",
+        "properties": {
+          "labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Labels for grouping and filtering",
+            "type": "object"
+          },
+          "revision": {
+            "description": "The revision the settings were read at; when someone changed them since, the update fails with a conflict",
+            "format": "int64",
+            "type": "integer"
+          },
+          "secrets": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password",
+            "type": "object"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/SharesUserSpec",
+            "description": "The share user's new settings, which replace the old ones whole"
+          }
+        },
+        "required": [
+          "spec"
+        ],
+        "type": "object"
+      },
       "SignInAnswer": {
         "additionalProperties": false,
         "properties": {
@@ -47200,6 +48375,1858 @@
         ],
         "x-racksail-risk": "read",
         "x-racksail-session": true
+      }
+    },
+    "/api/v1/shares/groups": {
+      "get": {
+        "description": "Share users given access to shares together, such as a family or a team. A share's access can name a group instead of each of its members. Lists the groups you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "operationId": "listSharesGroups",
+        "parameters": [
+          {
+            "description": "Only those of one owner: server, reseller:\u003cid\u003e or account:\u003cid\u003e",
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those placed on this cluster server",
+            "in": "query",
+            "name": "server",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those with this label, as key=value; repeat it to require several",
+            "explode": true,
+            "in": "query",
+            "name": "label",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those in one of these phases: pending, applying, ready, degraded, failed or deleting",
+            "explode": true,
+            "in": "query",
+            "name": "phase",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those whose ID or indexed fields, title or subtitle contain this text",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also list those being removed",
+            "in": "query",
+            "name": "includeDeleted",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those whose name is this value",
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Continues a list where the page before it ended: the next of that page",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many to return, from 1 to 1000; 50 when left out",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharesGroupList"
+                }
+              }
+            },
+            "description": "A page of groups"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List groups",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-kind": "shares.group",
+        "x-racksail-operation": "list",
+        "x-racksail-permission": "shares.group.read",
+        "x-racksail-risk": "read"
+      },
+      "post": {
+        "description": "Share users given access to shares together, such as a family or a team. A share's access can name a group instead of each of its members. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "operationId": "createSharesGroup",
+        "parameters": [
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharesGroupCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create a share group",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "shares.group",
+        "x-racksail-operation": "create",
+        "x-racksail-permission": "shares.group.create",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "low"
+      }
+    },
+    "/api/v1/shares/groups/{id}": {
+      "delete": {
+        "description": "Deletes the share group and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.",
+        "operationId": "deleteSharesGroup",
+        "parameters": [
+          {
+            "description": "The share group's ID, which starts with shgroup_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The revision you read; when someone changed the share group since, the delete fails with a conflict",
+            "in": "query",
+            "name": "revision",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job removes the share group from the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a share group",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-destructive": true,
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "shares.group",
+        "x-racksail-operation": "delete",
+        "x-racksail-permission": "shares.group.delete",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      },
+      "get": {
+        "description": "Returns one share group: its settings (spec), and what Racksail last saw of it (status). Share users given access to shares together, such as a family or a team. A share's access can name a group instead of each of its members.",
+        "operationId": "getSharesGroup",
+        "parameters": [
+          {
+            "description": "The share group's ID, which starts with shgroup_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharesGroup"
+                }
+              }
+            },
+            "description": "The share group"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Get a share group",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-kind": "shares.group",
+        "x-racksail-operation": "get",
+        "x-racksail-permission": "shares.group.read",
+        "x-racksail-risk": "read"
+      },
+      "put": {
+        "description": "Replaces the share group's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "operationId": "updateSharesGroup",
+        "parameters": [
+          {
+            "description": "The share group's ID, which starts with shgroup_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharesGroupUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change a share group",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "shares.group",
+        "x-racksail-operation": "update",
+        "x-racksail-permission": "shares.group.update",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "low"
+      }
+    },
+    "/api/v1/shares/groups/{id}/history": {
+      "get": {
+        "description": "Returns every recorded version of the share group's settings, oldest first, with the change set that wrote it and who made the change.",
+        "operationId": "getSharesGroupHistory",
+        "parameters": [
+          {
+            "description": "The share group's ID, which starts with shgroup_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryBody"
+                }
+              }
+            },
+            "description": "The versions"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show a share group's history",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-kind": "shares.group",
+        "x-racksail-operation": "history",
+        "x-racksail-permission": "shares.group.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/shares/pools": {
+      "get": {
+        "description": "Lists the storage pools a new share can keep its data in, the default one first, with the space left in each and whether shares in it can have quotas and snapshots. Anyone who may make shares for the account or the server may list them.",
+        "operationId": "listSharesPools",
+        "parameters": [
+          {
+            "description": "The account the share is for; the server's own shares when left out",
+            "explode": false,
+            "in": "query",
+            "name": "account",
+            "schema": {
+              "description": "The account the share is for; the server's own shares when left out",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharePoolsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List the pools new shares can go in",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-kind": "shares.share",
+        "x-racksail-operation": "pools",
+        "x-racksail-permission": "shares.share.create",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/shares/shares": {
+      "get": {
+        "description": "A folder shared over the network: over SMB for Windows, macOS, Linux and phones, over NFS for Unix machines, and over WebDAV through the edge with HTTPS. Its data is a volume in a storage pool with its own quota. Share users and groups are given read or write access; guests can be let in; a share can be a Time Machine destination, keep deleted files in a recycle bin and take snapshots that Windows shows as previous versions. Lists the shares you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "operationId": "listSharesShares",
+        "parameters": [
+          {
+            "description": "Only those of one owner: server, reseller:\u003cid\u003e or account:\u003cid\u003e",
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those placed on this cluster server",
+            "in": "query",
+            "name": "server",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those with this label, as key=value; repeat it to require several",
+            "explode": true,
+            "in": "query",
+            "name": "label",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those in one of these phases: pending, applying, ready, degraded, failed or deleting",
+            "explode": true,
+            "in": "query",
+            "name": "phase",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those whose ID or indexed fields, title or subtitle contain this text",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The order: id, createdAt, updatedAt, generation, phase, name, user, group, pool, with - in front for the reverse",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also list those being removed",
+            "in": "query",
+            "name": "includeDeleted",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those whose name is this value, in any case",
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those whose access.user is this value",
+            "in": "query",
+            "name": "user",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those whose access.group is this value",
+            "in": "query",
+            "name": "group",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those whose pool is this value",
+            "in": "query",
+            "name": "pool",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Continues a list where the page before it ended: the next of that page",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many to return, from 1 to 1000; 50 when left out",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharesShareList"
+                }
+              }
+            },
+            "description": "A page of shares"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List shares",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-kind": "shares.share",
+        "x-racksail-operation": "list",
+        "x-racksail-permission": "shares.share.read",
+        "x-racksail-risk": "read"
+      },
+      "post": {
+        "description": "A folder shared over the network: over SMB for Windows, macOS, Linux and phones, over NFS for Unix machines, and over WebDAV through the edge with HTTPS. Its data is a volume in a storage pool with its own quota. Share users and groups are given read or write access; guests can be let in; a share can be a Time Machine destination, keep deleted files in a recycle bin and take snapshots that Windows shows as previous versions. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "operationId": "createSharesShare",
+        "parameters": [
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharesShareCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create a share",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "shares.share",
+        "x-racksail-operation": "create",
+        "x-racksail-permission": "shares.share.create",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "low"
+      }
+    },
+    "/api/v1/shares/shares/{id}": {
+      "delete": {
+        "description": "Deletes the share and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.",
+        "operationId": "deleteSharesShare",
+        "parameters": [
+          {
+            "description": "The share's ID, which starts with share_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The revision you read; when someone changed the share since, the delete fails with a conflict",
+            "in": "query",
+            "name": "revision",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job removes the share from the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a share",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-destructive": true,
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "shares.share",
+        "x-racksail-operation": "delete",
+        "x-racksail-permission": "shares.share.delete",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "critical"
+      },
+      "get": {
+        "description": "Returns one share: its settings (spec), and what Racksail last saw of it (status). A folder shared over the network: over SMB for Windows, macOS, Linux and phones, over NFS for Unix machines, and over WebDAV through the edge with HTTPS. Its data is a volume in a storage pool with its own quota. Share users and groups are given read or write access; guests can be let in; a share can be a Time Machine destination, keep deleted files in a recycle bin and take snapshots that Windows shows as previous versions.",
+        "operationId": "getSharesShare",
+        "parameters": [
+          {
+            "description": "The share's ID, which starts with share_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharesShare"
+                }
+              }
+            },
+            "description": "The share"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Get a share",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-kind": "shares.share",
+        "x-racksail-operation": "get",
+        "x-racksail-permission": "shares.share.read",
+        "x-racksail-risk": "read"
+      },
+      "put": {
+        "description": "Replaces the share's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "operationId": "updateSharesShare",
+        "parameters": [
+          {
+            "description": "The share's ID, which starts with share_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharesShareUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change a share",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "shares.share",
+        "x-racksail-operation": "update",
+        "x-racksail-permission": "shares.share.update",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/shares/shares/{id}/actions/empty_recycle_bin": {
+      "post": {
+        "description": "Removes the files deleted over SMB that the share's recycle bin keeps, all of them or those deleted a while ago. They can't be brought back. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
+        "operationId": "emptyRecycleBinSharesShare",
+        "parameters": [
+          {
+            "description": "The share's ID, which starts with share_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharesEmptyRecycleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set: of a dry run, or once the action is done, with its output"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Remove the files in the share's recycle bin",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-destructive": true,
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "shares.share",
+        "x-racksail-operation": "empty_recycle_bin",
+        "x-racksail-permission": "shares.share.empty_recycle_bin",
+        "x-racksail-risk": "high"
+      }
+    },
+    "/api/v1/shares/shares/{id}/actions/snapshot": {
+      "post": {
+        "description": "Takes a read-only snapshot of the share's data now, as its schedule would, and removes the oldest past how many the share keeps. Windows lists it among the previous versions of the share's files and folders. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.",
+        "operationId": "snapshotSharesShare",
+        "parameters": [
+          {
+            "description": "The share's ID, which starts with share_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set: of a dry run, or once the action is done, with its output"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job carries out the action"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Take a snapshot of the share now",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "shares.share",
+        "x-racksail-operation": "snapshot",
+        "x-racksail-output": {
+          "$ref": "#/components/schemas/SharesSnapshotOutput"
+        },
+        "x-racksail-permission": "shares.share.snapshot",
+        "x-racksail-risk": "low"
+      }
+    },
+    "/api/v1/shares/shares/{id}/history": {
+      "get": {
+        "description": "Returns every recorded version of the share's settings, oldest first, with the change set that wrote it and who made the change.",
+        "operationId": "getSharesShareHistory",
+        "parameters": [
+          {
+            "description": "The share's ID, which starts with share_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryBody"
+                }
+              }
+            },
+            "description": "The versions"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show a share's history",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-kind": "shares.share",
+        "x-racksail-operation": "history",
+        "x-racksail-permission": "shares.share.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/shares/users": {
+      "get": {
+        "description": "Someone who signs in to shares over SMB and WebDAV with a name and password of their own. Share users aren't people who sign in to the panel; each is a Linux user without a shell or home, so they can't sign in to the server any other way. Lists the users you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.",
+        "operationId": "listSharesUsers",
+        "parameters": [
+          {
+            "description": "Only those of one owner: server, reseller:\u003cid\u003e or account:\u003cid\u003e",
+            "in": "query",
+            "name": "scope",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those placed on this cluster server",
+            "in": "query",
+            "name": "server",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those with this label, as key=value; repeat it to require several",
+            "explode": true,
+            "in": "query",
+            "name": "label",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those in one of these phases: pending, applying, ready, degraded, failed or deleting",
+            "explode": true,
+            "in": "query",
+            "name": "phase",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          {
+            "description": "Only those whose ID or indexed fields, title or subtitle contain this text",
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The order: id, createdAt, updatedAt, generation, phase, name, group, with - in front for the reverse",
+            "in": "query",
+            "name": "sort",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also list those being removed",
+            "in": "query",
+            "name": "includeDeleted",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those whose name is this value",
+            "in": "query",
+            "name": "name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only those whose groups is this value",
+            "in": "query",
+            "name": "group",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Continues a list where the page before it ended: the next of that page",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many to return, from 1 to 1000; 50 when left out",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "maximum": 1000,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharesUserList"
+                }
+              }
+            },
+            "description": "A page of users"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List users",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-kind": "shares.user",
+        "x-racksail-operation": "list",
+        "x-racksail-permission": "shares.user.read",
+        "x-racksail-risk": "read"
+      },
+      "post": {
+        "description": "Someone who signs in to shares over SMB and WebDAV with a name and password of their own. Share users aren't people who sign in to the panel; each is a Linux user without a shell or home, so they can't sign in to the server any other way. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.",
+        "operationId": "createSharesUser",
+        "parameters": [
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharesUserCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Create a share user",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "shares.user",
+        "x-racksail-operation": "create",
+        "x-racksail-permission": "shares.user.create",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "low"
+      }
+    },
+    "/api/v1/shares/users/{id}": {
+      "delete": {
+        "description": "Deletes the share user and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.",
+        "operationId": "deleteSharesUser",
+        "parameters": [
+          {
+            "description": "The share user's ID, which starts with shuser_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The revision you read; when someone changed the share user since, the delete fails with a conflict",
+            "in": "query",
+            "name": "revision",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set; its job removes the share user from the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Delete a share user",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-destructive": true,
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "shares.user",
+        "x-racksail-operation": "delete",
+        "x-racksail-permission": "shares.user.delete",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "high"
+      },
+      "get": {
+        "description": "Returns one share user: its settings (spec), and what Racksail last saw of it (status). Someone who signs in to shares over SMB and WebDAV with a name and password of their own. Share users aren't people who sign in to the panel; each is a Linux user without a shell or home, so they can't sign in to the server any other way.",
+        "operationId": "getSharesUser",
+        "parameters": [
+          {
+            "description": "The share user's ID, which starts with shuser_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included",
+            "in": "query",
+            "name": "fields",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharesUser"
+                }
+              }
+            },
+            "description": "The share user"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Get a share user",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-kind": "shares.user",
+        "x-racksail-operation": "get",
+        "x-racksail-permission": "shares.user.read",
+        "x-racksail-risk": "read"
+      },
+      "put": {
+        "description": "Replaces the share user's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.",
+        "operationId": "updateSharesUser",
+        "parameters": [
+          {
+            "description": "The share user's ID, which starts with shuser_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SharesUserUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job carries out the change on the server"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Change a share user",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "shares.user",
+        "x-racksail-operation": "update",
+        "x-racksail-permission": "shares.user.update",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "medium"
+      }
+    },
+    "/api/v1/shares/users/{id}/history": {
+      "get": {
+        "description": "Returns every recorded version of the share user's settings, oldest first, with the change set that wrote it and who made the change.",
+        "operationId": "getSharesUserHistory",
+        "parameters": [
+          {
+            "description": "The share user's ID, which starts with shuser_",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryBody"
+                }
+              }
+            },
+            "description": "The versions"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Show a share user's history",
+        "tags": [
+          "Shares"
+        ],
+        "x-racksail-kind": "shares.user",
+        "x-racksail-operation": "history",
+        "x-racksail-permission": "shares.user.read",
+        "x-racksail-risk": "read"
       }
     },
     "/api/v1/themes/packages": {

@@ -59,14 +59,28 @@ func TestRenderSamba(t *testing.T) {
 				{Name: "Archive", Path: tankShares + "share_arch/data", ReadOnly: true,
 					Read: []string{"@" + unixGroup("staff"), unixUser("carol")}, Write: []string{unixUser("dave")}},
 				{Name: "Projects", Comment: "Line one\nvfs objects = evil", Path: tankShares + "share_proj/data",
-					Read: []string{unixUser("erin")}, Write: []string{"@" + unixGroup("staff")}, SnapDir: tankShares + "share_proj/snapshots"},
+					Read: []string{unixUser("erin")}, Write: []string{"@" + unixGroup("staff")}, SnapDir: snapshotDir(tankShares + "share_proj/data")},
 				{Name: "Empty", Path: tankShares + "share_empty/data"},
 			},
+		}},
+		// What system.samba.global and system.samba.share hooks patched in:
+		// a stricter protocol floor and encryption replace Racksail's own
+		// settings where they are, and the rest follow.
+		{"patched.conf", sambaConfig{
+			Global: sambaGlobal{Workgroup: "OFFICE", Extra: map[string]string{
+				"server min protocol": "SMB3_11", "smb encrypt": "required", "hosts allow": "10.0.0.0/8",
+			}},
+			Shares: []sambaShare{{Name: "Docs", Path: tankShares + "share_docs/data", Write: []string{unixUser("ann")},
+				Extra: map[string]string{"veto files": "/.DS_Store/Thumbs.db/", "max connections": "20"}}},
 		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			golden(t, filepath.Join("samba", tt.name), renderSamba(tt.conf))
+			conf := renderSamba(tt.conf)
+			golden(t, filepath.Join("samba", tt.name), conf)
+			if err := checkSambaConfig(conf); err != nil {
+				t.Errorf("the agent refuses the module's own render: %v", err)
+			}
 		})
 	}
 }
@@ -89,6 +103,18 @@ func TestRenderSambaKeepsValuesOnTheirLine(t *testing.T) {
 	}
 }
 
+// A description ending in a backslash would continue onto the next line,
+// which would make a hidden share browsable.
+func TestRenderSambaTrailingBackslash(t *testing.T) {
+	out := string(renderSamba(sambaConfig{Shares: []sambaShare{{Name: "Scans", Path: tankShares + "s/data", Comment: `Scans\`, Hidden: true, Write: []string{unixUser("ann")}}}}))
+	if strings.Contains(out, `\`+"\n") {
+		t.Errorf("a line ends in a backslash:\n%s", out)
+	}
+	if !strings.Contains(out, "browseable = no") {
+		t.Errorf("the hidden share lost its setting:\n%s", out)
+	}
+}
+
 func TestRenderUserMap(t *testing.T) {
 	golden(t, "users.map", renderUserMap([]userMapping{
 		{Unix: unixUser("bob"), Name: "bob"},
@@ -96,22 +122,22 @@ func TestRenderUserMap(t *testing.T) {
 	}))
 }
 
-func TestRenderExports(t *testing.T) {
-	golden(t, "exports/racksail.exports", renderExports([]nfsExport{
-		{ID: "share_01k7000000000000000000000002", Path: tankShares + "share_media/data", Clients: []NFSClient{
-			{Network: "192.168.1.0/24"},
-			{Network: "10.0.0.5", Squash: SquashNone},
-		}},
-		{ID: "share_01k7000000000000000000000001", Path: tankShares + "share_backup/data", ReadOnly: true, Clients: []NFSClient{
-			{Network: "192.168.1.0/24", Squash: SquashAll},
-			{Network: "fd00::/64"},
-		}},
-		{ID: "share_01k7000000000000000000000003", Path: "/mnt/racksail/tank/shares/odd name/data", Clients: []NFSClient{
-			{Network: "192.168.1.30", ReadOnly: true},
-			{Network: "not a network"},
-		}},
-		{ID: "share_01k7000000000000000000000004", Path: tankShares + "share_none/data"},
-	}))
+func TestRenderExport(t *testing.T) {
+	golden(t, "exports/media.exports", renderExport(nfsExport{ID: "share_01k7000000000000000000000002", Path: tankShares + "share_media/data", Clients: []NFSClient{
+		{Network: "192.168.1.0/24"},
+		{Network: "10.0.0.5", Squash: SquashNone},
+		{Network: "10.0.0.6", Squash: SquashRoot},
+	}}, 998))
+	golden(t, "exports/backup.exports", renderExport(nfsExport{ID: "share_01k7000000000000000000000001", Path: "/mnt/racksail/tank/shares/odd name/data", ReadOnly: true, Clients: []NFSClient{
+		{Network: "fd00::/64"},
+		{Network: "192.168.1.30", ReadOnly: true},
+		{Network: "not a network"},
+	}}, 998))
+	golden(t, "exports/none.exports", renderExport(nfsExport{ID: "share_01k7000000000000000000000004", Path: tankShares + "share_none/data"}, 998))
+}
+
+func TestRenderNFSServer(t *testing.T) {
+	golden(t, "nfs.conf", []byte(nfsServerConf))
 }
 
 func TestExportFSIDIsAStableUUID(t *testing.T) {
@@ -148,4 +174,50 @@ func TestSambaValueTrailingBackslash(t *testing.T) {
 			t.Errorf("sambaValue(%q) = %q, want %q", in, got, want)
 		}
 	}
+}
+
+func TestRenderWebDAV(t *testing.T) {
+	shares := []webdavShare{
+		{Name: "Media", Path: tankShares + "share_media/data", ReadUsers: []string{"bob"}, WriteUsers: []string{"alice"}, ReadGroups: []string{"family"}},
+		{Name: "Public", Path: tankShares + "share_public/data", GuestRead: true, WriteUsers: []string{"alice"}},
+		{Name: "Archive", Path: tankShares + "share_arch/data", ReadOnly: true, WriteGroups: []string{"staff"}},
+		{Name: "Nobody", Path: tankShares + "share_none/data"},
+	}
+	conf := renderWebDAV(shares)
+	golden(t, "webdav/httpd.conf", conf)
+	if err := checkWebDAVConfig(conf); err != nil {
+		t.Errorf("the agent refuses the module's own render: %v", err)
+	}
+	units, err := webdavUnitFiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range webdavUnits {
+		golden(t, filepath.Join("webdav", name), units[name])
+	}
+}
+
+// Apache loads modules and runs programs from its configuration, so the
+// agent takes nothing the module doesn't write.
+func TestCheckWebDAVConfigRefusesWhatRacksailDoesNotWrite(t *testing.T) {
+	base := string(renderWebDAV([]webdavShare{{Name: "Media", Path: tankShares + "m/data", WriteUsers: []string{"alice"}}}))
+	for name, extra := range map[string]string{
+		"a module":        "LoadModule cgi_module /usr/lib/apache2/modules/mod_cgi.so\n",
+		"a program":       "ErrorLog \"|/bin/sh -c id\"\n",
+		"the whole disk":  "Alias \"/root\" \"/\"\n",
+		"outside":         "<Directory \"/etc\">\n</Directory>\n",
+		"traversal":       "Alias \"/up\" \"/mnt/racksail/../../etc\"\n",
+		"anyone":          "Require valid-user\n",
+		"an include":      "Include /tmp/evil.conf\n",
+		"a realm escapes": "AuthName \"Media\" \"x\"\n",
+	} {
+		if err := checkWebDAVConfig([]byte(base + extra)); err == nil {
+			t.Errorf("%s: the configuration was accepted", name)
+		}
+	}
+}
+
+func TestRenderWebDAVGroups(t *testing.T) {
+	w := homeWorld()
+	golden(t, "webdav/groups", renderWebDAVGroups(w))
 }
