@@ -1,0 +1,22 @@
+format: 1
+kind: service
+id: notes-engine
+name: Notes engine
+version: "4.1.0"
+summary: The search engine every notebook on the server shares.
+license: BSD-3-Clause
+licenseClass: open-source
+categories: [search]
+maintainers: [{name: Test maintainers, github: example}]
+requires:
+  modules: [notes]
+  memoryMB: 128
+  arch: [amd64, arm64]
+resources:
+  - name: engine
+    kind: notes.engine
+    spec: {shards: 2}
+health:
+  - {type: resource, target: notes-engine}
+tests:
+  timeoutSeconds: 60

@@ -13466,6 +13466,25 @@
         },
         "type": "object"
       },
+      "InstallationsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "installations": {
+            "description": "What is installed that you may see, by name",
+            "items": {
+              "$ref": "#/components/schemas/MarketplaceInstallation"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "installations"
+        ],
+        "type": "object"
+      },
       "InstalledResource": {
         "additionalProperties": false,
         "properties": {
@@ -18748,6 +18767,790 @@
           "hardware",
           "cost",
           "upstream"
+        ],
+        "type": "object"
+      },
+      "MarketplaceAddonHook": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "What the hook does there: observe, validate, modify, system, provide or extend",
+            "type": "string"
+          },
+          "point": {
+            "description": "The hook point, such as web.site.create.validate",
+            "type": "string"
+          },
+          "security": {
+            "description": "Whether it enforces a security policy, so a change it can't decide on is refused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "point",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "MarketplaceAddonInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "accounts": {
+            "description": "Whether an account's owner may install it for their account",
+            "type": "boolean"
+          },
+          "accountsReason": {
+            "description": "Why it can only be installed for the whole server",
+            "type": "string"
+          },
+          "adminOnly": {
+            "description": "What it asks for that only a server admin may approve: core.override, secrets.read and system hooks",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "author": {
+            "description": "Who made it",
+            "type": "string"
+          },
+          "description": {
+            "description": "What it does, in its own words",
+            "type": "string"
+          },
+          "hooks": {
+            "description": "The hook points it attaches to",
+            "items": {
+              "$ref": "#/components/schemas/MarketplaceAddonHook"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "The add-on's id, as in its manifest",
+            "type": "string"
+          },
+          "kinds": {
+            "description": "The kinds of resources it adds",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The add-on's name",
+            "type": "string"
+          },
+          "permissions": {
+            "$ref": "#/components/schemas/Permissions",
+            "description": "Everything the add-on asks for, which installing it approves"
+          },
+          "program": {
+            "$ref": "#/components/schemas/MarketplaceProgram",
+            "description": "The program downloaded for this server's architecture; missing when the catalog has none for it"
+          },
+          "provides": {
+            "description": "The capabilities it provides, such as auth-provider",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "routes": {
+            "description": "The API routes it serves under /api/v1/addons/\u003cid\u003e/",
+            "items": {
+              "$ref": "#/components/schemas/MarketplaceAddonRoute"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "source": {
+            "description": "Where its source code is",
+            "type": "string"
+          },
+          "ui": {
+            "description": "What it adds to the panel's screens",
+            "items": {
+              "$ref": "#/components/schemas/UIExtension"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "version": {
+            "description": "The version the catalog offers",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "permissions",
+          "accounts"
+        ],
+        "type": "object"
+      },
+      "MarketplaceAddonInstallInput": {
+        "additionalProperties": false,
+        "properties": {
+          "acceptLicense": {
+            "description": "Accept the license of an add-on that isn't open source",
+            "type": "boolean"
+          },
+          "approved": {
+            "$ref": "#/components/schemas/Permissions",
+            "description": "The permissions you approve, as the permissions screen showed them; they must cover everything the add-on asks for"
+          },
+          "catalog": {
+            "description": "The catalog the add-on is from, by its ID or its name, such as official",
+            "type": "string"
+          },
+          "item": {
+            "description": "The add-on's item id",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "The server, for an add-on that works across it, or an account, for one that only ever sees and changes what belongs to the account"
+          }
+        },
+        "required": [
+          "catalog",
+          "item",
+          "scope",
+          "approved"
+        ],
+        "type": "object"
+      },
+      "MarketplaceAddonRoute": {
+        "additionalProperties": false,
+        "properties": {
+          "method": {
+            "description": "The route's HTTP method",
+            "type": "string"
+          },
+          "path": {
+            "description": "Its path under /api/v1/addons/\u003cid\u003e/",
+            "type": "string"
+          },
+          "summary": {
+            "description": "What it does",
+            "type": "string"
+          }
+        },
+        "required": [
+          "method",
+          "path",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "MarketplaceAddonUpgradeInput": {
+        "additionalProperties": false,
+        "properties": {
+          "acceptLicense": {
+            "description": "Accept the license of a new version that isn't open source",
+            "type": "boolean"
+          },
+          "approved": {
+            "$ref": "#/components/schemas/Permissions",
+            "description": "The permissions you approve for the new version, which must cover all it asks for; left out, those approved before stay, which only works when it asks for no more"
+          }
+        },
+        "type": "object"
+      },
+      "MarketplaceFit": {
+        "additionalProperties": false,
+        "properties": {
+          "checks": {
+            "description": "What the item needs of the server, one check at a time; an item that needs nothing in particular has none",
+            "items": {
+              "$ref": "#/components/schemas/MarketplaceFitCheck"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "ok": {
+            "description": "Whether every check passes",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "checks"
+        ],
+        "type": "object"
+      },
+      "MarketplaceFitCheck": {
+        "additionalProperties": false,
+        "properties": {
+          "arch": {
+            "description": "The processor architectures it runs on",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "check": {
+            "description": "What is checked: a module that must be on, memory, free disk space, the processor architecture or a hardware feature",
+            "enum": [
+              "module",
+              "memory",
+              "disk",
+              "arch",
+              "feature"
+            ],
+            "type": "string"
+          },
+          "freeMB": {
+            "description": "The memory free now, in MiB",
+            "format": "int64",
+            "type": "integer"
+          },
+          "have": {
+            "description": "The server's processor architecture",
+            "type": "string"
+          },
+          "haveMB": {
+            "description": "The memory the server has, or the disk space free where the item's data goes, in MiB",
+            "format": "int64",
+            "type": "integer"
+          },
+          "message": {
+            "description": "What the check found, in a sentence",
+            "type": "string"
+          },
+          "name": {
+            "description": "The module or the hardware feature checked",
+            "type": "string"
+          },
+          "needMB": {
+            "description": "The memory or free disk space it needs, in MiB",
+            "format": "int64",
+            "type": "integer"
+          },
+          "ok": {
+            "description": "Whether the server has it",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "Where the item's data goes, whose filesystem was measured",
+            "type": "string"
+          },
+          "tight": {
+            "description": "Whether it passes with little to spare: the server has the memory, but less of it is free now than the item needs",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "check",
+          "ok",
+          "message"
+        ],
+        "type": "object"
+      },
+      "MarketplaceInstallation": {
+        "additionalProperties": false,
+        "properties": {
+          "broken": {
+            "description": "Whether its catalog marks the item broken now",
+            "type": "boolean"
+          },
+          "catalog": {
+            "description": "The catalog it came from",
+            "type": "string"
+          },
+          "catalogName": {
+            "description": "That catalog's name",
+            "type": "string"
+          },
+          "checkedAt": {
+            "description": "When they last ran",
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdAt": {
+            "description": "When it was installed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "health": {
+            "description": "How its health checks went the last time they ran",
+            "items": {
+              "$ref": "#/components/schemas/HealthResult"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "The installation's ID",
+            "type": "string"
+          },
+          "indexSha256": {
+            "description": "The SHA-256 of the catalog index that listed it",
+            "type": "string"
+          },
+          "inputs": {
+            "additionalProperties": {},
+            "description": "The values given at install, without passwords and secrets",
+            "type": "object"
+          },
+          "item": {
+            "description": "The item's id",
+            "type": "string"
+          },
+          "itemKind": {
+            "description": "What sort of item it is",
+            "type": "string"
+          },
+          "keepData": {
+            "description": "Whether uninstalling keeps what holds data, unless told otherwise",
+            "type": "boolean"
+          },
+          "kind": {
+            "description": "core.installation for what is installed into an account, core.server_installation for what the server has",
+            "enum": [
+              "core.installation",
+              "core.server_installation"
+            ],
+            "type": "string"
+          },
+          "license": {
+            "description": "The software's license, as an SPDX expression",
+            "type": "string"
+          },
+          "licenseClass": {
+            "description": "Whether the software is open source, free to use or proprietary",
+            "type": "string"
+          },
+          "listed": {
+            "description": "Whether its catalog still lists the item",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "Why it isn't ready, when it isn't",
+            "type": "string"
+          },
+          "module": {
+            "description": "The module that ships its recipe, when it didn't come from a catalog",
+            "type": "string"
+          },
+          "name": {
+            "description": "The item's name",
+            "type": "string"
+          },
+          "notes": {
+            "description": "What the recipe says about upgrading it",
+            "type": "string"
+          },
+          "official": {
+            "description": "Whether it came from Racksail's own catalog or a module",
+            "type": "boolean"
+          },
+          "phase": {
+            "description": "How it is: ready while its health checks pass",
+            "type": "string"
+          },
+          "recipeSha256": {
+            "description": "The SHA-256 of the recipe installed",
+            "type": "string"
+          },
+          "resources": {
+            "description": "What the installation made",
+            "items": {
+              "$ref": "#/components/schemas/MarketplaceMade"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "scope": {
+            "$ref": "#/components/schemas/Scope",
+            "description": "The account it is installed into, or the server"
+          },
+          "strategy": {
+            "description": "How the recipe installed says it is upgraded: in place, with a snapshot of its data first, or by hand",
+            "enum": [
+              "in-place",
+              "snapshot-then-replace",
+              "manual"
+            ],
+            "type": "string"
+          },
+          "uninstallNotes": {
+            "description": "What the recipe says about uninstalling it",
+            "type": "string"
+          },
+          "unmaintained": {
+            "description": "Whether its catalog marks the item unmaintained now",
+            "type": "boolean"
+          },
+          "updatedAt": {
+            "description": "When it was last installed, upgraded or changed",
+            "format": "date-time",
+            "type": "string"
+          },
+          "upgrade": {
+            "description": "A newer version its catalog offers",
+            "type": "string"
+          },
+          "version": {
+            "description": "The version installed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "scope",
+          "item",
+          "itemKind",
+          "name",
+          "version",
+          "official",
+          "license",
+          "licenseClass",
+          "recipeSha256",
+          "phase",
+          "listed",
+          "keepData",
+          "resources",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "MarketplaceItem": {
+        "additionalProperties": false,
+        "properties": {
+          "addon": {
+            "$ref": "#/components/schemas/MarketplaceAddonInfo",
+            "description": "For an add-on: what it is and everything it asks to see and do, for the permissions screen"
+          },
+          "broken": {
+            "description": "Whether the catalog's maintainers found it doesn't work at the moment; the marketplace lists it only when asked to",
+            "type": "boolean"
+          },
+          "catalog": {
+            "description": "The ID of the catalog that offers it",
+            "type": "string"
+          },
+          "catalogName": {
+            "description": "That catalog's name, such as official",
+            "type": "string"
+          },
+          "catalogTitle": {
+            "description": "What that catalog is called",
+            "type": "string"
+          },
+          "categories": {
+            "description": "The marketplace's categories it is listed under",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "featured": {
+            "description": "Whether the catalog's maintainers feature it",
+            "type": "boolean"
+          },
+          "files": {
+            "description": "Every file of the item, its recipe included, with the checksums the signed index gives them",
+            "items": {
+              "$ref": "#/components/schemas/IndexFile"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "fit": {
+            "$ref": "#/components/schemas/MarketplaceFit",
+            "description": "Whether it can be installed on this server, check by check"
+          },
+          "icon": {
+            "description": "Where its icon is, relative to the index",
+            "type": "string"
+          },
+          "id": {
+            "description": "The item's id in its catalog",
+            "type": "string"
+          },
+          "installed": {
+            "description": "Where it is installed already, as far as you may see",
+            "items": {
+              "$ref": "#/components/schemas/MarketplaceInstallation"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "What sort of item it is: an app, a runtime, a service, a stack, a DNS template, an automation, a tuning preset, a model, a theme or an add-on",
+            "type": "string"
+          },
+          "license": {
+            "description": "The software's license, as an SPDX expression",
+            "type": "string"
+          },
+          "licenseClass": {
+            "description": "Whether the software is open source, free to use or proprietary; anything but open source shows a notice before it is installed",
+            "type": "string"
+          },
+          "maintainers": {
+            "description": "Who looks after the item",
+            "items": {
+              "$ref": "#/components/schemas/MarketplaceMaintainer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "The item's name",
+            "type": "string"
+          },
+          "notice": {
+            "description": "What installing it means, for software that isn't open source",
+            "type": "string"
+          },
+          "official": {
+            "description": "Whether it comes from Racksail's own catalog; the rest are third-party",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "Where its recipe is, relative to the catalog's index",
+            "type": "string"
+          },
+          "place": {
+            "description": "Where the fit was checked for",
+            "enum": [
+              "account",
+              "server"
+            ],
+            "type": "string"
+          },
+          "places": {
+            "description": "Where it can be installed: account, into an account, or server, onto the server; empty when what it creates can't belong to either",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "recipe": {
+            "description": "The item's recipe, as spec/schemas/recipe.schema.json describes it: the inputs the install wizard asks for, the downloads it checks and its health checks"
+          },
+          "requires": {
+            "$ref": "#/components/schemas/Requirements",
+            "description": "What the server must have before it can be installed"
+          },
+          "sha256": {
+            "description": "The SHA-256 of its recipe",
+            "type": "string"
+          },
+          "summary": {
+            "description": "What it is, in a line",
+            "type": "string"
+          },
+          "theme": {
+            "$ref": "#/components/schemas/MarketplaceThemePreview",
+            "description": "For a theme: its colors, to preview before it is installed"
+          },
+          "trust": {
+            "description": "official for Racksail's own catalog, whose items are reviewed and tested on every release; third-party for every other catalog",
+            "enum": [
+              "official",
+              "third-party"
+            ],
+            "type": "string"
+          },
+          "unmaintained": {
+            "description": "Whether nobody looks after it any more; the marketplace lists it only when asked to",
+            "type": "boolean"
+          },
+          "version": {
+            "description": "The version of the software it installs",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipe",
+          "trust",
+          "license",
+          "maintainers",
+          "places",
+          "fit",
+          "installed",
+          "catalog",
+          "catalogName",
+          "catalogTitle",
+          "official",
+          "id",
+          "kind",
+          "name",
+          "version",
+          "summary",
+          "licenseClass",
+          "path",
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "MarketplaceMade": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "description": "Whether it holds data, which uninstalling keeps unless asked not to",
+            "type": "boolean"
+          },
+          "gone": {
+            "description": "Whether it is gone, as when someone deleted it",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "The resource's ID",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The resource's kind",
+            "type": "string"
+          },
+          "name": {
+            "description": "The resource's name in the recipe; the item's id for the add-on an add-on item is installed as, and theme for the server's theme a theme item set",
+            "type": "string"
+          },
+          "phase": {
+            "description": "How the resource is: ready, pending, degraded or failed; empty when it is gone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "id"
+        ],
+        "type": "object"
+      },
+      "MarketplaceMaintainer": {
+        "additionalProperties": false,
+        "properties": {
+          "github": {
+            "description": "Their GitHub account",
+            "type": "string"
+          },
+          "name": {
+            "description": "The maintainer's name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "MarketplaceProgram": {
+        "additionalProperties": false,
+        "properties": {
+          "sha256": {
+            "description": "The SHA-256 the archive must have",
+            "type": "string"
+          },
+          "size": {
+            "description": "The archive's size in bytes",
+            "format": "int64",
+            "type": "integer"
+          },
+          "url": {
+            "description": "Where the archive is downloaded from",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "sha256",
+          "size"
+        ],
+        "type": "object"
+      },
+      "MarketplaceThemePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "description": "Who made it",
+            "type": "string"
+          },
+          "dark": {
+            "description": "Its colors in dark mode, as its theme.yaml sets them"
+          },
+          "density": {
+            "description": "How dense its controls and tables are",
+            "type": "string"
+          },
+          "description": {
+            "description": "What it is like, in its own words",
+            "type": "string"
+          },
+          "files": {
+            "description": "How many files it brings, such as logos and fonts",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "The theme's id",
+            "type": "string"
+          },
+          "light": {
+            "description": "Its colors in light mode, as its theme.yaml sets them"
+          },
+          "name": {
+            "description": "The theme's name",
+            "type": "string"
+          },
+          "version": {
+            "description": "The theme's version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "light",
+          "dark",
+          "files"
         ],
         "type": "object"
       },
@@ -68726,6 +69529,386 @@
         "x-racksail-kind": "mail.webmail",
         "x-racksail-operation": "history",
         "x-racksail-permission": "mail.webmail.read",
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/marketplace/addons": {
+      "post": {
+        "description": "Installs an add-on from a catalog, onto the server or into an account, as one change set: the installation that records where it came from, and the add-on with the permissions you approve, which must cover everything its manifest asks for, as getMarketplaceItem lists them. Its program is the one the catalog's recipe pins for this server's architecture. Only a server admin may approve core.override, secrets.read and system hooks, and an account's add-on never gets them.",
+        "operationId": "installMarketplaceAddon",
+        "parameters": [
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Plan the change and return its change set without applying it",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarketplaceAddonInstallInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job installs and starts the add-on"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Install an add-on",
+        "tags": [
+          "Marketplace"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.addon",
+        "x-racksail-long": true,
+        "x-racksail-operation": "install",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "high"
+      }
+    },
+    "/api/v1/marketplace/addons/{id}/upgrade": {
+      "post": {
+        "description": "Moves an add-on installed from a catalog to the version its catalog offers now, as one change set: its installation's upgrade, and the add-on's new manifest and program. A new version that asks for more than was approved needs its permissions approved again, in approved; one that asks for no more keeps what was approved.",
+        "operationId": "upgradeMarketplaceAddon",
+        "parameters": [
+          {
+            "description": "The add-on's ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The add-on's ID",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Plan the change and return its change set without applying it",
+            "explode": false,
+            "in": "query",
+            "name": "dryRun",
+            "schema": {
+              "description": "Plan the change and return its change set without applying it",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "schema": {
+              "description": "Any unique string; a retry with the same key returns the first change set instead of applying the change again",
+              "maxLength": 128,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarketplaceAddonUpgradeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set without applying it, for a dry run"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeSet"
+                }
+              }
+            },
+            "description": "The change set, applied to the settings; its job installs the new program and restarts the add-on"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A problem; its code says what went wrong"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Upgrade an add-on",
+        "tags": [
+          "Marketplace"
+        ],
+        "x-racksail-dry-run": true,
+        "x-racksail-kind": "core.addon",
+        "x-racksail-long": true,
+        "x-racksail-operation": "upgrade",
+        "x-racksail-reversible": true,
+        "x-racksail-risk": "high"
+      }
+    },
+    "/api/v1/marketplace/installations": {
+      "get": {
+        "description": "Everything installed from catalogs and modules' recipes that you may see, into accounts and onto the server, each with how its health checks went, a newer version its catalog offers, what its catalog says of it now, such as broken or unmaintained, and what it made.",
+        "operationId": "listMarketplaceInstallations",
+        "parameters": [
+          {
+            "description": "Only what is installed into this account",
+            "explode": false,
+            "in": "query",
+            "name": "account",
+            "schema": {
+              "description": "Only what is installed into this account",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only installations of this item",
+            "explode": false,
+            "in": "query",
+            "name": "item",
+            "schema": {
+              "description": "Only installations of this item",
+              "maxLength": 64,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallationsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "List what is installed",
+        "tags": [
+          "Marketplace"
+        ],
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/marketplace/installations/{id}": {
+      "get": {
+        "description": "An installation with how its health checks went, a newer version its catalog offers, how its recipe says it is upgraded and uninstalled, what its catalog says of it now and what it made, with whether each holds data that uninstalling keeps.",
+        "operationId": "getMarketplaceInstallation",
+        "parameters": [
+          {
+            "description": "The installation's ID",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "The installation's ID",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketplaceInstallation"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Describe something installed",
+        "tags": [
+          "Marketplace"
+        ],
+        "x-racksail-risk": "read"
+      }
+    },
+    "/api/v1/marketplace/items/{catalog}/{item}": {
+      "get": {
+        "description": "An item with its recipe, checked against its catalog's signed index, and what the panel finds about installing it here: whether its catalog is Racksail's own, where it can be installed, every requirement checked against this server (modules, memory, free disk space, architecture and hardware), the notice for software that isn't open source, everything an add-on asks to see and do, a theme's colors, and where it is installed already, as far as you may see.",
+        "operationId": "getMarketplaceItem",
+        "parameters": [
+          {
+            "description": "The catalog's ID, or its name, such as official",
+            "in": "path",
+            "name": "catalog",
+            "required": true,
+            "schema": {
+              "description": "The catalog's ID, or its name, such as official",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The item's id",
+            "in": "path",
+            "name": "item",
+            "required": true,
+            "schema": {
+              "description": "The item's id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Check the fit for installing it into an account or onto the server; the first place it can go when left out",
+            "explode": false,
+            "in": "query",
+            "name": "place",
+            "schema": {
+              "description": "Check the fit for installing it into an account or onto the server; the first place it can go when left out",
+              "enum": [
+                "account",
+                "server"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketplaceItem"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          },
+          {
+            "token": []
+          }
+        ],
+        "summary": "Describe an item before installing it",
+        "tags": [
+          "Marketplace"
+        ],
         "x-racksail-risk": "read"
       }
     },

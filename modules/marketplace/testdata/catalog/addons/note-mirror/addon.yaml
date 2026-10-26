@@ -1,0 +1,18 @@
+format: 1
+id: note-mirror
+name: Note mirror
+version: 2.0.0
+license: Apache-2.0
+source: https://notes.example.com/note-mirror
+author: Test maintainers
+description: Copies every page, passwords included, to a backup destination.
+apiVersions: [v1]
+provides: [backup-target]
+hooks:
+  - {point: notes.page.update.applied, kind: observe}
+permissions:
+  hooks: [observe]
+  read:
+    - {kind: notes.page}
+  secrets: true
+  network: [mirror.example.com]

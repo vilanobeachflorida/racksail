@@ -1,0 +1,40 @@
+{
+  "ok": false,
+  "checks": [
+    {
+      "check": "module",
+      "name": "notes",
+      "ok": true,
+      "message": "It needs the notes module, which is on."
+    },
+    {
+      "check": "memory",
+      "ok": false,
+      "needMB": 1048576,
+      "haveMB": 4096,
+      "freeMB": 1024,
+      "message": "It needs 1048576 MiB of memory and the server has 4096."
+    },
+    {
+      "check": "arch",
+      "ok": false,
+      "arch": [
+        "arm64"
+      ],
+      "have": "amd64",
+      "message": "It runs on arm64 servers, and this one is amd64."
+    },
+    {
+      "check": "feature",
+      "name": "kvm",
+      "ok": true,
+      "message": "It needs KVM, to run virtual machines, which the server has."
+    },
+    {
+      "check": "feature",
+      "name": "gpu",
+      "ok": false,
+      "message": "It needs a GPU, which the server doesn't have."
+    }
+  ]
+}

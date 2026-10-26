@@ -1,0 +1,17 @@
+format: 1
+id: site-notes
+name: Site notes
+version: 1.0.0
+license: MIT
+source: https://notes.example.com/site-notes
+author: Test maintainers
+description: Refuses pages without a title, and notes who made each page.
+apiVersions: [v1]
+hooks:
+  - {point: notes.page.create.validate, kind: validate}
+  - {point: notes.page.create.applied, kind: observe}
+permissions:
+  hooks: [validate, observe]
+  read:
+    - {kind: notes.page, fields: [title, owner]}
+  resources: {cpu: 10%, memoryMB: 32}
