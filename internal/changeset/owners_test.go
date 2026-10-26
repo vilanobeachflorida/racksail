@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
@@ -135,5 +136,123 @@ func TestChangesMadeForOwners(t *testing.T) {
 	stranger := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(e.account(t))}}}
 	if _, err := e.engine.Undo(ctx, UndoRequest{Actor: stranger, ChangeSet: redo.ID}); err == nil {
 		t.Error("someone else undid it")
+	}
+}
+
+// hostKind is something of the server's own that some people may change.
+var hostKind = store.Define[labelSpec, store.Status](store.KindInfo{
+	Name: "test.host", Prefix: "host", Scope: store.ScopeServer, Title: "Host", Plural: "hosts",
+	Description: "Something of the server's own, for the checks of what is made for others.",
+})
+
+// What a module's hook makes for others never reaches anything the actor
+// couldn't change: another account's resources and what was made for them,
+// the server's own resources, or what an undo brings back that nobody made
+// for anyone.
+func TestChangesMadeForOwnersReachNothingElse(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t, Retention{}, nil)
+	for _, k := range []store.Kind{slotKind, hostKind} {
+		if err := e.kinds.Register(k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	admin := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}
+	module := Source{Type: "module", Name: "slots", Hook: "test.page.create.plan"}
+	denied := func(name string, err error) {
+		t.Helper()
+		if !errors.Is(err, i18n.ErrForbidden) {
+			t.Errorf("%s = %v, want it refused", name, err)
+		}
+	}
+	slot := func(op Op, id, owner store.ID, port int) ResourceChange {
+		raw, _ := json.Marshal(slotSpec{For: owner, Port: port})
+		return ResourceChange{Op: op, Kind: slotKind.Name(), ID: id, Scope: store.ServerScope(), After: raw, Source: module}
+	}
+	adding := func(changes ...ResourceChange) func(cs *ChangeSet, _ []int) {
+		return func(cs *ChangeSet, _ []int) { cs.Changes = append(cs.Changes, changes...) }
+	}
+	ownPage := func(path string) Request {
+		return Request{Actor: e.owner, Changes: []Change{e.createPage(pageSpec{Path: path, Content: "x"})}}
+	}
+
+	// Another account's page, with the slot a module's hook made for it
+	// when its own people made it.
+	other := e.account(t)
+	theirs := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: store.AccountScope(other)}}}
+	e.hooks.rewrite = func(cs *ChangeSet, changes []int) {
+		cs.Changes = append(cs.Changes, slot(OpCreate, "", cs.Changes[changes[0]].ID, 3000))
+	}
+	raw, _ := json.Marshal(pageSpec{Path: "theirs.html", Content: "x"})
+	made := e.wait(t, mustSubmit(t, e.engine, Request{Actor: theirs, Changes: []Change{{Op: OpCreate, Kind: "test.page", Scope: store.AccountScope(other), Spec: raw}}}))
+	if made.State != StateApplied || len(made.Changes) != 2 {
+		t.Fatalf("the other account's page and slot = %+v", made)
+	}
+	theirPage, theirSlot := made.Changes[0].ID, made.Changes[1].ID
+
+	// Changing one's own page doesn't let a hook make, change or remove
+	// what is the other account's.
+	for name, change := range map[string]ResourceChange{
+		"a slot for their page":   slot(OpCreate, "", theirPage, 3001),
+		"their slot changed":      slot(OpUpdate, theirSlot, theirPage, 22),
+		"their slot taken over":   slot(OpUpdate, theirSlot, "", 3000),
+		"their slot removed":      {Op: OpDelete, Kind: slotKind.Name(), ID: theirSlot, Source: module},
+		"a slot for nothing real": slot(OpCreate, "", store.NewID("page"), 3002),
+	} {
+		e.hooks.rewrite = adding(change)
+		_, err := e.engine.Submit(ctx, ownPage(strings.ReplaceAll(name, " ", "-")+".html"))
+		denied(name, err)
+	}
+	if slots := slotsOf(t, e); len(slots) != 1 || slots[0].Spec.Port != 3000 || slots[0].Spec.For != theirPage {
+		t.Errorf("their slot = %+v", slots)
+	}
+
+	// Someone who may change one of the server's own resources gets
+	// nothing made on the server for it: that is the server's to make.
+	hosts := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Grants: []auth.Grant{{
+		Role: auth.RoleCollaborator, Scope: store.ServerScope(), Permissions: []auth.Permission{"test.host.create", "test.host.read"},
+	}}}
+	host := Change{Op: OpCreate, Kind: hostKind.Name(), Scope: store.ServerScope(), Spec: json.RawMessage(`{"name":"edge"}`)}
+	e.hooks.rewrite = func(*ChangeSet, []int) {}
+	if _, err := e.engine.Submit(ctx, Request{Actor: hosts, DryRun: true, Changes: []Change{host}}); err != nil {
+		t.Fatalf("a host on its own: %v", err)
+	}
+	e.hooks.rewrite = func(cs *ChangeSet, changes []int) {
+		cs.Changes = append(cs.Changes, slot(OpCreate, "", cs.Changes[changes[0]].ID, 8080))
+	}
+	_, err := e.engine.Submit(ctx, Request{Actor: hosts, DryRun: true, Changes: []Change{host}})
+	denied("a slot for a server's resource", err)
+
+	// A reseller's own resource is one things may be made for.
+	rsl := store.NewID("rsl")
+	e.hooks.rewrite = func(*ChangeSet, []int) {}
+	e.wait(t, mustSubmit(t, e.engine, Request{Actor: admin, Changes: []Change{{Op: OpCreate, Kind: "test.reseller", ID: rsl, Scope: store.ResellerScope(rsl), Spec: json.RawMessage(`{"name":"Resold"}`)}}}))
+	reseller := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Grants: []auth.Grant{{Role: auth.RoleReseller, Scope: store.ResellerScope(rsl)}}}
+	e.hooks.rewrite = func(cs *ChangeSet, changes []int) {
+		cs.Changes = append(cs.Changes, slot(OpCreate, "", cs.Changes[changes[0]].ID, 9000))
+	}
+	offer := Change{Op: OpCreate, Kind: "test.offer", Scope: store.ResellerScope(rsl), Spec: json.RawMessage(`{"name":"hosting"}`)}
+	if _, err := e.engine.Submit(ctx, Request{Actor: reseller, DryRun: true, Changes: []Change{offer}}); err != nil {
+		t.Errorf("a slot for a reseller's offer: %v", err)
+	}
+
+	// What an admin asked for by hand, undone and then undone again by
+	// the account, comes back only with the admin's grants: nobody's hook
+	// made it for the page.
+	e.hooks.rewrite = func(*ChangeSet, []int) {}
+	page := e.createPage(pageSpec{Path: "by-hand.html", Content: "x"})
+	page.ID = store.NewID("page")
+	raw, _ = json.Marshal(slotSpec{For: page.ID, Port: 7000})
+	byHand := e.wait(t, mustSubmit(t, e.engine, Request{Actor: admin, Changes: []Change{page, {Op: OpCreate, Kind: slotKind.Name(), Scope: store.ServerScope(), Spec: raw}}}))
+	undo, err := e.engine.Undo(ctx, UndoRequest{Actor: admin, ChangeSet: byHand.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	undo = e.wait(t, undo)
+	if _, err := e.engine.Undo(ctx, UndoRequest{Actor: e.owner, ChangeSet: undo.ID}); err == nil {
+		t.Error("the account brought back a slot an admin made by hand")
+	}
+	if _, err := e.engine.Undo(ctx, UndoRequest{Actor: admin, ChangeSet: undo.ID}); err != nil {
+		t.Errorf("the admin bringing it back: %v", err)
 	}
 }

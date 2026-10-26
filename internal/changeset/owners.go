@@ -9,6 +9,18 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/store"
 )
 
+// What a module's hook makes on the server for a resource someone changes,
+// such as an app's firewall openings, may stand though the actor's grants
+// don't reach the server's kinds (decision D8 in
+// docs/architecture/decisions.md). Only kinds that say whom their resources
+// are for (store.OwnersKind) take part, and such a change stands only as
+// made for those owners: each of them an account's or a reseller's resource
+// the change set changes with the actor's own grants, so nobody gets
+// anything made on the server for what they couldn't change themselves.
+// Everything else every change goes through still holds it: validation,
+// the validate hooks, which keep plans' limits and keep what is made for one
+// owner from reaching another's, and the rules.
+
 // ownersChange is a change the actor's grants don't reach that may stand as
 // made for other resources: it does when the change set changes each of
 // them with the actor's own grants.
@@ -66,12 +78,14 @@ func (p *draft) indexOf(c *ResourceChange) int {
 }
 
 // settleOwners refuses the first change that stood only as made for others
-// unless the change set changes everything it is for with the actor's own
-// grants, as the request a module's hook made it for does. requested is how
-// many changes the request asked for.
+// unless everything it is for is an account's or a reseller's resource the
+// change set changes with the actor's own grants, as the request a module's
+// hook made it for does. A server resource someone may change isn't one:
+// what is made for it is the server's to make. requested is how many
+// changes the request asked for.
 func (e *Engine) settleOwners(ctx context.Context, p *draft, actor *auth.Actor, requested int) error {
 	for _, h := range p.forOwners {
-		if !slices.ContainsFunc(h.owners, func(id store.ID) bool { return !p.allowed[id] }) {
+		if p.ownersAllowed(ctx, h.owners) {
 			continue
 		}
 		p.recorded = true
@@ -85,16 +99,48 @@ func (e *Engine) settleOwners(ctx context.Context, p *draft, actor *auth.Actor, 
 	return nil
 }
 
-// madeForOthers lists the resources of a change set that modules' hooks
-// changed for others, which undoing it reverts as they were made. Every
-// change of an undo reverts what was there, so undoing an undo puts back
-// what was made for others too.
-func madeForOthers(cs *ChangeSet) map[store.ID]bool {
-	out := map[store.ID]bool{}
-	for _, c := range cs.Changes {
-		if c.Source.Type == "module" || cs.UndoOf != "" {
-			out[c.ID] = true
+// ownersAllowed reports whether each owner is a resource of an account or
+// a reseller the change set changes with the actor's own grants.
+func (p *draft) ownersAllowed(ctx context.Context, owners []store.ID) bool {
+	for _, id := range owners {
+		if !p.allowed[id] {
+			return false
+		}
+		r, err := p.view.Get(ctx, id)
+		if err != nil || (r.Scope.Level != store.ScopeAccount && r.Scope.Level != store.ScopeReseller) {
+			return false
 		}
 	}
-	return out
+	return true
+}
+
+// maxUndoDepth bounds how far back an undo of undos is followed to find
+// what modules' hooks made for others.
+const maxUndoDepth = 64
+
+// madeForOthers lists the resources of a change set that modules' hooks
+// changed for others, which undoing it reverts as they were made: what its
+// own modules' hooks changed and, for an undo, what the change set it undid
+// had them change, which it changed back. A chain of undos too long to
+// follow makes nothing for others.
+func (e *Engine) madeForOthers(ctx context.Context, cs *ChangeSet) (map[store.ID]bool, error) {
+	out := map[store.ID]bool{}
+	for depth := 0; ; depth++ {
+		if depth > maxUndoDepth {
+			return map[store.ID]bool{}, nil
+		}
+		for _, c := range cs.Changes {
+			if c.Source.Type == "module" {
+				out[c.ID] = true
+			}
+		}
+		if cs.UndoOf == "" {
+			return out, nil
+		}
+		prev, err := e.Get(ctx, cs.UndoOf)
+		if err != nil {
+			return nil, err
+		}
+		cs = prev
+	}
 }

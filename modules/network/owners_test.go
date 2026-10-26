@@ -104,11 +104,17 @@ func TestChangesMadeForOthers(t *testing.T) {
 func TestOwnersOpeningsReachOnlyWhatIsTheirs(t *testing.T) {
 	e, m := started(t, modulestest.Options{})
 	ctx := context.Background()
-	acct, other := e.Account(t), e.Account(t)
+	acct, other, third, fourth := e.Account(t), e.Account(t), e.Account(t), e.Account(t)
 	app := acct.ID
 	e.MustApply(t, changeset.Request{Title: "Dedicate an address and a bridge", Changes: []changeset.Change{
 		{Op: changeset.OpCreate, Kind: Address.Name(), Scope: store.ServerScope(), Spec: spec(t, AddressSpec{
 			Address: "192.0.2.30", Prefix: 24, Interface: "enp9s0", External: true, Role: capabilities.AddressDedicated, Owner: acct.ID,
+		})},
+		{Op: changeset.OpCreate, Kind: Address.Name(), Scope: store.ServerScope(), Spec: spec(t, AddressSpec{
+			Address: "192.0.2.31", Prefix: 24, Interface: "enp9s0", External: true, Role: capabilities.AddressDedicated, Owner: third.ID,
+		})},
+		{Op: changeset.OpCreate, Kind: Address.Name(), Scope: store.ServerScope(), Spec: spec(t, AddressSpec{
+			Address: "192.0.2.53", Prefix: 24, Interface: "enp9s0", External: true, Role: capabilities.AddressNameserver,
 		})},
 		{Op: changeset.OpCreate, Kind: Bridge.Name(), Scope: store.ServerScope(), Spec: spec(t, BridgeSpec{
 			Name: "rsbr7", Mode: capabilities.BridgeNAT, Subnets: []string{"10.77.0.0/24"}, Users: []store.ID{app},
@@ -116,15 +122,22 @@ func TestOwnersOpeningsReachOnlyWhatIsTheirs(t *testing.T) {
 		{Op: changeset.OpCreate, Kind: Opening.Name(), Scope: store.ServerScope(), Spec: spec(t, OpeningSpec{
 			Owner: other.ID, OwnerKind: "accounts.account", Openings: []capabilities.FirewallOpening{{Name: "game", Protocol: "udp", Port: 27015, Description: "Game"}},
 		})},
+		{Op: changeset.OpCreate, Kind: Opening.Name(), Scope: store.ServerScope(), Spec: spec(t, OpeningSpec{
+			Owner: fourth.ID, OwnerKind: "core.publication", Openings: []capabilities.FirewallOpening{{Name: "https", Protocol: "tcp", Port: 443, Description: "HTTPS"}},
+		})},
 	}})
 	owner := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: acct}}}
-	check := func(actor *auth.Actor, op capabilities.FirewallOpening) error {
+	checkAs := func(actor *auth.Actor, kind string, op capabilities.FirewallOpening) error {
 		return m.checkOwnersOpening(ctx, &hooks.Context{Actor: actor, Change: &changeset.ResourceChange{
 			Op: changeset.OpCreate, Kind: Opening.Name(), ID: "netopen_x", Scope: store.ServerScope(),
-			After: spec(t, OpeningSpec{Owner: app, OwnerKind: "accounts.account", Openings: []capabilities.FirewallOpening{op}}),
+			After: spec(t, OpeningSpec{Owner: app, OwnerKind: kind, Openings: []capabilities.FirewallOpening{op}}),
 		}})
 	}
+	check := func(actor *auth.Actor, op capabilities.FirewallOpening) error {
+		return checkAs(actor, "accounts.account", op)
+	}
 	own, shared := netip.MustParseAddr("192.0.2.30"), netip.MustParseAddr("203.0.113.10")
+	theirs, nameserver := netip.MustParseAddr("192.0.2.31"), netip.MustParseAddr("192.0.2.53")
 	forward := func(to []netip.Addr, behind string) capabilities.FirewallOpening {
 		return capabilities.FirewallOpening{Name: "https", Protocol: "tcp", Port: 443, To: to, Description: "HTTPS",
 			Forward: &capabilities.PortForward{Address: netip.MustParseAddr(behind)}}
@@ -141,6 +154,10 @@ func TestOwnersOpeningsReachOnlyWhatIsTheirs(t *testing.T) {
 		{"SSH on the shared addresses", capabilities.FirewallOpening{Name: "ssh", Protocol: "tcp", Port: 20, ToPort: 30, Description: "SSH"}, ErrOwnerPortTaken},
 		{"the panel's port", capabilities.FirewallOpening{Name: "panel", Protocol: "tcp", Port: 8443, Description: "Panel"}, ErrOwnerPortTaken},
 		{"another owner's port", capabilities.FirewallOpening{Name: "game", Protocol: "udp", Port: 27015, To: []netip.Addr{shared}, Description: "Game"}, ErrOwnerPortTaken},
+		// To every address is to its own address, where the port is free.
+		{"another owner's port, to every address", capabilities.FirewallOpening{Name: "game", Protocol: "udp", Port: 27015, Description: "Game"}, nil},
+		{"a port on another account's address", capabilities.FirewallOpening{Name: "web", Protocol: "tcp", Port: 8080, To: []netip.Addr{theirs}, Description: "Web"}, ErrOwnerAddress},
+		{"a port on the nameserver's address", capabilities.FirewallOpening{Name: "dns", Protocol: "udp", Port: 5353, To: []netip.Addr{nameserver}, Description: "DNS"}, ErrOwnerAddress},
 		{"a port nothing uses", capabilities.FirewallOpening{Name: "minecraft", Protocol: "tcp", Port: 25565, Description: "Minecraft"}, nil},
 		{"any port on its own address", capabilities.FirewallOpening{Name: "game", Protocol: "udp", Port: 27015, To: []netip.Addr{own}, Description: "Game"}, nil},
 	}
@@ -149,6 +166,16 @@ func TestOwnersOpeningsReachOnlyWhatIsTheirs(t *testing.T) {
 		if (c.want == nil) != (err == nil) || (c.want != nil && !strings.Contains(fmt.Sprint(i18n.From(err).Fields), string(c.want.Code))) {
 			t.Errorf("%s: %v, want %v", c.name, err, c.want)
 		}
+	}
+	// The edge answers HTTPS for every publication, so another account's
+	// publication takes nothing from this one's; an app of the account's
+	// can't have the port there.
+	https := capabilities.FirewallOpening{Name: "https", Protocol: "tcp", Port: 443, To: []netip.Addr{shared}, Description: "HTTPS"}
+	if err := checkAs(owner, "core.publication", https); err != nil {
+		t.Errorf("a publication's HTTPS beside another's: %v", err)
+	}
+	if err := check(owner, https); err == nil || !strings.Contains(fmt.Sprint(i18n.From(err).Fields), string(ErrOwnerPortTaken.Code)) {
+		t.Errorf("an app's HTTPS where a publication has it: %v", err)
 	}
 	// A server admin makes any of them.
 	if err := check(e.Admin, forward(nil, "10.64.0.50")); err != nil {
@@ -196,7 +223,7 @@ func TestOwnersOpeningsOnTheirResellersAddresses(t *testing.T) {
 	if err := panel("192.0.2.40"); err != nil {
 		t.Errorf("the panel's port on the reseller's address: %v", err)
 	}
-	if err := panel("192.0.2.41"); err == nil || !strings.Contains(fmt.Sprint(i18n.From(err).Fields), string(ErrOwnerPortTaken.Code)) {
+	if err := panel("192.0.2.41"); err == nil || !strings.Contains(fmt.Sprint(i18n.From(err).Fields), string(ErrOwnerAddress.Code)) {
 		t.Errorf("the panel's port on another reseller's address: %v", err)
 	}
 }

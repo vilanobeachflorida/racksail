@@ -45,11 +45,16 @@ type Module struct {
 	keeper statusKeeper
 	// fwMu keeps firewall applies from overlapping.
 	fwMu sync.Mutex
+	// removed are the resources removed since what was kept for them was
+	// last released, and removedSignal says there are some.
+	removedMu     sync.Mutex
+	removed       map[store.ID]bool
+	removedSignal chan struct{}
 }
 
 // New returns the network module.
 func New() *Module {
-	m := &Module{Base: modules.NewBase(manifest)}
+	m := &Module{Base: modules.NewBase(manifest), removedSignal: make(chan struct{}, 1)}
 	m.bans = newBanManager(m)
 	return m
 }
@@ -99,6 +104,7 @@ func (m *Module) Capabilities(svc *modules.Services) []capabilities.Provision {
 		capabilities.Bridges.Provide(&bridgeAllocation{m: m}),
 		capabilities.Firewall.Provide(&firewallOpenings{m: m}),
 		capabilities.Monitoring.Provide(&monitoringTargets{m: m}),
+		capabilities.Usage.Provide(&usage{m: m}),
 	}
 }
 
@@ -180,6 +186,7 @@ func (m *Module) run(ctx context.Context, svc *modules.Services) {
 	start(m.followNetworkChanges)
 	start(m.bans.run)
 	start(m.daily)
+	start(m.releaseGone)
 	wg.Wait()
 }
 

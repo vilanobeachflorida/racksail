@@ -189,12 +189,20 @@ func (c *netConfig) firewallPolicy(in firewallInputs) (system.FirewallPolicy, []
 	}
 
 	for _, o := range c.openings {
+		// What an account's resource opens to every address is open on the
+		// addresses the account is reached at, never on another's.
+		reached := c.reachedAt(o.Spec.Owner)
 		for _, op := range o.Spec.Openings {
 			ports := portSpec(op.Port, op.ToPort)
 			from := prefixes(op.From)
 			var to []string
 			for _, a := range op.To {
 				to = append(to, c.privateAddress(a).String())
+			}
+			if len(to) == 0 && op.Forward == nil {
+				for _, a := range reached {
+					to = append(to, a.String())
+				}
 			}
 			if op.Forward != nil {
 				fw := system.PortForward{

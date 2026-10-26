@@ -243,7 +243,9 @@ func (e *Engine) plan(ctx context.Context, req Request, id, undoOf store.ID) (*d
 		if err != nil {
 			return nil, err
 		}
-		p.madeFor = madeForOthers(orig)
+		if p.madeFor, err = e.madeForOthers(ctx, orig); err != nil {
+			return nil, err
+		}
 	}
 	for i, ch := range req.Changes {
 		if err := e.planChange(ctx, p, req.Actor, ch, now); err != nil {

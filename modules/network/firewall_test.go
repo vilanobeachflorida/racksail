@@ -414,3 +414,61 @@ func TestForwardsKeepToTheirOwnPorts(t *testing.T) {
 		t.Errorf("an opening forwarding a port a forward takes = %v", err)
 	}
 }
+
+// What an account's resource opens to every address is open on the
+// addresses the account is reached at, its own when it has some and the
+// shared ones otherwise, never on another account's; what the server's
+// own resources open stays open on every address.
+func TestTenantOpeningsStayOnTheirAddresses(t *testing.T) {
+	acme, globex := store.ID("acct_acme"), store.ID("acct_globex")
+	opening := func(id string, owner store.ID, port uint16, to ...netip.Addr) *store.Object[OpeningSpec, OpeningStatus] {
+		return obj(Opening, id, OpeningSpec{Owner: owner, OwnerKind: "containers.app", Openings: []capabilities.FirewallOpening{
+			{Name: "app", Protocol: "tcp", Port: port, To: to, Description: string(owner)},
+		}})
+	}
+	c := &netConfig{
+		addresses: []*store.Object[AddressSpec, AddressStatus]{
+			obj(Address, "01s", AddressSpec{Address: "203.0.113.10", Prefix: 24, Interface: "eth0", Role: capabilities.AddressShared}),
+			obj(Address, "01s6", AddressSpec{Address: "2001:db8::10", Prefix: 64, Interface: "eth0", Role: capabilities.AddressShared}),
+			obj(Address, "01d", AddressSpec{Address: "10.0.0.11", Public: "198.51.100.11", Prefix: 24, Interface: "eth0", Role: capabilities.AddressDedicated, Owner: acme}),
+		},
+		openings: []*store.Object[OpeningSpec, OpeningStatus]{
+			opening("01a", "app_acme", 25565),
+			opening("01b", "app_globex", 8080),
+			opening("01c", "app_named", 8081, netip.MustParseAddr("198.51.100.11")),
+			opening("01d", "mod_server", 9000),
+			opening("01e", "app_unknown", 9001),
+		},
+		owners: map[store.ID]ownerInfo{
+			"app_acme":   {Scope: store.AccountScope(acme)},
+			"app_globex": {Scope: store.AccountScope(globex)},
+			"app_named":  {Scope: store.AccountScope(acme)},
+			"mod_server": {Scope: store.ServerScope()},
+		},
+	}
+	p, _ := c.firewallPolicy(firewallInputs{})
+	to := map[string][]string{}
+	for _, r := range p.Open {
+		if len(r.Ports) == 1 {
+			to[r.Ports[0]] = r.To
+		}
+	}
+	for port, want := range map[string][]string{
+		"25565": {"10.0.0.11"},
+		"8080":  {"203.0.113.10", "2001:db8::10"},
+		"8081":  {"10.0.0.11"},
+		"9000":  nil,
+		"9001":  nil,
+	} {
+		if !slices.Equal(to[port], want) {
+			t.Errorf("port %s is open to %v, want %v", port, to[port], want)
+		}
+	}
+	ruleset, err := p.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(ruleset), "10.0.0.11") || !strings.Contains(string(ruleset), "25565") {
+		t.Errorf("the ruleset leaves out the account's own address:\n%s", ruleset)
+	}
+}

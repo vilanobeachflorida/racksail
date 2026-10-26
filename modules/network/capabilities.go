@@ -65,36 +65,15 @@ func (a *addressAllocation) For(ctx context.Context, rd store.Reader, owner capa
 	if err != nil {
 		return nil, err
 	}
-	candidates := []store.ID{owner.ID}
-	if owner.Scope.ID != "" && owner.Scope.ID != owner.ID {
-		candidates = append(candidates, owner.Scope.ID)
-	}
-	// An account's reseller's addresses come next.
+	info := ownerInfo{Scope: owner.Scope}
 	if owner.Scope.Level == store.ScopeAccount {
-		if acct, err := account.Kind.Get(ctx, rd, owner.Scope.ID); err == nil && acct.Spec.Reseller != "" {
-			candidates = append(candidates, acct.Spec.Reseller)
-		}
-	}
-	if owner.Scope.Level == store.ScopeReseller && owner.Scope.ID != "" {
-		candidates = append(candidates, owner.Scope.ID)
-	}
-	for _, want := range candidates {
-		var out []capabilities.NetworkAddress
-		for _, obj := range list {
-			if obj.Spec.Owner == want && obj.Spec.Role == capabilities.AddressDedicated {
-				out = append(out, networkAddress(obj))
-			}
-		}
-		if len(out) > 0 {
-			sortAddresses(out)
-			return out, nil
+		if acct, err := account.Kind.Get(ctx, rd, owner.Scope.ID); err == nil {
+			info.Reseller = acct.Spec.Reseller
 		}
 	}
 	var out []capabilities.NetworkAddress
-	for _, obj := range list {
-		if obj.Spec.Role == capabilities.AddressShared {
-			out = append(out, networkAddress(obj))
-		}
+	for _, obj := range reachedBy(list, reachCandidates(owner.ID, info)) {
+		out = append(out, networkAddress(obj))
 	}
 	sortAddresses(out)
 	return out, nil
@@ -252,6 +231,15 @@ func (a *bridgeAllocation) Ensure(ctx context.Context, rd store.Reader, req capa
 		}
 		if slices.Contains(b.Spec.Users, req.Owner.ID) {
 			return capabilities.BridgePlan{Bridge: networkBridge(b)}, nil
+		}
+		if req.Mode != capabilities.BridgeLAN {
+			same, err := sharesBridge(ctx, rd, b, req.Owner)
+			if err != nil {
+				return capabilities.BridgePlan{}, err
+			}
+			if !same {
+				continue
+			}
 		}
 		spec := b.Spec
 		spec.Users = append(slices.Clone(spec.Users), req.Owner.ID)

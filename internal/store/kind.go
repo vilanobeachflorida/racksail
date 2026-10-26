@@ -416,8 +416,10 @@ func (k *KindOf[S, T]) WithValidator(fn func(ctx context.Context, obj, old *Obje
 // is for, for a server kind that keeps what capabilities make for others,
 // as OwnersKind describes. old is nil on create, and obj is deleted on
 // delete. The change pipeline then lets a module's hook add such a change
-// to the request of someone who may change those resources, though not the
-// kind itself.
+// to the request of someone who changes those resources, accounts' or
+// resellers' own, with their own grants, though not the kind itself
+// (decision D8). The kind's module keeps what it makes for an owner from
+// reaching anything of another's, and removes it when the owner goes.
 func (k *KindOf[S, T]) WithOwners(fn func(obj, old *Object[S, T]) ([]ID, bool)) *KindOf[S, T] {
 	k.owners = fn
 	return k

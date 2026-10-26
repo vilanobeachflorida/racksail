@@ -29,6 +29,9 @@ type netConfig struct {
 	routes    []*store.Object[RouteSpec, RouteStatus]
 	bridges   []*store.Object[BridgeSpec, BridgeStatus]
 	openings  []*store.Object[OpeningSpec, OpeningStatus]
+	// owners are where the owners of openings belong, for the addresses an
+	// account's openings are on.
+	owners map[store.ID]ownerInfo
 }
 
 // listAll lists every resource of a kind that isn't being deleted.
@@ -98,6 +101,9 @@ func loadConfig(ctx context.Context, rd store.Reader) (*netConfig, error) {
 	slices.SortFunc(c.openings, func(a, b *store.Object[OpeningSpec, OpeningStatus]) int {
 		return cmp.Compare(a.Spec.Owner, b.Spec.Owner)
 	})
+	if err := c.loadOwners(ctx, rd); err != nil {
+		return nil, err
+	}
 	return c, nil
 }
 

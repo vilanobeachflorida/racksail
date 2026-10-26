@@ -56,7 +56,7 @@ services:
   - unit: racksail-firewall.service
     description: Loads the firewall at boot, before any network interface comes up
 capabilities:
-  provides: [network.addresses, network.bridges, network.firewall, monitoring.targets]
+  provides: [network.addresses, network.bridges, network.firewall, monitoring.targets, hosting.usage]
 hooks:
   - point: system.nftables.ruleset
     description: >-

@@ -96,6 +96,12 @@ func (m *Module) hooks(svc *modules.Services) []hooks.Registration {
 			},
 		})
 	}
+	for _, op := range []string{"create", "update"} {
+		out = append(out, hooks.Registration{
+			Point: hooks.KindPoint(Bridge.Name(), op, changeset.StageValidate), Kind: hooks.Validate, Owner: hookOwner, Security: true, Failure: hooks.Block,
+			Label: "Keep what owners attach on NAT and isolated bridges of their own", OnValidate: m.checkOwnersBridge,
+		})
+	}
 	for _, op := range []string{"create", "update", "delete"} {
 		out = append(out, hooks.Registration{
 			Point: hooks.KindPoint(Address.Name(), op, changeset.StagePlan), Kind: hooks.Modify, Owner: hookOwner,
@@ -107,6 +113,10 @@ func (m *Module) hooks(svc *modules.Services) []hooks.Registration {
 			Label: "Tell the owners of addresses dedicated or freed", OnObserve: m.addressAssigned,
 		})
 	}
+	out = append(out, hooks.Registration{
+		Point: hooks.KindPattern("", "delete", string(changeset.StageApplied)), Kind: hooks.Observe, Owner: hookOwner,
+		Label: "Release what was kept for resources that are gone", OnObserve: m.ownersRemoved,
+	})
 	for _, p := range failoverProviders(m) {
 		out = append(out, hooks.Registration{Point: PointFailover, Kind: hooks.Provide, Owner: hookOwner, Provider: p})
 	}
