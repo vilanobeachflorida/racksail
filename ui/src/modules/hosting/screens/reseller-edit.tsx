@@ -51,7 +51,10 @@ export default function ResellerEditor() {
   // What a reseller may sell and its addresses are the server's admins'
   // to give; its own people see them and change the rest.
   const admin = useServerAdmin();
-  const meters = useMeters("server", admin);
+  // Its own people read the meters as the reseller's, which they may.
+  const meters = useMeters(
+    admin || !params.resellerId ? "server" : `reseller:${params.resellerId}`,
+  );
   const meterWords = useMeterWords();
   const [draft, setDraft] = useState<ResellerSpec>({ name: "" });
   const [limits, setLimits] = useState<Record<string, string>>({});
@@ -210,6 +213,7 @@ export default function ResellerEditor() {
                   type="number"
                   min={0}
                   step="any"
+                  disabled={!admin}
                   value={limits[meter.name] ?? ""}
                   onChange={(e) => setLimits((l) => ({ ...l, [meter.name]: e.target.value }))}
                 />

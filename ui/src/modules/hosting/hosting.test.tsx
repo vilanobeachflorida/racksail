@@ -173,6 +173,23 @@ describe("the hosting module's entry", () => {
     }
   });
 
+  it("has commands that go to its own screens", async () => {
+    const paths = (hosting.routes ?? []).map((r) =>
+      r.path === "/" ? "/hosting" : `/hosting${r.path}`,
+    );
+    const commands = hosting.commands ?? [];
+    expect(commands.map((c) => c.id)).toEqual(["open-account", "new-plan", "usage", "suspensions"]);
+    for (const c of commands) {
+      let to = "";
+      await c.run({
+        navigate: (path: string) => {
+          to = path;
+        },
+      });
+      expect(paths, c.id).toContain(to);
+    }
+  });
+
   it("loads every screen, card, page and tab it declares", async () => {
     const parts = [
       ...(hosting.routes ?? []).map((r) => r.screen),
@@ -648,6 +665,45 @@ describe("a reseller", () => {
   });
 });
 
+describe("a reseller's own people", () => {
+  it("see what the reseller may sell of each meter, without changing it", async () => {
+    const asked: string[] = [];
+    const api = panel({
+      "GET /api/v1/hosting/resellers/rsl_bright": () =>
+        json({
+          id: "rsl_bright",
+          kind: "hosting.reseller",
+          scope: { level: "reseller", id: "rsl_bright" },
+          spec: { name: "Brightweb", allocation: { accounts: 20, limits: { "web.sites": 50 } } },
+          status: { phase: "ready", accounts: 3 },
+          createdAt: now,
+          updatedAt: now,
+          generation: 1,
+          revision: 1,
+        }),
+      "GET /api/v1/hosting/meters": (request) => {
+        asked.push(new URL(request.url).searchParams.get("scope") ?? "");
+        return json({
+          meters: [
+            { name: "web.sites", title: "Sites", unit: "count", module: "web", available: true },
+          ],
+        });
+      },
+    });
+    renderShell({
+      modules: [hosting],
+      messages: allMessages,
+      path: "/hosting/resellers/rsl_bright/edit",
+      api,
+      can: (permission) => permission !== "hosting.reseller.create",
+    });
+    const sites = await screen.findByRole("spinbutton", { name: "Sites" });
+    expect(sites).toHaveValue(50);
+    expect(sites).toBeDisabled();
+    expect(asked).toEqual(["reseller:rsl_bright"]);
+  });
+});
+
 describe("changing a customer's plan or limits", () => {
   it("offers its seller's plans and sends the limits of its own, after a preview", async () => {
     const sent: unknown[] = [];
@@ -846,11 +902,12 @@ describe("the plan and reseller editors", () => {
 
   it("lets a reseller's own people change its brand, keeping the allocation as it is", async () => {
     const sent: { body: { spec: Record<string, unknown> } }[] = [];
-    let askedMeters = false;
+    const askedMeters: string[] = [];
     const api = panel({
       "GET /api/v1/kinds": kinds,
-      "GET /api/v1/hosting/meters": () => {
-        askedMeters = true;
+      // Someone who may not read the reseller's plans doesn't see its meters.
+      "GET /api/v1/hosting/meters": (request) => {
+        askedMeters.push(new URL(request.url).searchParams.get("scope") ?? "");
         return json({ title: "Forbidden", status: 403 }, 403);
       },
       "GET /api/v1/hosting/resellers/rsl_bright": () => json(reseller),
@@ -882,7 +939,7 @@ describe("the plan and reseller editors", () => {
         supportEmail: "help@brightweb.example",
       },
     });
-    expect(askedMeters).toBe(false);
+    expect(askedMeters).toEqual(["reseller:rsl_bright"]);
   });
 
   it("offers removing a reseller only to the server's admins", async () => {
