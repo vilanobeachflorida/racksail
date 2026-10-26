@@ -566,9 +566,7 @@ describe("rewording a customer email", () => {
     ).toBeInTheDocument();
     await userEvent.clear(subject);
     await userEvent.type(subject, "Welcome, {{name}");
-    expect(
-      await within(dialog).findByText("Welcome, Jo Doe", {}, { timeout: 3000 }),
-    ).toBeInTheDocument();
+    expect(await within(dialog).findByText("Welcome, Jo Doe")).toBeInTheDocument();
     expect(asked.at(-1)).toMatchObject({
       template: "welcome",
       owner: "server",
