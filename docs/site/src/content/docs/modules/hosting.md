@@ -97,7 +97,7 @@ A slowed-down account gets the CPU time and disk share the plan sets for that, 2
 
 **Suspend** on a customer's screen asks why: an unpaid bill, abuse, the customer's own request, a limit, or another reason, with a message for the customer. A suspended account:
 
-- has its processes frozen, so nothing in it runs, and nothing is lost;
+- has its processes frozen, so nothing in it runs, and nothing is lost; what would start later, such as a site woken by a visitor or a scheduled job, starts frozen too;
 - shows a suspension page on every name its sites and apps are served at, in your theme and in the customer's language, the one their emails are in, naming the site and saying where to get help; what it serves doesn't count toward the account's bandwidth;
 - can't be changed by its own people, while its reseller and the server's admins still can;
 - keeps its files, mail, databases and settings as they are.

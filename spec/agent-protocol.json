@@ -11747,7 +11747,7 @@
     },
     "/v1/ops/FreezeUnit": {
       "post": {
-        "description": "Freezes every process of a unit the panel manages, and of the units below it, with the cgroup freezer, as systemctl freeze does. Nothing is stopped; the processes keep their memory and resume when the unit is thawed. A unit that doesn't run is left as it is.",
+        "description": "Freezes every process of a unit the panel manages, and of the units below it, with the cgroup freezer, as systemctl freeze does. Nothing is stopped; the processes keep their memory and resume when the unit is thawed. A slice that runs nothing yet is started frozen, so what starts in it later starts frozen too; any other unit that doesn't run is left as it is.",
         "operationId": "FreezeUnit",
         "parameters": [
           {

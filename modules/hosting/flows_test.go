@@ -237,6 +237,41 @@ func TestSuspension(t *testing.T) {
 	}
 }
 
+// An account suspended while nothing of it runs stays held back: what
+// starts in its slice later, such as a site its socket wakes, starts
+// frozen, until the account is unsuspended.
+func TestSuspendingAnIdleAccount(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	plan := e.plan(t, store.ServerScope(), starter)
+	acct := e.account(t, "acme", "")
+	cust := e.customer(t, acct, plan, "jo@example.com")
+	slice := system.AccountSlice("acme")
+	if st := e.unit(t, slice); st.Active() {
+		t.Fatalf("the slice runs before anything is in it: %+v", st)
+	}
+	site := "racksail-site-acme-blog.service"
+	if err := e.Machine.Backend().Units.WriteUnit(ctx, site, []byte("[Service]\nUser=acme\nSlice="+slice+"\nExecStart=/usr/bin/sleep infinity\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	e.action(t, cust, ActionSuspendAccount, SuspendInput{Reason: ReasonBilling})
+	if st := e.unit(t, slice); !st.Active() || !st.Frozen() {
+		t.Errorf("slice of a suspended idle account = %+v", st)
+	}
+	if err := e.Machine.Backend().Units.Start(ctx, site); err != nil {
+		t.Fatal(err)
+	}
+	if st := e.unit(t, site); !st.Frozen() {
+		t.Errorf("a site woken while its account is suspended = %+v", st)
+	}
+
+	e.action(t, cust, ActionUnsuspendAccount, nil)
+	if st := e.unit(t, site); st.Frozen() || st.FreezerState != "running" {
+		t.Errorf("the site once its account is unsuspended = %+v", st)
+	}
+}
+
 // Plans refuse creating more of what a count meter counts than they allow.
 func TestCountLimits(t *testing.T) {
 	e := newEnv(t)

@@ -9,8 +9,8 @@ import (
 )
 
 // Freezing an account's slice freezes what runs in it, once; a slice with
-// nothing running has nothing to freeze, and Racksail's own units are out
-// of reach.
+// nothing running yet is started frozen, so what starts in it later is
+// frozen too, and Racksail's own units are out of reach.
 func TestFreezeUnit(t *testing.T) {
 	ctx := context.Background()
 	_, c := newLocal(t)
@@ -28,14 +28,35 @@ func TestFreezeUnit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Nothing runs in the slice yet.
-	if res, err := FreezeUnit.Call(ctx, c, FreezeInput{Name: sliceName}, CallOptions{}); err != nil || res.Changed {
-		t.Errorf("freezing a slice that doesn't run = %+v, %v", res, err)
+	// Nothing runs in the slice yet: it starts frozen, and so does the site
+	// once something wakes it. A service that doesn't run isn't frozen.
+	if res, err := FreezeUnit.Call(ctx, c, FreezeInput{Name: site.Name}, CallOptions{}); err != nil || res.Changed {
+		t.Errorf("freezing a service that doesn't run = %+v, %v", res, err)
 	}
-	for _, name := range []string{sliceName, site.Name} {
-		if _, err := StartUnit.Call(ctx, c, UnitInput{Name: name}, CallOptions{}); err != nil {
-			t.Fatal(err)
-		}
+	if res, err := FreezeUnit.Call(ctx, c, FreezeInput{Name: sliceName}, CallOptions{Check: true}); err != nil || !res.Changed || len(res.Effects) != 2 {
+		t.Errorf("checking a slice that doesn't run = %+v, %v", res, err)
+	}
+	if st, _ := UnitStatus.Call(ctx, c, UnitStatusInput{Name: sliceName}, CallOptions{}); st.Active() {
+		t.Error("check mode started the slice")
+	}
+	if res, err := FreezeUnit.Call(ctx, c, FreezeInput{Name: sliceName}, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("freezing a slice that doesn't run = %+v, %v", res, err)
+	}
+	if _, err := StartUnit.Call(ctx, c, UnitInput{Name: site.Name}, CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := UnitStatus.Call(ctx, c, UnitStatusInput{Name: site.Name}, CallOptions{}); !st.Frozen() {
+		t.Errorf("a site started in a frozen slice = %+v", st)
+	}
+	if res, err := ThawUnit.Call(ctx, c, FreezeInput{Name: sliceName}, CallOptions{}); err != nil || !res.Changed {
+		t.Fatalf("thawing = %+v, %v", res, err)
+	}
+	if st, _ := UnitStatus.Call(ctx, c, UnitStatusInput{Name: site.Name}, CallOptions{}); st.Frozen() {
+		t.Errorf("a site once its slice thawed = %+v", st)
+	}
+	// A slice that doesn't run isn't frozen, so there is nothing to thaw.
+	if res, err := ThawUnit.Call(ctx, c, FreezeInput{Name: "racksail-accounts-other.slice"}, CallOptions{}); err != nil || res.Changed {
+		t.Errorf("thawing a slice that doesn't run = %+v, %v", res, err)
 	}
 	if res, err := FreezeUnit.Call(ctx, c, FreezeInput{Name: sliceName}, CallOptions{Check: true}); err != nil || !res.Changed {
 		t.Errorf("check = %+v, %v", res, err)
