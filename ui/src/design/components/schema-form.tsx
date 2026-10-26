@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { type IntlShape, useIntl } from "react-intl";
+import type { IntlShape } from "react-intl";
 import type { Problem } from "@/lib/api/client";
 import { errorMessageId } from "@/lib/errors";
 import {
@@ -25,7 +25,7 @@ import {
 } from "@/lib/forms/model";
 import { type JSONSchema, type SchemaIssue, validate } from "@/lib/schema";
 import { cn } from "@/lib/utils";
-import { designMessages as m } from "../messages";
+import { words as m, useDesignIntl, withDesignWords } from "../words";
 import { CodeEditor } from "./code-editor";
 import { Button } from "./ui/button";
 import { Switch } from "./ui/choice";
@@ -83,7 +83,8 @@ export interface SchemaFormProps {
 }
 
 /** Explains a schema problem in the user's language. */
-export function issueMessage(intl: IntlShape, issue: SchemaIssue): string {
+export function issueMessage(person: IntlShape, issue: SchemaIssue): string {
+  const intl = withDesignWords(person);
   switch (issue.keyword) {
     case "required":
       return intl.formatMessage(m.formRequired);
@@ -198,7 +199,7 @@ function UnitInput({
   onBlur: () => void;
   control: FieldControl;
 }) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const [unit, setUnit] = useState(() => pickUnit(value ?? 0, units));
   const size = units[unit]?.[1] ?? 1;
   return (
@@ -259,7 +260,7 @@ function SecretInput({
   onChange: (v: string) => void;
   placeholder?: string;
 }) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const [shown, setShown] = useState(false);
   return (
     <div className="relative">
@@ -287,7 +288,7 @@ function SecretInput({
 }
 
 function FieldView({ field, ctx }: { field: FieldNode; ctx: Context }) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const value = getAt(ctx.value, field.path);
   const label = labelFor(field, ctx.props);
   const error = ctx.errors[field.path];
@@ -577,7 +578,7 @@ function JsonField({
   onChange: (v: unknown) => void;
   readOnly?: boolean;
 }) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const [text, setText] = useState(() =>
     asText
       ? typeof value === "string"
@@ -623,7 +624,7 @@ function JsonField({
  * has one of its own.
  */
 export function SchemaForm(props: SchemaFormProps) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const { schema, hints, mode = "create" } = props;
   const root = props.root ?? schema;
   const formId = useId();

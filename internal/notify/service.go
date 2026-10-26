@@ -98,7 +98,10 @@ type Options struct {
 	Authorizer auth.Authorizer
 	// Theme returns the theme emails are dressed in; the default theme
 	// when nil.
-	Theme     func(ctx context.Context) (*theme.Package, error)
+	Theme func(ctx context.Context) (*theme.Package, error)
+	// ThemeOf returns the theme of the owner a message names, such as a
+	// reseller's for its customers' emails; Theme's when nil.
+	ThemeOf   func(ctx context.Context, owner string) (*theme.Package, error)
 	BrandName string
 	// Link returns the panel address for an event, which messages link
 	// back to; nil leaves links out.
@@ -153,7 +156,7 @@ func newService(st *sqlStorage, opts Options) *Service {
 // Env is what the service's channels are built with.
 func (s *Service) Env() Env {
 	return Env{
-		Secrets: s.opts.Secrets, HTTP: s.opts.HTTP, Relay: s.relay, Theme: s.opts.Theme, BrandName: s.opts.BrandName,
+		Secrets: s.opts.Secrets, HTTP: s.opts.HTTP, Relay: s.relay, Theme: s.opts.Theme, ThemeOf: s.opts.ThemeOf, BrandName: s.opts.BrandName,
 	}
 }
 
@@ -731,6 +734,9 @@ func (s *Service) Send(ctx context.Context, to Recipient, msg Message) (*Notific
 func (s *Service) Prepare(ctx context.Context, to Recipient, msg Message) (*Notification, error) {
 	if msg.Severity == "" {
 		msg.Severity = events.SeverityInfo
+	}
+	if err := checkDress(msg); err != nil {
+		return nil, err
 	}
 	var quiet *QuietHours
 	var d Notification

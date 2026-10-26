@@ -228,6 +228,20 @@ export interface AssistantPanelProps {
   readonly hints?: readonly AssistantHintView[];
 }
 
+/**
+ * Something a module shows in front of every screen while it is on, such as
+ * the network module's countdown to keep a network change, which whoever
+ * may keep it has to see wherever they are when it waits. It loads with the
+ * shell, after the first screen, so it stays small and shows nothing until
+ * it has something to show.
+ */
+export interface ShellOverlay {
+  /** Unique within the module. */
+  readonly id: string;
+  readonly overlay: LazyComponent;
+  readonly permission?: string;
+}
+
 /** A slash command the assistant offers in the command bar, such as /explain. */
 export interface SlashCommand {
   /** The command without its slash: "explain". */
@@ -271,6 +285,8 @@ export interface ModuleUI {
   readonly resourceCommands?: readonly ResourceCommand[];
   /** Hints about its kinds and actions, which the assistant offers to ask about. */
   readonly assistantHints?: readonly AssistantHint[];
+  /** What it shows in front of every screen while it is on. */
+  readonly overlays?: readonly ShellOverlay[];
   /** Only the assistant module has this. */
   readonly assistant?: AssistantContribution;
 }

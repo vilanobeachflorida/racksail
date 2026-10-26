@@ -718,7 +718,9 @@ describe("the command bar", () => {
     });
 
   it("reaches people and access and the person's own screens", async () => {
-    const user = userEvent.setup();
+    // It types a lot, so keys go in without waiting between them, which a
+    // busy machine would stretch past the test's time.
+    const user = userEvent.setup({ delay: null });
     renderApp(signedIn(ada));
     await screen.findByRole("navigation", { name: "Main" });
     await user.keyboard("{Control>}k{/Control}");

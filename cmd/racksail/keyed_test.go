@@ -47,8 +47,10 @@ var keyless = map[string]string{
 	"newRecoveryCodes": secretOnce,
 	"issueSignInLink":  secretOnce,
 	"resetUser":        secretOnce,
+	"openMailWebmail":  secretOnce,
 
-	"testRule": noChange,
+	"testRule":            noChange,
+	"previewHostingEmail": noChange,
 
 	"lintDnsZone":           noChange,
 	"previewDnsImport":      noChange,

@@ -3,9 +3,12 @@ package notify
 import (
 	"context"
 	"fmt"
+	"net/mail"
 	"strings"
 
 	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
 
@@ -78,14 +81,52 @@ func themeOf(ctx context.Context, env Env) (*theme.Package, error) {
 	return pkg, nil
 }
 
+// themeFor is the theme a message is dressed in: that of the owner it
+// names, or the panel's.
+func themeFor(ctx context.Context, env Env, msg Message) (*theme.Package, error) {
+	if msg.Theme != "" && env.ThemeOf != nil {
+		p, err := env.ThemeOf(ctx, msg.Theme)
+		if err != nil {
+			return nil, err
+		}
+		if p != nil {
+			return p, nil
+		}
+	}
+	return themeOf(ctx, env)
+}
+
+// checkDress refuses a message whose theme isn't an owner's or whose reply
+// address isn't one, before it is queued.
+func checkDress(msg Message) error {
+	var fields []i18n.FieldError
+	if msg.Theme != "" {
+		if s, err := store.ParseScope(msg.Theme); err != nil || (s.Level != store.ScopeServer && s.Level != store.ScopeReseller) {
+			fields = append(fields, i18n.Field("theme", i18n.ErrBadValue, "reason", "name the server or a reseller, as server or reseller:<id>"))
+		}
+	}
+	if msg.ReplyTo != "" {
+		if a, err := mail.ParseAddress(msg.ReplyTo); err != nil || a.Address != msg.ReplyTo {
+			fields = append(fields, i18n.Field("replyTo", i18n.ErrBadValue, "reason", "not an email address"))
+		}
+	}
+	if len(fields) > 0 {
+		return i18n.Invalid(fields...)
+	}
+	return nil
+}
+
 // HTML renders a message with the theme's email template, which escapes
 // every value for where it stands.
 func HTML(ctx context.Context, msg Message, env Env) (string, error) {
-	pkg, err := themeOf(ctx, env)
+	pkg, err := themeFor(ctx, env, msg)
 	if err != nil {
 		return "", err
 	}
 	brand := env.brand()
+	if msg.Brand != "" {
+		brand = msg.Brand
+	}
 	body := strings.TrimSpace(msg.Body)
 	for _, m := range msg.Digest {
 		if m.Locale == "" {

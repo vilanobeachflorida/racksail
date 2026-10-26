@@ -299,7 +299,7 @@ func TestPlatformUnitsGolden(t *testing.T) {
 }
 
 func TestNetworkdGolden(t *testing.T) {
-	no := false
+	no, zero, long := false, 0, 129
 	cfg := NetworkConfig{
 		NetDevs: []NetDev{
 			{Name: "bond0", Kind: "bond", BondMode: "802.3ad", TransmitHashPolicy: "layer3+4", MTU: 9000},
@@ -318,7 +318,11 @@ func TestNetworkdGolden(t *testing.T) {
 					{Destination: "198.51.100.0/24", Gateway: "203.0.113.254", Metric: 50},
 					{Destination: "0.0.0.0/0", Gateway: "172.31.1.1", GatewayOnLink: true, Table: 100, Source: "203.0.113.11"},
 				},
-				Rules: []RoutingPolicy{{From: "203.0.113.11/32", Table: 100, Priority: 1000}, {FwMark: 20001, Table: 100}},
+				Rules: []RoutingPolicy{
+					{From: "203.0.113.11/32", Table: 100, Priority: 1000}, {FwMark: 20001, Table: 100},
+					{FwMark: 20002, Table: 254, SuppressPrefixLength: &zero, Family: "ipv6", Priority: 20000},
+					{FwMark: 20002, Table: 101, Family: "ipv6", Priority: 20001},
+				},
 			},
 			{Name: "vlan100", MatchName: "vlan100", Bridge: "br0"},
 			{Name: "br0", MatchName: "br0", DHCP: "ipv4", MTU: 1500},
@@ -350,6 +354,8 @@ func TestNetworkdGolden(t *testing.T) {
 		{Networks: []NetworkFile{{Name: "x"}}},
 		{Networks: []NetworkFile{{Name: "x", MatchName: "eth0", DNS: []string{"dns.example"}}}},
 		{Networks: []NetworkFile{{Name: "x", MatchName: "eth0", Rules: []RoutingPolicy{{Table: 100}}}}},
+		{Networks: []NetworkFile{{Name: "x", MatchName: "eth0", Rules: []RoutingPolicy{{FwMark: 1, Table: 100, Family: "ipx"}}}}},
+		{Networks: []NetworkFile{{Name: "x", MatchName: "eth0", Rules: []RoutingPolicy{{FwMark: 1, Table: 254, SuppressPrefixLength: &long}}}}},
 	} {
 		if _, err := bad.Render(); !errors.Is(err, ErrInvalid) {
 			t.Errorf("Render(%+v) should fail: %v", bad, err)
@@ -403,8 +409,11 @@ func TestFirewallGolden(t *testing.T) {
 		RateLimits: []RateLimit{{Protocol: "tcp", Port: 22, Rate: 10, Per: "minute", Burst: 20}},
 		Forward:    []ForwardRule{{In: "br0", Out: "enp1s0"}, {In: "enp1s0", Out: "br0"}},
 		Masquerade: []MasqueradeRule{{Source: "10.10.0.0/24", Out: "enp1s0"}},
-		Outbound:   []OutboundRule{{UID: 20001, Mark: 20001, SNAT4: "203.0.113.11", SNAT6: "2001:db8::11"}},
-		LogDrops:   true,
+		Outbound: []OutboundRule{{
+			UID: 20001, Cgroups: "out_blog", CgroupLevel: 3, Mark: 20001,
+			SNAT4: "203.0.113.11", Out4: "enp1s0", SNAT6: "2001:db8::11", Out6: "enp1s0",
+		}},
+		LogDrops: true,
 	}
 	out, err := p.Render()
 	if err != nil {
@@ -429,8 +438,15 @@ func TestFirewallGolden(t *testing.T) {
 		{Bans: []BanSet{{Name: "Bad-Name", Timeout: time.Hour}}},
 		{RateLimits: []RateLimit{{Protocol: "tcp", Port: 22, Rate: 0, Per: "minute"}}},
 		{Forward: []ForwardRule{{In: "br0; drop"}}},
-		{Outbound: []OutboundRule{{UID: 1000, Mark: 1, SNAT4: "203.0.113.11"}}},
-		{Outbound: []OutboundRule{{UID: 20001, Mark: 1, SNAT4: "2001:db8::1"}}},
+		{Outbound: []OutboundRule{{UID: 1000, Mark: 1, SNAT4: "203.0.113.11", Out4: "eth0"}}},
+		{Outbound: []OutboundRule{{UID: 20001, Mark: 1, SNAT4: "2001:db8::1", Out4: "eth0"}}},
+		{Outbound: []OutboundRule{{UID: 20001, Mark: 1, SNAT4: "203.0.113.11"}}},
+		{Outbound: []OutboundRule{{Mark: 1, SNAT4: "203.0.113.11", Out4: "eth0"}}},
+		{Outbound: []OutboundRule{{Cgroups: "Out-Blog", CgroupLevel: 3, Mark: 1, SNAT4: "203.0.113.11", Out4: "eth0"}}},
+		{Outbound: []OutboundRule{{Cgroups: "out_blog", Mark: 1, SNAT4: "203.0.113.11", Out4: "eth0"}}},
+		{Outbound: []OutboundRule{{UID: 20001, Mark: 1, SNAT4: "203.0.113.11", Out4: "eth0"}, {UID: 20002, Mark: 1, SNAT4: "203.0.113.12", Out4: "eth0"}}},
+		{Isolated: []string{"rsbr0; accept"}},
+		{Forward: []ForwardRule{{In: "br-*x"}}},
 	} {
 		if _, err := bad.Render(); !errors.Is(err, ErrInvalid) {
 			t.Errorf("Render(%+v) should fail: %v", bad, err)

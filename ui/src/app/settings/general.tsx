@@ -26,7 +26,7 @@ import { SettingsSections } from "../contributions";
 import { type GeneralPreferences, useGeneralPreferences } from "../general";
 import { useSession } from "../identity/session";
 import { messages } from "../messages";
-import { generalMessages as m } from "../screens/messages";
+import { generalMessages as m, panelMessages } from "../screens/messages";
 import { clearRecent } from "../screens/recent";
 
 /** The time zone this browser is in. */
@@ -204,8 +204,8 @@ export default function GeneralSettings() {
         </p>
       </div>
       <Setting
-        title={intl.formatMessage(messages.appearanceLanguage)}
-        description={intl.formatMessage(messages.appearanceLanguageHelp)}
+        title={intl.formatMessage(panelMessages.appearanceLanguage)}
+        description={intl.formatMessage(panelMessages.appearanceLanguageHelp)}
       >
         {(labelledBy) => (
           <Select
@@ -219,7 +219,7 @@ export default function GeneralSettings() {
               <SelectItem value="browser">
                 {profileLanguage
                   ? intl.formatMessage(m.languageProfile, { language: profileLanguage })
-                  : intl.formatMessage(messages.languageBrowser)}
+                  : intl.formatMessage(panelMessages.languageBrowser)}
               </SelectItem>
               {availableLocales().map((l) => (
                 <SelectItem key={l.tag} value={l.tag}>

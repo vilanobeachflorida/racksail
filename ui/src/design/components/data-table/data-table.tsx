@@ -12,10 +12,9 @@ import {
   X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
-import { useIntl } from "react-intl";
 import { safeStorage } from "@/design/theme/prefs";
 import { cn } from "@/lib/utils";
-import { designMessages as m } from "../../messages";
+import { words as m, useDesignIntl } from "../../words";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/choice";
 import { Badge } from "../ui/display";
@@ -96,7 +95,7 @@ export function DataTable<Row>({
   maxHeight = "70vh",
   className,
 }: DataTableProps<Row>) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const columnIds = useMemo(() => columns.map((c) => c.id), [columns]);
   const [state, setState] = useState<TableState>(initialState);
   const [views, setViews] = useState<SavedView[]>(() => loadViews(id, columnIds, safeStorage()));
@@ -525,7 +524,7 @@ function ViewsMenu({
   onSave: (name: string) => void;
   onDelete: (id: string) => void;
 }) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const [saving, setSaving] = useState(false);
   const [name, setName] = useState("");
   // The menu gives focus back to its button as it closes, which would take

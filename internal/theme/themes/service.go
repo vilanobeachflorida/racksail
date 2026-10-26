@@ -190,6 +190,60 @@ func Of(ctx context.Context, rd store.Reader, owner store.Scope) (*store.Object[
 	return nil, nil
 }
 
+// Package returns the theme an owner's people see, the server's or a
+// reseller's, ready to render the email and visitor page templates: the
+// owner's own theme, the server's for a reseller without one, or
+// Racksail's, with the files its templates use, the templates themselves
+// and its logo. brand is the name the theme stands for, empty when it
+// names none.
+func (s *Service) Package(ctx context.Context, rd store.Reader, owner store.Scope) (pkg *theme.Package, brand string, err error) {
+	owners := []store.Scope{owner}
+	if owner.Level != store.ScopeServer {
+		owners = append(owners, store.ServerScope())
+	}
+	for _, o := range owners {
+		obj, err := Of(ctx, rd, o)
+		if err != nil {
+			return nil, "", err
+		}
+		if obj == nil {
+			continue
+		}
+		t, err := obj.Spec.Parse()
+		if err != nil {
+			return nil, "", err
+		}
+		pkg := &theme.Package{Theme: *t, Files: map[string][]byte{}}
+		tpl, a := t.Templates, t.Assets
+		for _, p := range []string{tpl.Email, tpl.Error, tpl.Maintenance, tpl.Suspended, a.LogoLight, a.Mark} {
+			if p == "" || pkg.Files[p] != nil {
+				continue
+			}
+			data, _, err := s.File(ctx, obj.Spec, p)
+			if err != nil {
+				return nil, "", err
+			}
+			pkg.Files[p] = data
+		}
+		return pkg, obj.Spec.BrandName, nil
+	}
+	return &theme.Package{Theme: theme.Default()}, "", nil
+}
+
+// ThemeOf returns what dresses notifications for an owner, named as the
+// API writes scopes, such as reseller:<id>, in the themes rd reads: the
+// theme Package returns.
+func (s *Service) ThemeOf(rd store.Reader) func(ctx context.Context, owner string) (*theme.Package, error) {
+	return func(ctx context.Context, owner string) (*theme.Package, error) {
+		scope, err := store.ParseScope(owner)
+		if err != nil {
+			return nil, err
+		}
+		pkg, _, err := s.Package(ctx, rd, scope)
+		return pkg, err
+	}
+}
+
 // Run keeps the files the themes use and forgets the others once Keep has
 // passed, daily and as it starts, until ctx ends.
 func (s *Service) Run(ctx context.Context) {

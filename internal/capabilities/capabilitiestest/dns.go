@@ -40,6 +40,16 @@ func NewDNS(zones ...string) *DNS {
 	return d
 }
 
+// AddZone adds a zone that belongs to scope.
+func (d *DNS) AddZone(name string, scope store.Scope) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.zones = append(d.zones, capabilities.DNSZone{
+		ID: store.NewID("zone"), Name: name, Scope: scope,
+		Nameservers: []string{"ns1." + name, "ns2." + name},
+	})
+}
+
 // AddRecord adds a record as a person would, owned by nobody.
 func (d *DNS) AddRecord(r capabilities.DNSRecord) {
 	d.mu.Lock()

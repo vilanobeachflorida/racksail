@@ -1,0 +1,17 @@
+example.com	MX	10 mail.example.net	mx
+example.com	TXT	v=spf1 mx a:mail.example.net ip4:203.0.113.25 ip4:198.51.100.0/24 include:_spf.news.example -all	spf
+rs2._domainkey.example.com	TXT	v=DKIM1; k=rsa; p=MIIB	dkim
+rs1._domainkey.example.com	TXT	v=DKIM1; k=rsa; p=MIIA	dkim
+_dmarc.example.com	TXT	v=DMARC1; p=quarantine; pct=50; rua=mailto:reports@mail.example.net; adkim=s; aspf=s	dmarc
+_mta-sts.example.com	TXT	v=STSv1; id=abc123	mta-sts
+mta-sts.example.com	CNAME	mail.example.net	mta-sts
+_smtp._tls.example.com	TXT	v=TLSRPTv1; rua=mailto:reports@mail.example.net	tls-rpt
+autoconfig.example.com	CNAME	mail.example.net	client-setup
+autodiscover.example.com	CNAME	mail.example.net	client-setup
+_autodiscover._tcp.example.com	SRV	0 1 443 mail.example.net	client-setup
+_imaps._tcp.example.com	SRV	0 1 993 mail.example.net	client-setup
+_imap._tcp.example.com	SRV	0 1 143 mail.example.net	client-setup
+_submissions._tcp.example.com	SRV	0 1 465 mail.example.net	client-setup
+_submission._tcp.example.com	SRV	0 1 587 mail.example.net	client-setup
+_pop3s._tcp.example.com	SRV	0 1 995 mail.example.net	client-setup
+webmail.example.com	CNAME	mail.example.net	webmail

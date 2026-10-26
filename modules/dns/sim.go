@@ -30,16 +30,14 @@ import (
 func init() {
 	sim.RegisterPackage("knot", sim.PackageInfo{
 		Version: "3.4.7-1", DownloadBytes: 1 << 20, InstalledBytes: 4 << 20, Units: []string{knotUnit},
-		Users: []string{"knot"},
-		Dirs: []sim.PackageDir{
-			{Path: knotDir, Perm: 0o750, User: "root", Group: "knot"},
-			{Path: KnotStorage, Perm: 0o770, User: "knot", Group: "knot"},
-		},
+		Users: []sim.PackageUser{{Name: knotUser, Home: KnotStorage}},
+		Dirs:  []string{knotDir},
+		State: []string{KnotStorage},
 	})
 	sim.RegisterPackage("unbound", sim.PackageInfo{
 		Version: "1.22.0-2", DownloadBytes: 1 << 20, InstalledBytes: 3 << 20, Units: []string{unboundUnit},
-		Users: []string{"unbound"},
-		Dirs:  []sim.PackageDir{{Path: unboundDir, Perm: 0o755}, {Path: path.Dir(UnboundConfigFile), Perm: 0o755}},
+		Users: []sim.PackageUser{{Name: "unbound", Home: "/var/lib/unbound"}},
+		Dirs:  []string{unboundDir, path.Dir(UnboundConfigFile)},
 	})
 	sim.RegisterProgram(knotcPath, simKnotc)
 	sim.RegisterProgram(keymgrPath, simKeymgr)

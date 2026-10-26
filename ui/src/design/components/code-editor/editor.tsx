@@ -28,9 +28,9 @@ import {
 } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { useEffect, useId, useRef } from "react";
-import { type IntlShape, type MessageDescriptor, useIntl } from "react-intl";
+import type { IntlShape, MessageDescriptor } from "react-intl";
 import { cn } from "@/lib/utils";
-import { designMessages as m } from "../../messages";
+import { words as m, useDesignIntl } from "../../words";
 import { type Language, languages } from "./languages";
 
 /**
@@ -205,7 +205,7 @@ export default function CodeEditor({
   className,
   onSave,
 }: CodeEditorProps) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const hintId = useId();
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);

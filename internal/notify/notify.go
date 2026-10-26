@@ -44,6 +44,14 @@ type Message struct {
 	// Locale is the language of the words the panel adds to the message,
 	// such as its severity and the link back to the panel.
 	Locale string `json:"locale,omitempty" doc:"The language of the panel's own words in the message, such as de or pt-BR; English when empty"`
+	// Theme, Brand and ReplyTo dress an email as whoever the person is a
+	// customer of, such as a reseller for the reseller's customers: in
+	// that owner's theme, as scopes are written, such as reseller:<id>,
+	// from and signed with its name, and with replies going to it. The
+	// server's when empty.
+	Theme   string `json:"theme,omitempty" doc:"Whose theme dresses an email, as scopes are written, such as reseller:<id>; the server's when empty"`
+	Brand   string `json:"brand,omitempty" doc:"The name an email comes from and is signed with; the server's when empty"`
+	ReplyTo string `json:"replyTo,omitempty" doc:"Where replies to an email go, such as a reseller's support address; to whoever sent it when empty"`
 }
 
 // Channel delivers messages to one destination.
@@ -65,6 +73,9 @@ type Env struct {
 	Relay func(ctx context.Context) (*Relay, error)
 	// Theme returns the theme emails are dressed in.
 	Theme func(ctx context.Context) (*theme.Package, error)
+	// ThemeOf returns the theme of an owner, as scopes are written, which
+	// dresses the emails of messages that name one.
+	ThemeOf func(ctx context.Context, owner string) (*theme.Package, error)
 	// BrandName signs messages.
 	BrandName string
 	// TelegramAPI is where Telegram's Bot API is; Telegram's own when

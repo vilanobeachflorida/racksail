@@ -311,6 +311,16 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 			"records": []map[string]any{{"name": "@", "type": "A", "value": "192.0.2.1"}},
 		}},
 		"createDnsReverseZone": {body: map[string]any{"scope": map[string]any{"level": "account", "id": account.ID}, "block": "203.0.113.0/24"}},
+
+		// The network module: the server's network is its admins'.
+		"getNetworkInventory":     {},
+		"getNetworkPendingChange": {},
+		"confirmNetworkChange":    {body: map[string]any{"token": strings.Repeat("a", 32)}},
+		"undoNetworkChange":       {body: map[string]any{"token": strings.Repeat("a", 32)}},
+		"listNetworkBans":         {},
+		"checkNetworkAddress":     {path: map[string]string{"id": string(store.NewID("netip"))}},
+		"checkNetworkMail":        {},
+
 		// The web module: everything about a site is for who may see or
 		// change it; the runtime versions and presets to choose from are
 		// the same for everyone.
@@ -331,6 +341,16 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"listWebRuntimeLines":      {open: true},
 		"listWebPresets":           {open: true},
 
+		// The hosting module's.
+		"listHostingMeters":               {},
+		"getHostingAccountUsage":          {path: map[string]string{"account": string(account.ID)}},
+		"getHostingOverview":              {},
+		"provisionHostingAccount":         {body: map[string]any{"slug": "acme", "name": "Acme", "plan": "starter"}},
+		"getHostingProvisionedAccount":    {path: map[string]string{"ref": "acme"}},
+		"changeHostingProvisionedAccount": {path: map[string]string{"ref": "acme"}, body: map[string]any{"action": "suspend"}},
+		"previewHostingEmail":             {body: map[string]any{"template": "welcome"}},
+		"removeHostingReseller":           {path: map[string]string{"id": string(store.NewID("rsl"))}},
+
 		// The builder: what can be built, and the build of a recipe hash.
 		"listBuilderOffers": {},
 		"getBuilderBundle":  {path: map[string]string{"hash": strings.Repeat("a", 64)}},
@@ -346,6 +366,23 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"rotateDatabasesUserPassword":    {path: map[string]string{"id": string(store.NewID("dbuser"))}, body: map[string]any{}},
 		"cloneDatabasesDatabase":         {path: map[string]string{"id": string(store.NewID("db"))}, body: map[string]any{"name": "acme_copy"}},
 		"openDatabasesDatabaseInAdminer": {path: map[string]string{"id": string(store.NewID("db"))}, body: map[string]any{}},
+
+		// Mail: the queue and the trace are the server's; the rest are a
+		// domain's or a mailbox's.
+		"listMailQueue":           {},
+		"getMailQueueMessage":     {path: map[string]string{"queueId": "4bQxYk2rLzz9vQ"}},
+		"traceMail":               {},
+		"traceMailDomain":         {path: map[string]string{"id": string(store.NewID("mdom"))}},
+		"listMailDmarcReports":    {path: map[string]string{"id": string(store.NewID("mdom"))}},
+		"listMailTlsReports":      {path: map[string]string{"id": string(store.NewID("mdom"))}},
+		"checkMailDeliverability": {path: map[string]string{"id": string(store.NewID("mdom"))}},
+		"fixMailDeliverability":   {path: map[string]string{"id": string(store.NewID("mdom"))}, body: map[string]any{"fix": "dkim_on"}},
+		"listMailQuarantine":      {path: map[string]string{"id": string(store.NewID("mbox"))}},
+		"getMailQuarantined":      {path: map[string]string{"id": string(store.NewID("mbox")), "queueId": "4bQxYk2rLzz9vQ"}},
+		"openMailWebmail":         {path: map[string]string{"id": string(store.NewID("mbox"))}},
+		"getMailAppleProfile":     {path: map[string]string{"id": string(store.NewID("mbox"))}},
+		"getMailSieve":            {path: map[string]string{"id": string(store.NewID("mbox"))}},
+		"getMailClientSetup":      {path: map[string]string{"id": string(store.NewID("mbox"))}},
 	}
 
 	do := func(who, method, path string, body any) *http.Response {

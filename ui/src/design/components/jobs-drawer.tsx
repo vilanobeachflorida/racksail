@@ -1,10 +1,9 @@
 import { ListChecks, RotateCcw, Square } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { useIntl } from "react-intl";
 import { type Job, type JobState, jobDone, type LogLine } from "@/lib/changes";
 import { useFormat } from "@/lib/format";
 import { cn, withKeys } from "@/lib/utils";
-import { designMessages as m } from "../messages";
+import { words as m, useDesignIntl } from "../words";
 import { Button } from "./ui/button";
 import { Switch } from "./ui/choice";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "./ui/dialog";
@@ -42,7 +41,7 @@ export interface JobLogProps {
  * up or turns following off.
  */
 export function JobLog({ lines, loading, label }: JobLogProps) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const f = useFormat();
   const [follow, setFollow] = useState(true);
   const box = useRef<HTMLDivElement>(null);
@@ -131,7 +130,7 @@ function JobItem({
   onRetry?: (job: Job) => void;
   focused?: boolean;
 }) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const f = useFormat();
   const [open, setOpen] = useState(job.state === "running" || focused === true);
   const item = useRef<HTMLLIElement>(null);
@@ -258,7 +257,7 @@ export function JobsDrawer({
   focusJob,
   footer,
 }: JobsDrawerProps) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const running = jobs.filter((j) => !jobDone(j.state));
   const finished = jobs.filter((j) => jobDone(j.state));
   const list = (items: readonly Job[]) => (
