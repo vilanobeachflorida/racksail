@@ -400,6 +400,7 @@ func (f *facts) disks() []system.DiskFact {
 		return nil
 	}
 	var out []system.DiskFact
+	ids := (&disks{f.h}).diskIDs()
 	for _, e := range entries {
 		name := e.Name()
 		if slices.ContainsFunc(skippedBlockDevices, func(p string) bool { return strings.HasPrefix(name, p) }) {
@@ -413,6 +414,7 @@ func (f *facts) disks() []system.DiskFact {
 			Removable:  f.read(dir+"/removable") == "1",
 			Model:      f.read(dir + "/device/model"),
 			Serial:     f.read(dir + "/device/serial"),
+			ByID:       ids[name],
 		}
 		if d.SizeBytes == 0 {
 			continue

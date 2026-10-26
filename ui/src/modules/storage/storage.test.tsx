@@ -1,0 +1,596 @@
+import { parse } from "@formatjs/icu-messageformat-parser";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import type { Kind, Resource } from "@/app/screens/resources/kinds";
+import { shellMessages } from "@/lib/i18n";
+import { fakeApi, json, renderShell } from "@/test/render";
+import { changeSet } from "@/test/resources";
+import { redundancy, usableBytes } from "./data";
+import storage from "./index";
+import catalog from "./messages/en.json";
+import screenCatalog from "./screens/messages/en.json";
+
+const messages = { ...shellMessages, ...catalog };
+
+function kind(name: string, plural: string, title: string, titleField: string): Kind {
+  return {
+    name,
+    module: "storage",
+    title,
+    plural,
+    description: `${title}s for tests.`,
+    prefix: plural.slice(0, 4),
+    scope: "server",
+    path: `/api/v1/storage/${plural}`,
+    risks: { create: "high", update: "medium", delete: "high" },
+    actions: [],
+    indexes: [],
+    events: [],
+    backup: { covered: false },
+    ui: { titleField },
+    spec: { type: "object", properties: {} },
+    status: { type: "object", properties: {} },
+    inputs: {},
+    outputs: {},
+  } as unknown as Kind;
+}
+
+const moduleKind = {
+  ...kind("core.module", "modules", "Module", "module"),
+  module: "core",
+  path: "/api/v1/core/modules",
+} as Kind;
+
+const kinds = [
+  moduleKind,
+  kind("storage.pool", "pools", "Pool", "name"),
+  kind("storage.disk", "disks", "Disk", "label"),
+  kind("storage.volume", "volumes", "Volume", "name"),
+  kind("storage.settings", "settings", "Storage settings", ""),
+];
+
+function resource(id: string, kindName: string, spec: unknown, status: unknown): Resource {
+  return {
+    id,
+    kind: kindName,
+    scope: { level: "server" },
+    generation: 1,
+    revision: 3,
+    createdAt: "2026-10-01T10:00:00Z",
+    updatedAt: "2026-10-18T10:00:00Z",
+    spec,
+    status,
+  } as Resource;
+}
+
+const pool = resource(
+  "pool_1",
+  "storage.pool",
+  {
+    name: "media",
+    type: "mdadm",
+    layout: "raid1",
+    fileSystem: "xfs",
+    disks: [
+      { serial: "H0001", role: "data" },
+      { serial: "H0002", role: "data" },
+    ],
+  },
+  {
+    phase: "degraded",
+    health: "degraded",
+    problems: ["degraded", "disks_missing"],
+    mounted: true,
+    mount: "/mnt/racksail/media",
+    redundancy: 1,
+    sizeBytes: 4e12,
+    usedBytes: 1e12,
+    freeBytes: 3e12,
+    devices: [
+      { serial: "H0001", role: "data", present: true, state: "online", sizeBytes: 4e12 },
+      { serial: "H0002", role: "data", present: false, state: "missing" },
+    ],
+  },
+);
+
+const failing = resource(
+  "disk_1",
+  "storage.disk",
+  { serial: "H0001", label: "Bay 1" },
+  {
+    present: true,
+    health: "failing",
+    problems: ["smart_failed", "reallocated_sectors"],
+    temperatureC: 41,
+    rotational: true,
+    pool: "pool_1",
+  },
+);
+
+const inventory = {
+  secureBoot: true,
+  candidates: [],
+  disks: [
+    {
+      name: "sda",
+      path: "/dev/sda",
+      serial: "H0001",
+      model: "SIM HDD",
+      sizeBytes: 4e12,
+      rotational: true,
+      removable: false,
+      system: false,
+      available: false,
+      blank: false,
+      pool: "pool_1",
+      poolName: "media",
+      disk: "disk_1",
+    },
+    {
+      name: "sdc",
+      path: "/dev/sdc",
+      serial: "N0001",
+      model: "SIM HDD",
+      sizeBytes: 4e12,
+      rotational: true,
+      removable: false,
+      system: false,
+      available: true,
+      blank: true,
+    },
+  ],
+};
+
+const zfs = {
+  module: "mod_storage",
+  allowed: false,
+  installed: false,
+  loaded: false,
+  secureBoot: true,
+  pools: [],
+  importable: [],
+  steps: [
+    { id: "allow", done: false, needed: true },
+    { id: "install", done: false, needed: true },
+    { id: "enroll", done: false, needed: true },
+    { id: "reboot", done: false, needed: true },
+  ],
+};
+
+type Route = (request: Request) => Response | Promise<Response>;
+
+function api(extra: Record<string, Route> = {}) {
+  return fakeApi({
+    "GET /api/v1/kinds": () => json({ kinds }),
+    "GET /api/v1/storage/pools": () => json({ items: [pool] }),
+    "GET /api/v1/storage/pools/pool_1": () => json(pool),
+    "GET /api/v1/storage/disks": () => json({ items: [failing] }),
+    "GET /api/v1/storage/volumes": () => json({ items: [] }),
+    "GET /api/v1/storage/settings": () => json({ items: [] }),
+    "GET /api/v1/storage/inventory": () => json(inventory),
+    "GET /api/v1/storage/zfs": () => json(zfs),
+    "GET /api/v1/core/modules/mod_storage": () =>
+      json(
+        resource(
+          "mod_storage",
+          "core.module",
+          { module: "storage", enabled: true },
+          { phase: "ready" },
+        ),
+      ),
+    ...extra,
+  });
+}
+
+describe("the storage screens", () => {
+  it("put what needs attention first on the overview", async () => {
+    renderShell({ modules: [storage], messages, path: "/storage", api: api() });
+    expect(await screen.findByText("The disk Bay 1 is failing")).toBeInTheDocument();
+    expect(screen.getByText("The pool media is degraded")).toBeInTheDocument();
+    expect(screen.getByText("The disk says it is failing.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "media" })).toHaveAttribute(
+      "href",
+      "/storage/pools/pool_1",
+    );
+    // The failing disk comes before the degraded pool.
+    const alerts = screen.getAllByRole("alert").map((a) => a.textContent ?? "");
+    expect(alerts.findIndex((t) => t.includes("Bay 1"))).toBeLessThan(
+      alerts.findIndex((t) => t.includes("media")),
+    );
+  });
+
+  it("list every disk, and watch one through a preview", async () => {
+    let body: unknown;
+    let url = "";
+    const user = userEvent.setup();
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage/disks",
+      api: api({
+        "POST /api/v1/storage/disks": async (request) => {
+          url = request.url;
+          body = await request.json();
+          return json(changeSet({ id: "chg_watch", title: "Watch the disk N0001", risk: "low" }));
+        },
+      }),
+    });
+    const row = (await screen.findByText("N0001")).closest("tr") as HTMLElement;
+    expect(within(row).getByText("Unused and empty")).toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "Watch" }));
+    await waitFor(() =>
+      expect(body).toEqual({ spec: { serial: "N0001" }, scope: { level: "server" } }),
+    );
+    expect(new URL(url).searchParams.get("dryRun")).toBe("true");
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Watch the disk N0001");
+  });
+
+  it("replace a missing disk only once the new disk's serial is typed", async () => {
+    let body: unknown;
+    const user = userEvent.setup();
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage/pools/pool_1",
+      api: api({
+        "POST /api/v1/storage/pools/pool_1/actions/replace_disk": async (request) => {
+          body = await request.json();
+          return json(
+            changeSet({
+              id: "chg_replace",
+              title: "Replace H0002 in media",
+              risk: "high",
+              effects: [
+                {
+                  type: "storage",
+                  action: "array-add",
+                  target: "/dev/md/media",
+                  detail: "/dev/disk/by-id/ata-SIM_HDD_N0001",
+                  destructive: true,
+                },
+              ],
+              changes: [
+                {
+                  op: "action",
+                  action: "replace_disk",
+                  kind: "storage.pool",
+                  id: "pool_1",
+                  scope: { level: "server" },
+                  source: { type: "request" },
+                },
+              ],
+            }),
+          );
+        },
+      }),
+    });
+    expect(await screen.findByText("This pool is degraded")).toBeInTheDocument();
+    const row = screen.getByText("H0002").closest("tr") as HTMLElement;
+    expect(within(row).getByText("Missing")).toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "Replace" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent("Everything on N0001 is destroyed");
+    await user.click(within(dialog).getByRole("button", { name: "Preview" }));
+    await waitFor(() => expect(body).toEqual({ serial: "H0002", with: "N0001", confirm: "N0001" }));
+    await user.click(
+      await within(await screen.findByRole("dialog")).findByRole("button", { name: "Apply" }),
+    );
+    const confirm = await screen.findByRole("alertdialog");
+    const apply = within(confirm).getByRole("button", { name: "Apply" });
+    expect(apply).toBeDisabled();
+    await user.type(within(confirm).getByRole("textbox"), "N0001");
+    expect(apply).toBeEnabled();
+  });
+
+  it("offer no disk of a two-disk mirror to take out", async () => {
+    renderShell({ modules: [storage], messages, path: "/storage/pools/pool_1", api: api() });
+    expect(await screen.findByText("This pool is degraded")).toBeInTheDocument();
+    const row = screen.getByRole("link", { name: "Bay 1" }).closest("tr") as HTMLElement;
+    expect(within(row).getByRole("button", { name: "Replace" })).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: "Take out" })).toBeNull();
+  });
+
+  it("take a disk out of a pool only once the pool's name is typed", async () => {
+    let body: unknown;
+    const user = userEvent.setup();
+    // A three-way mirror keeps two disks without one of them.
+    const { spec, status } = pool as unknown as {
+      spec: { disks: object[] };
+      status: { devices: object[] };
+    };
+    const third = {
+      serial: "M0003",
+      role: "data",
+      present: true,
+      state: "online",
+      sizeBytes: 4e12,
+    };
+    const threeWay = resource(
+      "pool_1",
+      "storage.pool",
+      { ...spec, disks: [...spec.disks, { serial: "M0003", role: "data" }] },
+      { ...status, devices: [...status.devices, third] },
+    );
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage/pools/pool_1",
+      api: api({
+        "GET /api/v1/storage/pools": () => json({ items: [threeWay] }),
+        "GET /api/v1/storage/pools/pool_1": () => json(threeWay),
+        "POST /api/v1/storage/pools/pool_1/actions/remove_disk": async (request) => {
+          body = await request.json();
+          return json(
+            changeSet({
+              id: "chg_remove",
+              title: "Take H0002 out of media",
+              risk: "high",
+              changes: [
+                {
+                  op: "action",
+                  action: "remove_disk",
+                  kind: "storage.pool",
+                  id: "pool_1",
+                  scope: { level: "server" },
+                  source: { type: "request" },
+                },
+              ],
+            }),
+          );
+        },
+      }),
+    });
+    expect(await screen.findByText("This pool is degraded")).toBeInTheDocument();
+    // A missing disk is replaced, not taken out.
+    const missing = screen.getByText("H0002").closest("tr") as HTMLElement;
+    expect(within(missing).queryByRole("button", { name: "Take out" })).toBeNull();
+    const row = screen.getByRole("link", { name: "Bay 1" }).closest("tr") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "Take out" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      "The mirror keeps its data on its other disks, with one copy fewer.",
+    );
+    await waitFor(() => expect(body).toEqual({ serial: "H0001", confirm: "media" }));
+    await user.click(
+      await within(await screen.findByRole("dialog")).findByRole("button", { name: "Apply" }),
+    );
+    const confirm = await screen.findByRole("alertdialog");
+    const apply = within(confirm).getByRole("button", { name: "Apply" });
+    expect(apply).toBeDisabled();
+    await user.type(within(confirm).getByRole("textbox"), "media");
+    expect(apply).toBeEnabled();
+  });
+
+  it("make a parity pool only once its name is typed after the preview", async () => {
+    let body: unknown;
+    const user = userEvent.setup();
+    const blank = inventory.disks[1] as (typeof inventory.disks)[number];
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage/pools/new",
+      api: api({
+        "GET /api/v1/storage/inventory": () =>
+          json({
+            ...inventory,
+            disks: [
+              ...inventory.disks,
+              { ...blank, name: "sdd", path: "/dev/sdd", serial: "N0002", sizeBytes: 8e12 },
+            ],
+          }),
+        "POST /api/v1/storage/pools": async (request) => {
+          body = await request.json();
+          return json(
+            changeSet({
+              id: "chg_pool",
+              title: "Create the pool vault",
+              risk: "high",
+              effects: [
+                {
+                  type: "storage",
+                  action: "format",
+                  target: "/dev/disk/by-id/N0001",
+                  destructive: true,
+                },
+              ],
+              changes: [
+                {
+                  op: "create",
+                  kind: "storage.pool",
+                  id: "pool_2",
+                  scope: { level: "server" },
+                  source: { type: "request" },
+                  after: { name: "vault" },
+                },
+              ],
+            }),
+          );
+        },
+      }),
+    });
+    await user.click(await screen.findByRole("radio", { name: /Parity pool/ }));
+    await user.click(screen.getByRole("checkbox", { name: /N0001/ }));
+    await user.click(screen.getByRole("checkbox", { name: /N0002/ }));
+    const role = screen.getByRole("radiogroup", { name: "What the disk N0002 is for" });
+    await user.click(within(role).getByRole("radio", { name: "Parity" }));
+    await user.type(screen.getByRole("textbox", { name: "Name" }), "vault");
+    expect(screen.getByText("Everything on the chosen disks is destroyed")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Preview" }));
+    await waitFor(() =>
+      expect(body).toEqual({
+        spec: {
+          name: "vault",
+          type: "parity",
+          fileSystem: "xfs",
+          disks: [
+            { serial: "N0001", role: "data" },
+            { serial: "N0002", role: "parity" },
+          ],
+        },
+        scope: { level: "server" },
+      }),
+    );
+    await user.click(
+      await within(await screen.findByRole("dialog")).findByRole("button", { name: "Apply" }),
+    );
+    const confirm = await screen.findByRole("alertdialog");
+    expect(within(confirm).getByRole("button", { name: "Apply" })).toBeDisabled();
+    await user.type(within(confirm).getByRole("textbox"), "vault");
+    expect(within(confirm).getByRole("button", { name: "Apply" })).toBeEnabled();
+  });
+
+  it("take in encrypted disks only with their key, which goes as the pool's secret", async () => {
+    let body: unknown;
+    const user = userEvent.setup();
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/storage/import",
+      api: api({
+        "GET /api/v1/storage/inventory": () =>
+          json({
+            ...inventory,
+            candidates: [
+              {
+                source: "disk",
+                fsType: "crypto_LUKS",
+                encrypted: true,
+                state: "complete",
+                members: [
+                  {
+                    serial: "U0001",
+                    device: "/dev/disk/by-id/ata-SIM_HDD_U0001-part1",
+                    partition: 1,
+                    fsType: "crypto_LUKS",
+                    sizeBytes: 8e12,
+                  },
+                ],
+              },
+            ],
+          }),
+        "POST /api/v1/storage/pools": async (request) => {
+          body = await request.json();
+          return json(
+            changeSet({
+              id: "chg_array",
+              title: "Create the pool array",
+              risk: "high",
+              changes: [
+                {
+                  op: "create",
+                  kind: "storage.pool",
+                  id: "pool_2",
+                  scope: { level: "server" },
+                  source: { type: "request" },
+                  after: { name: "array" },
+                },
+              ],
+            }),
+          );
+        },
+      }),
+    });
+    await user.click(await screen.findByRole("checkbox", { name: /U0001/ }));
+    expect(screen.getByText("8 TB, encrypted")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Take in a disk" }));
+    const dialog = await screen.findByRole("dialog");
+    const preview = within(dialog).getByRole("button", { name: "Preview" });
+    expect(preview).toBeDisabled();
+    await user.type(within(dialog).getByLabelText("Key"), "old server passphrase");
+    await user.click(preview);
+    await waitFor(() =>
+      expect(body).toEqual({
+        spec: {
+          name: "array",
+          type: "parity",
+          fileSystem: "xfs",
+          disks: [
+            {
+              serial: "U0001",
+              role: "data",
+              slot: "disk1",
+              partition: 1,
+              encrypted: true,
+              fileSystem: "xfs",
+            },
+          ],
+          import: { source: "disks" },
+          readOnly: true,
+        },
+        scope: { level: "server" },
+        secrets: { encryptionKey: btoa("old server passphrase") },
+      }),
+    );
+  });
+
+  it("explain the steps ZFS takes before it can be used, and allow it through a preview", async () => {
+    let body: unknown;
+    const user = userEvent.setup();
+    renderShell({
+      modules: [storage],
+      messages,
+      path: "/settings/storage/disks",
+      api: api({
+        "PUT /api/v1/core/modules/mod_storage": async (request) => {
+          body = await request.json();
+          return json(changeSet({ id: "chg_zfs", title: "Allow ZFS", risk: "medium" }));
+        },
+      }),
+    });
+    expect(await screen.findByText("Enroll the module key")).toBeInTheDocument();
+    expect(
+      screen.getByText(/only loads kernel modules signed with a key the firmware trusts/),
+    ).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Allow ZFS" }));
+    await waitFor(() =>
+      expect(body).toEqual({
+        spec: { module: "storage", enabled: true, optIn: ["zfs"] },
+        revision: 3,
+      }),
+    );
+  });
+});
+
+describe("the new pool's sums", () => {
+  it("count what each layout keeps", () => {
+    const four = [4e12, 4e12, 4e12, 4e12];
+    expect(usableBytes("mdadm", "raid5", four)).toBe(12e12);
+    expect(usableBytes("mdadm", "raid6", four)).toBe(8e12);
+    expect(usableBytes("btrfs", "raid1", [4e12, 2e12])).toBe(3e12);
+    expect(usableBytes("zfs", "raidz2", four)).toBe(8e12);
+    expect(usableBytes("parity", "", [8e12, 4e12])).toBe(12e12);
+    expect(redundancy("zfs", "mirror", 3, 0)).toBe(2);
+    expect(redundancy("btrfs", "single", 2, 0)).toBe(0);
+    expect(redundancy("parity", "", 4, 2)).toBe(2);
+  });
+});
+
+describe("the storage module's catalogs", () => {
+  it("are valid messages, each in one catalog", () => {
+    const broken: string[] = [];
+    for (const [id, text] of Object.entries({ ...catalog, ...screenCatalog })) {
+      try {
+        parse(text, { requiresOtherClause: true });
+      } catch (e) {
+        broken.push(`${id}: ${(e as Error).message}`);
+      }
+    }
+    expect(broken).toEqual([]);
+    expect(Object.keys(screenCatalog).filter((id) => id in catalog)).toEqual([]);
+  });
+
+  it("keep in the shell's what the shell shows before a screen opens", () => {
+    const shown = [
+      storage.name,
+      storage.description,
+      ...(storage.nav ?? []).map((e) => e.label),
+      ...(storage.routes ?? []).map((r) => r.title),
+      ...(storage.homeCards ?? []).map((c) => c.title),
+      ...(storage.settings ?? []).flatMap((p) => [p.title, p.description]),
+      ...(storage.commands ?? []).map((c) => c.label),
+      ...(storage.tabs ?? []).map((t) => t.title),
+      ...(storage.assistantHints ?? []).flatMap((h) => [h.description, ...(h.examples ?? [])]),
+    ];
+    expect(shown.map((d) => d?.id).filter((id) => !id || !(id in catalog))).toEqual([]);
+  });
+});

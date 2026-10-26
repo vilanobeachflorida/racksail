@@ -277,10 +277,11 @@ func (e *Engine) plan(ctx context.Context, req Request, id, undoOf store.ID) (*d
 	if err := e.settleOwners(ctx, p, req.Actor, len(req.Changes)); err != nil {
 		return nil, err
 	}
-	for _, eff := range cs.Effects {
-		if eff.Destructive {
-			cs.Snapshot = true
-		}
+	// Only what a filesystem holds can be kept by a snapshot: a disk that is
+	// formatted or wiped whole can't, so a change that destroys nothing else
+	// promises no restore.
+	if len(snapshotPaths(cs.Effects)) > 0 {
+		cs.Snapshot = true
 	}
 	if cs.Snapshot {
 		e.previewSnapshots(ctx, cs)
@@ -559,6 +560,9 @@ func (p planned) List(ctx context.Context, q store.Query) (*store.Page, error) {
 func changeTitle(info *store.KindInfo, op Op, action store.Action) string {
 	verb := map[Op]string{OpCreate: "Create", OpUpdate: "Update", OpDelete: "Delete"}[op]
 	if op == OpAction {
+		if action.ChangeTitle != "" {
+			return action.ChangeTitle
+		}
 		verb = action.Title
 		if verb == "" {
 			verb = strings.ToUpper(action.Name[:1]) + strings.ReplaceAll(action.Name[1:], "_", " ")

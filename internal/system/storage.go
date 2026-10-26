@@ -67,13 +67,22 @@ type FilesystemUsage struct {
 	FreeBytes int64 `json:"freeBytes"`
 	BtrfsProfiles
 	Devices []string `json:"devices,omitempty"`
+	// MissingDevices and MissingBytes are the devices that are gone, and
+	// their size, which a filesystem mounted degraded runs without.
+	MissingDevices int   `json:"missingDevices,omitempty"`
+	MissingBytes   int64 `json:"missingBytes,omitempty"`
+	// MultipleProfiles says part of the data or metadata keeps another
+	// profile than the rest, as what a filesystem wrote while it ran
+	// degraded does until a balance converts it. Data and Metadata are
+	// then the weaker ones.
+	MultipleProfiles bool `json:"multipleProfiles,omitempty"`
 }
 
 // BtrfsProfiles are the data and metadata profiles of a Btrfs filesystem:
 // single, dup, raid1, raid1c3, raid1c4 or raid10.
 type BtrfsProfiles struct {
-	Data     string `json:"data,omitempty"`
-	Metadata string `json:"metadata,omitempty"`
+	Data     string `json:"data,omitempty" doc:"How file data is kept across the devices: single, dup, raid1, raid1c3, raid1c4 or raid10"`
+	Metadata string `json:"metadata,omitempty" doc:"How the filesystem's metadata is kept across the devices"`
 }
 
 // ScrubStatus reports the progress of a scrub.
@@ -91,6 +100,9 @@ type Mounts interface {
 	List(ctx context.Context) ([]Mount, error)
 	Mount(ctx context.Context, m Mount) error
 	Unmount(ctx context.Context, target string) error
+	// Usage reports the space of the filesystem mounted at target, of any
+	// type: a disk's, a pool's or a union of them.
+	Usage(ctx context.Context, target string) (FSUsage, error)
 }
 
 // Mount is a mounted filesystem.
@@ -187,23 +199,23 @@ type SMARTReport struct {
 // SMARTSelfTest is the state of the latest self-test.
 type SMARTSelfTest struct {
 	// Status is running, passed, failed or aborted.
-	Status string `json:"status" enum:"running,passed,failed,aborted"`
+	Status string `json:"status" enum:"running,passed,failed,aborted" doc:"Whether the test runs, passed, failed or was aborted"`
 	// Type is short or long.
-	Type             string `json:"type,omitempty"`
-	RemainingPercent int    `json:"remainingPercent,omitempty"`
+	Type             string `json:"type,omitempty" doc:"short or long"`
+	RemainingPercent int    `json:"remainingPercent,omitempty" doc:"How much of a running test is left, in percent"`
 	// LifetimeHours is the disk's power-on hours when the test ran.
-	LifetimeHours int `json:"lifetimeHours,omitempty"`
+	LifetimeHours int `json:"lifetimeHours,omitempty" doc:"How long the disk had run when the test ran, in hours"`
 }
 
 // SMARTAttribute is one SMART attribute.
 type SMARTAttribute struct {
-	ID        int    `json:"id"`
-	Name      string `json:"name"`
-	Value     int    `json:"value"`
-	Worst     int    `json:"worst"`
-	Threshold int    `json:"threshold"`
-	Raw       int64  `json:"raw"`
-	Failing   bool   `json:"failing"`
+	ID        int    `json:"id" doc:"The attribute's number"`
+	Name      string `json:"name" doc:"The attribute's name"`
+	Value     int    `json:"value" doc:"Its normalized value now, where lower is worse"`
+	Worst     int    `json:"worst" doc:"The worst normalized value it had"`
+	Threshold int    `json:"threshold" doc:"The value below which the disk counts it as failing"`
+	Raw       int64  `json:"raw" doc:"The raw value the disk counts, such as sectors or hours"`
+	Failing   bool   `json:"failing" doc:"Whether the attribute is past its threshold"`
 }
 
 // PartitionSpec is a partition to create.

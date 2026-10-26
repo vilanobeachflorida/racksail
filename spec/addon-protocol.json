@@ -1880,6 +1880,10 @@
       "PoolDisk": {
         "additionalProperties": false,
         "properties": {
+          "encrypted": {
+            "description": "Whether this disk's file system is encrypted, when only some of the pool's disks are",
+            "type": "boolean"
+          },
           "fileSystem": {
             "description": "The file system of a parity pool's data disk",
             "enum": [

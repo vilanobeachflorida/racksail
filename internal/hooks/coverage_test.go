@@ -39,6 +39,7 @@ var outsidePipeline = map[string]string{
 	"cancelVmsUpload":      "removes the pieces of an upload nobody finished; nothing Racksail manages changes",
 	"keepVmsUpload":        "puts an upload for import together in its owner's imports directory; a machine is made from the file when its vms.machine resource is created, through the pipeline",
 	"openMailWebmail":      "signs the caller in to a mailbox's webmail with a token that expires; nothing Racksail manages changes, and the audit log records it",
+	"enrollStorageZFSKey":  "asks the firmware to enroll the key ZFS's module is signed with, at the next start, with a one-time password, a credential; the audit log records it",
 
 	// The web module: a site's files arrive before the deploy that uses
 	// them, and a Git host's push asks for changes the webhook submits.

@@ -1,0 +1,945 @@
+import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import {
+  ArrowLeftRight,
+  FolderOpen,
+  KeyRound,
+  Layers,
+  LockOpen,
+  Pencil,
+  Plus,
+  RefreshCw,
+  ScanSearch,
+  Trash2,
+  Truck,
+} from "lucide-react";
+import { type FormEvent, useId, useState } from "react";
+import { useIntl } from "react-intl";
+import { usePermission } from "@/app/modules";
+import { deleteResource, runAction, updateResource } from "@/app/screens/resources/api";
+import { Sparkline } from "@/design/components/charts/sparkline";
+import { Button } from "@/design/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
+import { RadioGroup, RadioGroupItem } from "@/design/components/ui/choice";
+import { DialogFooter } from "@/design/components/ui/dialog";
+import { Alert, Badge, Progress } from "@/design/components/ui/display";
+import { Label } from "@/design/components/ui/field";
+import { EmptyState } from "@/design/components/ui/states";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/design/components/ui/table";
+import { useApi } from "@/lib/api/context";
+import { useFormat } from "@/lib/format";
+import { type Previewer, type Sender, useStorageChange } from "./change";
+import {
+  freeDisks,
+  type InventoryDisk,
+  kindNames,
+  layouts,
+  type Pool,
+  type PoolDevice,
+  type PoolSpec,
+  type PoolStatus,
+  useDisks,
+  useInventory,
+  useOne,
+  usePools,
+  useVolumes,
+} from "./data";
+import { m } from "./ids";
+import { KeyFields, keySecret } from "./key";
+import {
+  base,
+  Fact,
+  Facts,
+  Gate,
+  HealthDot,
+  layoutHelp,
+  layoutMessages,
+  layoutName,
+  ProblemList,
+  ScreenHeader,
+  Section,
+  StorageScreen,
+  TypeBadge,
+  UsageBar,
+} from "./parts";
+import { ForecastLine, RedundancyLine } from "./pool-card";
+
+const stateVariant: Record<
+  PoolDevice["state"],
+  "success" | "warning" | "danger" | "info" | "neutral"
+> = {
+  online: "success",
+  rebuilding: "info",
+  spare: "neutral",
+  faulty: "danger",
+  missing: "danger",
+  pending: "neutral",
+  removing: "info",
+};
+
+const stateMessages: Record<PoolDevice["state"], ReturnType<typeof m>> = {
+  online: m("storage.device.online"),
+  rebuilding: m("storage.device.rebuilding"),
+  spare: m("storage.device.spare"),
+  faulty: m("storage.device.faulty"),
+  missing: m("storage.device.missing"),
+  pending: m("storage.device.pending"),
+  removing: m("storage.device.removing"),
+};
+
+/** Picks one of the disks nothing uses, for a disk to add or to rebuild onto. */
+function DiskChoice({
+  disks,
+  value,
+  onChange,
+  label,
+}: {
+  disks: InventoryDisk[];
+  value: string;
+  onChange: (serial: string) => void;
+  label: string;
+}) {
+  const intl = useIntl();
+  const f = useFormat();
+  const id = useId();
+  if (disks.length === 0) {
+    return (
+      <Alert tone="info" title={intl.formatMessage(m("storage.newPool.noDisks"))}>
+        {intl.formatMessage(m("storage.newPool.noDisksHelp"))}
+      </Alert>
+    );
+  }
+  return (
+    <RadioGroup
+      aria-label={label}
+      value={value}
+      onValueChange={onChange}
+      className="flex flex-col gap-2"
+    >
+      {disks.map((d) => (
+        <div key={d.serial} className="flex items-start gap-3 rounded-md border border-border p-2">
+          <RadioGroupItem id={`${id}-${d.serial}`} value={d.serial ?? ""} className="mt-1" />
+          <Label htmlFor={`${id}-${d.serial}`} className="flex flex-col items-start gap-0.5">
+            <span className="font-medium">{d.model ?? d.name}</span>
+            <span className="font-normal text-muted-foreground text-xs">
+              {intl.formatMessage(m("storage.newPool.diskLine"), {
+                size: f.bytes(d.sizeBytes),
+                serial: d.serial ?? "",
+                name: d.name,
+              })}
+            </span>
+          </Label>
+        </div>
+      ))}
+    </RadioGroup>
+  );
+}
+
+/** Asks which disk joins the pool, and as what. */
+function AddDiskForm({
+  pool,
+  disks,
+  send,
+  preview,
+  busy,
+}: {
+  pool: Pool;
+  disks: InventoryDisk[];
+  send: (serial: string, role: string) => Sender;
+  preview: Previewer;
+  busy: boolean;
+}) {
+  const intl = useIntl();
+  const id = useId();
+  const [serial, setSerial] = useState(disks[0]?.serial ?? "");
+  const [role, setRole] = useState("data");
+  const roles =
+    pool.spec.type === "parity"
+      ? ["data", "parity"]
+      : pool.spec.type === "mdadm"
+        ? ["data", "spare"]
+        : [];
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (serial) {
+      preview(send(serial, role), serial);
+    }
+  };
+  return (
+    <form className="flex flex-col gap-4" onSubmit={submit}>
+      <DiskChoice
+        disks={disks}
+        value={serial}
+        onChange={setSerial}
+        label={intl.formatMessage(m("storage.pool.chooseDisk"))}
+      />
+      {roles.length > 0 ? (
+        <div className="flex flex-col gap-2">
+          <p id={`${id}-role`} className="font-medium text-sm">
+            {intl.formatMessage(m("storage.pool.joinAs"))}
+          </p>
+          <RadioGroup
+            aria-labelledby={`${id}-role`}
+            value={role}
+            onValueChange={setRole}
+            className="flex gap-4"
+          >
+            {roles.map((r) => (
+              <div key={r} className="flex items-center gap-2">
+                <RadioGroupItem id={`${id}-${r}`} value={r} />
+                <Label htmlFor={`${id}-${r}`}>
+                  {intl.formatMessage(
+                    r === "parity"
+                      ? m("storage.role.parity")
+                      : r === "spare"
+                        ? m("storage.role.spare")
+                        : m("storage.role.data"),
+                  )}
+                </Label>
+              </div>
+            ))}
+          </RadioGroup>
+        </div>
+      ) : null}
+      {serial ? (
+        <Alert tone="danger" title={intl.formatMessage(m("storage.pool.addErases"), { serial })}>
+          {intl.formatMessage(m("storage.pool.addErasesHelp"))}
+        </Alert>
+      ) : null}
+      <DialogFooter>
+        <Button type="submit" busy={busy} disabled={!serial}>
+          {intl.formatMessage(m("storage.action.preview"))}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+/** Asks which new disk takes a disk's place. */
+function ReplaceForm({
+  serial,
+  disks,
+  send,
+  preview,
+  busy,
+}: {
+  serial: string;
+  disks: InventoryDisk[];
+  send: (withSerial: string) => Sender;
+  preview: Previewer;
+  busy: boolean;
+}) {
+  const intl = useIntl();
+  const [choice, setChoice] = useState(disks[0]?.serial ?? "");
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (choice) {
+      preview(send(choice), choice);
+    }
+  };
+  return (
+    <form className="flex flex-col gap-4" onSubmit={submit}>
+      <p className="text-sm">{intl.formatMessage(m("storage.pool.replaceWith"), { serial })}</p>
+      <DiskChoice
+        disks={disks}
+        value={choice}
+        onChange={setChoice}
+        label={intl.formatMessage(m("storage.pool.chooseDisk"))}
+      />
+      {choice ? (
+        <Alert
+          tone="danger"
+          title={intl.formatMessage(m("storage.pool.addErases"), { serial: choice })}
+        >
+          {intl.formatMessage(m("storage.pool.replaceErasesHelp"))}
+        </Alert>
+      ) : null}
+      <DialogFooter>
+        <Button type="submit" busy={busy} disabled={!choice}>
+          {intl.formatMessage(m("storage.action.preview"))}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+/** Asks which layout a Btrfs pool converts to. */
+function BalanceForm({
+  pool,
+  send,
+  preview,
+  busy,
+}: {
+  pool: Pool;
+  send: (layout: string) => Sender;
+  preview: Previewer;
+  busy: boolean;
+}) {
+  const intl = useIntl();
+  const id = useId();
+  const data = (pool.spec.disks ?? []).filter((d) => (d.role ?? "data") === "data").length;
+  const [layout, setLayout] = useState<string>(pool.spec.layout ?? "single");
+  // Converting to the layout it has rewrites what keeps fewer copies.
+  const mixed = (pool.status?.problems ?? []).includes("mixed_profiles");
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    preview(send(layout));
+  };
+  return (
+    <form className="flex flex-col gap-4" onSubmit={submit}>
+      <RadioGroup
+        aria-label={intl.formatMessage(m("storage.pool.balance"))}
+        value={layout}
+        onValueChange={setLayout}
+        className="flex flex-col gap-3"
+      >
+        {Object.entries(layouts.btrfs).map(([l, min]) => (
+          <div key={l} className="flex items-start gap-3">
+            <RadioGroupItem
+              id={`${id}-${l}`}
+              value={l}
+              disabled={data < (min ?? 1)}
+              className="mt-0.5"
+            />
+            <Label htmlFor={`${id}-${l}`} className="flex flex-col items-start gap-0.5">
+              <span>{intl.formatMessage(layoutMessages[l] ?? m("storage.layout.single"))}</span>
+              <span className="font-normal text-muted-foreground text-xs">
+                {intl.formatMessage(layoutHelp[l] ?? m("storage.layout.single.help"))}
+              </span>
+            </Label>
+          </div>
+        ))}
+      </RadioGroup>
+      <DialogFooter>
+        <Button type="submit" busy={busy} disabled={layout === pool.spec.layout && !mixed}>
+          {intl.formatMessage(m("storage.action.preview"))}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+/** The pool's scrub, and a parity pool's parity. */
+function ScrubCard({ status, type }: { status: PoolStatus | undefined; type: PoolSpec["type"] }) {
+  const intl = useIntl();
+  const f = useFormat();
+  const scrub = status?.scrub;
+  const parity = status?.parity;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{intl.formatMessage(m("storage.pool.checks"))}</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {scrub?.running ? (
+          <div className="flex flex-col gap-1">
+            <p className="text-sm">
+              {intl.formatMessage(m("storage.pool.scrubRunning"), {
+                percent: f.percent((scrub.percent ?? 0) / 100, 0),
+              })}
+            </p>
+            <Progress
+              value={scrub.percent ?? 0}
+              aria-label={intl.formatMessage(m("storage.pool.scrub"))}
+            />
+          </div>
+        ) : (
+          <p className="text-sm">
+            {scrub?.finished
+              ? intl.formatMessage(m("storage.pool.scrubFinished"), {
+                  when: f.relative(new Date(scrub.finished)),
+                  errors: scrub.errors ?? 0,
+                })
+              : intl.formatMessage(m("storage.pool.scrubNever"))}
+          </p>
+        )}
+        {type === "parity" && parity ? (
+          <Facts label={intl.formatMessage(m("storage.pool.parity"))}>
+            <Fact label={intl.formatMessage(m("storage.pool.paritySynced"))}>
+              {intl.formatMessage(parity.synced ? m("storage.pool.yes") : m("storage.pool.no"))}
+            </Fact>
+            <Fact label={intl.formatMessage(m("storage.pool.paritySync"))}>
+              {intl.formatMessage(m("storage.pool.runState"), { state: parity.sync })}
+            </Fact>
+            <Fact label={intl.formatMessage(m("storage.pool.parityScrubbed"))}>
+              {f.percent(parity.scrubbedPercent / 100, 0)}
+            </Fact>
+            <Fact label={intl.formatMessage(m("storage.pool.parityOldest"))}>
+              {intl.formatMessage(m("storage.pool.days"), { count: parity.oldestScrubDays })}
+            </Fact>
+            <Fact label={intl.formatMessage(m("storage.pool.parityErrors"))}>
+              {f.number(parity.errors)}
+            </Fact>
+          </Facts>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Asks for the key a pool's encrypted disks open with, then previews keeping it. */
+function KeyForm({ preview, busy }: { preview: (key: string) => void; busy: boolean }) {
+  const intl = useIntl();
+  const [key, setKey] = useState<Uint8Array | null>(null);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (key) {
+      preview(keySecret(key));
+    }
+  };
+  return (
+    <form className="flex flex-col gap-4" onSubmit={submit}>
+      <KeyFields onChange={setKey} />
+      <DialogFooter>
+        <Button type="submit" busy={busy} disabled={!key}>
+          {intl.formatMessage(m("storage.action.preview"))}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}
+
+function PoolDetail() {
+  const intl = useIntl();
+  const f = useFormat();
+  const api = useApi();
+  const navigate = useNavigate();
+  const allowed = usePermission();
+  const { poolId } = useParams({ strict: false }) as { poolId?: string };
+  const one = useOne<PoolSpec, PoolStatus>(kindNames.pool, poolId);
+  const pools = usePools();
+  const disks = useDisks();
+  const volumes = useVolumes();
+  const inventory = useInventory();
+  const change = useStorageChange();
+  const pool = one.item;
+  const kind = one.kind;
+  if (!pool || !kind) {
+    return (
+      <Gate
+        pending={one.pending}
+        error={one.error}
+        failed={intl.formatMessage(m("storage.pool.failed"))}
+        onRetry={() => void one.refetch()}
+      >
+        {null}
+      </Gate>
+    );
+  }
+  const s = pool.status;
+  const spec = pool.spec;
+  const name = spec.name;
+  const canAct = allowed("storage.pool.update");
+  const free = freeDisks(inventory.data);
+  const watched = new Map(disks.items.map((d) => [d.spec.serial, d]));
+  const onPool = volumes.items.filter((v) => v.spec.pool === pool.id);
+  const cache = spec.cache ? pools.items.find((p) => p.id === spec.cache?.pool) : undefined;
+  const hasParity = (spec.disks ?? []).some((d) => d.role === "parity");
+  const act =
+    (action: string, input?: unknown): Sender =>
+    (options) =>
+      runAction(api, kind, pool.id, action, input, options);
+  const simple = (action: string, title: string, description: string) =>
+    change.launch({ title, description, send: act(action) });
+  const devices: PoolDevice[] =
+    s?.devices && s.devices.length > 0
+      ? s.devices
+      : (spec.disks ?? []).map((d) => ({
+          serial: d.serial,
+          role: d.role ?? "data",
+          ...(d.slot ? { slot: d.slot } : {}),
+          present: true,
+          state: "pending" as const,
+        }));
+  const addDisk = () =>
+    change.launch({
+      title: intl.formatMessage(m("storage.pool.addTitle"), { pool: name }),
+      description: intl.formatMessage(m("storage.pool.addHelp")),
+      form: (preview, busy) => (
+        <AddDiskForm
+          pool={pool}
+          disks={free}
+          busy={busy}
+          preview={preview}
+          send={(serial, role) => act("add_disk", { serial, role, confirm: serial })}
+        />
+      ),
+    });
+  // Which disks can leave, and what that does, depends on the pool, as the
+  // server plans it: a parity pool's data disks and a ZFS pool's disks are
+  // only replaced, and a parity pool only gives up its highest parity level.
+  const lastParity = (spec.disks ?? []).filter((d) => d.role === "parity").at(-1)?.serial;
+  // A Btrfs or ZFS pool taken in encrypted keeps the disks it came with.
+  const keepsDisks = spec.type !== "parity" && (spec.disks ?? []).some((d) => d.encrypted);
+  const dataDisks = (spec.disks ?? []).filter((d) => (d.role ?? "data") === "data").length;
+  const takeOut = (d: PoolDevice): string | undefined => {
+    if (keepsDisks) {
+      return undefined;
+    }
+    switch (spec.type) {
+      case "btrfs":
+        return "btrfs";
+      case "mdadm":
+        // The array gives up only a disk it has: a spare, or one of a mirror
+        // that keeps two disks without it.
+        if (!d.present) {
+          return undefined;
+        }
+        if (d.role === "spare") {
+          return "spare";
+        }
+        return spec.layout === "raid1" && dataDisks > 2 ? "mirror" : undefined;
+      case "parity":
+        return d.role === "parity" && d.serial === lastParity ? "parity" : undefined;
+      default:
+        return undefined;
+    }
+  };
+  const removeDisk = (serial: string, how: string) =>
+    change.launch({
+      title: intl.formatMessage(m("storage.pool.removeTitle"), { serial, pool: name }),
+      description: intl.formatMessage(m("storage.pool.removeHelp"), { how }),
+      send: act("remove_disk", { serial, confirm: name }),
+      confirmText: name,
+      // A Btrfs pool's removal runs as a job, which the dialog follows.
+      keep: how === "btrfs",
+    });
+  const replaceDisk = (serial: string) =>
+    change.launch({
+      title: intl.formatMessage(m("storage.pool.replaceTitle"), { serial, pool: name }),
+      description: intl.formatMessage(m("storage.pool.replaceHelp")),
+      keep: true,
+      form: (preview, busy) => (
+        <ReplaceForm
+          serial={serial}
+          disks={free}
+          busy={busy}
+          preview={preview}
+          send={(withSerial) =>
+            act("replace_disk", { serial, with: withSerial, confirm: withSerial })
+          }
+        />
+      ),
+    });
+  const balance = () =>
+    change.launch({
+      title: intl.formatMessage(m("storage.pool.balanceTitle"), { pool: name }),
+      description: intl.formatMessage(m("storage.pool.balanceHelp")),
+      form: (preview, busy) => (
+        <BalanceForm
+          pool={pool}
+          busy={busy}
+          preview={preview}
+          send={(layout) => act("balance", { layout })}
+        />
+      ),
+    });
+  const makeWritable = () =>
+    change.launch({
+      title: intl.formatMessage(m("storage.pool.writableTitle"), { pool: name }),
+      description: intl.formatMessage(
+        spec.type === "parity" && hasParity
+          ? m("storage.pool.writableParityHelp")
+          : m("storage.pool.writableHelp"),
+      ),
+      send: act("make_writable", { confirm: name }),
+      confirmText: name,
+    });
+  // A pool taken in read-only whose key didn't open its disks takes it again.
+  const encrypted = (spec.disks ?? []).some((d) => d.encrypted);
+  const giveKey = () =>
+    change.launch({
+      title: intl.formatMessage(m("storage.pool.keyTitle"), { pool: name }),
+      description: intl.formatMessage(m("storage.pool.keyHelp")),
+      form: (preview, busy) => (
+        <KeyForm
+          busy={busy}
+          preview={(key) =>
+            preview((options) =>
+              updateResource(
+                api,
+                kind,
+                pool.id,
+                { spec, secrets: { encryptionKey: key }, revision: pool.resource.revision },
+                options,
+              ),
+            )
+          }
+        />
+      ),
+    });
+  const remove = () =>
+    change.launch({
+      title: intl.formatMessage(m("storage.pool.deleteTitle"), { pool: name }),
+      description: intl.formatMessage(m("storage.pool.deleteHelp")),
+      send: (options) => deleteResource(api, kind, pool.id, pool.resource.revision, options),
+      confirmText: name,
+      onApplied: () => void navigate({ to: `${base}/pools` }),
+    });
+  const usage = (s?.usage ?? []).map((u) => u.usedBytes);
+  return (
+    <div className="mx-auto flex max-w-6xl flex-col gap-6">
+      <ScreenHeader
+        back={{ to: `${base}/pools`, label: intl.formatMessage(m("storage.pools.title")) }}
+        title={name}
+        description={intl.formatMessage(m("storage.pool.mountedAt"), {
+          path: s?.mount ?? `/mnt/racksail/${name}`,
+        })}
+        badges={
+          <>
+            <HealthDot health={s?.health} />
+            <TypeBadge type={spec.type} />
+            {spec.layout ? <Badge variant="outline">{layoutName(intl, spec.layout)}</Badge> : null}
+            {spec.readOnly ? (
+              <Badge variant="warning">{intl.formatMessage(m("storage.pool.readOnly"))}</Badge>
+            ) : null}
+          </>
+        }
+        actions={
+          canAct && !spec.readOnly ? (
+            <>
+              <Button
+                variant="outline"
+                onClick={() =>
+                  simple(
+                    "scrub",
+                    intl.formatMessage(m("storage.pool.scrubTitle"), { pool: name }),
+                    intl.formatMessage(m("storage.pool.scrubHelp")),
+                  )
+                }
+              >
+                <ScanSearch aria-hidden="true" />
+                {intl.formatMessage(m("storage.pool.scrubNow"))}
+              </Button>
+              {spec.type === "parity" && hasParity ? (
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    simple(
+                      "sync",
+                      intl.formatMessage(m("storage.pool.syncTitle"), { pool: name }),
+                      intl.formatMessage(m("storage.pool.syncHelp")),
+                    )
+                  }
+                >
+                  <RefreshCw aria-hidden="true" />
+                  {intl.formatMessage(m("storage.pool.syncNow"))}
+                </Button>
+              ) : null}
+              {spec.cache ? (
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    simple(
+                      "run_mover",
+                      intl.formatMessage(m("storage.pool.moverTitle"), { pool: name }),
+                      intl.formatMessage(m("storage.pool.moverHelp")),
+                    )
+                  }
+                >
+                  <Truck aria-hidden="true" />
+                  {intl.formatMessage(m("storage.pool.moverNow"))}
+                </Button>
+              ) : null}
+              <Button asChild variant="outline">
+                <Link to={`${base}/pools/${pool.id}/edit`}>
+                  <Pencil aria-hidden="true" />
+                  {intl.formatMessage(m("storage.pool.edit"))}
+                </Link>
+              </Button>
+            </>
+          ) : null
+        }
+      />
+      {spec.readOnly ? (
+        <Alert
+          tone="warning"
+          title={intl.formatMessage(m("storage.pool.readOnlyTitle"))}
+          actions={
+            canAct ? (
+              <>
+                {encrypted ? (
+                  <Button size="sm" variant="outline" onClick={giveKey}>
+                    <KeyRound aria-hidden="true" />
+                    {intl.formatMessage(m("storage.pool.giveKey"))}
+                  </Button>
+                ) : null}
+                <Button size="sm" variant="destructive" onClick={makeWritable}>
+                  <LockOpen aria-hidden="true" />
+                  {intl.formatMessage(m("storage.pool.makeWritable"))}
+                </Button>
+              </>
+            ) : null
+          }
+        >
+          {intl.formatMessage(
+            spec.type === "parity" && hasParity
+              ? m("storage.pool.readOnlyParityHelp")
+              : m("storage.pool.readOnlyHelp"),
+          )}
+        </Alert>
+      ) : null}
+      {s?.health === "failing" || s?.health === "degraded" ? (
+        <Alert
+          tone={s.health === "failing" ? "danger" : "warning"}
+          title={intl.formatMessage(
+            s.health === "failing"
+              ? m("storage.pool.failingTitle")
+              : m("storage.pool.degradedTitle"),
+          )}
+        >
+          <ProblemList problems={s.problems} of="pool" />
+          <p className="mt-1">{intl.formatMessage(m("storage.pool.degradedHelp"))}</p>
+        </Alert>
+      ) : null}
+      {s?.rebuild ? (
+        <Alert
+          tone="info"
+          title={intl.formatMessage(m("storage.pool.rebuilding"), { action: s.rebuild.action })}
+        >
+          <Progress
+            value={s.rebuild.percent}
+            aria-label={intl.formatMessage(m("storage.pool.rebuilding"), {
+              action: s.rebuild.action,
+            })}
+          />
+          <p className="mt-1 text-sm">
+            {intl.formatMessage(m("storage.pool.rebuildingHelp"), {
+              percent: f.percent((s.rebuild.percent ?? 0) / 100, 0),
+            })}
+          </p>
+        </Alert>
+      ) : null}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>{intl.formatMessage(m("storage.pool.space"))}</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            {s?.sizeBytes ? (
+              <UsageBar used={s.usedBytes ?? 0} size={s.sizeBytes} />
+            ) : (
+              <p className="text-muted-foreground text-sm">
+                {intl.formatMessage(m("storage.pool.noSize"))}
+              </p>
+            )}
+            <RedundancyLine pool={pool} />
+            <ForecastLine pool={pool} />
+            {usage.length > 1 ? (
+              <Sparkline values={usage} label={intl.formatMessage(m("storage.pool.usageChart"))} />
+            ) : null}
+            {s?.forecast && s.forecast.samples >= 2 ? (
+              <p className="text-muted-foreground text-xs">
+                {intl.formatMessage(m("storage.pool.growth"), {
+                  rate: f.bytes(Math.abs(s.forecast.growthBytesPerDay)),
+                  direction: s.forecast.growthBytesPerDay < 0 ? "down" : "up",
+                })}
+              </p>
+            ) : null}
+          </CardContent>
+        </Card>
+        <ScrubCard status={s} type={spec.type} />
+      </div>
+      <Section
+        title={intl.formatMessage(m("storage.pool.disks"))}
+        actions={
+          canAct && !spec.readOnly ? (
+            <>
+              {spec.type === "btrfs" ? (
+                <Button variant="outline" onClick={balance}>
+                  <Layers aria-hidden="true" />
+                  {intl.formatMessage(m("storage.pool.balance"))}
+                </Button>
+              ) : null}
+              {keepsDisks ? null : (
+                <Button variant="outline" onClick={addDisk} disabled={free.length === 0}>
+                  <Plus aria-hidden="true" />
+                  {intl.formatMessage(m("storage.pool.addDisk"))}
+                </Button>
+              )}
+            </>
+          ) : null
+        }
+      >
+        <Table aria-label={intl.formatMessage(m("storage.pool.disks"))}>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{intl.formatMessage(m("storage.pool.col.disk"))}</TableHead>
+              <TableHead>{intl.formatMessage(m("storage.pool.col.role"))}</TableHead>
+              <TableHead>{intl.formatMessage(m("storage.pool.col.state"))}</TableHead>
+              <TableHead>{intl.formatMessage(m("storage.pool.col.size"))}</TableHead>
+              <TableHead>
+                <span className="sr-only">{intl.formatMessage(m("storage.pool.col.actions"))}</span>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {devices.map((d) => {
+              const disk = watched.get(d.serial);
+              return (
+                <TableRow key={`${d.serial}-${d.slot ?? ""}`}>
+                  <TableCell>
+                    <span className="flex flex-col">
+                      {disk ? (
+                        <Link
+                          to={`${base}/disks/${disk.id}`}
+                          className="font-medium hover:underline focus-visible:focus-ring"
+                        >
+                          {disk.spec.label || d.serial}
+                        </Link>
+                      ) : (
+                        <span className="font-medium">{d.serial}</span>
+                      )}
+                      <span className="font-mono text-muted-foreground text-xs">
+                        {d.slot ? `${d.slot} · ` : ""}
+                        {d.device ?? ""}
+                      </span>
+                    </span>
+                  </TableCell>
+                  <TableCell>
+                    {intl.formatMessage(
+                      d.role === "parity"
+                        ? m("storage.role.parity")
+                        : d.role === "spare"
+                          ? m("storage.role.spare")
+                          : m("storage.role.data"),
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant={stateVariant[d.state]}>
+                      {intl.formatMessage(stateMessages[d.state])}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="tabular-nums">
+                    {d.sizeBytes ? f.bytes(d.sizeBytes) : ""}
+                    {d.usedBytes && d.sizeBytes ? (
+                      <span className="block text-muted-foreground text-xs">
+                        {intl.formatMessage(m("storage.pool.diskUsed"), {
+                          used: f.bytes(d.usedBytes),
+                        })}
+                      </span>
+                    ) : null}
+                  </TableCell>
+                  <TableCell className="text-end">
+                    {canAct && !spec.readOnly && !keepsDisks ? (
+                      <span className="inline-flex gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => replaceDisk(d.serial)}
+                          disabled={free.length === 0}
+                        >
+                          <ArrowLeftRight aria-hidden="true" />
+                          {intl.formatMessage(m("storage.pool.replace"))}
+                        </Button>
+                        {takeOut(d) ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => removeDisk(d.serial, takeOut(d) ?? "")}
+                          >
+                            {intl.formatMessage(m("storage.pool.remove"))}
+                          </Button>
+                        ) : null}
+                      </span>
+                    ) : null}
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </Section>
+      {spec.type === "parity" ? (
+        <Section
+          title={intl.formatMessage(m("storage.cache.title"))}
+          description={intl.formatMessage(m("storage.cache.short"))}
+          actions={
+            <Button asChild variant="outline">
+              <Link to={`${base}/cache`}>{intl.formatMessage(m("storage.cache.manage"))}</Link>
+            </Button>
+          }
+        >
+          <p className="text-sm">
+            {spec.cache
+              ? intl.formatMessage(m("storage.cache.on"), {
+                  cache: cache?.spec.name ?? spec.cache.pool,
+                  mover: intl.formatMessage(m("storage.pool.runState"), {
+                    state: s?.mover ?? "idle",
+                  }),
+                })
+              : intl.formatMessage(m("storage.cache.off"))}
+          </p>
+        </Section>
+      ) : null}
+      <Section title={intl.formatMessage(m("storage.pool.volumes"))}>
+        {onPool.length === 0 ? (
+          <EmptyState icon={FolderOpen} title={intl.formatMessage(m("storage.pool.noVolumes"))} />
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {onPool.map((v) => (
+              <li
+                key={v.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3"
+              >
+                <Link
+                  to={`${base}/volumes/${v.id}`}
+                  className="font-medium hover:underline focus-visible:focus-ring"
+                >
+                  {v.spec.name}
+                </Link>
+                <span className="text-muted-foreground text-sm tabular-nums">
+                  {v.spec.quotaBytes
+                    ? intl.formatMessage(m("storage.volume.usedOfQuota"), {
+                        used: f.bytes(v.status?.usedBytes ?? 0),
+                        quota: f.bytes(v.spec.quotaBytes),
+                      })
+                    : f.bytes(v.status?.usedBytes ?? 0)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+      {allowed("storage.pool.delete") ? (
+        <Section
+          title={intl.formatMessage(m("storage.danger.title"))}
+          className="critical-area rounded-lg border p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex max-w-xl flex-col gap-0.5">
+              <p className="font-medium">{intl.formatMessage(m("storage.pool.delete"))}</p>
+              <p className="text-muted-foreground text-sm">
+                {intl.formatMessage(
+                  onPool.length > 0
+                    ? m("storage.pool.deleteHasVolumes")
+                    : m("storage.pool.deleteHelp"),
+                  { count: onPool.length },
+                )}
+              </p>
+            </div>
+            <Button variant="critical" onClick={remove} disabled={onPool.length > 0}>
+              <Trash2 aria-hidden="true" />
+              {intl.formatMessage(m("storage.pool.delete"))}
+            </Button>
+          </div>
+        </Section>
+      ) : null}
+      {change.dialog}
+    </div>
+  );
+}
+
+export default function PoolScreen() {
+  return (
+    <StorageScreen>
+      <PoolDetail />
+    </StorageScreen>
+  );
+}

@@ -173,6 +173,11 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"retryJob":                  {path: map[string]string{"id": string(store.NewID(store.PrefixJob))}, body: map[string]any{}},
 		"listRoles":                 {open: true},
 
+		// The storage module's views of the hardware and the ZFS setup.
+		"getStorageInventory": {},
+		"getStorageZFS":       {},
+		"enrollStorageZFSKey": {body: map[string]any{"password": "one-time password"}},
+
 		// The kinds add-ons add, which authorize with the kind's own
 		// permissions.
 		"listSchemaKindResources":      {path: map[string]string{"name": "guard.rule"}},

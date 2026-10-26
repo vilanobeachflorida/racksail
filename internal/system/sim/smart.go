@@ -16,6 +16,9 @@ type diskHealth struct {
 	Pending     int64                 `json:"pending,omitempty"`
 	Test        *runningTest          `json:"test,omitempty"`
 	LastTest    *system.SMARTSelfTest `json:"lastTest,omitempty"`
+	// Standby disks were spun down; reading their SMART data wakes them.
+	Standby bool    `json:"standby,omitempty"`
+	BurnIn  *burnIn `json:"burnIn,omitempty"`
 }
 
 type runningTest struct {
@@ -87,6 +90,7 @@ func (s simDisks) SMART(ctx context.Context, name string) (system.SMARTReport, e
 		return system.SMARTReport{}, notFound("disk " + name)
 	}
 	h := m.health(d.Name)
+	h.Standby = false
 	seed := hash(d.Serial)
 	hours := int(seed%30000) + int(m.now().Sub(m.facts.BootTime).Hours())
 	m.settleTest(d, h, hours)
