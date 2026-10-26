@@ -113,10 +113,19 @@ func TestTheCoreSendsThroughTheLocalRelay(t *testing.T) {
 	}
 	defer d.close(context.Background())
 	env := d.core.services.Notify.Env()
+	caps := d.core.services.Capabilities
+	// The mail module provides mail.sending, and is off.
+	if got := caps.Providers(capabilities.Mail.Name()); !reflect.DeepEqual(got, []string{"mail"}) {
+		t.Fatalf("mail.sending is provided by %v, want the mail module", got)
+	}
+	if relay, err := env.Relay(ctx); relay != nil || err != nil {
+		t.Fatalf("with the mail module off = %+v, %v", relay, err)
+	}
+	// A fake whose answer the test changes takes its place.
+	caps.Remove("mail")
 	if relay, err := env.Relay(ctx); relay != nil || err != nil {
 		t.Fatalf("with nothing providing mail.sending = %+v, %v", relay, err)
 	}
-	caps := d.core.services.Capabilities
 	unnamed := submission
 	unnamed.FromName = ""
 	mail := &switchableMail{Mail: capabilitiestest.Mail{Server: unnamed}}

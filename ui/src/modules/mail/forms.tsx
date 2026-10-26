@@ -13,7 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/design/components/ui/select";
-import { designMessages } from "@/design/messages";
+import { words as designWords, useDesignIntl } from "@/design/words";
 import { type Schemas, unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import { t } from "./messages";
@@ -44,7 +44,7 @@ export function AccountField({
   onChange: (id: string) => void;
   error?: string | undefined;
 }) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const accounts = useAccounts();
   const list = accounts.data ?? [];
   return (
@@ -53,7 +53,7 @@ export function AccountField({
       description={intl.formatMessage(t("mail.form.accountHelp"))}
       error={error}
       required
-      requiredLabel={intl.formatMessage(designMessages.formRequiredMark)}
+      requiredLabel={intl.formatMessage(designWords.formRequiredMark)}
       className="max-w-md"
     >
       {(control) => (
@@ -102,14 +102,14 @@ export function TextField({
   autoComplete?: string;
   mono?: boolean;
 }) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   return (
     <Field
       label={label}
       description={description}
       error={error}
       required={required}
-      requiredLabel={intl.formatMessage(designMessages.formRequiredMark)}
+      requiredLabel={intl.formatMessage(designWords.formRequiredMark)}
       {...(className ? { className } : {})}
     >
       <Input
@@ -270,7 +270,7 @@ export function PasswordField({
   error?: string | undefined;
   required?: boolean;
 }) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const [shown, setShown] = useState(false);
   return (
     <Field
@@ -278,7 +278,7 @@ export function PasswordField({
       description={description}
       error={error}
       required={required}
-      requiredLabel={intl.formatMessage(designMessages.formRequiredMark)}
+      requiredLabel={intl.formatMessage(designWords.formRequiredMark)}
       className="max-w-md"
     >
       {(control) => (
