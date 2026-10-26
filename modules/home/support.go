@@ -74,7 +74,7 @@ func (m *Module) Hints() []modules.Hint {
 			Examples: []string{"Keep home.example.com pointing at this server", "Keep home.example.com current at Cloudflare"}},
 		{Kind: DynamicDNS.Name(), Action: "check", Description: "Checks the public address now and updates the name when it changed.",
 			Examples: []string{"Has my public address changed?"}},
-		{Kind: Sensors.Name(), Description: "The sensors' settings: setting them up installs lm-sensors; alerts raise an alert when a reading goes past a limit. getHomeSensors reads them live.",
+		{Kind: Sensors.Name(), Description: "The sensors' settings: setting them up installs lm-sensors; alerts raise an alert when a reading goes past a limit. readHomeSensors reads them live.",
 			Examples: []string{"How hot is the CPU?", "Alert me when the CPU goes above 85 °C", "Are the fans spinning?"}},
 		{Kind: SSOApp.Name(), Description: "An app served through the edge with the panel's sign-in in front: only people allowed to use it (home.sso_app.use) get through, and the app learns who they are from the Remote-User, Remote-Email, Remote-Name and Remote-Groups headers.",
 			Examples: []string{"Put Home Assistant at 192.168.1.20:8123 behind sign-in at ha.example.com", "Let Ann use the media server"}},

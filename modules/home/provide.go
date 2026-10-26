@@ -256,7 +256,7 @@ func (p *singleSignOn) Ensure(ctx context.Context, rd store.Reader, req capabili
 		}
 		spec.ClientID = have.ClientID
 	} else {
-		spec.ClientID = clientIDFrom(req.Name) + "-" + strings.ToLower(string(req.Owner.ID[len(req.Owner.ID)-6:]))
+		spec.ClientID = ownedClientID(req.Name, req.Owner.ID)
 	}
 	// The secret is made here and kept as the client's own, so the
 	// changes carry only its reference and a hook may add them.
@@ -283,6 +283,33 @@ func (p *singleSignOn) Ensure(ctx context.Context, rd store.Reader, req capabili
 	}
 	ch := changeset.Change{Op: op, Kind: OIDCClient.Name(), ID: id, Scope: store.ServerScope(), Spec: raw, Labels: req.Owner.Labels(nil)}
 	return capabilities.SignOnPlan{Changes: []changeset.Change{ch}, ClientID: spec.ClientID, Secret: string(ref), Issuer: p.m.issuer()}, nil
+}
+
+// ownedClientID makes the client ID of an app another module runs: its
+// name's, with the end of its owner's ID, so two apps of one name get
+// their own, within the 64 characters a client ID takes.
+func ownedClientID(name string, owner store.ID) string {
+	suffix := strings.ToLower(string(owner))
+	if i := strings.LastIndexByte(suffix, '_'); i >= 0 {
+		suffix = suffix[i+1:]
+	}
+	suffix = strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return -1
+	}, suffix)
+	if len(suffix) > 6 {
+		suffix = suffix[len(suffix)-6:]
+	}
+	base := clientIDFrom(name)
+	if limit := 64 - 1 - len(suffix); len(base) > limit {
+		base = strings.TrimRight(base[:limit], "-")
+	}
+	if suffix == "" {
+		return base
+	}
+	return base + "-" + suffix
 }
 
 func (p *singleSignOn) Release(ctx context.Context, rd store.Reader, owner store.ID) ([]changeset.Change, error) {

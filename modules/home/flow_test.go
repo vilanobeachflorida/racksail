@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/netip"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -809,6 +810,30 @@ func TestMonitoringAndHealth(t *testing.T) {
 		if hc.Name == "headscale" && hc.Check(ctx, te.Services) == nil {
 			t.Error("a stopped Headscale passed its check")
 		}
+	}
+}
+
+// Client IDs other modules' apps get fit the pattern of a client ID,
+// whatever their names, and differ by their owners.
+func TestOwnedClientID(t *testing.T) {
+	pattern := regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,63}$`)
+	long := strings.Repeat("Photo library ", 10)
+	for _, c := range []struct {
+		name  string
+		owner store.ID
+	}{
+		{"Immich", "app_01j9zq5m8x2v7b4n6c3d1e0f9g"},
+		{long, "app_01j9zq5m8x2v7b4n6c3d1e0f9g"},
+		{"", "app_01j9zq5m8x2v7b4n6c3d1e0f9g"},
+		{"Grafana", "x"},
+	} {
+		id := ownedClientID(c.name, c.owner)
+		if !pattern.MatchString(id) {
+			t.Errorf("%q of %s: %q", c.name, c.owner, id)
+		}
+	}
+	if a, b := ownedClientID("Immich", "app_01j9zq5m8x2v7b4n6c3d1e0f9g"), ownedClientID("Immich", "app_01j9zq5m8x2v7b4n6c3d1e0f9h"); a == b {
+		t.Errorf("two owners got %q", a)
 	}
 }
 
