@@ -187,8 +187,10 @@ func (m *Module) Hints() []modules.Hint {
 			Examples: []string{"Make a mirror of the two new SSDs.", "When will tank be full?", "Is my array healthy?"}},
 		{Kind: Pool.Name(), Action: "replace_disk", Description: "Rebuilds a pool onto a new disk in place of a failing or missing one. The confirm input is the new disk's serial number; a job follows the rebuild.",
 			Examples: []string{"Replace the failing disk in tank with the new one."}},
-		{Kind: Pool.Name(), Action: "make_writable", Description: "Makes a pool taken in read-only, such as an Unraid array, the server's own. A parity pool's parity disks are formatted and parity built anew; confirm with the pool's name.",
+		{Kind: Pool.Name(), Action: "make_writable", Description: "Makes a pool taken in read-only, such as an Unraid array, the server's own. A parity pool's parity disks are formatted and parity built anew, encrypted with the pool's key when its disks are encrypted; confirm with the pool's name.",
 			Examples: []string{"I've copied what I need; make the imported array writable."}},
+		{Kind: Pool.Name(), Action: "remove_disk", Description: "Takes a disk out of a pool that keeps its data without it. A Btrfs pool moves the disk's data onto its other disks first, which need room for it, and a job follows until the disk is empty; confirm with the pool's name.",
+			Examples: []string{"Take the old 2 TB disk out of tank."}},
 		{Kind: Volume.Name(), Description: "A place on a pool for a share, an app, a VM or backups, with its own quota and snapshots on Btrfs and ZFS.",
 			Examples: []string{"Give the media share a 2 TB quota.", "Take a snapshot of the photos volume before I reorganise it."}},
 	}
