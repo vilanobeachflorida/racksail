@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/theme"
@@ -186,7 +187,8 @@ func TestThemesOverTheAPI(t *testing.T) {
 			t.Errorf("%s = %d %s", path, resp.StatusCode, bodyOf(resp))
 		}
 	}
-	if resp := s.raw("", "GET", logo, "", nil); resp.StatusCode != http.StatusUnauthorized {
+	// The sign-in screen wears the server's theme too.
+	if resp := s.raw("", "GET", logo, "", nil); resp.StatusCode != http.StatusOK || bodyOf(resp) != themeLogo {
 		t.Errorf("the logo without signing in = %d", resp.StatusCode)
 	}
 	resp = s.raw("owner", "GET", session.Theme.CustomCSS, "", nil)
@@ -194,4 +196,71 @@ func TestThemesOverTheAPI(t *testing.T) {
 		!strings.Contains(css, "@layer") || !strings.Contains(css, "letter-spacing: 1px") {
 		t.Errorf("the custom CSS = %d %s", resp.StatusCode, css)
 	}
+
+	// Before anyone signs in, the panel wears the server's theme, and under
+	// a reseller's own host name the reseller's over it, in the reseller's
+	// name, whose files are served there alone.
+	s.server.opts.PanelHosts = hostNames{
+		"panel.shop.example":  {Owner: store.ResellerScope(s.reseller), Brand: "Shop"},
+		"panel.other.example": {Owner: store.ResellerScope(store.NewID("rsl")), Brand: "Other Hosting"},
+	}
+	signIn := func(host string) SessionTheme {
+		t.Helper()
+		var out SignInOptions
+		resp := s.atHost(host, "GET", "/api/v1/auth/options")
+		if resp.StatusCode != http.StatusOK || json.Unmarshal([]byte(bodyOf(resp)), &out) != nil || out.Theme == nil {
+			t.Fatalf("the sign-in options at %s = %d %s", host, resp.StatusCode, bodyOf(resp))
+		}
+		return *out.Theme
+	}
+	if th := signIn(""); th.Server == nil || th.Reseller != nil || th.BrandName != "Acme Hosting" {
+		t.Errorf("the sign-in screen's theme = %+v", th)
+	}
+	shop := signIn("panel.shop.example")
+	if shop.Server == nil || shop.Reseller == nil || shop.BrandName != "Shop Co" || shop.Files == nil || shop.Files.Reseller == "" {
+		t.Fatalf("the sign-in screen under the reseller's host name = %+v", shop)
+	}
+	if th := signIn("panel.other.example"); th.Reseller != nil || th.BrandName != "Other Hosting" {
+		t.Errorf("a reseller without a theme of its own = %+v", th)
+	}
+	theirs := shop.Files.Reseller + "logo.svg"
+	if resp := s.raw("", "GET", theirs, "", nil); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("the reseller's logo signed out elsewhere = %d", resp.StatusCode)
+	}
+	if resp := s.atHost("panel.shop.example", "GET", theirs); resp.StatusCode != http.StatusOK {
+		t.Errorf("the reseller's logo signed out under its host name = %d %s", resp.StatusCode, bodyOf(resp))
+	}
+	if resp := s.atHost("panel.other.example", "GET", theirs); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("the reseller's logo under another reseller's host name = %d", resp.StatusCode)
+	}
+}
+
+// hostNames stands in for the module that keeps resellers' own names for
+// the panel.
+type hostNames map[string]auth.PanelHost
+
+func (h hostNames) PanelHost(ctx context.Context, host string) (auth.PanelHost, bool, error) {
+	p, ok := h[host]
+	return p, ok, nil
+}
+
+// atHost sends a request signed out, as a browser that opened the panel
+// at host does; the test server's own address when host is empty.
+func (s *stack) atHost(host, method, path string) *http.Response {
+	s.t.Helper()
+	req, err := http.NewRequest(method, s.http.URL+path, nil)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if host != "" {
+		req.Host = host
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(resp.Body)
+	resp.Body = io.NopCloser(bytes.NewReader(data))
+	return resp
 }

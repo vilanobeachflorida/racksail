@@ -212,6 +212,29 @@ func (r *Registry) Ownership(svc *Services) (auth.Ownership, error) {
 	return found, nil
 }
 
+// PanelHosts returns what the module that keeps resellers says about the
+// host names that serve the panel for them, or nil when no module says.
+// Two modules saying it is an error.
+func (r *Registry) PanelHosts(svc *Services) (auth.PanelHosts, error) {
+	var found auth.PanelHosts
+	var by string
+	for _, m := range r.All() {
+		hp, ok := m.(PanelHostProvider)
+		if !ok {
+			continue
+		}
+		id := m.Manifest().ID
+		if found != nil {
+			return nil, fmt.Errorf("modules: %s and %s both say which host names serve the panel", by, id)
+		}
+		if found = hp.PanelHosts(svc); found == nil {
+			return nil, fmt.Errorf("modules: %s provides no panel host names", id)
+		}
+		by = id
+	}
+	return found, nil
+}
+
 // Accounts returns what the module that keeps accounts says about where
 // their add-ons run, or nil when no module says. Two modules saying it is
 // an error.

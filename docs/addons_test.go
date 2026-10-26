@@ -273,6 +273,7 @@ func TestSDKsPageListsCapabilityMethods(t *testing.T) {
 	methods := map[string][]string{
 		"dns":      {hooks.MethodDNSZones, hooks.MethodDNSRecords, hooks.MethodDNSSetRecords},
 		"importer": {hooks.MethodImportScan, hooks.MethodImportTransfers},
+		"billing":  {hooks.MethodBillingNotify},
 	}
 	rows := map[string][]string{}
 	capability := ""

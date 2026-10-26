@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"path"
 	"slices"
 	"strconv"
@@ -24,7 +25,9 @@ import (
 // core.theme resource, changed through the pipeline like any other; its
 // package is uploaded first, which keeps its files, and the panel serves
 // those files and the server admin's custom CSS to everyone signed in, as
-// what the panel shows.
+// what the panel shows, and to everyone at a host name whose sign-in
+// screen wears them: the server's everywhere, and a reseller's under the
+// reseller's own host name.
 
 // SessionTheme is how the panel looks for the person, beyond Racksail's
 // own theme.
@@ -122,13 +125,11 @@ func (s *Server) themes() (*themes.Service, error) {
 var themeFileTypes = []string{".svg", ".png", ".jpg", ".jpeg", ".webp", ".ico", ".woff2", ".woff"}
 
 // serveThemeFile serves one of a theme's files to anyone signed in, since
-// it is what the panel shows them.
+// it is what the panel shows them, and to anyone at a host name whose
+// sign-in screen wears the theme.
 func (s *Server) serveThemeFile(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if _, err := Actor(ctx); err != nil {
-		writeProblem(w, err)
-		return
-	}
+	_, signedOut := Actor(ctx)
 	svc, err := s.themes()
 	if err != nil {
 		writeProblem(w, err)
@@ -145,6 +146,17 @@ func (s *Server) serveThemeFile(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, store.ErrNotFound.New("what", "The theme file "+p))
 		return
 	}
+	if signedOut != nil {
+		shown, err := s.shownAt(ctx, hostOf(r.Host), obj.Scope)
+		if err != nil {
+			writeProblem(w, err)
+			return
+		}
+		if !shown {
+			writeProblem(w, signedOut)
+			return
+		}
+	}
 	data, media, err := svc.File(ctx, obj.Spec, p)
 	if err != nil {
 		writeProblem(w, err)
@@ -155,13 +167,10 @@ func (s *Server) serveThemeFile(w http.ResponseWriter, r *http.Request) {
 
 // serveCustomCSS serves the server admin's custom CSS, in the cascade
 // layer and scope that keep it below personal preferences and away from
-// safety-critical parts of the panel.
+// safety-critical parts of the panel. It goes with the server's theme,
+// which every sign-in screen wears, so it is served to everyone.
 func (s *Server) serveCustomCSS(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if _, err := Actor(ctx); err != nil {
-		writeProblem(w, err)
-		return
-	}
 	st := s.store()
 	if st == nil {
 		writeProblem(w, i18n.ErrUnavailable.New("what", "Themes"))
@@ -218,16 +227,9 @@ func (s *Server) sessionTheme(ctx context.Context, home store.Scope) (*SessionTh
 			out.CustomCSS = customCSSPath + "?v=" + strconv.FormatInt(server.Revision, 10)
 		}
 	}
-	var reseller store.ID
-	switch home.Level {
-	case store.ScopeReseller:
-		reseller = home.ID
-	case store.ScopeAccount:
-		if s.opts.Accounts != nil {
-			if reseller, err = s.opts.Accounts.ResellerOf(ctx, home.ID); err != nil {
-				return nil, err
-			}
-		}
+	reseller, err := s.resellerOf(ctx, home)
+	if err != nil {
+		return nil, err
 	}
 	if reseller != "" {
 		obj, err := themes.Of(ctx, st, store.ResellerScope(reseller))
@@ -250,4 +252,92 @@ func (s *Server) sessionTheme(ctx context.Context, home store.Scope) (*SessionTh
 // themeFiles is where a theme's package files are served from.
 func themeFiles(id store.ID) string {
 	return Prefix + "/themes/" + string(id) + "/files/"
+}
+
+// resellerOf is the reseller someone who belongs at home works for, or
+// whose customer their account is; none for the server's own.
+func (s *Server) resellerOf(ctx context.Context, home store.Scope) (store.ID, error) {
+	switch home.Level {
+	case store.ScopeReseller:
+		return home.ID, nil
+	case store.ScopeAccount:
+		if s.opts.Accounts != nil {
+			return s.opts.Accounts.ResellerOf(ctx, home.ID)
+		}
+	}
+	return "", nil
+}
+
+// hostOf is the host name of a Host header or an origin, as panel host
+// names are kept.
+func hostOf(hostOrOrigin string) string {
+	if u, err := url.Parse(hostOrOrigin); err == nil && u.Host != "" {
+		hostOrOrigin = u.Host
+	}
+	return auth.HostName(hostOrOrigin)
+}
+
+// panelHost finds another name the panel is served under, when the panel
+// knows of any.
+func (s *Server) panelHost(ctx context.Context, host string) (auth.PanelHost, bool, error) {
+	if s.opts.PanelHosts == nil || host == "" {
+		return auth.PanelHost{}, false, nil
+	}
+	return s.opts.PanelHosts.PanelHost(ctx, host)
+}
+
+// hostTheme is how the panel looks at a host name before anyone signs in:
+// the server's theme, and under a reseller's own host name the reseller's
+// over it, in the reseller's name rather than the server's.
+func (s *Server) hostTheme(ctx context.Context, host string) (*SessionTheme, error) {
+	other, ok, err := s.panelHost(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return s.sessionTheme(ctx, store.ServerScope())
+	}
+	out, err := s.sessionTheme(ctx, other.Owner)
+	if err != nil {
+		return nil, err
+	}
+	return s.ownBrand(ctx, out, other)
+}
+
+// ownBrand keeps a theme under another name of the panel to its owner's
+// brand: the brand name of the owner's theme, or else the name the host
+// goes by, never the server's.
+func (s *Server) ownBrand(ctx context.Context, t *SessionTheme, other auth.PanelHost) (*SessionTheme, error) {
+	brand := other.Brand
+	if st := s.store(); st != nil && s.hasThemes() {
+		own, err := themes.Of(ctx, st, other.Owner)
+		if err != nil {
+			return nil, err
+		}
+		if own != nil && own.Spec.BrandName != "" {
+			brand = own.Spec.BrandName
+		}
+	}
+	if brand == "" {
+		return t, nil
+	}
+	if t == nil {
+		t = &SessionTheme{}
+	}
+	t.BrandName = brand
+	return t, nil
+}
+
+// shownAt reports whether the sign-in screen at a host name wears the
+// theme of owner: the server's everywhere, and a reseller's under its own
+// host name.
+func (s *Server) shownAt(ctx context.Context, host string, owner store.Scope) (bool, error) {
+	if owner.Level == store.ScopeServer {
+		return true, nil
+	}
+	other, ok, err := s.panelHost(ctx, host)
+	if err != nil {
+		return false, err
+	}
+	return ok && other.Owner == owner, nil
 }

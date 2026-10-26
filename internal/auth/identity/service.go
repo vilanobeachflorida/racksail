@@ -51,6 +51,9 @@ type Options struct {
 	// Hostname is the panel's name. Passkeys are bound to it, and alerts
 	// link to it.
 	Hostname string
+	// PanelHosts are the other names the panel is served under, such as
+	// resellers' own, each with passkeys of its own.
+	PanelHosts auth.PanelHosts
 	// Issuer names the panel in authenticator apps; Racksail by default.
 	Issuer string
 	// SetupFile is where the setup code is kept for the server's console,

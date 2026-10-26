@@ -103,7 +103,43 @@ func (n *network) Interfaces(ctx context.Context) ([]system.Interface, error) {
 			}
 		}
 	}
+	// What configures each interface comes from networkd, when it runs; a
+	// server whose network another tool manages answers without it.
+	if out, err := n.h.exec(ctx, progNetworkctl, "--json=short", "list"); err == nil {
+		setups := parseNetworkctl(out)
+		for i := range ifaces {
+			if s, ok := setups[ifaces[i].Name]; ok {
+				ifaces[i].NetworkFile, ifaces[i].SetupState = s.NetworkFile, s.SetupState
+			}
+		}
+	}
 	return ifaces, nil
+}
+
+// networkctlLink is what networkctl says about one interface.
+type networkctlLink struct {
+	Name        string `json:"Name"`
+	NetworkFile string `json:"NetworkFile"`
+	SetupState  string `json:"SetupState"`
+}
+
+// parseNetworkctl reads `networkctl --json=short list`, keyed by interface
+// name. Output it can't read gives nothing, since what configures an
+// interface is extra information.
+func parseNetworkctl(out []byte) map[string]networkctlLink {
+	var doc struct {
+		Interfaces []networkctlLink `json:"Interfaces"`
+	}
+	if json.Unmarshal(out, &doc) != nil {
+		return nil
+	}
+	links := make(map[string]networkctlLink, len(doc.Interfaces))
+	for _, l := range doc.Interfaces {
+		if l.Name != "" {
+			links[l.Name] = l
+		}
+	}
+	return links
 }
 
 // parseIPRoute converts `ip -json route show table all` output, leaving out

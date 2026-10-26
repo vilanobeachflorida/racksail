@@ -3,7 +3,6 @@ import { ListChecks } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
-import { Sheet, SheetContent, SheetTitle } from "@/design/components/ui/dialog";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { Toaster } from "@/design/components/ui/toaster";
 import { jobDone } from "@/lib/changes";
@@ -17,18 +16,21 @@ import { ImpersonationBanner } from "./identity/banner";
 import { useJobs } from "./jobs";
 import { messages } from "./messages";
 import { moduleCommands, useActiveModules, usePermission } from "./modules";
+import { ModuleOverlays } from "./overlays";
 import { PageTitleProvider, usePageTitles } from "./page-title";
-import { NavLinks, Rail } from "./rail";
+import { Rail } from "./rail";
 import { ScreenMessages } from "./screens/catalog";
 import { useShell } from "./shell-state";
 import { type Binding, useShortcuts } from "./shortcuts";
-import { ShortcutsHelp } from "./shortcuts-help";
 import { TopBar } from "./topbar";
 
-// The command bar and the jobs drawer load the first time they open, which
-// keeps them out of what the browser loads before it can show the panel.
+// The command bar, the jobs drawer, the shortcuts' help and the navigation
+// sheet of phones load the first time they open, which keeps them out of
+// what the browser loads before it can show the panel.
 const CommandBar = lazy(() => import("./command-bar"));
 const Jobs = lazy(() => import("./jobs-panel"));
+const ShortcutsHelp = lazy(() => import("./shortcuts-help"));
+const MobileNav = lazy(() => import("./nav-sheet"));
 
 /** Whether something has been open, so it stays mounted to close smoothly. */
 function useOpenedOnce(open: boolean): boolean {
@@ -90,33 +92,12 @@ function SkipLinks() {
   );
 }
 
-function MobileNav() {
-  const intl = useIntl();
-  const shell = useShell();
-  const name = useBrandName();
-  return (
-    <Sheet open={shell.navOpen} onOpenChange={shell.setNavOpen}>
-      <SheetContent side="start" className="flex flex-col gap-4" aria-describedby={undefined}>
-        <SheetTitle className="flex items-center gap-2">
-          <BrandMark className="h-6" />
-          {name}
-        </SheetTitle>
-        <nav
-          aria-label={intl.formatMessage(messages.navLabel)}
-          className="flex min-h-0 flex-1 flex-col"
-        >
-          <NavLinks wide onNavigate={() => shell.setNavOpen(false)} />
-        </nav>
-      </SheetContent>
-    </Sheet>
-  );
-}
-
 /**
  * The frame around every screen: skip links, the top bar, the icon rail,
  * the content, the assistant dock and the command bar, jobs drawer and
- * shortcut help they open, with the titles screens give their pages and
- * the tracker that follows the changes people apply.
+ * shortcut help they open, what modules show in front of every screen,
+ * with the titles screens give their pages and the tracker that follows
+ * the changes people apply.
  */
 export function Shell() {
   return (
@@ -141,6 +122,8 @@ function Frame() {
   const running = (jobs.data ?? []).filter((j) => !jobDone(j.state)).length;
   const commandShown = useOpenedOnce(shell.commandOpen);
   const jobsShown = useOpenedOnce(shell.jobsOpen);
+  const helpShown = useOpenedOnce(shell.shortcutsOpen);
+  const navShown = useOpenedOnce(shell.navOpen);
   const bindings = useMemo<Binding[]>(
     () => [
       { keys: "mod+k", run: () => shell.setCommandOpen(!shell.commandOpen), global: true },
@@ -184,7 +167,11 @@ function Frame() {
         </main>
         <AssistantDock />
       </div>
-      <MobileNav />
+      {navShown ? (
+        <Suspense fallback={null}>
+          <MobileNav />
+        </Suspense>
+      ) : null}
       {commandShown ? (
         <Suspense fallback={null}>
           <ScreenMessages fallback={null}>
@@ -209,8 +196,15 @@ function Frame() {
           />
         </Suspense>
       ) : null}
-      <ShortcutsHelp />
+      {helpShown ? (
+        <Suspense fallback={null}>
+          <ScreenMessages fallback={null}>
+            <ShortcutsHelp />
+          </ScreenMessages>
+        </Suspense>
+      ) : null}
       <AddonEntriesWatch />
+      <ModuleOverlays />
       <RouteAnnouncer text={announcement} />
       <Toaster />
     </div>

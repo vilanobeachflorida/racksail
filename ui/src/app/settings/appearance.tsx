@@ -11,6 +11,7 @@ import { useTheme } from "@/design/theme/provider";
 import { SettingsSections } from "../contributions";
 import { useSession } from "../identity/session";
 import { messages } from "../messages";
+import { panelMessages } from "../screens/messages";
 import { PanelThemes } from "./panel-themes";
 import { ThemeLayers } from "./theme-layers";
 
@@ -75,7 +76,7 @@ export default function AppearanceSettings() {
       <div className="flex flex-col gap-1">
         <h1 className="font-semibold text-2xl">{t(messages.appearanceTitle)}</h1>
         <p className="text-muted-foreground">
-          {intl.formatMessage(messages.appearanceDescription, {
+          {intl.formatMessage(panelMessages.appearanceDescription, {
             kept: session ? "account" : "browser",
           })}
         </p>
@@ -83,7 +84,7 @@ export default function AppearanceSettings() {
       <Choice
         name="mode"
         title={t(messages.appearanceMode)}
-        description={t(messages.appearanceModeHelp)}
+        description={t(panelMessages.appearanceModeHelp)}
         options={preferenceOptions.mode.map((value) => ({
           value,
           label: t(
@@ -95,54 +96,54 @@ export default function AppearanceSettings() {
       />
       <Choice
         name="contrast"
-        title={t(messages.appearanceContrast)}
-        description={t(messages.appearanceContrastHelp)}
+        title={t(panelMessages.appearanceContrast)}
+        description={t(panelMessages.appearanceContrastHelp)}
         options={preferenceOptions.contrast.map((value) => ({
           value,
           label: t(
             {
-              system: messages.contrastSystem,
-              standard: messages.contrastStandard,
-              high: messages.contrastHigh,
+              system: panelMessages.contrastSystem,
+              standard: panelMessages.contrastStandard,
+              high: panelMessages.contrastHigh,
             }[value],
           ),
         }))}
       />
       <Choice
         name="density"
-        title={t(messages.appearanceDensity)}
-        description={t(messages.appearanceDensityHelp)}
+        title={t(panelMessages.appearanceDensity)}
+        description={t(panelMessages.appearanceDensityHelp)}
         options={preferenceOptions.density.map((value) => ({
           value,
           label: t(
             {
-              theme: messages.densityTheme,
-              comfortable: messages.densityComfortable,
-              compact: messages.densityCompact,
+              theme: panelMessages.densityTheme,
+              comfortable: panelMessages.densityComfortable,
+              compact: panelMessages.densityCompact,
             }[value],
           ),
         }))}
       />
       <Choice
         name="textSize"
-        title={t(messages.appearanceTextSize)}
-        description={t(messages.appearanceTextSizeHelp)}
+        title={t(panelMessages.appearanceTextSize)}
+        description={t(panelMessages.appearanceTextSizeHelp)}
         options={preferenceOptions.textSize.map((value) => ({
           value,
-          label: intl.formatMessage(messages.textSizeOption, { size: value }),
+          label: intl.formatMessage(panelMessages.textSizeOption, { size: value }),
         }))}
       />
       <Choice
         name="motion"
-        title={t(messages.appearanceMotion)}
-        description={t(messages.appearanceMotionHelp)}
+        title={t(panelMessages.appearanceMotion)}
+        description={t(panelMessages.appearanceMotionHelp)}
         options={preferenceOptions.motion.map((value) => ({
           value,
           label: t(
             {
-              system: messages.motionSystem,
-              reduce: messages.motionReduce,
-              full: messages.motionFull,
+              system: panelMessages.motionSystem,
+              reduce: panelMessages.motionReduce,
+              full: panelMessages.motionFull,
             }[value],
           ),
         }))}
@@ -152,12 +153,12 @@ export default function AppearanceSettings() {
       <Card>
         <CardHeader>
           <CardTitle>{t(messages.themeEditorTitle)}</CardTitle>
-          <CardDescription>{t(messages.themeEditorTeaser)}</CardDescription>
+          <CardDescription>{t(panelMessages.themeEditorTeaser)}</CardDescription>
         </CardHeader>
         <Button asChild variant="outline" className="self-start">
           <Link to="/settings/appearance/theme">
             <Paintbrush aria-hidden="true" />
-            {t(messages.themeEditorOpen)}
+            {t(panelMessages.themeEditorOpen)}
           </Link>
         </Button>
       </Card>

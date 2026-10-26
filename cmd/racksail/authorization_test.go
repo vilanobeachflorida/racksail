@@ -292,6 +292,15 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"setNotificationPreferences": {open: true, body: map[string]any{"email": false}},
 		"sendTestNotification":       {open: true},
 
+		// The network module: the server's network is its admins'.
+		"getNetworkInventory":     {},
+		"getNetworkPendingChange": {},
+		"confirmNetworkChange":    {body: map[string]any{"token": strings.Repeat("a", 32)}},
+		"undoNetworkChange":       {body: map[string]any{"token": strings.Repeat("a", 32)}},
+		"listNetworkBans":         {},
+		"checkNetworkAddress":     {path: map[string]string{"id": string(store.NewID("netip"))}},
+		"checkNetworkMail":        {},
+
 		// The web module: everything about a site is for who may see or
 		// change it; the runtime versions and presets to choose from are
 		// the same for everyone.
@@ -311,6 +320,16 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"createWebSiteStaging":     {path: ids, body: map[string]any{}},
 		"listWebRuntimeLines":      {open: true},
 		"listWebPresets":           {open: true},
+
+		// The hosting module's.
+		"listHostingMeters":               {},
+		"getHostingAccountUsage":          {path: map[string]string{"account": string(account.ID)}},
+		"getHostingOverview":              {},
+		"provisionHostingAccount":         {body: map[string]any{"slug": "acme", "name": "Acme", "plan": "starter"}},
+		"getHostingProvisionedAccount":    {path: map[string]string{"ref": "acme"}},
+		"changeHostingProvisionedAccount": {path: map[string]string{"ref": "acme"}, body: map[string]any{"action": "suspend"}},
+		"previewHostingEmail":             {body: map[string]any{"template": "welcome"}},
+		"removeHostingReseller":           {path: map[string]string{"id": string(store.NewID("rsl"))}},
 
 		// The builder: what can be built, and the build of a recipe hash.
 		"listBuilderOffers": {},

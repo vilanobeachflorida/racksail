@@ -100,6 +100,47 @@ func TestOwnership(t *testing.T) {
 	}
 }
 
+// panelNames stands in for the hosting module, which keeps resellers' own
+// names for the panel.
+type panelNames struct {
+	Base
+	names map[string]auth.PanelHost
+}
+
+func (p panelNames) PanelHosts(svc *Services) auth.PanelHosts { return p }
+
+func (p panelNames) PanelHost(ctx context.Context, host string) (auth.PanelHost, bool, error) {
+	h, ok := p.names[host]
+	return h, ok, nil
+}
+
+func TestPanelHosts(t *testing.T) {
+	reg := newRegistry(t)
+	if h, err := reg.PanelHosts(&Services{}); h != nil || err != nil {
+		t.Errorf("without a module that keeps resellers = %v, %v", h, err)
+	}
+	owner := store.ResellerScope(store.NewID("rsl"))
+	hosting := panelNames{Base: NewBase(manifestYAML("hosting", "dependencies: {}\n")), names: map[string]auth.PanelHost{
+		"panel.brightweb.example": {Owner: owner, Brand: "Brightweb"},
+	}}
+	if err := reg.Add(hosting, nil); err != nil {
+		t.Fatal(err)
+	}
+	h, err := reg.PanelHosts(&Services{})
+	if err != nil || h == nil {
+		t.Fatalf("panel hosts = %v, %v", h, err)
+	}
+	if got, ok, _ := h.PanelHost(context.Background(), "panel.brightweb.example"); !ok || got.Owner != owner || got.Brand != "Brightweb" {
+		t.Errorf("the reseller's host name = %+v, %v", got, ok)
+	}
+	if err := reg.Add(panelNames{Base: NewBase(manifestYAML("billing", "dependencies: {}\n"))}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reg.PanelHosts(&Services{}); err == nil || !strings.Contains(err.Error(), "billing and hosting") {
+		t.Errorf("two modules saying it: %v", err)
+	}
+}
+
 func TestRegistry(t *testing.T) {
 	reg := newRegistry(t)
 	if err := reg.Err(); err != nil {

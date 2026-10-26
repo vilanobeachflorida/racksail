@@ -2,7 +2,6 @@ import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { History, Undo2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
-import { useIntl } from "react-intl";
 import { mayUndo, useChangeTracker } from "@/app/changes/tracker";
 import { usePermission } from "@/app/modules";
 import { RiskBadge } from "@/design/components/change-preview";
@@ -13,7 +12,7 @@ import { Switch } from "@/design/components/ui/choice";
 import { Badge } from "@/design/components/ui/display";
 import { Label } from "@/design/components/ui/field";
 import { EmptyState, ErrorState } from "@/design/components/ui/states";
-import { designMessages } from "@/design/messages";
+import { words as designWords, useDesignIntl } from "@/design/words";
 import { useApi } from "@/lib/api/context";
 import { streams } from "@/lib/api/operations";
 import type { ChangeSet, ChangeSetState } from "@/lib/changes";
@@ -27,7 +26,7 @@ const states: ChangeSetState[] = ["planned", "applying", "applied", "failed", "u
 
 /** Undo for a change, when the person may undo it. */
 function UndoButton({ changeSet }: { changeSet: ChangeSet }) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const tracker = useChangeTracker();
   const allowed = usePermission();
   if (!mayUndo(changeSet, allowed)) {
@@ -43,7 +42,7 @@ function UndoButton({ changeSet }: { changeSet: ChangeSet }) {
 
 /** A change set's state, as a badge in the preview's words. */
 export function ChangeState({ state }: { state: ChangeSetState }) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   return (
     <Badge
       variant={
@@ -56,7 +55,7 @@ export function ChangeState({ state }: { state: ChangeSetState }) {
               : "neutral"
       }
     >
-      {intl.formatMessage(designMessages.previewState, { state })}
+      {intl.formatMessage(designWords.previewState, { state })}
     </Badge>
   );
 }
@@ -67,7 +66,7 @@ export function ChangeState({ state }: { state: ChangeSetState }) {
  * previews on, it lists the dry runs that can still be applied.
  */
 export default function ChangesScreen() {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const api = useApi();
   const queryClient = useQueryClient();
   const [previews, setPreviews] = useState(false);
@@ -126,7 +125,7 @@ export default function ChangesScreen() {
         filter: {
           options: states.map((s) => ({
             value: s,
-            label: intl.formatMessage(designMessages.previewState, { state: s }),
+            label: intl.formatMessage(designWords.previewState, { state: s }),
           })),
         },
         cell: (cs) => <ChangeState state={cs.state} />,

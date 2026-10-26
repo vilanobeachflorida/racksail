@@ -2,15 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { KeyRound, LogOut, ShieldCheck, UserRound } from "lucide-react";
 import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-  Tooltip,
-} from "@/design/components/ui/overlay";
+import { DeferredMenu, type MenuEntry } from "@/design/components/ui/deferred-menu";
 import { toast } from "@/design/components/ui/toaster";
 import { unwrap } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
@@ -55,26 +47,13 @@ export function UserMenu() {
       );
     }
   };
-  return (
-    <DropdownMenu>
-      <Tooltip content={intl.formatMessage(messages.userMenu)}>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={intl.formatMessage(messages.userMenuFor, { name: user.name })}
-          >
-            <span
-              aria-hidden="true"
-              className="flex size-7 items-center justify-center rounded-full bg-primary-subtle font-semibold text-foreground text-xs"
-            >
-              {initials(user.name) || <UserRound className="size-4" />}
-            </span>
-          </Button>
-        </DropdownMenuTrigger>
-      </Tooltip>
-      <DropdownMenuContent align="end" className="min-w-56">
-        <DropdownMenuLabel className="flex flex-col gap-0.5">
+  const entries: MenuEntry[] = [
+    {
+      kind: "label",
+      key: "who",
+      className: "flex flex-col gap-0.5",
+      content: (
+        <>
           <span className="truncate font-semibold">{user.name}</span>
           {user.username && user.username !== user.name ? (
             <span className="truncate font-normal text-muted-foreground text-xs">
@@ -86,36 +65,80 @@ export function UserMenu() {
               {intl.formatMessage(messages.userToken, { name: session.token.name })}
             </span>
           ) : null}
-        </DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
-          <Link to="/settings/profile">
-            <UserRound aria-hidden="true" />
-            {intl.formatMessage(messages.userProfile)}
-          </Link>
-        </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <Link to="/settings/security">
-            <ShieldCheck aria-hidden="true" />
-            {intl.formatMessage(messages.userSecurity)}
-          </Link>
-        </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <Link to="/settings/tokens">
-            <KeyRound aria-hidden="true" />
-            {intl.formatMessage(messages.userTokens)}
-          </Link>
-        </DropdownMenuItem>
-        {canSignOut ? (
+        </>
+      ),
+    },
+    { kind: "separator", key: "who-below" },
+    {
+      kind: "item",
+      key: "profile",
+      link: true,
+      content: (
+        <Link to="/settings/profile">
+          <UserRound aria-hidden="true" />
+          {intl.formatMessage(messages.userProfile)}
+        </Link>
+      ),
+    },
+    {
+      kind: "item",
+      key: "security",
+      link: true,
+      content: (
+        <Link to="/settings/security">
+          <ShieldCheck aria-hidden="true" />
+          {intl.formatMessage(messages.userSecurity)}
+        </Link>
+      ),
+    },
+    {
+      kind: "item",
+      key: "tokens",
+      link: true,
+      content: (
+        <Link to="/settings/tokens">
+          <KeyRound aria-hidden="true" />
+          {intl.formatMessage(messages.userTokens)}
+        </Link>
+      ),
+    },
+  ];
+  if (canSignOut) {
+    entries.push(
+      { kind: "separator", key: "sign-out-above" },
+      {
+        kind: "item",
+        key: "sign-out",
+        onSelect: () => void leave(),
+        content: (
           <>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => void leave()}>
-              <LogOut aria-hidden="true" />
-              {intl.formatMessage(messages.userSignOut)}
-            </DropdownMenuItem>
+            <LogOut aria-hidden="true" />
+            {intl.formatMessage(messages.userSignOut)}
           </>
-        ) : null}
-      </DropdownMenuContent>
-    </DropdownMenu>
+        ),
+      },
+    );
+  }
+  return (
+    <DeferredMenu
+      tooltip={intl.formatMessage(messages.userMenu)}
+      trigger={
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={intl.formatMessage(messages.userMenuFor, { name: user.name })}
+        >
+          <span
+            aria-hidden="true"
+            className="flex size-7 items-center justify-center rounded-full bg-primary-subtle font-semibold text-foreground text-xs"
+          >
+            {initials(user.name) || <UserRound className="size-4" />}
+          </span>
+        </Button>
+      }
+      align="end"
+      contentClassName="min-w-56"
+      entries={entries}
+    />
   );
 }

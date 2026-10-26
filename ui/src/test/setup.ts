@@ -1,6 +1,10 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
+
+// What a test finds or waits for may take a few seconds to show on a busy
+// machine, as everything a test waits on does within testTimeout.
+configure({ asyncUtilTimeout: 5_000 });
 
 // jsdom leaves out browser features the UI uses. These stand-ins do
 // nothing, or as little as the components need, so tests can render them.

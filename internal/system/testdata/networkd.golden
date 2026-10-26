@@ -50,6 +50,19 @@ Priority=1000
 FirewallMark=20001
 Table=100
 
+[RoutingPolicyRule]
+FirewallMark=20002
+Table=254
+Priority=20000
+Family=ipv6
+SuppressPrefixLength=0
+
+[RoutingPolicyRule]
+FirewallMark=20002
+Table=101
+Priority=20001
+Family=ipv6
+
 ### 50-racksail-br0.netdev
 # Managed by Racksail. Changes made here are overwritten.
 
