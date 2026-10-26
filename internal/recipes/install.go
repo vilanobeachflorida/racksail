@@ -530,6 +530,12 @@ func (e *Engine) UpgradeRequest(ctx context.Context, id store.ID, in UpgradeInpu
 		if _, gone := existing[res.Name]; !gone {
 			continue
 		}
+		// What the item is installed as stays; whoever installed it from the
+		// item's files moves it to the new version.
+		if IsItemResource(r, res) {
+			resources = append(resources, res)
+			continue
+		}
 		if e.opts.DataKinds != nil && e.opts.DataKinds(res.Kind) {
 			dropped = append(dropped, changeset.Change{Op: changeset.OpUpdate, Kind: res.Kind, ID: res.ID, Labels: map[string]string{"racksail.com/kept-from": inst.Spec.Item}})
 			continue
