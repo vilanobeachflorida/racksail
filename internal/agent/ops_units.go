@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 
@@ -511,3 +512,75 @@ var KillUnit = Register(Def[KillUnitInput, Result]{
 		return Changed(effect), env.System.Units.Kill(ctx, in.Name, in.Signal)
 	},
 })
+
+// FreezeInput names a unit to freeze or thaw.
+type FreezeInput struct {
+	Name string `json:"name" doc:"The unit, such as an account's slice"`
+}
+
+// Validate implements Input. Freezing reaches the units the panel may
+// adjust, never Racksail's own, whose processes frozen would leave the
+// server unmanageable, nor the root system services.
+func (in FreezeInput) Validate() error { return checkAdjustableUnit(in.Name) }
+
+// freezer builds the freeze and thaw operations.
+func freezer(name, summary, description, action string, frozen bool) *Op[FreezeInput, Result] {
+	return Register(Def[FreezeInput, Result]{
+		Name:        name,
+		Summary:     summary,
+		Description: description,
+		Effects: func(in FreezeInput) []system.Effect {
+			return []system.Effect{{Type: system.EffectProcess, Action: action, Target: in.Name}}
+		},
+		Run: func(ctx context.Context, env *Env, in FreezeInput) (Result, error) {
+			units := env.System.Units
+			st, err := units.Status(ctx, in.Name)
+			if err != nil {
+				return Result{}, err
+			}
+			if st.LoadState != "loaded" || st.Frozen() == frozen {
+				return Unchanged(), nil
+			}
+			effect := system.Effect{Type: system.EffectProcess, Action: action, Target: in.Name, MemoryBytes: st.MemoryBytes}
+			if !st.Active() {
+				// A slice that runs nothing yet is started frozen, since what
+				// starts in a frozen slice, such as a site its socket wakes or
+				// a timer's job, starts frozen too. Any other unit that
+				// doesn't run has no processes to freeze, and one that doesn't
+				// run is never frozen.
+				if !frozen || path.Ext(in.Name) != ".slice" {
+					return Unchanged(), nil
+				}
+				started := system.Effect{Type: system.EffectService, Action: "start", Target: in.Name}
+				if env.Check {
+					return Changed(started, effect), nil
+				}
+				if err := units.Start(ctx, in.Name); err != nil {
+					return Result{}, err
+				}
+				return Changed(started, effect), units.Freeze(ctx, in.Name)
+			}
+			if env.Check {
+				return Changed(effect), nil
+			}
+			if frozen {
+				return Changed(effect), units.Freeze(ctx, in.Name)
+			}
+			return Changed(effect), units.Thaw(ctx, in.Name)
+		},
+	})
+}
+
+// Freezing operations. Freezing an account's slice holds every process of
+// the account where it is, using no CPU, until it is thawed: what a
+// suspension does, so the account resumes where it was.
+var (
+	FreezeUnit = freezer("FreezeUnit", "Freeze a unit's processes",
+		"Freezes every process of a unit the panel manages, and of the units below it, with the cgroup freezer, as systemctl freeze does. "+
+			"Nothing is stopped; the processes keep their memory and resume when the unit is thawed. A slice that runs nothing yet is started "+
+			"frozen, so what starts in it later starts frozen too; any other unit that doesn't run is left as it is.",
+		"freeze", true)
+	ThawUnit = freezer("ThawUnit", "Thaw a unit's processes",
+		"Lets the processes of a frozen unit run again, as systemctl thaw does. A unit that isn't frozen is left as it is.",
+		"thaw", false)
+)

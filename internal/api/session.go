@@ -298,6 +298,21 @@ func (s *Server) session(ctx context.Context, actor *auth.Actor) (Session, error
 	if err != nil {
 		return doc, err
 	}
+	// Under a reseller's own host name, the reseller's customers and people
+	// see the panel in the reseller's name, as they did signing in.
+	if other, ok, err := s.panelHost(ctx, hostOf(originOf(ctx))); err != nil {
+		return doc, err
+	} else if ok && other.Owner.Level == store.ScopeReseller {
+		reseller, err := s.resellerOf(ctx, doc.User.Home)
+		if err != nil {
+			return doc, err
+		}
+		if reseller == other.Owner.ID {
+			if theme, err = s.ownBrand(ctx, theme, other); err != nil {
+				return doc, err
+			}
+		}
+	}
 	doc.Theme = theme
 	return doc, nil
 }

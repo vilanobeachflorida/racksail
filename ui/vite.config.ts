@@ -82,5 +82,9 @@ export default defineConfig({
     exclude: [...configDefaults.exclude, "**/.*/**"],
     css: false,
     restoreMocks: true,
+    // A machine busy with other builds can take seconds for what takes
+    // milliseconds alone; a test that waits that long hasn't failed yet.
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
   },
 });

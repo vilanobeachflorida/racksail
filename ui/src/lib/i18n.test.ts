@@ -1,6 +1,7 @@
 import { parse } from "@formatjs/icu-messageformat-parser";
 import { createIntl } from "react-intl";
 import { describe, expect, it } from "vitest";
+import { designWords, withDesignWords } from "@/design/words";
 import {
   applyLocale,
   availableLocales,
@@ -90,6 +91,26 @@ describe("messages", () => {
     );
   });
 
+  it("leave out of the shell the words of the design system's parts that only screens show", async () => {
+    expect(
+      Object.keys(shellMessages).filter((id) => /^design\.(preview|form|table)\./.test(id)),
+    ).toEqual([]);
+    // The parts bring them in English, under any translation.
+    const english = withDesignWords(createIntl({ locale: "en", messages: shellMessages }));
+    expect(english.formatMessage(designWords.previewApply)).toBe("Apply");
+    const translated = withDesignWords(
+      createIntl({
+        locale: "de",
+        messages: { ...shellMessages, "design.preview.apply": "Anwenden" },
+      }),
+    );
+    expect(translated.formatMessage(designWords.previewApply)).toBe("Anwenden");
+    expect(translated.formatMessage(designWords.previewUndo)).toBe("Undo");
+    // A pseudo-locale makes them from English with the rest.
+    const pseudo = await loadMessages("en-XA", []);
+    expect(pseudo["design.preview.apply"]).toBe(pseudoMessage("Apply", "en-XA"));
+  });
+
   it("load the screens' own catalogs apart from the shell's, sharing no ids", async () => {
     const screens = await loadScreenMessages("en");
     const inbox = await loadScreenMessages("en", "inbox");
@@ -105,6 +126,11 @@ describe("messages", () => {
         "../app/messages/errors/en.json",
         "../app/screens/messages/en.json",
         "../app/screens/kinds/messages/en.json",
+        "../design/messages/en.json",
+        "../modules/*/messages/en.json",
+        "../modules/*/messages/errors/en.json",
+        "../modules/*/messages/screens/en.json",
+        "../modules/*/screens/messages/en.json",
       ],
       { eager: true, import: "default" },
     );
@@ -112,6 +138,22 @@ describe("messages", () => {
       Object.keys(catalog),
     );
     expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+    // A module's screens' words are its own, under its id, and the catalog
+    // of its errors holds only theirs.
+    for (const [path, catalog] of Object.entries(files)) {
+      const screensOf = /^\.\.\/modules\/([^/]+)\/(?:screens\/messages|messages\/screens)\//.exec(
+        path,
+      )?.[1];
+      if (screensOf) {
+        expect(Object.keys(catalog).filter((id) => !id.startsWith(`${screensOf}.`))).toEqual([]);
+      }
+      const errorsOf = /^\.\.\/modules\/([^/]+)\/messages\/errors\//.exec(path)?.[1];
+      if (errorsOf) {
+        expect(Object.keys(catalog).filter((id) => !id.startsWith(`error.${errorsOf}.`))).toEqual(
+          [],
+        );
+      }
+    }
     const pseudo = await loadScreenMessages("en-XA", "inbox");
     expect(pseudo["app.inbox.title"]).toBe(pseudoMessage("Needs your attention", "en-XA"));
     expect(await loadScreenMessages("eo")).toEqual(screens);
@@ -125,11 +167,13 @@ describe("messages", () => {
         "../app/screens/messages/*.json",
         "../app/screens/inbox/messages/*.json",
         "../app/screens/kinds/messages/*.json",
+        "../design/messages/*.json",
         "../modules/*/messages/*.json",
         "../modules/*/screens/messages/*.json",
         "../modules/*/messages/errors/*.json",
         // A module's screens can keep their words apart, loading with them.
         "../modules/*/messages/screens/*.json",
+        "../modules/*/screens/messages/*.json",
       ],
       { eager: true, import: "default" },
     );

@@ -135,3 +135,11 @@ func (s *systemdBus) Kill(ctx context.Context, name string, signal int32) error 
 func (s *systemdBus) ResetFailed(ctx context.Context, name string) error {
 	return s.conn.ResetFailedUnitContext(ctx, name)
 }
+
+func (s *systemdBus) Freeze(ctx context.Context, name string) error {
+	return s.conn.FreezeUnit(ctx, name)
+}
+
+func (s *systemdBus) Thaw(ctx context.Context, name string) error {
+	return s.conn.ThawUnit(ctx, name)
+}

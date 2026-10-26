@@ -6,14 +6,16 @@ const wcag = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
 /** How long one run of axe over a screen may take on a slow, busy CI runner. */
 const axeRun = 5_000;
 
+/** The time limit of every test, as vite.config.ts sets it. */
+const testTimeout = 20_000;
+
 /**
- * The time limit for a test that runs axe the given number of times:
- * Vitest's usual five seconds for the rest of the test, and time for each
- * run, which takes a fraction of a second on a laptop but can take seconds
- * on CI's runners.
+ * The time limit for a test that runs axe the given number of times: the
+ * usual limit for the rest of the test, and time for each run, which takes
+ * a fraction of a second on a laptop but can take seconds on CI's runners.
  */
 export function axeTimeout(runs = 1): number {
-  return 5_000 + runs * axeRun;
+  return testTimeout + runs * axeRun;
 }
 
 /**

@@ -16,13 +16,8 @@ import { useShell } from "@/app/shell-state";
 import { docsURL } from "@/app/topbar";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
+import { DeferredMenu, type MenuEntry } from "@/design/components/ui/deferred-menu";
 import { Badge } from "@/design/components/ui/display";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/design/components/ui/overlay";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/design/components/ui/states";
 import { toast, toastWithUndo } from "@/design/components/ui/toaster";
@@ -48,6 +43,54 @@ import { inboxMessage, inboxProblemText, inboxTitle } from "./text";
 const shown = 5;
 
 const day = 86_400_000;
+
+/** What an item's menu offers: restoring it once dismissed, or dismissing or snoozing it. */
+function itemMenu(
+  format: (d: (typeof m)[keyof typeof m]) => string,
+  dismissed: boolean,
+  act: { restore: () => void; dismiss: (until?: Date) => void },
+): MenuEntry[] {
+  if (dismissed) {
+    return [
+      {
+        kind: "item",
+        key: "restore",
+        onSelect: act.restore,
+        content: (
+          <>
+            <RotateCcw aria-hidden="true" />
+            {format(m.restore)}
+          </>
+        ),
+      },
+    ];
+  }
+  return [
+    {
+      kind: "item",
+      key: "dismiss",
+      onSelect: () => act.dismiss(),
+      content: (
+        <>
+          <BellOff aria-hidden="true" />
+          {format(m.dismiss)}
+        </>
+      ),
+    },
+    {
+      kind: "item",
+      key: "day",
+      onSelect: () => act.dismiss(new Date(Date.now() + day)),
+      content: format(m.snoozeDay),
+    },
+    {
+      kind: "item",
+      key: "week",
+      onSelect: () => act.dismiss(new Date(Date.now() + 7 * day)),
+      content: format(m.snoozeWeek),
+    },
+  ];
+}
 
 /** When something happened, relative while it's recent, with the full date on hover. */
 function Moment({ time }: { time: string }) {
@@ -303,40 +346,18 @@ function ItemRow({
           </div>
         ) : null}
       </div>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
+      <DeferredMenu
+        trigger={
           <Button variant="ghost" size="icon-sm" aria-label={intl.formatMessage(m.more, { title })}>
             <EllipsisVertical aria-hidden="true" />
           </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          {dismissal ? (
-            <DropdownMenuItem onSelect={() => void dismissals.restore(item)}>
-              <RotateCcw aria-hidden="true" />
-              {intl.formatMessage(m.restore)}
-            </DropdownMenuItem>
-          ) : (
-            <>
-              <DropdownMenuItem onSelect={() => void dismissals.dismiss(item, title)}>
-                <BellOff aria-hidden="true" />
-                {intl.formatMessage(m.dismiss)}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() => void dismissals.dismiss(item, title, new Date(Date.now() + day))}
-              >
-                {intl.formatMessage(m.snoozeDay)}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() =>
-                  void dismissals.dismiss(item, title, new Date(Date.now() + 7 * day))
-                }
-              >
-                {intl.formatMessage(m.snoozeWeek)}
-              </DropdownMenuItem>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+        }
+        align="end"
+        entries={itemMenu(intl.formatMessage, Boolean(dismissal), {
+          restore: () => void dismissals.restore(item),
+          dismiss: (until) => void dismissals.dismiss(item, title, until),
+        })}
+      />
     </li>
   );
 }

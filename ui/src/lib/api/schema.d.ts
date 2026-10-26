@@ -133,7 +133,7 @@ export interface paths {
         };
         /**
          * See how to sign in
-         * @description Says what the sign-in screen offers: whether the panel still waits for its first admin, whether passkeys work at the address it was opened at, and which outside providers people can sign in with. It needs no sign-in.
+         * @description Says what the sign-in screen offers: whether the panel still waits for its first admin, whether passkeys work at the address it was opened at, which outside providers people can sign in with, and how the panel looks there, in the server's theme or, under a reseller's own host name, the reseller's. It needs no sign-in.
          */
         get: operations["getSignInOptions"];
         put?: never;
@@ -3596,6 +3596,742 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hosting/accounts/{account}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an account's usage
+         * @description Answers with what an account uses of each meter its plan limits or that was measured, against its limits, what its processes use now, and the highest usage of each day for the days asked for. The hosting module measures every account on its interval.
+         */
+        get: operations["getHostingAccountUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/billing-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List billing connections
+         * @description A billing system that a billing add-on from the catalog connects, which is told what happens to the accounts it bills: suspensions, plan changes, limits reached and, if asked, each month's usage. The server's admins connect one for every account, and resellers for their customers. Billing systems that open and close accounts use the provisioning API, and any system can get the hosting events through a signed webhook. Lists the billing connections you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listHostingBillingConnections"];
+        put?: never;
+        /**
+         * Create a billing connection
+         * @description A billing system that a billing add-on from the catalog connects, which is told what happens to the accounts it bills: suspensions, plan changes, limits reached and, if asked, each month's usage. The server's admins connect one for every account, and resellers for their customers. Billing systems that open and close accounts use the provisioning API, and any system can get the hosting events through a signed webhook. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createHostingBilling"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/billing-connections/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a billing connection
+         * @description Returns one billing connection: its settings (spec), and what Racksail last saw of it (status). A billing system that a billing add-on from the catalog connects, which is told what happens to the accounts it bills: suspensions, plan changes, limits reached and, if asked, each month's usage. The server's admins connect one for every account, and resellers for their customers. Billing systems that open and close accounts use the provisioning API, and any system can get the hosting events through a signed webhook.
+         */
+        get: operations["getHostingBilling"];
+        /**
+         * Change a billing connection
+         * @description Replaces the billing connection's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateHostingBilling"];
+        post?: never;
+        /**
+         * Delete a billing connection
+         * @description Deletes the billing connection and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteHostingBilling"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/billing-connections/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a billing connection's history
+         * @description Returns every recorded version of the billing connection's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getHostingBillingHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List customers
+         * @description An account as a hosting customer: the plan it is on, whose limits become the kernel limits of its slice, its disk quota and the limits of its sites, databases and mail; where it is in its life as a customer, active, suspended or terminated; its usage of each limit; and who customer emails go to. An account has one. Its reseller or the server's admins change it; the account's own people can see it. Lists the customers you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listHostingCustomers"];
+        put?: never;
+        /**
+         * Create a customer
+         * @description An account as a hosting customer: the plan it is on, whose limits become the kernel limits of its slice, its disk quota and the limits of its sites, databases and mail; where it is in its life as a customer, active, suspended or terminated; its usage of each limit; and who customer emails go to. An account has one. Its reseller or the server's admins change it; the account's own people can see it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createHostingCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/customers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a customer
+         * @description Returns one customer: its settings (spec), and what Racksail last saw of it (status). An account as a hosting customer: the plan it is on, whose limits become the kernel limits of its slice, its disk quota and the limits of its sites, databases and mail; where it is in its life as a customer, active, suspended or terminated; its usage of each limit; and who customer emails go to. An account has one. Its reseller or the server's admins change it; the account's own people can see it.
+         */
+        get: operations["getHostingCustomer"];
+        /**
+         * Change a customer
+         * @description Replaces the customer's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateHostingCustomer"];
+        post?: never;
+        /**
+         * Delete a customer
+         * @description Deletes the customer and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteHostingCustomer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/customers/{id}/actions/notify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send the customer an email
+         * @description Sends the welcome email again, or a message, to the account's contact, or its own people when it has none, in their language and signed with the brand of their reseller or the server. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["notifyHostingCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/customers/{id}/actions/reinstate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take back a termination before the account is removed
+         * @description Brings a terminated account back, active, as long as its data retention hasn't ended. The customer is told by email. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["reinstateHostingCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/customers/{id}/actions/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suspend the account, keeping its data
+         * @description Freezes the account's processes, shows the suspension page on its sites and apps, and keeps its own people from changing anything, until the account is unsuspended. Its data and settings are kept. The customer is told by email. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["suspendHostingCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/customers/{id}/actions/terminate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close the account, removing it for good once its data retention ends
+         * @description Suspends the account and keeps its data for the retention period, during which it can be reinstated. Once the period ends, the account, everything that belongs to it and its files are removed for good. The customer is told by email. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["terminateHostingCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/customers/{id}/actions/throttle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Slow the account down
+         * @description Gives the account's processes the CPU time and disk share the plan sets for throttled accounts, until the throttle is lifted. Racksail also does this on its own when an account stays over a limit whose plan says throttle. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["throttleHostingCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/customers/{id}/actions/unsuspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lift the account's suspension
+         * @description Thaws the account's processes and serves its sites again. The customer is told by email. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["unsuspendHostingCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/customers/{id}/actions/unthrottle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lift the account's throttle
+         * @description Gives the account back what its plan allows. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["unthrottleHostingCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/customers/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a customer's history
+         * @description Returns every recorded version of the customer's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getHostingCustomerHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/email-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List email templates
+         * @description Your own words for one of the emails customers get: welcome, a limit near or reached, suspended, unsuspended, terminated, reinstated, slowed down and back to full speed, and notices. The server's admins reword them for the server's customers, and resellers for theirs; without one, customers get Racksail's words in their language. Emails are signed with the brand of the customer's reseller or the server. Lists the email templates you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listHostingEmailTemplates"];
+        put?: never;
+        /**
+         * Create a customer email
+         * @description Your own words for one of the emails customers get: welcome, a limit near or reached, suspended, unsuspended, terminated, reinstated, slowed down and back to full speed, and notices. The server's admins reword them for the server's customers, and resellers for theirs; without one, customers get Racksail's words in their language. Emails are signed with the brand of the customer's reseller or the server. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createHostingEmailTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/email-templates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a customer email
+         * @description Returns one customer email: its settings (spec), and what Racksail last saw of it (status). Your own words for one of the emails customers get: welcome, a limit near or reached, suspended, unsuspended, terminated, reinstated, slowed down and back to full speed, and notices. The server's admins reword them for the server's customers, and resellers for theirs; without one, customers get Racksail's words in their language. Emails are signed with the brand of the customer's reseller or the server.
+         */
+        get: operations["getHostingEmailTemplate"];
+        /**
+         * Change a customer email
+         * @description Replaces the customer email's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateHostingEmailTemplate"];
+        post?: never;
+        /**
+         * Delete a customer email
+         * @description Deletes the customer email and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteHostingEmailTemplate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/email-templates/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a customer email's history
+         * @description Returns every recorded version of the customer email's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getHostingEmailTemplateHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/emails/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show how a customer email reads
+         * @description Shows one of the customer emails as a customer of the server or of a reseller gets it, in a language: with the words given to try, or those it has now, filled in with made-up values or a customer's own, as text and dressed in the theme. It sends nothing and changes nothing.
+         */
+        post: operations["previewHostingEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/meters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the meters plans can limit
+         * @description Lists what plans can set limits on: the account's disk space, measured by the hosting module, and what each module whose resources plans limit measures, such as web.sites or mail.storage, with whether that module is on. Plans may name meters of modules that are off.
+         */
+        get: operations["listHostingMeters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List notices
+         * @description A notice to customers, such as an incident or planned maintenance, which its send action emails to every account it is for: all the customers of the server or of a reseller, or those on some plans or some accounts. Each customer gets it signed with the brand of their reseller or the server. Lists the notices you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listHostingNotices"];
+        put?: never;
+        /**
+         * Create a customer notice
+         * @description A notice to customers, such as an incident or planned maintenance, which its send action emails to every account it is for: all the customers of the server or of a reseller, or those on some plans or some accounts. Each customer gets it signed with the brand of their reseller or the server. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createHostingNotice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/notices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a customer notice
+         * @description Returns one customer notice: its settings (spec), and what Racksail last saw of it (status). A notice to customers, such as an incident or planned maintenance, which its send action emails to every account it is for: all the customers of the server or of a reseller, or those on some plans or some accounts. Each customer gets it signed with the brand of their reseller or the server.
+         */
+        get: operations["getHostingNotice"];
+        /**
+         * Change a customer notice
+         * @description Replaces the customer notice's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateHostingNotice"];
+        post?: never;
+        /**
+         * Delete a customer notice
+         * @description Deletes the customer notice and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteHostingNotice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/notices/{id}/actions/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Email the notice to the customers it is for
+         * @description Sends the notice by email to the contact, or else the people, of every account it is for. Sending again sends it again. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["sendHostingNotice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/notices/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a customer notice's history
+         * @description Returns every recorded version of the customer notice's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getHostingNoticeHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the hosting business at a glance
+         * @description Counts the accounts with hosting the caller may see, by where they are in their life as customers and how they stand against their limits, and lists the terminated ones whose data is removed within a week.
+         */
+        get: operations["getHostingOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List plans
+         * @description A hosting plan: the CPU, memory, processes and disk speed an account's processes get, which become the kernel limits of its slice, its disk space, bandwidth, sites, domains, databases, mailboxes, mail storage, sending rate and assistant budget, its backup policy, shell access, isolation, a dedicated IP and the features it turns on, and what happens when an account goes over a limit. The server's admins sell plans, and resellers sell plans of their own within their allocation. Lists the plans you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listHostingPlans"];
+        put?: never;
+        /**
+         * Create a plan
+         * @description A hosting plan: the CPU, memory, processes and disk speed an account's processes get, which become the kernel limits of its slice, its disk space, bandwidth, sites, domains, databases, mailboxes, mail storage, sending rate and assistant budget, its backup policy, shell access, isolation, a dedicated IP and the features it turns on, and what happens when an account goes over a limit. The server's admins sell plans, and resellers sell plans of their own within their allocation. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createHostingPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/plans/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a plan
+         * @description Returns one plan: its settings (spec), and what Racksail last saw of it (status). A hosting plan: the CPU, memory, processes and disk speed an account's processes get, which become the kernel limits of its slice, its disk space, bandwidth, sites, domains, databases, mailboxes, mail storage, sending rate and assistant budget, its backup policy, shell access, isolation, a dedicated IP and the features it turns on, and what happens when an account goes over a limit. The server's admins sell plans, and resellers sell plans of their own within their allocation.
+         */
+        get: operations["getHostingPlan"];
+        /**
+         * Change a plan
+         * @description Replaces the plan's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateHostingPlan"];
+        post?: never;
+        /**
+         * Delete a plan
+         * @description Deletes the plan and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteHostingPlan"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/plans/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a plan's history
+         * @description Returns every recorded version of the plan's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getHostingPlanHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/provisioning/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open an account on a plan
+         * @description Opens an account as a hosting customer on a plan, named by its ID or its code, and optionally an owner, in one change set, as a billing system does when a customer orders hosting. The account's slice gets the plan's limits, and the customer a welcome email. Admins open accounts for anyone; resellers for themselves. With dryRun=true the answer is the preview and nothing is added. A retry with the first request's Idempotency-Key answers with the same account.
+         */
+        post: operations["provisionHostingAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/provisioning/accounts/{ref}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find an account as a billing system knows it
+         * @description Finds an account by its ID, its customer record's ID, its short name, or service:<reference>, the billing system's reference of its service, and answers with its state, plan, usage, owners and where its people sign in. A service reference finds the accounts the caller may see whose billing system gave it, narrowed to one billing system with system=; when it finds several, the answer is hosting.service_ambiguous rather than any one of them.
+         */
+        get: operations["getHostingProvisionedAccount"];
+        put?: never;
+        /**
+         * Suspend, unsuspend, terminate, reinstate or move an account
+         * @description Changes an account found as for GET, as a billing system does when an invoice is overdue or paid, a service is cancelled or upgraded: suspend, unsuspend, terminate, reinstate, or change_plan with the plan's ID or code. Each is a change set like the customer's own actions, previewed with dryRun=true and undone the same way.
+         */
+        post: operations["changeHostingProvisionedAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/resellers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List resellers
+         * @description Someone who sells hosting from this server: plans of their own within the allocation the server's admins give them, customers whose accounts belong to them, their own theme and host name for the panel, their own names for the server's name servers, and addresses of the server dedicated to them. A reseller belongs to itself; the people who run it have a reseller grant on it. Lists the resellers you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listHostingResellers"];
+        put?: never;
+        /**
+         * Create a reseller
+         * @description Someone who sells hosting from this server: plans of their own within the allocation the server's admins give them, customers whose accounts belong to them, their own theme and host name for the panel, their own names for the server's name servers, and addresses of the server dedicated to them. A reseller belongs to itself; the people who run it have a reseller grant on it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createHostingReseller"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/resellers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a reseller
+         * @description Returns one reseller: its settings (spec), and what Racksail last saw of it (status). Someone who sells hosting from this server: plans of their own within the allocation the server's admins give them, customers whose accounts belong to them, their own theme and host name for the panel, their own names for the server's name servers, and addresses of the server dedicated to them. A reseller belongs to itself; the people who run it have a reseller grant on it.
+         */
+        get: operations["getHostingReseller"];
+        /**
+         * Change a reseller
+         * @description Replaces the reseller's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateHostingReseller"];
+        post?: never;
+        /**
+         * Delete a reseller
+         * @description Deletes the reseller and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteHostingReseller"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/resellers/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a reseller's history
+         * @description Returns every recorded version of the reseller's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getHostingResellerHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/resellers/{id}/removal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove a reseller with everything it has
+         * @description Removes a reseller together with everything that belongs to it, in one change set: its plans, customer emails, notices and billing connections, its theme and rules and its people first, then the reseller itself, whose name servers' records and addresses are released. A reseller that still has accounts can't be removed; move or remove them first. A plain delete of a reseller that still has any of these is refused. With dryRun=true the answer is the preview and nothing is removed, and undoing the change set puts it all back.
+         */
+        post: operations["removeHostingReseller"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/inbox": {
         parameters: {
             query?: never;
@@ -3904,6 +4640,1254 @@ export interface paths {
          * @description Returns every recorded version of the resource's settings, oldest first, with the change set that wrote it and who made the change.
          */
         get: operations["getSchemaKindResourceHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/aliases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List aliases
+         * @description An address that forwards its mail: to mailboxes on this server, as an alias, or to addresses elsewhere, as a forwarder, whose mail leaves with its sender rewritten (SRS) so it passes the receiving server's SPF checks. Lists the aliases you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listMailAliases"];
+        put?: never;
+        /**
+         * Create an alias
+         * @description An address that forwards its mail: to mailboxes on this server, as an alias, or to addresses elsewhere, as a forwarder, whose mail leaves with its sender rewritten (SRS) so it passes the receiving server's SPF checks. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createMailAlias"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/aliases/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an alias
+         * @description Returns one alias: its settings (spec), and what Racksail last saw of it (status). An address that forwards its mail: to mailboxes on this server, as an alias, or to addresses elsewhere, as a forwarder, whose mail leaves with its sender rewritten (SRS) so it passes the receiving server's SPF checks.
+         */
+        get: operations["getMailAlias"];
+        /**
+         * Change an alias
+         * @description Replaces the alias's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateMailAlias"];
+        post?: never;
+        /**
+         * Delete an alias
+         * @description Deletes the alias and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteMailAlias"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/aliases/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an alias's history
+         * @description Returns every recorded version of the alias's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getMailAliasHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/app-passwords": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List app passwords
+         * @description A password for one device or app to sign in to a mailbox with, kept to some services and to a time when needed, so the mailbox's own password never has to be typed into it and the device can be cut off on its own. Lists the app passwords you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listMailAppPasswords"];
+        put?: never;
+        /**
+         * Create an app password
+         * @description A password for one device or app to sign in to a mailbox with, kept to some services and to a time when needed, so the mailbox's own password never has to be typed into it and the device can be cut off on its own. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createMailAppPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/app-passwords/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an app password
+         * @description Returns one app password: its settings (spec), and what Racksail last saw of it (status). A password for one device or app to sign in to a mailbox with, kept to some services and to a time when needed, so the mailbox's own password never has to be typed into it and the device can be cut off on its own.
+         */
+        get: operations["getMailAppPassword"];
+        /**
+         * Change an app password
+         * @description Replaces the app password's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateMailAppPassword"];
+        post?: never;
+        /**
+         * Delete an app password
+         * @description Deletes the app password and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteMailAppPassword"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/app-passwords/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an app password's history
+         * @description Returns every recorded version of the app password's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getMailAppPasswordHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/autoresponders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List autoresponders
+         * @description A mailbox's automatic reply, such as an out-of-office message, sent once per sender in the interval chosen, between the times set. It is kept as a Sieve vacation rule of the mailbox, through ManageSieve. Lists the autoresponders you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listMailAutoresponders"];
+        put?: never;
+        /**
+         * Create an automatic reply
+         * @description A mailbox's automatic reply, such as an out-of-office message, sent once per sender in the interval chosen, between the times set. It is kept as a Sieve vacation rule of the mailbox, through ManageSieve. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createMailAutoresponder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/autoresponders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an automatic reply
+         * @description Returns one automatic reply: its settings (spec), and what Racksail last saw of it (status). A mailbox's automatic reply, such as an out-of-office message, sent once per sender in the interval chosen, between the times set. It is kept as a Sieve vacation rule of the mailbox, through ManageSieve.
+         */
+        get: operations["getMailAutoresponder"];
+        /**
+         * Change an automatic reply
+         * @description Replaces the automatic reply's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateMailAutoresponder"];
+        post?: never;
+        /**
+         * Delete an automatic reply
+         * @description Deletes the automatic reply and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteMailAutoresponder"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/autoresponders/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an automatic reply's history
+         * @description Returns every recorded version of the automatic reply's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getMailAutoresponderHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/domains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List domains
+         * @description A domain that receives mail on this server, with its catch-all, DKIM signing, SPF, DMARC, MTA-STS and TLS reporting, and the records they need in DNS, which the server keeps when its DNS serves the zone. Mail clients set themselves up from the domain's autoconfig and autodiscover names, and webmail answers at webmail.<domain>. Lists the domains you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listMailDomains"];
+        put?: never;
+        /**
+         * Create a mail domain
+         * @description A domain that receives mail on this server, with its catch-all, DKIM signing, SPF, DMARC, MTA-STS and TLS reporting, and the records they need in DNS, which the server keeps when its DNS serves the zone. Mail clients set themselves up from the domain's autoconfig and autodiscover names, and webmail answers at webmail.<domain>. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createMailDomain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/domains/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a mail domain
+         * @description Returns one mail domain: its settings (spec), and what Racksail last saw of it (status). A domain that receives mail on this server, with its catch-all, DKIM signing, SPF, DMARC, MTA-STS and TLS reporting, and the records they need in DNS, which the server keeps when its DNS serves the zone. Mail clients set themselves up from the domain's autoconfig and autodiscover names, and webmail answers at webmail.<domain>.
+         */
+        get: operations["getMailDomain"];
+        /**
+         * Change a mail domain
+         * @description Replaces the mail domain's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateMailDomain"];
+        post?: never;
+        /**
+         * Delete a mail domain
+         * @description Deletes the mail domain and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteMailDomain"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/domains/{id}/actions/retire_dkim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop publishing the key mail was signed with before the last rotation
+         * @description Removes the previous DKIM key from DNS once mail signed with it has arrived, a few days after a rotation. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["retireDkimMailDomain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/domains/{id}/actions/rotate_dkim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publish a new DKIM key, or start signing with the one published
+         * @description Rotating is two steps, so receivers find a new key before mail is signed with it. The first publishes a new key beside the one signing; the second, once DNS has it, signs with the new key and keeps the old one published for mail on its way. When this server's DNS serves the zone, the second step can follow the first at once. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["rotateDkimMailDomain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/domains/{id}/actions/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suspend the domain's mail
+         * @description Keeps receiving the domain's mail, but nobody signs in to its mailboxes or sends from them until it is unsuspended. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["suspendMailDomain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/domains/{id}/actions/unsuspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let the domain's mailboxes sign in and send again
+         * @description Ends a suspension of the domain. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["unsuspendMailDomain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/domains/{id}/deliverability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check a domain's deliverability
+         * @description Checks what decides whether the domain's mail lands in inboxes: its DNS records as the world sees them, reverse DNS, port 25, blocklists, DKIM, SPF, DMARC, the certificate, MTA-STS and TLS reports, each with what to do and a fix the panel can make when there is one.
+         */
+        get: operations["checkMailDeliverability"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/domains/{id}/deliverability/fix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fix a deliverability problem
+         * @description Makes the change a check of the deliverability checklist offered, such as turning DKIM signing on or publishing an MTA-STS policy, as one change you can preview and undo.
+         */
+        post: operations["fixMailDeliverability"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/domains/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a mail domain's history
+         * @description Returns every recorded version of the mail domain's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getMailDomainHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/domains/{id}/reports/dmarc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a domain's DMARC reports
+         * @description The DMARC reports receivers sent about the domain's mail: who sent how much, and whether it passed DKIM and SPF aligned with the domain.
+         */
+        get: operations["listMailDmarcReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/domains/{id}/reports/tls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a domain's TLS reports
+         * @description The TLS reports other servers sent about reaching this one for the domain: how many connections used TLS as its policy asks, and why the others failed.
+         */
+        get: operations["listMailTlsReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/domains/{id}/trace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Trace a domain's messages
+         * @description The message trace, kept to messages from or to the domain's addresses.
+         */
+        get: operations["traceMailDomain"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/filters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List filters
+         * @description Rules that sort a mailbox's incoming mail: into folders, to other addresses, flagged, marked read or refused, or a Sieve script of your own. A mailbox's filters run in order, before its automatic reply, as Sieve kept through ManageSieve. Lists the filters you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listMailFilters"];
+        put?: never;
+        /**
+         * Create a mail filter
+         * @description Rules that sort a mailbox's incoming mail: into folders, to other addresses, flagged, marked read or refused, or a Sieve script of your own. A mailbox's filters run in order, before its automatic reply, as Sieve kept through ManageSieve. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createMailFilter"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/filters/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a mail filter
+         * @description Returns one mail filter: its settings (spec), and what Racksail last saw of it (status). Rules that sort a mailbox's incoming mail: into folders, to other addresses, flagged, marked read or refused, or a Sieve script of your own. A mailbox's filters run in order, before its automatic reply, as Sieve kept through ManageSieve.
+         */
+        get: operations["getMailFilter"];
+        /**
+         * Change a mail filter
+         * @description Replaces the mail filter's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateMailFilter"];
+        post?: never;
+        /**
+         * Delete a mail filter
+         * @description Deletes the mail filter and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteMailFilter"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/filters/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a mail filter's history
+         * @description Returns every recorded version of the mail filter's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getMailFilterHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List imports
+         * @description Copies mail into a mailbox from another server over IMAP, or from Maildir folders on this server, keeping folders, flags and dates. Running it again copies only what arrived since, as before moving a domain's MX here. Lists the imports you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listMailImports"];
+        put?: never;
+        /**
+         * Create a mail import
+         * @description Copies mail into a mailbox from another server over IMAP, or from Maildir folders on this server, keeping folders, flags and dates. Running it again copies only what arrived since, as before moving a domain's MX here. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createMailImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/imports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a mail import
+         * @description Returns one mail import: its settings (spec), and what Racksail last saw of it (status). Copies mail into a mailbox from another server over IMAP, or from Maildir folders on this server, keeping folders, flags and dates. Running it again copies only what arrived since, as before moving a domain's MX here.
+         */
+        get: operations["getMailImport"];
+        /**
+         * Change a mail import
+         * @description Replaces the mail import's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateMailImport"];
+        post?: never;
+        /**
+         * Delete a mail import
+         * @description Deletes the mail import and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteMailImport"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/imports/{id}/actions/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy the mail again, adding what arrived since
+         * @description Copies what the source has that the mailbox doesn't yet, as a job that reports each folder's progress. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["runMailImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/imports/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a mail import's history
+         * @description Returns every recorded version of the mail import's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getMailImportHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/mailboxes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List mailboxes
+         * @description A mailbox someone reads, over IMAP, POP3, JMAP or webmail, with its password, quota, forwarding, spam settings and sending limit. Its mail stays in Cyrus IMAP on the server; deleting the mailbox deletes its mail. Lists the mailboxes you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listMailMailboxes"];
+        put?: never;
+        /**
+         * Create a mailbox
+         * @description A mailbox someone reads, over IMAP, POP3, JMAP or webmail, with its password, quota, forwarding, spam settings and sending limit. Its mail stays in Cyrus IMAP on the server; deleting the mailbox deletes its mail. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createMailMailbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/mailboxes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a mailbox
+         * @description Returns one mailbox: its settings (spec), and what Racksail last saw of it (status). A mailbox someone reads, over IMAP, POP3, JMAP or webmail, with its password, quota, forwarding, spam settings and sending limit. Its mail stays in Cyrus IMAP on the server; deleting the mailbox deletes its mail.
+         */
+        get: operations["getMailMailbox"];
+        /**
+         * Change a mailbox
+         * @description Replaces the mailbox's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateMailMailbox"];
+        post?: never;
+        /**
+         * Delete a mailbox
+         * @description Deletes the mailbox and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteMailMailbox"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/mailboxes/{id}/actions/delete_quarantined": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete messages the spam filter held for the mailbox
+         * @description Deletes messages held in quarantine for this mailbox, for good. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["deleteQuarantinedMailMailbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/mailboxes/{id}/actions/learn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Teach the spam filter from held messages
+         * @description Teaches the spam filter that held messages are spam, deleting them, or that they aren't, releasing them, so it judges the next ones better. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["learnMailMailbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/mailboxes/{id}/actions/release_quarantined": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deliver messages the spam filter held for the mailbox
+         * @description Releases messages held in quarantine for this mailbox, so they are delivered. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["releaseQuarantinedMailMailbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/mailboxes/{id}/actions/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suspend the mailbox
+         * @description Keeps receiving mail, but nobody signs in or sends from the mailbox until it is unsuspended. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["suspendMailMailbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/mailboxes/{id}/actions/unsuspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let the mailbox sign in and send again
+         * @description Ends a suspension of the mailbox. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["unsuspendMailMailbox"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/mailboxes/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a mailbox's history
+         * @description Returns every recorded version of the mailbox's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getMailMailboxHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/mailboxes/{id}/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a mailbox's Apple profile
+         * @description A configuration profile that sets the mailbox up in Mail on iPhone, iPad and Mac. The device asks for the password when it is installed.
+         */
+        get: operations["getMailAppleProfile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/mailboxes/{id}/quarantine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a mailbox's quarantine
+         * @description The messages for the mailbox that the spam filter holds, to release or delete with the mailbox's actions.
+         */
+        get: operations["listMailQuarantine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/mailboxes/{id}/quarantine/{queueId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a quarantined message
+         * @description A message the spam filter holds for the mailbox, with its headers, the start of its text and why it was held.
+         */
+        get: operations["getMailQuarantined"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/mailboxes/{id}/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read how mail apps reach a mailbox
+         * @description The servers, ports and security mail apps use to read and send the mailbox's mail, where apps find them by themselves, and where webmail and JMAP answer.
+         */
+        get: operations["getMailClientSetup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/mailboxes/{id}/sieve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a mailbox's Sieve scripts
+         * @description The mailbox's Sieve scripts as the server has them, the one the panel writes from its filters and automatic reply, and those mail programs added over ManageSieve, with the one that runs.
+         */
+        get: operations["getMailSieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/mailboxes/{id}/webmail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open a mailbox in webmail
+         * @description Makes a sign-in token that opens the mailbox in webmail without its password, for as long as a webmail session lasts. Post it to the URL in the field named. The audit log records who opened it.
+         */
+        post: operations["openMailWebmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the mail queue
+         * @description The messages waiting in Postfix's queue: those on their way, those that failed and wait to be tried again with why, and those the spam filter holds in quarantine.
+         */
+        get: operations["listMailQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/queue/{queueId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a queued message
+         * @description A message in the queue with its headers, the start of its text and what the spam filter made of it, as the queue and the quarantine show it.
+         */
+        get: operations["getMailQueueMessage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List servers
+         * @description The mail server's settings, which apply to every mail domain: its name, a relay outgoing mail goes through, how much mail may go out, spam filtering and the protocols mail clients reach it with. The mail module adds it with the first mail domain; its actions manage the mail queue. Lists the servers you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listMailServers"];
+        put?: never;
+        /**
+         * Create a mail server
+         * @description The mail server's settings, which apply to every mail domain: its name, a relay outgoing mail goes through, how much mail may go out, spam filtering and the protocols mail clients reach it with. The mail module adds it with the first mail domain; its actions manage the mail queue. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createMailServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/servers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a mail server
+         * @description Returns one mail server: its settings (spec), and what Racksail last saw of it (status). The mail server's settings, which apply to every mail domain: its name, a relay outgoing mail goes through, how much mail may go out, spam filtering and the protocols mail clients reach it with. The mail module adds it with the first mail domain; its actions manage the mail queue.
+         */
+        get: operations["getMailServer"];
+        /**
+         * Change a mail server
+         * @description Replaces the mail server's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateMailServer"];
+        post?: never;
+        /**
+         * Delete a mail server
+         * @description Deletes the mail server and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteMailServer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/servers/{id}/actions/delete_messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delete messages from the queue
+         * @description Deletes messages from the queue for good: they are neither delivered nor bounced. Without IDs, it empties the queue. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["deleteMessagesMailServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/servers/{id}/actions/flush_queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try delivering every waiting message again now
+         * @description Asks Postfix to try every message waiting in the queue again now, rather than at its next retry. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["flushQueueMailServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/servers/{id}/actions/hold_messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hold messages in the queue
+         * @description Puts messages of the queue on hold, so Postfix leaves them alone until they are released or deleted. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["holdMessagesMailServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/servers/{id}/actions/learn_messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Teach the spam filter from messages it holds
+         * @description Teaches the spam filter that messages it holds in quarantine are spam, deleting them, or that they aren't, releasing them, whoever they are for, so it judges the next ones better. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["learnMessagesMailServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/servers/{id}/actions/release_messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release held messages
+         * @description Releases messages held in the queue, quarantined ones included, so Postfix delivers them. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["releaseMessagesMailServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/servers/{id}/actions/send_test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a test message through the mail server
+         * @description Hands a short message to Postfix for the address given, signed and sent as any other, so the message trace and the recipient show how delivery went. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["sendTestMailServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/servers/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a mail server's history
+         * @description Returns every recorded version of the mail server's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getMailServerHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/trace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Trace messages
+         * @description Follows messages through the server's logs: where each came from, what the spam filter made of it, and what happened for each recipient, found by queue ID, Message-ID, address or domain.
+         */
+        get: operations["traceMail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/webmail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List webmail
+         * @description Roundcube as a site the mail module manages: served through the edge at its host and at webmail.<domain> for every domain that wants it, colored like the panel, with the panel's sign-in opening a mailbox without its password. Roundcube is installed when webmail is set up and sleeps while nobody uses it. Lists the webmail you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listMailWebmail"];
+        put?: never;
+        /**
+         * Create a webmail
+         * @description Roundcube as a site the mail module manages: served through the edge at its host and at webmail.<domain> for every domain that wants it, colored like the panel, with the panel's sign-in opening a mailbox without its password. Roundcube is installed when webmail is set up and sleeps while nobody uses it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createMailWebmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/webmail/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a webmail
+         * @description Returns one webmail: its settings (spec), and what Racksail last saw of it (status). Roundcube as a site the mail module manages: served through the edge at its host and at webmail.<domain> for every domain that wants it, colored like the panel, with the panel's sign-in opening a mailbox without its password. Roundcube is installed when webmail is set up and sleeps while nobody uses it.
+         */
+        get: operations["getMailWebmail"];
+        /**
+         * Change a webmail
+         * @description Replaces the webmail's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateMailWebmail"];
+        post?: never;
+        /**
+         * Delete a webmail
+         * @description Deletes the webmail and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteMailWebmail"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mail/webmail/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a webmail's history
+         * @description Returns every recorded version of the webmail's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getMailWebmailHistory"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4644,6 +6628,842 @@ export interface paths {
          * @description The software a module installs the first time something needs it: where each comes from, when it is installed, the packages it brings in, how much it downloads and takes on disk, and whether it is installed already. The server's package index gives the sizes where it can, and the module's manifest otherwise.
          */
         get: operations["listModuleSoftware"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/addresses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List addresses
+         * @description One of the server's IPv4 or IPv6 addresses, with its role: shared by every site and account without one of their own, dedicated to an account, a reseller or a site, a nameserver's, an account's outgoing mail address, or reserved. It can name the public address NAT maps it to, send an account's outgoing traffic, keep its reverse DNS, and float between servers through a failover provider. Lists the addresses you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listNetworkAddresses"];
+        put?: never;
+        /**
+         * Create an IP address
+         * @description One of the server's IPv4 or IPv6 addresses, with its role: shared by every site and account without one of their own, dedicated to an account, a reseller or a site, a nameserver's, an account's outgoing mail address, or reserved. It can name the public address NAT maps it to, send an account's outgoing traffic, keep its reverse DNS, and float between servers through a failover provider. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createNetworkAddress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/addresses/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an IP address
+         * @description Returns one IP address: its settings (spec), and what Racksail last saw of it (status). One of the server's IPv4 or IPv6 addresses, with its role: shared by every site and account without one of their own, dedicated to an account, a reseller or a site, a nameserver's, an account's outgoing mail address, or reserved. It can name the public address NAT maps it to, send an account's outgoing traffic, keep its reverse DNS, and float between servers through a failover provider.
+         */
+        get: operations["getNetworkAddress"];
+        /**
+         * Change an IP address
+         * @description Replaces the IP address's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateNetworkAddress"];
+        post?: never;
+        /**
+         * Delete an IP address
+         * @description Deletes the IP address and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteNetworkAddress"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/addresses/{id}/actions/take_over": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Route a failover address to this server
+         * @description Asks the address's failover provider to route it to this server, as when the server it was on failed. The provider moves it within a few seconds to a minute. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["takeOverNetworkAddress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/addresses/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check an address's reverse DNS and blocklists
+         * @description Looks up the address's reverse DNS and asks the DNS blocklists the network settings name whether they list it, through the server's own resolver, as mail servers that receive its mail would. It checks the public address when NAT maps it, and records what it found, which the address's status and the attention inbox show. Racksail checks every address daily. A dry run answers with what the last check found, asking nothing.
+         */
+        post: operations["checkNetworkAddress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/addresses/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an IP address's history
+         * @description Returns every recorded version of the IP address's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getNetworkAddressHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/bans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the banned addresses
+         * @description Lists the addresses the firewall bans now, by what banned them: SSH, SFTP, the panel, mail or WordPress sign-ins that kept failing, or a ban made by hand, with how long each lasts and why, when the panel knows. The list comes in pages, by address, IPv4 first; pass a page's next as cursor for the one after it.
+         */
+        get: operations["listNetworkBans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/bridges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List bridges
+         * @description A bridge VMs and containers attach to: on the local network, bridging one of the server's interfaces; behind NAT, with private addresses the server hands out by DHCP and router advertisements; or isolated, reaching nothing but what is attached. Bridges made for VMs and containers are shared, and go with the last of them. Lists the bridges you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listNetworkBridges"];
+        put?: never;
+        /**
+         * Create a bridge
+         * @description A bridge VMs and containers attach to: on the local network, bridging one of the server's interfaces; behind NAT, with private addresses the server hands out by DHCP and router advertisements; or isolated, reaching nothing but what is attached. Bridges made for VMs and containers are shared, and go with the last of them. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createNetworkBridge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/bridges/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a bridge
+         * @description Returns one bridge: its settings (spec), and what Racksail last saw of it (status). A bridge VMs and containers attach to: on the local network, bridging one of the server's interfaces; behind NAT, with private addresses the server hands out by DHCP and router advertisements; or isolated, reaching nothing but what is attached. Bridges made for VMs and containers are shared, and go with the last of them.
+         */
+        get: operations["getNetworkBridge"];
+        /**
+         * Change a bridge
+         * @description Replaces the bridge's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateNetworkBridge"];
+        post?: never;
+        /**
+         * Delete a bridge
+         * @description Deletes the bridge and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteNetworkBridge"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/bridges/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a bridge's history
+         * @description Returns every recorded version of the bridge's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getNetworkBridgeHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/changes/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the network change waiting to be kept
+         * @description A change to interfaces, addresses, routes or bridges is applied on probation: unless someone keeps it from the panel before its deadline, the server goes back to the configuration before it, so a change that cuts the panel off undoes itself. This says whether one waits, and until when.
+         */
+        get: operations["getNetworkPendingChange"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/changes/pending/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep a network change
+         * @description Keeps the network change waiting to be kept, so the server doesn't go back to the configuration before it. Send it from the browser that made the change: that it arrives shows the panel can still be reached. Keeping it again changes nothing; a change that was already rolled back, or one that isn't waiting, is a conflict.
+         */
+        post: operations["confirmNetworkChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/changes/pending/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo a network change now
+         * @description Puts the network configuration from before the change waiting to be kept back now, rather than when its time runs out. Undo the change itself afterwards, or apply it again, as the change set it came from offers.
+         */
+        post: operations["undoNetworkChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/failover-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List failover providers
+         * @description An account at a provider whose floating or failover addresses can be moved to this server: Hetzner Cloud floating IPs, Hetzner Robot failover IPs, DigitalOcean reserved IPs, Vultr reserved IPs or Linode IP addresses, or a provider an add-on adds. Its API token or password is kept as a secret. Lists the failover providers you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listNetworkFailoverProviders"];
+        put?: never;
+        /**
+         * Create a failover provider
+         * @description An account at a provider whose floating or failover addresses can be moved to this server: Hetzner Cloud floating IPs, Hetzner Robot failover IPs, DigitalOcean reserved IPs, Vultr reserved IPs or Linode IP addresses, or a provider an add-on adds. Its API token or password is kept as a secret. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createNetworkFailoverProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/failover-providers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a failover provider
+         * @description Returns one failover provider: its settings (spec), and what Racksail last saw of it (status). An account at a provider whose floating or failover addresses can be moved to this server: Hetzner Cloud floating IPs, Hetzner Robot failover IPs, DigitalOcean reserved IPs, Vultr reserved IPs or Linode IP addresses, or a provider an add-on adds. Its API token or password is kept as a secret.
+         */
+        get: operations["getNetworkFailoverProvider"];
+        /**
+         * Change a failover provider
+         * @description Replaces the failover provider's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateNetworkFailoverProvider"];
+        post?: never;
+        /**
+         * Delete a failover provider
+         * @description Deletes the failover provider and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteNetworkFailoverProvider"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/failover-providers/{id}/actions/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the provider where its addresses are routed
+         * @description Lists the account's floating or failover addresses at the provider, and which server each is routed to. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["refreshNetworkFailoverProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/failover-providers/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a failover provider's history
+         * @description Returns every recorded version of the failover provider's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getNetworkFailoverProviderHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/firewall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List firewall
+         * @description The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress. Lists the firewall you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listNetworkFirewall"];
+        put?: never;
+        /**
+         * Create a firewall
+         * @description The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createNetworkFirewall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/firewall/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a firewall
+         * @description Returns one firewall: its settings (spec), and what Racksail last saw of it (status). The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress.
+         */
+        get: operations["getNetworkFirewall"];
+        /**
+         * Change a firewall
+         * @description Replaces the firewall's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateNetworkFirewall"];
+        post?: never;
+        /**
+         * Delete a firewall
+         * @description Deletes the firewall and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteNetworkFirewall"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/firewall/{id}/actions/ban": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ban an address for a while
+         * @description Drops everything from an address or network for a while, a day unless said otherwise. Addresses on the allow list can't be banned. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["banNetworkFirewall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/firewall/{id}/actions/refresh_countries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Download the countries' address lists again
+         * @description Downloads the regional internet registries' lists of which addresses are whose again, and blocks the blocked countries' new ones. Racksail does this every day while countries are blocked. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["refreshCountriesNetworkFirewall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/firewall/{id}/actions/unban": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lift an address's ban
+         * @description Lets a banned address in again, whichever watcher banned it. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["unbanNetworkFirewall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/firewall/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a firewall's history
+         * @description Returns every recorded version of the firewall's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getNetworkFirewallHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/interfaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List interfaces
+         * @description A network interface Racksail configures through systemd-networkd: a network card, a bond of several cards, or a VLAN on another interface, with DHCP, IPv6 router advertisements, DNS servers and MTU. Addresses on it are network.address resources. Changes are applied on probation and rolled back unless kept from the panel within 60 seconds. Lists the interfaces you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listNetworkInterfaces"];
+        put?: never;
+        /**
+         * Create a network interface
+         * @description A network interface Racksail configures through systemd-networkd: a network card, a bond of several cards, or a VLAN on another interface, with DHCP, IPv6 router advertisements, DNS servers and MTU. Addresses on it are network.address resources. Changes are applied on probation and rolled back unless kept from the panel within 60 seconds. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createNetworkInterface"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/interfaces/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a network interface
+         * @description Returns one network interface: its settings (spec), and what Racksail last saw of it (status). A network interface Racksail configures through systemd-networkd: a network card, a bond of several cards, or a VLAN on another interface, with DHCP, IPv6 router advertisements, DNS servers and MTU. Addresses on it are network.address resources. Changes are applied on probation and rolled back unless kept from the panel within 60 seconds.
+         */
+        get: operations["getNetworkInterface"];
+        /**
+         * Change a network interface
+         * @description Replaces the network interface's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateNetworkInterface"];
+        post?: never;
+        /**
+         * Delete a network interface
+         * @description Deletes the network interface and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteNetworkInterface"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/interfaces/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a network interface's history
+         * @description Returns every recorded version of the network interface's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getNetworkInterfaceHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the server's network as it is
+         * @description Lists the server's network interfaces with their addresses, link and speed, which Racksail configures and with what, and the routes of every routing table, as the server reports them now, with a network change waiting to be kept, if one is.
+         */
+        get: operations["getNetworkInventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/mail-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check that mail can leave the server
+         * @description Connects to the mail server the network settings name, on port 25, from the server's mail address when it has one, and reads its greeting, and records how it went, which the network settings' status and the attention inbox show. Many providers block port 25 until asked; a connection that times out is what that looks like. Racksail checks daily. A dry run answers with what the last check found, connecting nowhere.
+         */
+        post: operations["checkNetworkMail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/openings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List openings
+         * @description What a resource, such as an app or a VM, asked the firewall to let in through the network.firewall capability: ports from everyone or some networks, to some of the server's addresses, or forwarded to an address behind the server. It goes when its resource does. Lists the openings you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listNetworkOpenings"];
+        put?: never;
+        /**
+         * Create a firewall opening
+         * @description What a resource, such as an app or a VM, asked the firewall to let in through the network.firewall capability: ports from everyone or some networks, to some of the server's addresses, or forwarded to an address behind the server. It goes when its resource does. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createNetworkOpening"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/openings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a firewall opening
+         * @description Returns one firewall opening: its settings (spec), and what Racksail last saw of it (status). What a resource, such as an app or a VM, asked the firewall to let in through the network.firewall capability: ports from everyone or some networks, to some of the server's addresses, or forwarded to an address behind the server. It goes when its resource does.
+         */
+        get: operations["getNetworkOpening"];
+        /**
+         * Change a firewall opening
+         * @description Replaces the firewall opening's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateNetworkOpening"];
+        post?: never;
+        /**
+         * Delete a firewall opening
+         * @description Deletes the firewall opening and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteNetworkOpening"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/openings/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a firewall opening's history
+         * @description Returns every recorded version of the firewall opening's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getNetworkOpeningHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/routes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List routes
+         * @description A gateway or a static route. With a source network it is policy routing: traffic from those addresses leaves through this gateway, as a block of addresses with a gateway of its own needs. IPv6 link-local gateways such as fe80::1 work. Changes are applied on probation and rolled back unless kept from the panel within 60 seconds. Lists the routes you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listNetworkRoutes"];
+        put?: never;
+        /**
+         * Create a route
+         * @description A gateway or a static route. With a source network it is policy routing: traffic from those addresses leaves through this gateway, as a block of addresses with a gateway of its own needs. IPv6 link-local gateways such as fe80::1 work. Changes are applied on probation and rolled back unless kept from the panel within 60 seconds. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createNetworkRoute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/routes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a route
+         * @description Returns one route: its settings (spec), and what Racksail last saw of it (status). A gateway or a static route. With a source network it is policy routing: traffic from those addresses leaves through this gateway, as a block of addresses with a gateway of its own needs. IPv6 link-local gateways such as fe80::1 work. Changes are applied on probation and rolled back unless kept from the panel within 60 seconds.
+         */
+        get: operations["getNetworkRoute"];
+        /**
+         * Change a route
+         * @description Replaces the route's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateNetworkRoute"];
+        post?: never;
+        /**
+         * Delete a route
+         * @description Deletes the route and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteNetworkRoute"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/routes/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a route's history
+         * @description Returns every recorded version of the route's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getNetworkRouteHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List settings
+         * @description The server's host name and fully qualified name, the DNS blocklists its addresses are checked against, and the mail server the outbound mail check connects to. Changes to interfaces, addresses, routes and bridges are applied on probation: unless someone keeps them from the panel within 60 seconds, the server goes back to the configuration before. Lists the settings you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listNetworkSettings"];
+        put?: never;
+        /**
+         * Create a network settings
+         * @description The server's host name and fully qualified name, the DNS blocklists its addresses are checked against, and the mail server the outbound mail check connects to. Changes to interfaces, addresses, routes and bridges are applied on probation: unless someone keeps them from the panel within 60 seconds, the server goes back to the configuration before. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createNetworkSettings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/settings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a network settings
+         * @description Returns one network settings: its settings (spec), and what Racksail last saw of it (status). The server's host name and fully qualified name, the DNS blocklists its addresses are checked against, and the mail server the outbound mail check connects to. Changes to interfaces, addresses, routes and bridges are applied on probation: unless someone keeps them from the panel within 60 seconds, the server goes back to the configuration before.
+         */
+        get: operations["getNetworkSettings"];
+        /**
+         * Change a network settings
+         * @description Replaces the network settings's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateNetworkSettings"];
+        post?: never;
+        /**
+         * Delete a network settings
+         * @description Deletes the network settings and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteNetworkSettings"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/settings/{id}/actions/apply_again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply the network configuration again after it was rolled back
+         * @description Applies the network configuration the interfaces, addresses, routes and bridges describe again, after a change was rolled back because nobody kept it in time. It is on probation again: keep it from the panel within 60 seconds, or it is rolled back once more. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["applyAgainNetworkSettings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/settings/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a network settings's history
+         * @description Returns every recorded version of the network settings's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getNetworkSettingsHistory"];
         put?: never;
         post?: never;
         delete?: never;
@@ -10640,6 +13460,10 @@ export interface components {
              */
             until?: string;
         };
+        DmarcOutputBody: {
+            /** @description The reports, newest first */
+            reports: components["schemas"]["MailDMARCReport"][] | null;
+        };
         DriversStruct: {
             /** @description The image's name in the library */
             name: string;
@@ -10910,11 +13734,52 @@ export interface components {
             /** @description The value its expression gave */
             value?: unknown;
         };
+        FirewallOpening: {
+            /**
+             * @description What the opening is for
+             * @example Mail from other servers
+             */
+            description: string;
+            /** @description Where what arrives is sent on to, when it isn't for the server itself */
+            forward?: components["schemas"]["PortForward"];
+            /** @description The networks let in; everyone when left out */
+            from?: string[] | null;
+            /**
+             * @description What the owner calls the opening
+             * @example smtp
+             */
+            name: string;
+            /**
+             * Format: int32
+             * @description The port traffic is let in to
+             * @example 25
+             */
+            port: number;
+            /**
+             * @description tcp or udp
+             * @enum {string}
+             */
+            protocol: "tcp" | "udp";
+            /** @description The server's addresses it applies to; when left out, all of them, or for an account's or a reseller's resource the addresses it is reached at */
+            to?: string[] | null;
+            /**
+             * Format: int32
+             * @description The last port of a range that starts at port
+             */
+            toPort?: number;
+        };
         Firmware: {
             /** @description Whether UEFI Secure Boot is on */
             secureBoot: boolean;
             /** @description Whether the server booted with UEFI */
             uefi: boolean;
+        };
+        FixInputBody: {
+            /**
+             * @description The fix the checklist offered
+             * @enum {string}
+             */
+            fix: "publish_records" | "dkim_on" | "dmarc_quarantine" | "mta_sts_testing" | "tls_reports_on";
         };
         FoundSoftware: {
             /**
@@ -11103,6 +13968,1540 @@ export interface components {
             pools?: components["schemas"]["VirtPool"][] | null;
             /** @description The USB devices plugged in */
             usb: components["schemas"]["VmsUSBReport"][] | null;
+        };
+        HostingAccountChange: {
+            /**
+             * @description What to do: suspend or unsuspend it, terminate or reinstate it, or move it to another plan
+             * @enum {string}
+             */
+            action: "suspend" | "unsuspend" | "terminate" | "reinstate" | "change_plan";
+            /** @description What the customer, and visitors of a suspended account's sites, are told */
+            message?: string;
+            /** @description The plan to move to, by its ID or its code */
+            plan?: string;
+            /**
+             * @description Why it is suspended; billing when left out
+             * @enum {string}
+             */
+            reason?: "billing" | "over_limit" | "abuse" | "requested" | "other";
+            /**
+             * Format: int64
+             * @description How many days a terminated account's data is kept; the module's setting when left out
+             */
+            retentionDays?: number;
+        };
+        HostingAccountUsage: {
+            /** @description The account */
+            account: string;
+            /**
+             * Format: date-time
+             * @description When the account was last measured
+             */
+            at?: string;
+            /** @description The highest usage of each day, by meter */
+            history: {
+                [key: string]: components["schemas"]["HostingDayValue"][] | null;
+            };
+            /** @description The account's usage of every meter it has a limit on or was measured on */
+            lines: components["schemas"]["HostingUsageLine"][] | null;
+            /** @description What the account's processes use now */
+            resources: components["schemas"]["HostingResourceUsage"];
+        };
+        HostingAccountUser: {
+            /** @description Their email address */
+            email?: string;
+            /** @description The user */
+            id: string;
+            /** @description What they sign in with */
+            username: string;
+        };
+        HostingAllocation: {
+            /**
+             * Format: int64
+             * @description How many accounts the reseller may have; no limit when left out
+             */
+            accounts?: number;
+            /** @description The most the limits of the reseller's customers' plans may add up to, by meter, such as hosting.disk in bytes; every plan of the reseller must limit these meters */
+            limits?: {
+                [key: string]: number;
+            };
+            /** @description Whether the reseller's customers' plans may add up to more than the allocation, which then only shows how far they went */
+            oversell?: boolean;
+            /** @description The most any one of the reseller's plans may give an account */
+            resources?: components["schemas"]["HostingPlanResources"];
+        };
+        HostingAudience: {
+            /** @description Only these accounts */
+            accounts?: string[] | null;
+            /** @description Only the accounts on these plans */
+            plans?: string[] | null;
+            /** @description Whether suspended and terminated accounts get it too */
+            suspended?: boolean;
+        };
+        /** @description Billing connection: A billing system that a billing add-on from the catalog connects, which is told what happens to the accounts it bills: suspensions, plan changes, limits reached and, if asked, each month's usage. The server's admins connect one for every account, and resellers for their customers. Billing systems that open and close accounts use the provisioning API, and any system can get the hosting events through a signed webhook. */
+        HostingBilling: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the billing connection should be: its settings */
+            spec: components["schemas"]["HostingBillingSpec"];
+            /** @description What Racksail last saw of the billing connection, as its reconciler reports */
+            status?: components["schemas"]["HostingBillingStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new billing connection. */
+        HostingBillingCreateRequest: {
+            /** @description An ID chosen up front, starting with bill_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the reseller; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: secret */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new billing connection's settings */
+            spec: components["schemas"]["HostingBillingSpec"];
+        };
+        /** @description One page of billing connections. */
+        HostingBillingList: {
+            /** @description The billing connections on this page */
+            items: components["schemas"]["HostingBilling"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        HostingBillingRef: {
+            /**
+             * @description The billing system's reference of the customer
+             * @example 1042
+             */
+            customer?: string;
+            /**
+             * @description The billing system's reference of the service the account is
+             * @example 7781
+             */
+            service?: string;
+            /**
+             * @description The billing system, such as fossbilling
+             * @example fossbilling
+             */
+            system?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        HostingBillingSpec: {
+            /** @description Stops telling the billing system anything until it is enabled again */
+            disabled?: boolean;
+            /**
+             * @description Which of the hosting module's events it is told about, as patterns such as hosting.customer.*; every one when left out
+             * @example [
+             *       "hosting.customer.*",
+             *       "hosting.usage.*"
+             *     ]
+             */
+            events?: string[] | null;
+            /**
+             * @description The billing system, as the billing add-on that connects it calls it
+             * @example invoiceninja
+             */
+            provider: string;
+            /** @description A secret the billing system needs, such as an API key. Send its value in the change's secrets, as secret */
+            secret?: string;
+            /** @description The billing system's settings, such as its address, as its add-on describes them */
+            settings?: {
+                [key: string]: unknown;
+            };
+            /** @description Whether every account's usage of the month before is sent at the start of each month, for billing by usage */
+            usageReports?: boolean;
+        };
+        HostingBillingStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: int64
+             * @description How many notices were given up after a week of trying
+             */
+            failed?: number;
+            /** @description Why it couldn't be told something the last time it failed; cleared once it takes a notice */
+            lastError?: string;
+            /**
+             * Format: date-time
+             * @description When the billing system was last told something
+             */
+            lastSent?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * Format: int64
+             * @description How many notices it couldn't be told yet, which are sent again with longer pauses in between, for up to a week
+             */
+            pending?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description How many notices it got
+             */
+            sent?: number;
+        };
+        /** @description New settings for a billing connection. */
+        HostingBillingUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: secret */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The billing connection's new settings, which replace the old ones whole */
+            spec: components["schemas"]["HostingBillingSpec"];
+        };
+        HostingBranding: {
+            /**
+             * @description A host name of the reseller's that serves the panel, such as panel.example.net, with its own certificate
+             * @example panel.brightweb.example
+             */
+            panelHostname?: string;
+            /**
+             * @description Where the reseller's customers write for help, which their emails and suspension pages show
+             * @example help@brightweb.example
+             */
+            supportEmail?: string;
+            /**
+             * @description The reseller's help page, which their emails show
+             * @example https://brightweb.example/help
+             */
+            supportUrl?: string;
+        };
+        HostingContact: {
+            /**
+             * @description Where customer emails go
+             * @example jo@example.com
+             */
+            email?: string;
+            /**
+             * @description The language of the customer's emails, such as de or pt-BR; English when left out
+             * @example en
+             */
+            locale?: string;
+            /**
+             * @description The customer's name, which emails greet
+             * @example Jo Doe
+             */
+            name?: string;
+        };
+        /** @description Customer: An account as a hosting customer: the plan it is on, whose limits become the kernel limits of its slice, its disk quota and the limits of its sites, databases and mail; where it is in its life as a customer, active, suspended or terminated; its usage of each limit; and who customer emails go to. An account has one. Its reseller or the server's admins change it; the account's own people can see it. */
+        HostingCustomer: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the customer should be: its settings */
+            spec: components["schemas"]["HostingCustomerSpec"];
+            /** @description What Racksail last saw of the customer, as its reconciler reports */
+            status?: components["schemas"]["HostingCustomerStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new customer. */
+        HostingCustomerCreateRequest: {
+            /** @description An ID chosen up front, starting with cust_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new customer's settings */
+            spec: components["schemas"]["HostingCustomerSpec"];
+        };
+        /** @description One page of customers. */
+        HostingCustomerList: {
+            /** @description The customers on this page */
+            items: components["schemas"]["HostingCustomer"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        HostingCustomerSpec: {
+            /** @description Where a billing system keeps the account, as it said when it opened it */
+            billing?: components["schemas"]["HostingBillingRef"];
+            /** @description Who customer emails go to; the account's own people when left out */
+            contact?: components["schemas"]["HostingContact"];
+            /** @description Notes for the people who run the server and resellers */
+            note?: string;
+            /** @description Limits that differ from the plan's for this account, by the name of the meter each caps; 0 allows none */
+            overrides?: {
+                [key: string]: number;
+            };
+            /** @description The plan the account is on */
+            plan: string;
+            /**
+             * @description Where the account is in its life as a customer; the suspend, unsuspend, terminate and reinstate actions set it. active when left out
+             * @enum {string}
+             */
+            state?: "active" | "suspended" | "terminated";
+            /** @description Why the account is suspended, while it is */
+            suspension?: components["schemas"]["HostingSuspension"];
+            /** @description How long a terminated account's data is kept before it is removed for good */
+            termination?: components["schemas"]["HostingTermination"];
+            /** @description Why the account is slowed down, while it is */
+            throttle?: components["schemas"]["HostingThrottle"];
+        };
+        HostingCustomerStatus: {
+            /** @description The IP addresses dedicated to the account */
+            addresses?: string[] | null;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Whether the account's processes are frozen */
+            frozen?: boolean;
+            /** @description The names whose visitors see the suspension page */
+            hosts?: string[] | null;
+            /** @description The limits that apply, by meter: the plan's with the account's overrides */
+            limits?: {
+                [key: string]: number;
+            };
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The plan, as the account's own people see it */
+            plan?: components["schemas"]["HostingPlanSummary"];
+            /** @description How the account's disk space is limited */
+            quota?: components["schemas"]["HostingQuota"];
+            /**
+             * Format: date-time
+             * @description When a terminated account is removed for good
+             */
+            removeAt?: string;
+            /** @description What the account's slice gets */
+            resources?: components["schemas"]["HostingPlanResources"];
+            /**
+             * @description The state applied on the server
+             * @enum {string}
+             */
+            state?: "active" | "suspended" | "terminated";
+            /**
+             * Format: date-time
+             * @description When the account was suspended or terminated
+             */
+            suspendedAt?: string;
+            /**
+             * Format: date-time
+             * @description When the account was terminated
+             */
+            terminatedAt?: string;
+            /** @description Whether the account is slowed down */
+            throttled?: boolean;
+            /**
+             * Format: date-time
+             * @description When the account was slowed down
+             */
+            throttledAt?: string;
+            /** @description What the account uses of each meter, as last measured */
+            usage?: components["schemas"]["HostingUsageLine"][] | null;
+            /**
+             * Format: date-time
+             * @description When the usage was last measured
+             */
+            usageAt?: string;
+        };
+        /** @description New settings for a customer. */
+        HostingCustomerUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The customer's new settings, which replace the old ones whole */
+            spec: components["schemas"]["HostingCustomerSpec"];
+        };
+        HostingDayValue: {
+            /**
+             * @description The day, as YYYY-MM-DD in UTC
+             * @example 2026-10-19
+             */
+            day: string;
+            /**
+             * Format: int64
+             * @description The highest usage measured that day
+             */
+            value: number;
+        };
+        HostingEmailPreview: {
+            /** @description The email dressed in the theme of whoever sends it, as mail programs show it */
+            html?: string;
+            /** @description The email's subject */
+            subject: string;
+            /** @description The email as plain text: the greeting, its words, where to get help and the signature */
+            text: string;
+            /** @description The words the email has now for these customers in this language, with its variables in braces, which rewording starts from */
+            words: components["schemas"]["HostingEmailWords"];
+        };
+        HostingEmailPreviewInput: {
+            /** @description A text to try instead of the one the email has now, with its variables in braces */
+            body?: string;
+            /** @description A customer to show it as they would get it, in their language and from whoever sells them hosting; made-up values when left out */
+            customer?: string;
+            /**
+             * @description The language to show it in, such as de or pt-BR; English when left out
+             * @example de
+             */
+            locale?: string;
+            /**
+             * @description Whose customers get it: server, the default, or reseller:<id>
+             * @example server
+             */
+            owner?: string;
+            /** @description A subject to try instead of the one the email has now, with its variables in braces */
+            subject?: string;
+            /**
+             * @description Which email
+             * @enum {string}
+             */
+            template: "welcome" | "usage_warning" | "usage_exceeded" | "suspended" | "unsuspended" | "terminated" | "reinstated" | "throttled" | "unthrottled" | "notice";
+        };
+        /** @description Customer email: Your own words for one of the emails customers get: welcome, a limit near or reached, suspended, unsuspended, terminated, reinstated, slowed down and back to full speed, and notices. The server's admins reword them for the server's customers, and resellers for theirs; without one, customers get Racksail's words in their language. Emails are signed with the brand of the customer's reseller or the server. */
+        HostingEmailTemplate: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the customer email should be: its settings */
+            spec: components["schemas"]["HostingEmailTemplateSpec"];
+            /** @description What Racksail last saw of the customer email, as its reconciler reports */
+            status?: components["schemas"]["HostingEmailTemplateStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new customer email. */
+        HostingEmailTemplateCreateRequest: {
+            /** @description An ID chosen up front, starting with etpl_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the reseller; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new customer email's settings */
+            spec: components["schemas"]["HostingEmailTemplateSpec"];
+        };
+        /** @description One page of email templates. */
+        HostingEmailTemplateList: {
+            /** @description The email templates on this page */
+            items: components["schemas"]["HostingEmailTemplate"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        HostingEmailTemplateSpec: {
+            /** @description The text, with the email's variables in braces; the greeting, the line on where to get help and the signature go around it */
+            body: string;
+            /**
+             * @description The language it is for, such as de or pt-BR; every language without a template of its own when left out
+             * @example de
+             */
+            locale?: string;
+            /**
+             * @description The subject, with the email's variables in braces, such as {account}
+             * @example Welcome to {brand}, {name}
+             */
+            subject: string;
+            /**
+             * @description Which email it rewords
+             * @enum {string}
+             */
+            template: "welcome" | "usage_warning" | "usage_exceeded" | "suspended" | "unsuspended" | "terminated" | "reinstated" | "throttled" | "unthrottled" | "notice";
+        };
+        HostingEmailTemplateStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a customer email. */
+        HostingEmailTemplateUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The customer email's new settings, which replace the old ones whole */
+            spec: components["schemas"]["HostingEmailTemplateSpec"];
+        };
+        HostingEmailWords: {
+            /** @description The text, between the greeting and where to get help */
+            body: string;
+            /** @description Whether these are the owner's own words rather than Racksail's */
+            own: boolean;
+            /** @description The subject */
+            subject: string;
+        };
+        HostingMeterInfo: {
+            /** @description Whether the module that measures it is on, so it is measured */
+            available: boolean;
+            /** @description More about what counts */
+            description?: string;
+            /** @description The kind whose resources the meter counts */
+            kind?: string;
+            /** @description The module that measures it */
+            module: string;
+            /**
+             * @description The meter's name, starting with its module's id
+             * @example web.sites
+             */
+            name: string;
+            /**
+             * @description What the meter measures, for people
+             * @example Sites
+             */
+            title: string;
+            /**
+             * @description What the meter counts in
+             * @enum {string}
+             */
+            unit: "count" | "bytes" | "bytes-per-month" | "per-hour";
+        };
+        HostingNameserverStatus: {
+            /** @description The addresses its records give */
+            addresses?: string[] | null;
+            /**
+             * @description The name server's name
+             * @example ns1.brightweb.example
+             */
+            name: string;
+            /** @description The zone on this server its records are in; left out when they have to be made at the domain's DNS host and registrar, as glue */
+            zone?: string;
+        };
+        /** @description Customer notice: A notice to customers, such as an incident or planned maintenance, which its send action emails to every account it is for: all the customers of the server or of a reseller, or those on some plans or some accounts. Each customer gets it signed with the brand of their reseller or the server. */
+        HostingNotice: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the customer notice should be: its settings */
+            spec: components["schemas"]["HostingNoticeSpec"];
+            /** @description What Racksail last saw of the customer notice, as its reconciler reports */
+            status?: components["schemas"]["HostingNoticeStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new customer notice. */
+        HostingNoticeCreateRequest: {
+            /** @description An ID chosen up front, starting with ntc_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the reseller; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new customer notice's settings */
+            spec: components["schemas"]["HostingNoticeSpec"];
+        };
+        /** @description One page of notices. */
+        HostingNoticeList: {
+            /** @description The notices on this page */
+            items: components["schemas"]["HostingNotice"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        HostingNoticeSpec: {
+            /** @description Which customers get it; every customer of whoever sends it when left out */
+            audience?: components["schemas"]["HostingAudience"];
+            /** @description What customers are told, in plain text */
+            body: string;
+            /**
+             * @description How urgent it is: info, notice, warning, error or critical; notice when left out
+             * @enum {string}
+             */
+            severity?: "info" | "notice" | "warning" | "error" | "critical";
+            /**
+             * @description The email's subject
+             * @example Planned maintenance on Sunday night
+             */
+            subject: string;
+        };
+        HostingNoticeStatus: {
+            /**
+             * Format: int64
+             * @description How many accounts it went to
+             */
+            accounts?: number;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description How many addresses it was sent to
+             */
+            recipients?: number;
+            /**
+             * Format: date-time
+             * @description When it was last sent
+             */
+            sentAt?: string;
+            /**
+             * Format: int64
+             * @description How many accounts had nobody to write to
+             */
+            skipped?: number;
+        };
+        /** @description New settings for a customer notice. */
+        HostingNoticeUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The customer notice's new settings, which replace the old ones whole */
+            spec: components["schemas"]["HostingNoticeSpec"];
+        };
+        HostingNotifyInput: {
+            /** @description The text of a message */
+            body?: string;
+            /** @description The subject of a message */
+            subject?: string;
+            /**
+             * @description welcome sends the welcome email again; message sends the subject and body given
+             * @enum {string}
+             */
+            template: "welcome" | "message";
+        };
+        HostingNotifyOutput: {
+            /** @description The addresses the email was sent to */
+            recipients: string[] | null;
+        };
+        HostingOverLimitPolicy: {
+            /**
+             * @description What happens once an account stays over a limit for the grace period: the customer is told, the account is slowed down, or it is suspended; notify when left out. The customer is told in every case
+             * @enum {string}
+             */
+            action?: "notify" | "throttle" | "suspend";
+            /**
+             * Format: int64
+             * @description How many hours an account may stay over a limit before the action is taken; at once when left out
+             */
+            graceHours?: number;
+            /** @description Actions for single meters that differ from the plan's, such as suspend for hosting.bandwidth */
+            meters?: {
+                [key: string]: string;
+            };
+            /** @description How far a throttled account is slowed down */
+            throttle?: components["schemas"]["HostingThrottleSettings"];
+            /**
+             * Format: int64
+             * @description Usage, as a percentage of a limit, from which the customer is warned that it is near; 80 when left out, and 100 warns only once the limit is reached
+             */
+            warnPercent?: number;
+        };
+        HostingOverview: {
+            /**
+             * Format: int64
+             * @description How many accounts have hosting
+             */
+            accounts: number;
+            /**
+             * Format: int64
+             * @description How many are active
+             */
+            active: number;
+            /**
+             * Format: int64
+             * @description How many are over at least one limit
+             */
+            overLimit: number;
+            /** @description Terminated accounts whose data is removed within a week */
+            removingSoon?: string[] | null;
+            /**
+             * Format: int64
+             * @description How many are suspended
+             */
+            suspended: number;
+            /**
+             * Format: int64
+             * @description How many are terminated, waiting for their data to be removed
+             */
+            terminated: number;
+            /**
+             * Format: int64
+             * @description How many are slowed down
+             */
+            throttled: number;
+            /**
+             * Format: int64
+             * @description How many are close to at least one limit
+             */
+            warning: number;
+        };
+        HostingPanelStatus: {
+            /** @description The host name */
+            hostname?: string;
+            /** @description Why it isn't served, when it isn't, in English */
+            note?: string;
+            /**
+             * @description Why it isn't served, when it isn't: no edge, the panel's own name, a name served for someone else, or the edge refusing it
+             * @enum {string}
+             */
+            reason?: "no_edge" | "panel_host" | "host_taken" | "edge_failed";
+            /** @description Whether the edge serves the panel there */
+            routed?: boolean;
+            /** @description Where the reseller's customers sign in */
+            url?: string;
+        };
+        /** @description Plan: A hosting plan: the CPU, memory, processes and disk speed an account's processes get, which become the kernel limits of its slice, its disk space, bandwidth, sites, domains, databases, mailboxes, mail storage, sending rate and assistant budget, its backup policy, shell access, isolation, a dedicated IP and the features it turns on, and what happens when an account goes over a limit. The server's admins sell plans, and resellers sell plans of their own within their allocation. */
+        HostingPlan: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the plan should be: its settings */
+            spec: components["schemas"]["HostingPlanSpec"];
+            /** @description What Racksail last saw of the plan, as its reconciler reports */
+            status?: components["schemas"]["HostingPlanStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        HostingPlanBackups: {
+            /**
+             * @description How often the accounts are backed up: never, every hour, every day or every week; daily when left out
+             * @enum {string}
+             */
+            frequency?: "none" | "hourly" | "daily" | "weekly";
+            /**
+             * Format: int64
+             * @description How many daily backups are kept
+             */
+            keepDaily?: number;
+            /**
+             * Format: int64
+             * @description How many hourly backups are kept
+             */
+            keepHourly?: number;
+            /**
+             * Format: int64
+             * @description How many monthly backups are kept
+             */
+            keepMonthly?: number;
+            /**
+             * Format: int64
+             * @description How many weekly backups are kept
+             */
+            keepWeekly?: number;
+        };
+        /** @description A new plan. */
+        HostingPlanCreateRequest: {
+            /** @description An ID chosen up front, starting with plan_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the reseller; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new plan's settings */
+            spec: components["schemas"]["HostingPlanSpec"];
+        };
+        /** @description One page of plans. */
+        HostingPlanList: {
+            /** @description The plans on this page */
+            items: components["schemas"]["HostingPlan"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        HostingPlanResources: {
+            /**
+             * Format: int64
+             * @description CPU time, as a percentage of one CPU: 200 is two whole CPUs; no limit when left out
+             */
+            cpu?: number;
+            /**
+             * Format: int64
+             * @description The account's share of CPU time when the CPUs are busy, from 1 to 10000, where 100 is the default
+             */
+            cpuWeight?: number;
+            /**
+             * Format: int64
+             * @description The account's share of disk time when disks are busy, from 1 to 10000, where 100 is the default
+             */
+            diskSpeed?: number;
+            /**
+             * Format: int64
+             * @description Memory in bytes the account's processes can never use more of; they are slowed down and their memory reclaimed from 90% of it
+             */
+            memory?: number;
+            /**
+             * Format: int64
+             * @description How many processes and threads the account may run at once
+             */
+            processes?: number;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        HostingPlanSpec: {
+            /** @description How the accounts on the plan are backed up */
+            backups?: components["schemas"]["HostingPlanBackups"];
+            /**
+             * @description A short name billing systems refer to the plan by, unique among the plans of whoever sells it: lowercase letters, digits and hyphens
+             * @example starter
+             */
+            code: string;
+            /** @description Whether every account on the plan gets an IPv4 address of its own */
+            dedicatedIp?: boolean;
+            /** @description What the plan is for, as customers see it */
+            description?: string;
+            /** @description What the plan turns on, such as always-on sites, Git deploys or staging copies */
+            features?: string[] | null;
+            /**
+             * @description How strongly what the accounts run is kept apart: sandboxed services, containers, or a system container or VM, and nothing of theirs on the server itself; sandbox when left out
+             * @enum {string}
+             */
+            isolation?: "sandbox" | "container" | "vm";
+            /** @description Limits by the name of the meter each caps, such as hosting.disk in bytes, web.sites or mail.sent per hour; a meter left out has no limit, and 0 allows none */
+            limits?: {
+                [key: string]: number;
+            };
+            /**
+             * @description What the plan is called, as customers see it
+             * @example Starter
+             */
+            name: string;
+            /** @description What happens when an account goes over one of the plan's limits */
+            overLimit?: components["schemas"]["HostingOverLimitPolicy"];
+            /** @description What all of an account's processes may use together, which the kernel enforces in the account's slice */
+            resources?: components["schemas"]["HostingPlanResources"];
+            /** @description Whether the plan is no longer offered: its accounts keep it, and no other account can be moved onto it */
+            retired?: boolean;
+            /** @description Whether accounts on the plan get a shell in their sandbox, over SSH and in the web terminal */
+            shell?: boolean;
+        };
+        HostingPlanStatus: {
+            /**
+             * Format: int64
+             * @description How many accounts are on the plan
+             */
+            accounts: number;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        HostingPlanSummary: {
+            /** @description How the account is backed up */
+            backups?: components["schemas"]["HostingPlanBackups"];
+            /** @description The plan's code */
+            code?: string;
+            /** @description Whether the plan gives the account an IPv4 address of its own */
+            dedicatedIp?: boolean;
+            /** @description What the plan turns on */
+            features?: string[] | null;
+            /** @description The plan's ID */
+            id?: string;
+            /**
+             * @description How strongly the account is kept apart from others
+             * @enum {string}
+             */
+            isolation?: "sandbox" | "container" | "vm";
+            /** @description What the plan is called */
+            name?: string;
+            /** @description Whether the plan gives shell access */
+            shell?: boolean;
+        };
+        /** @description New settings for a plan. */
+        HostingPlanUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The plan's new settings, which replace the old ones whole */
+            spec: components["schemas"]["HostingPlanSpec"];
+        };
+        HostingProvisionInput: {
+            /** @description Where the billing system keeps the account, so it can find it again by its service */
+            billing?: components["schemas"]["HostingBillingRef"];
+            /** @description Who customer emails go to */
+            contact?: components["schemas"]["HostingContact"];
+            /**
+             * @description What the account is called, such as the customer's name
+             * @example Acme Inc.
+             */
+            name: string;
+            /** @description Leave out the welcome email, as when the billing system sends one of its own */
+            noWelcome?: boolean;
+            /** @description Notes for the people who run the server */
+            note?: string;
+            /** @description Limits that differ from the plan's for this account, by meter */
+            overrides?: {
+                [key: string]: number;
+            };
+            /** @description A user to own the account; the billing system then gets them a sign-in link with POST /api/v1/core/users/{id}/link */
+            owner?: components["schemas"]["AccountOwner"];
+            /**
+             * @description The plan, by its ID or its code
+             * @example starter
+             */
+            plan: string;
+            /** @description The reseller whose customer the account is; left out, the server's own, or the reseller's for a reseller's token */
+            reseller?: string;
+            /**
+             * @description The account's short name, which is also its Linux user
+             * @example acme
+             */
+            slug: string;
+        };
+        HostingProvisioned: {
+            /** @description The new account */
+            account: string;
+            /** @description The change set that opens the account with its hosting and owner, together */
+            changeSet: components["schemas"]["ChangeSet"];
+            /** @description The account as a hosting customer: its plan, state and usage */
+            customer: string;
+            /** @description Its owner, when one was asked for */
+            owner?: string;
+        };
+        HostingProvisionedAccount: {
+            /** @description The account's ID */
+            account: string;
+            /** @description Where the billing system keeps it */
+            billing?: components["schemas"]["HostingBillingRef"];
+            /** @description The account as a hosting customer: its plan, state and usage */
+            customer: string;
+            /** @description What it is called */
+            name: string;
+            /** @description Its owners, who a billing system signs in to the panel with POST /api/v1/core/users/{id}/link */
+            owners?: components["schemas"]["HostingAccountUser"][] | null;
+            /** @description Where its people sign in */
+            panelUrl?: string;
+            /** @description The plan it is on */
+            plan: components["schemas"]["HostingPlanSummary"];
+            /**
+             * Format: date-time
+             * @description When a terminated account is removed for good
+             */
+            removeAt?: string;
+            /** @description The reseller whose customer it is */
+            reseller?: string;
+            /** @description Its short name */
+            slug: string;
+            /**
+             * @description Where it is in its life as a customer
+             * @enum {string}
+             */
+            state: "active" | "suspended" | "terminated";
+            /** @description Why it is suspended, while it is */
+            suspension?: components["schemas"]["HostingSuspension"];
+            /** @description Its usage, as last measured */
+            usage?: components["schemas"]["HostingUsageLine"][] | null;
+        };
+        HostingQuota: {
+            /** @description Whether the file system enforces the limit, rather than the usage checks alone */
+            enforced?: boolean;
+            /**
+             * Format: int64
+             * @description The disk space the account may use, in bytes; none when left out
+             */
+            limitBytes?: number;
+            /** @description Why the file system doesn't enforce the limit */
+            note?: string;
+            /**
+             * @description Why the file system doesn't enforce the limit, as a code: the account has no files yet, they aren't on Btrfs, or they aren't a subvolume of their own
+             * @enum {string}
+             */
+            reason?: "no_files" | "not_btrfs" | "not_own_subvolume";
+        };
+        /** @description Reseller: Someone who sells hosting from this server: plans of their own within the allocation the server's admins give them, customers whose accounts belong to them, their own theme and host name for the panel, their own names for the server's name servers, and addresses of the server dedicated to them. A reseller belongs to itself; the people who run it have a reseller grant on it. */
+        HostingReseller: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the reseller should be: its settings */
+            spec: components["schemas"]["HostingResellerSpec"];
+            /** @description What Racksail last saw of the reseller, as its reconciler reports */
+            status?: components["schemas"]["HostingResellerStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new reseller. */
+        HostingResellerCreateRequest: {
+            /** @description An ID chosen up front, starting with rsl_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The reseller it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new reseller's settings */
+            spec: components["schemas"]["HostingResellerSpec"];
+        };
+        /** @description One page of resellers. */
+        HostingResellerList: {
+            /** @description The resellers on this page */
+            items: components["schemas"]["HostingReseller"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        HostingResellerSpec: {
+            /**
+             * @description The server's IP addresses dedicated to the reseller, which their customers' sites are reached at
+             * @example [
+             *       "203.0.113.20"
+             *     ]
+             */
+            addresses?: string[] | null;
+            /** @description What the reseller may sell: how many accounts, and how much of each meter across them */
+            allocation?: components["schemas"]["HostingAllocation"];
+            /** @description Where the reseller's customers find the panel and help; their theme is set with the panel's theme settings */
+            branding?: components["schemas"]["HostingBranding"];
+            /** @description Who emails about the reseller go to */
+            contact?: components["schemas"]["HostingContact"];
+            /**
+             * @description What the reseller is called, as their customers see it
+             * @example Brightweb Hosting
+             */
+            name: string;
+            /**
+             * @description The reseller's own names for the server's name servers, such as ns1.example.net, which their customers' domains use
+             * @example [
+             *       "ns1.brightweb.example",
+             *       "ns2.brightweb.example"
+             *     ]
+             */
+            nameservers?: string[] | null;
+            /** @description Notes for the server's admins */
+            note?: string;
+        };
+        HostingResellerStatus: {
+            /**
+             * Format: int64
+             * @description How many accounts the reseller has
+             */
+            accounts: number;
+            /** @description The addresses dedicated to the reseller */
+            addresses?: string[] | null;
+            /** @description What the limits of the reseller's customers, their plans' and their own, add up to, against the allocation, for every meter it caps */
+            allocated?: components["schemas"]["HostingUsageLine"][] | null;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /** @description Each of the reseller's name servers, with the addresses its records give */
+            nameservers?: components["schemas"]["HostingNameserverStatus"][] | null;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description Whether the panel is served under the reseller's host name */
+            panel?: components["schemas"]["HostingPanelStatus"];
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description What the reseller's customers use together, against the allocation */
+            usage?: components["schemas"]["HostingUsageLine"][] | null;
+            /**
+             * Format: date-time
+             * @description When the usage was last measured
+             */
+            usageAt?: string;
+        };
+        /** @description New settings for a reseller. */
+        HostingResellerUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The reseller's new settings, which replace the old ones whole */
+            spec: components["schemas"]["HostingResellerSpec"];
+        };
+        HostingResourceUsage: {
+            /**
+             * Format: int64
+             * @description CPU time its processes used since the slice started, in seconds
+             */
+            cpuSeconds: number;
+            /**
+             * Format: int64
+             * @description What it read from disk since the slice started, in bytes
+             */
+            ioReadBytes: number;
+            /**
+             * Format: int64
+             * @description What it wrote to disk since the slice started, in bytes
+             */
+            ioWriteBytes: number;
+            /**
+             * Format: int64
+             * @description Memory its processes use, in bytes
+             */
+            memoryBytes: number;
+            /**
+             * Format: int64
+             * @description Processes and threads it runs
+             */
+            processes: number;
+        };
+        HostingSendNoticeOutput: {
+            /**
+             * Format: int64
+             * @description How many accounts it went to
+             */
+            accounts: number;
+            /**
+             * Format: int64
+             * @description How many addresses it was sent to
+             */
+            recipients: number;
+            /**
+             * Format: int64
+             * @description How many accounts had nobody to write to
+             */
+            skipped: number;
+        };
+        HostingSuspendInput: {
+            /** @description What the customer is told, and visitors of the account's sites read */
+            message?: string;
+            /** @description For a suspension for going over a limit, the meter whose limit it is; Racksail lifts such a suspension once the account is back under it */
+            meter?: string;
+            /**
+             * @description Why the account is suspended
+             * @enum {string}
+             */
+            reason: "billing" | "over_limit" | "abuse" | "requested" | "other";
+        };
+        HostingSuspension: {
+            /** @description Whether Racksail suspended the account for going over a limit, and lifts the suspension once it is back under */
+            automatic?: boolean;
+            /** @description What the customer is told, and visitors of the account's sites read on the suspension page */
+            message?: string;
+            /** @description The meter whose limit the account went over */
+            meter?: string;
+            /**
+             * @description Why the account is suspended: an unpaid bill, a limit it went over, abuse, the customer's own request, or something else
+             * @enum {string}
+             */
+            reason: "billing" | "over_limit" | "abuse" | "requested" | "other";
+        };
+        HostingTerminateInput: {
+            /** @description Why the account is terminated */
+            reason?: string;
+            /**
+             * Format: int64
+             * @description How many days the data is kept before the account is removed for good; the module's setting, 30 days unless changed, when left out
+             */
+            retentionDays?: number;
+        };
+        HostingTermination: {
+            /** @description Why the account was terminated */
+            reason?: string;
+            /**
+             * Format: int64
+             * @description How many days the account's data is kept, suspended, before the account is removed for good
+             */
+            retentionDays: number;
+        };
+        HostingThrottle: {
+            /** @description Whether Racksail slowed the account down for going over a limit, and lifts it once it is back under */
+            automatic?: boolean;
+            /** @description The meter whose limit the account went over */
+            meter?: string;
+            /** @description Why the account is slowed down, in plain words */
+            reason?: string;
+        };
+        HostingThrottleInput: {
+            /** @description The meter whose limit the account went over; Racksail lifts such a throttle once the account is back under it */
+            meter?: string;
+            /** @description Why the account is slowed down */
+            reason?: string;
+        };
+        HostingThrottleSettings: {
+            /**
+             * Format: int64
+             * @description CPU time a throttled account gets, as a percentage of one CPU; 25 when left out
+             */
+            cpu?: number;
+            /**
+             * Format: int64
+             * @description The share of disk time a throttled account gets, from 1 to 10000; 10 when left out
+             */
+            diskSpeed?: number;
+        };
+        HostingUsageLine: {
+            /**
+             * @description ok, warning when the limit is near, or over
+             * @enum {string}
+             */
+            level: "ok" | "warning" | "over";
+            /**
+             * Format: int64
+             * @description The limit, in the meter's unit; left out when there is none
+             */
+            limit?: number;
+            /**
+             * @description The meter
+             * @example web.sites
+             */
+            meter: string;
+            /**
+             * Format: int64
+             * @description The usage as a percentage of the limit
+             */
+            percent?: number;
+            /**
+             * Format: date-time
+             * @description Since when the usage is at its level
+             */
+            since?: string;
+            /**
+             * @description What the meter measures
+             * @example Sites
+             */
+            title: string;
+            /**
+             * @description What the meter counts in
+             * @enum {string}
+             */
+            unit: "count" | "bytes" | "bytes-per-month" | "per-hour";
+            /**
+             * Format: int64
+             * @description The account's usage, in the meter's unit
+             */
+            value: number;
         };
         HugepagesFact: {
             /**
@@ -11716,6 +16115,2037 @@ export interface components {
             /** @description What the second step is called */
             title: string;
         };
+        /** @description Alias: An address that forwards its mail: to mailboxes on this server, as an alias, or to addresses elsewhere, as a forwarder, whose mail leaves with its sender rewritten (SRS) so it passes the receiving server's SPF checks. */
+        MailAlias: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the alias should be: its settings */
+            spec: components["schemas"]["MailAliasSpec"];
+            /** @description What Racksail last saw of the alias, as its reconciler reports */
+            status?: components["schemas"]["MailAliasStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new alias. */
+        MailAliasCreateRequest: {
+            /** @description An ID chosen up front, starting with malias_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new alias's settings */
+            spec: components["schemas"]["MailAliasSpec"];
+        };
+        /** @description One page of aliases. */
+        MailAliasList: {
+            /** @description The aliases on this page */
+            items: components["schemas"]["MailAlias"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        MailAliasSpec: {
+            /**
+             * @description The address mail comes to
+             * @example sales@example.com
+             */
+            address: string;
+            /** @description What the address is for */
+            description?: string;
+            /** @description Where it goes on to: mailboxes here, or addresses elsewhere */
+            destinations: string[] | null;
+        };
+        MailAliasStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Whether some of its mail leaves the server, rewritten with SRS */
+            forwarder?: boolean;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a alias. */
+        MailAliasUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The alias's new settings, which replace the old ones whole */
+            spec: components["schemas"]["MailAliasSpec"];
+        };
+        /** @description App password: A password for one device or app to sign in to a mailbox with, kept to some services and to a time when needed, so the mailbox's own password never has to be typed into it and the device can be cut off on its own. */
+        MailAppPassword: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the app password should be: its settings */
+            spec: components["schemas"]["MailAppPasswordSpec"];
+            /** @description What Racksail last saw of the app password, as its reconciler reports */
+            status?: components["schemas"]["MailAppPasswordStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new app password. */
+        MailAppPasswordCreateRequest: {
+            /** @description An ID chosen up front, starting with mapp_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new app password's settings */
+            spec: components["schemas"]["MailAppPasswordSpec"];
+        };
+        /** @description One page of app passwords. */
+        MailAppPasswordList: {
+            /** @description The app passwords on this page */
+            items: components["schemas"]["MailAppPassword"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        MailAppPasswordSpec: {
+            /**
+             * Format: date-time
+             * @description When it stops working; never when left out
+             */
+            expires?: string;
+            /** @description The mailbox it signs in to */
+            mailbox: string;
+            /**
+             * @description What it is for, such as a phone
+             * @example Phone
+             */
+            name: string;
+            /** @description The password; send its value in the change's secrets, as password */
+            password?: string;
+            /** @description What it may sign in to: smtp, imap, pop, sieve or http; all of them when left out */
+            services?: string[] | null;
+        };
+        MailAppPasswordStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: date-time
+             * @description When it last signed in
+             */
+            lastUsed?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a app password. */
+        MailAppPasswordUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The app password's new settings, which replace the old ones whole */
+            spec: components["schemas"]["MailAppPasswordSpec"];
+        };
+        MailAttachedPart: {
+            /** @description Its file name */
+            name: string;
+            /** @description Its media type */
+            type: string;
+        };
+        /** @description Automatic reply: A mailbox's automatic reply, such as an out-of-office message, sent once per sender in the interval chosen, between the times set. It is kept as a Sieve vacation rule of the mailbox, through ManageSieve. */
+        MailAutoresponder: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the automatic reply should be: its settings */
+            spec: components["schemas"]["MailAutoresponderSpec"];
+            /** @description What Racksail last saw of the automatic reply, as its reconciler reports */
+            status?: components["schemas"]["MailScriptStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new automatic reply. */
+        MailAutoresponderCreateRequest: {
+            /** @description An ID chosen up front, starting with mauto_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new automatic reply's settings */
+            spec: components["schemas"]["MailAutoresponderSpec"];
+        };
+        /** @description One page of autoresponders. */
+        MailAutoresponderList: {
+            /** @description The autoresponders on this page */
+            items: components["schemas"]["MailAutoresponder"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        MailAutoresponderSpec: {
+            /** @description The reply's text */
+            body: string;
+            /**
+             * Format: date-time
+             * @description When it stops; never when left out
+             */
+            ends?: string;
+            /**
+             * Format: int64
+             * @description How often one sender gets the reply, in days; once a day when left out
+             */
+            intervalDays?: number;
+            /** @description The mailbox that replies */
+            mailbox: string;
+            /**
+             * @description off keeps the reply without sending it; on when left out
+             * @enum {string}
+             */
+            mode?: "on" | "off";
+            /**
+             * Format: date-time
+             * @description When it starts replying; at once when left out
+             */
+            starts?: string;
+            /**
+             * @description The reply's subject
+             * @example Out of office
+             */
+            subject: string;
+        };
+        /** @description New settings for a automatic reply. */
+        MailAutoresponderUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The automatic reply's new settings, which replace the old ones whole */
+            spec: components["schemas"]["MailAutoresponderSpec"];
+        };
+        MailClientServer: {
+            /**
+             * @description The server's name
+             * @example mail.example.com
+             */
+            host: string;
+            /**
+             * Format: int64
+             * @description Its port
+             * @example 993
+             */
+            port: number;
+            /**
+             * @description What the app speaks to it
+             * @enum {string}
+             */
+            protocol: "imap" | "pop3" | "smtp" | "sieve";
+            /**
+             * @description tls for a connection encrypted from the start, starttls for one encrypted once it opens
+             * @enum {string}
+             */
+            security: "tls" | "starttls";
+        };
+        MailClientSetup: {
+            /** @description The mailbox */
+            address: string;
+            /** @description Where Thunderbird and other apps find these settings by themselves, when the domain publishes them */
+            autoconfig?: string;
+            /** @description Where Outlook finds them, when the domain publishes them */
+            autodiscover?: string;
+            /** @description Where apps read the mail, the most secure first */
+            incoming: components["schemas"]["MailClientServer"][] | null;
+            /** @description Where JMAP clients connect, when the server offers JMAP */
+            jmap?: string;
+            /** @description Where apps send mail, the most secure first */
+            outgoing: components["schemas"]["MailClientServer"][] | null;
+            /** @description Where mail apps keep the mailbox's filters, over ManageSieve */
+            sieve: components["schemas"]["MailClientServer"];
+            /** @description What mail apps sign in with: the mailbox's address */
+            username: string;
+            /** @description Where the mailbox is read in a browser, once webmail is set up */
+            webmail?: string;
+        };
+        MailDKIMKey: {
+            /** @description rsa or ed25519 */
+            algorithm: string;
+            /** @description The TXT record publishing it, at <selector>._domainkey */
+            record: string;
+            /** @description The key's selector */
+            selector: string;
+            /**
+             * @description signing signs mail now, published waits to, retiring stays for mail on its way
+             * @enum {string}
+             */
+            state: "signing" | "published" | "retiring";
+        };
+        MailDKIMSettings: {
+            /**
+             * @description The key's algorithm: rsa, which every receiver checks, unless set
+             * @enum {string}
+             */
+            algorithm?: "rsa" | "ed25519";
+            /**
+             * Format: int64
+             * @description The size of an RSA key; 2048 when left out
+             * @enum {integer}
+             */
+            bits?: 1024 | 2048 | 3072 | 4096;
+            /**
+             * @description on signs the domain's outgoing mail; on when left out
+             * @enum {string}
+             */
+            mode?: "on" | "off";
+            /** @description A new selector being published, which rotating again starts signing with */
+            next?: string;
+            /** @description The selector mail was signed with before the last rotation, still published for mail on its way */
+            previous?: string;
+            /**
+             * Format: int64
+             * @description Rotates the key on its own this often; only by hand when left out
+             */
+            rotateEveryDays?: number;
+            /**
+             * Format: date-time
+             * @description When the key last changed
+             */
+            rotatedAt?: string;
+            /**
+             * @description The selector mail is signed with now; the rotation actions change it
+             * @example rs1
+             */
+            selector?: string;
+        };
+        MailDMARCReport: {
+            /**
+             * Format: date-time
+             * @description The start of the time it covers
+             */
+            begin: string;
+            /** @description The domain it is about */
+            domain: string;
+            /** @description Where its sender takes questions */
+            email?: string;
+            /**
+             * Format: date-time
+             * @description The end of the time it covers
+             */
+            end: string;
+            /**
+             * Format: int64
+             * @description Messages that passed neither DKIM nor SPF aligned with the domain
+             */
+            failed: number;
+            /** @description The report's ID here */
+            id: string;
+            /**
+             * Format: int64
+             * @description Messages the report counts
+             */
+            messages: number;
+            /** @description Who sent it, such as google.com */
+            org: string;
+            /** @description The domain's DMARC policy as the sender found it */
+            policy?: string;
+            /**
+             * Format: date-time
+             * @description When it arrived
+             */
+            received: string;
+            /** @description The sender's ID of the report */
+            reportId: string;
+            /** @description What the sender saw, by sending address */
+            rows?: components["schemas"]["MailDMARCRow"][] | null;
+        };
+        MailDMARCRow: {
+            /**
+             * Format: int64
+             * @description How many messages
+             */
+            count: number;
+            /** @description What the receiver did with them: none, quarantine or reject */
+            disposition?: string;
+            /** @description Whether DKIM passed aligned with the domain */
+            dkim?: string;
+            /** @description The domain of the DKIM signature */
+            dkimDomain?: string;
+            /** @description The DKIM check's own result */
+            dkimResult?: string;
+            /** @description The domain of the From header */
+            headerFrom?: string;
+            /** @description The address the mail came from */
+            sourceIp: string;
+            /** @description Whether SPF passed aligned with the domain */
+            spf?: string;
+            /** @description The domain SPF was checked for */
+            spfDomain?: string;
+            /** @description The SPF check's own result */
+            spfResult?: string;
+        };
+        MailDMARCSettings: {
+            /**
+             * @description relaxed lets subdomains count as the domain, strict doesn't; relaxed when left out
+             * @enum {string}
+             */
+            alignment?: "relaxed" | "strict";
+            /**
+             * Format: int64
+             * @description The share of failing mail the policy applies to; 100 when left out
+             */
+            percent?: number;
+            /**
+             * @description What receivers do with mail that isn't the domain's: none only reports, quarantine sends it to spam, reject refuses it; none when left out
+             * @enum {string}
+             */
+            policy?: "none" | "quarantine" | "reject";
+            /**
+             * @description on asks receivers for daily reports, which the panel collects and shows; on when left out
+             * @enum {string}
+             */
+            reports?: "on" | "off";
+            /** @description Further addresses that get the reports, such as a DMARC service's */
+            reportsTo?: string[] | null;
+        };
+        MailDeliverability: {
+            /** @description The address its mail leaves from */
+            address?: string;
+            /**
+             * Format: date-time
+             * @description When the checks ran
+             */
+            checkedAt: string;
+            /** @description The checks, the most important first */
+            checks: components["schemas"]["MailDeliverabilityCheck"][] | null;
+            /** @description The domain */
+            domain: string;
+            /**
+             * Format: int64
+             * @description The share of checks that pass, from 0 to 100; those that couldn't run don't
+             */
+            score: number;
+        };
+        MailDeliverabilityCheck: {
+            /** @description What was found, as a code: the check's ID and the case, such as records.missing */
+            code: string;
+            /** @description What was found, and what to do about it, in English */
+            detail: string;
+            /**
+             * @description The change that fixes it, when the panel can make it
+             * @enum {string}
+             */
+            fix?: "publish_records" | "dkim_on" | "dmarc_quarantine" | "mta_sts_testing" | "tls_reports_on";
+            /**
+             * @description What is checked
+             * @enum {string}
+             */
+            id: "records" | "dkim" | "spf" | "dmarc" | "alignment" | "mta_sts" | "tls_reports" | "hostname" | "reverse_dns" | "port25" | "blocklists" | "certificate";
+            /** @description The values the detail names, such as count, address or hostname */
+            params?: {
+                [key: string]: string;
+            };
+            /** @description For the records check, each record and what the world answers */
+            records?: components["schemas"]["MailRecordCheck"][] | null;
+            /**
+             * @description pass, warn when it could be better, fail when mail suffers, or unknown when it couldn't be checked
+             * @enum {string}
+             */
+            state: "pass" | "warn" | "fail" | "unknown";
+            /** @description What is checked, in a few words */
+            title: string;
+        };
+        /** @description Mail domain: A domain that receives mail on this server, with its catch-all, DKIM signing, SPF, DMARC, MTA-STS and TLS reporting, and the records they need in DNS, which the server keeps when its DNS serves the zone. Mail clients set themselves up from the domain's autoconfig and autodiscover names, and webmail answers at webmail.<domain>. */
+        MailDomain: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the mail domain should be: its settings */
+            spec: components["schemas"]["MailDomainSpec"];
+            /** @description What Racksail last saw of the mail domain, as its reconciler reports */
+            status?: components["schemas"]["MailDomainStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new mail domain. */
+        MailDomainCreateRequest: {
+            /** @description An ID chosen up front, starting with mdom_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: relay.password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new mail domain's settings */
+            spec: components["schemas"]["MailDomainSpec"];
+        };
+        /** @description One page of domains. */
+        MailDomainList: {
+            /** @description The domains on this page */
+            items: components["schemas"]["MailDomain"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        MailDomainSpam: {
+            /** @description Senders, as addresses or @domains, whose mail to the domain is never spam */
+            allowList?: string[] | null;
+            /** @description Senders, as addresses or @domains, whose mail to the domain is dropped without being delivered */
+            blockList?: string[] | null;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        MailDomainSpec: {
+            /** @description Where mail to addresses of the domain nobody has goes; refused when left out */
+            catchAll?: string;
+            /**
+             * @description on sets mail clients up from just an address: Thunderbird's autoconfig, Outlook's autodiscover and Apple's profiles; on when left out
+             * @enum {string}
+             */
+            clientSetup?: "on" | "off";
+            /**
+             * Format: int64
+             * @description The quota of the domain's mailboxes that set none, in MB; no quota when left out
+             */
+            defaultQuotaMB?: number;
+            /** @description How the domain's mail is signed */
+            dkim?: components["schemas"]["MailDKIMSettings"];
+            /** @description What receivers do with mail that fails SPF and DKIM */
+            dmarc?: components["schemas"]["MailDMARCSettings"];
+            /**
+             * @description auto keeps the domain's mail records in the DNS of this server when it serves the zone; manual leaves them to you; auto when left out
+             * @enum {string}
+             */
+            dns?: "auto" | "manual";
+            /** @description Whether other servers must use TLS to send here */
+            mtaSts?: components["schemas"]["MailMTASTSSettings"];
+            /**
+             * @description The domain mail is received for
+             * @example example.com
+             */
+            name: string;
+            /**
+             * @description One of the server's addresses for outgoing mail that the domain's mail leaves from; the shared one when left out
+             * @example 203.0.113.25
+             */
+            outboundAddress?: string;
+            /** @description A provider the domain's mail goes out through, instead of the server's */
+            relay?: components["schemas"]["MailRelaySettings"];
+            /**
+             * Format: int64
+             * @description Messages each of the domain's mailboxes may send in an hour; the server's limit when left out
+             */
+            sendPerHour?: number;
+            /** @description The domain's own allow and block lists */
+            spam?: components["schemas"]["MailDomainSpam"];
+            /** @description Which servers may send for the domain */
+            spf?: components["schemas"]["MailSPFSettings"];
+            /** @description Keeps receiving the domain's mail, but nobody signs in to its mailboxes or sends from them */
+            suspended?: boolean;
+            /**
+             * @description on asks other servers to report TLS problems sending here; on when left out
+             * @enum {string}
+             */
+            tlsReports?: "on" | "off";
+            /**
+             * @description on serves webmail at webmail. the domain, once webmail is set up; on when left out
+             * @enum {string}
+             */
+            webmail?: "on" | "off";
+        };
+        MailDomainStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The domain's DKIM keys */
+            dkim?: components["schemas"]["MailDKIMKey"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /** @description The ID of the MTA-STS policy published now */
+            mtaStsId?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The DNS records the domain needs for mail */
+            records?: components["schemas"]["MailExpectedRecord"][] | null;
+            /** @description Whether the DKIM key is older than the domain asks for */
+            rotationDue?: boolean;
+        };
+        /** @description New settings for a mail domain. */
+        MailDomainUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: relay.password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The mail domain's new settings, which replace the old ones whole */
+            spec: components["schemas"]["MailDomainSpec"];
+        };
+        MailExpectedRecord: {
+            /** @description Why this server's DNS can't keep the record beside records already in the zone, which stay */
+            conflict?: string;
+            /** @description Whether this server's DNS keeps the record; otherwise make it where the domain's DNS is hosted */
+            managed?: boolean;
+            /** @description The record's name */
+            name: string;
+            /**
+             * @description What the record is for
+             * @enum {string}
+             */
+            purpose: "mx" | "spf" | "dkim" | "dmarc" | "mta-sts" | "tls-rpt" | "client-setup" | "webmail";
+            /** @description Its type */
+            type: string;
+            /** @description Its value, as a zone file writes it */
+            value: string;
+        };
+        /** @description Mail filter: Rules that sort a mailbox's incoming mail: into folders, to other addresses, flagged, marked read or refused, or a Sieve script of your own. A mailbox's filters run in order, before its automatic reply, as Sieve kept through ManageSieve. */
+        MailFilter: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the mail filter should be: its settings */
+            spec: components["schemas"]["MailFilterSpec"];
+            /** @description What Racksail last saw of the mail filter, as its reconciler reports */
+            status?: components["schemas"]["MailScriptStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new mail filter. */
+        MailFilterCreateRequest: {
+            /** @description An ID chosen up front, starting with mfilter_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new mail filter's settings */
+            spec: components["schemas"]["MailFilterSpec"];
+        };
+        /** @description One page of filters. */
+        MailFilterList: {
+            /** @description The filters on this page */
+            items: components["schemas"]["MailFilter"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        MailFilterRule: {
+            /**
+             * @description What happens: move to a folder, copy to one, redirect to an address, discard, flag, mark read, or reject with a message
+             * @enum {string}
+             */
+            action: "move" | "copy" | "redirect" | "discard" | "flag" | "read" | "reject";
+            /**
+             * @description What is tested: the sender, the recipients, the subject, a header, the size, or any message
+             * @enum {string}
+             */
+            field: "from" | "to" | "subject" | "header" | "size" | "any";
+            /**
+             * @description The header tested, for field header
+             * @example List-Id
+             */
+            header?: string;
+            /**
+             * @description How: contains, is, matches with * and ?, or over and under a size in KB
+             * @enum {string}
+             */
+            match?: "contains" | "is" | "matches" | "over" | "under";
+            /** @description Stops further rules for a message this rule matched */
+            stop?: boolean;
+            /** @description The folder, address or rejection message the action takes */
+            target?: string;
+            /** @description What is tested for */
+            value?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        MailFilterSpec: {
+            /** @description Keeps the filter without running it */
+            disabled?: boolean;
+            /** @description The mailbox the filter sorts */
+            mailbox: string;
+            /**
+             * @description What the filter is called
+             * @example Newsletters
+             */
+            name: string;
+            /**
+             * Format: int64
+             * @description Filters run from the lowest order up
+             */
+            order?: number;
+            /** @description The rules, run in order */
+            rules?: components["schemas"]["MailFilterRule"][] | null;
+            /** @description A Sieve script of your own instead of rules */
+            script?: string;
+        };
+        /** @description New settings for a mail filter. */
+        MailFilterUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The mail filter's new settings, which replace the old ones whole */
+            spec: components["schemas"]["MailFilterSpec"];
+        };
+        MailFolderInfo: {
+            /**
+             * Format: int64
+             * @description Messages copied
+             */
+            copied?: number;
+            /** @description Why the folder couldn't be copied */
+            error?: string;
+            /**
+             * Format: int64
+             * @description Messages it has at the source
+             */
+            messages: number;
+            /** @description The folder */
+            name: string;
+            /**
+             * Format: int64
+             * @description Messages the mailbox had already
+             */
+            skipped?: number;
+        };
+        MailHeaderField: {
+            /** @description The header's name */
+            name: string;
+            /** @description Its value, decoded */
+            value: string;
+        };
+        MailIMAPSourceSettings: {
+            /**
+             * @description The other server's name
+             * @example mail.old-host.example
+             */
+            host?: string;
+            /** @description Accepts a certificate nobody signed, as old servers have */
+            insecure?: boolean;
+            /** @description The password there; send its value in the change's secrets, as imap.password */
+            password?: string;
+            /**
+             * Format: int64
+             * @description Its IMAP port: 993 when left out
+             */
+            port?: number;
+            /** @description The other server is on a private network, such as one beside this server; only the server's admins may copy from one */
+            privateNetwork?: boolean;
+            /**
+             * @description tls when left out
+             * @enum {string}
+             */
+            security?: "tls" | "starttls";
+            /** @description Who to sign in as there */
+            username?: string;
+        };
+        /** @description Mail import: Copies mail into a mailbox from another server over IMAP, or from Maildir folders on this server, keeping folders, flags and dates. Running it again copies only what arrived since, as before moving a domain's MX here. */
+        MailImport: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the mail import should be: its settings */
+            spec: components["schemas"]["MailImportSpec"];
+            /** @description What Racksail last saw of the mail import, as its reconciler reports */
+            status?: components["schemas"]["MailImportStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new mail import. */
+        MailImportCreateRequest: {
+            /** @description An ID chosen up front, starting with mimport_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: imap.password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new mail import's settings */
+            spec: components["schemas"]["MailImportSpec"];
+        };
+        /** @description One page of imports. */
+        MailImportList: {
+            /** @description The imports on this page */
+            items: components["schemas"]["MailImport"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        MailImportRunOutput: {
+            /** @description The job copying the mail, which reports its progress */
+            job: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        MailImportSpec: {
+            /** @description Only these folders; all of them when left out */
+            folders?: string[] | null;
+            /** @description The other server, for source imap */
+            imap?: components["schemas"]["MailIMAPSourceSettings"];
+            /** @description The mailbox mail is copied into */
+            mailbox: string;
+            /**
+             * @description The Maildir's directory on this server, for source maildir
+             * @example /srv/racksail/accounts/acme/import/jo
+             */
+            path?: string;
+            /**
+             * @description Where the mail comes from: another server over IMAP, or Maildir folders on this server
+             * @enum {string}
+             */
+            source: "imap" | "maildir";
+        };
+        MailImportStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: int64
+             * @description Messages copied the last time
+             */
+            copied?: number;
+            /** @description What happened to each folder the last time */
+            folders?: components["schemas"]["MailFolderInfo"][] | null;
+            /** @description The job copying now */
+            job?: string;
+            /**
+             * Format: date-time
+             * @description When copying last finished
+             */
+            lastRun?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description How many times the mail was copied
+             */
+            runs?: number;
+            /**
+             * Format: int64
+             * @description Messages the mailbox had already, the last time
+             */
+            skipped?: number;
+        };
+        /** @description New settings for a mail import. */
+        MailImportUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: imap.password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The mail import's new settings, which replace the old ones whole */
+            spec: components["schemas"]["MailImportSpec"];
+        };
+        MailLearnInput: {
+            /**
+             * @description spam teaches the filter such mail is spam and deletes it; ham that it isn't and releases it
+             * @enum {string}
+             */
+            as: "spam" | "ham";
+            /** @description The queue IDs of the held messages */
+            ids: string[] | null;
+        };
+        MailLimits: {
+            /**
+             * Format: int64
+             * @description Messages all of an account's mailboxes may send together in an hour; 1000 when left out
+             */
+            accountPerHour?: number;
+            /**
+             * Format: int64
+             * @description Messages an account's sites and scripts may send through the local mail command in an hour; 200 when left out
+             */
+            localPerHour?: number;
+            /**
+             * Format: int64
+             * @description Messages one mailbox may send in an hour, each recipient counting once; 200 when left out, and 0 means no cap only for mailboxes and domains that say so
+             */
+            mailboxPerHour?: number;
+            /**
+             * Format: int64
+             * @description Recipients one message may have; 100 when left out
+             */
+            recipientsPerMessage?: number;
+        };
+        MailMTASTSSettings: {
+            /**
+             * Format: int64
+             * @description How long servers keep the policy, in days; 7 when left out
+             */
+            maxAgeDays?: number;
+            /**
+             * @description testing asks servers to report TLS failures, enforce to refuse to send without TLS, off publishes no policy; testing when left out
+             * @enum {string}
+             */
+            mode?: "off" | "testing" | "enforce";
+        };
+        /** @description Mailbox: A mailbox someone reads, over IMAP, POP3, JMAP or webmail, with its password, quota, forwarding, spam settings and sending limit. Its mail stays in Cyrus IMAP on the server; deleting the mailbox deletes its mail. */
+        MailMailbox: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the mailbox should be: its settings */
+            spec: components["schemas"]["MailboxSpec"];
+            /** @description What Racksail last saw of the mailbox, as its reconciler reports */
+            status?: components["schemas"]["MailboxStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new mailbox. */
+        MailMailboxCreateRequest: {
+            /** @description An ID chosen up front, starting with mbox_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password, passwordHash */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new mailbox's settings */
+            spec: components["schemas"]["MailboxSpec"];
+        };
+        /** @description One page of mailboxes. */
+        MailMailboxList: {
+            /** @description The mailboxes on this page */
+            items: components["schemas"]["MailMailbox"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description New settings for a mailbox. */
+        MailMailboxUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password, passwordHash */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The mailbox's new settings, which replace the old ones whole */
+            spec: components["schemas"]["MailboxSpec"];
+        };
+        MailMessageView: {
+            /**
+             * Format: date-time
+             * @description When it arrived
+             */
+            arrived: string;
+            /** @description Its From header */
+            from?: string;
+            /** @description Its headers, in order */
+            headers: components["schemas"]["MailHeaderField"][] | null;
+            /** @description The message's queue ID */
+            id: string;
+            /** @description Its attachments */
+            parts?: components["schemas"]["MailAttachedPart"][] | null;
+            /** @description The queue it is in; hold is the quarantine */
+            queue: string;
+            /** @description Its envelope sender */
+            sender: string;
+            /**
+             * Format: int64
+             * @description Its size in bytes
+             */
+            size: number;
+            /** @description What the spam filter made of it, from its headers */
+            spam?: components["schemas"]["MailSpamVerdict"];
+            /** @description Its subject */
+            subject?: string;
+            /** @description The start of its text, at most 64 KB, without attachments */
+            text?: string;
+            /** @description Its recipients */
+            to: string[] | null;
+        };
+        MailProtocols: {
+            /** @description Lets clients reach mail over JMAP, through the edge at the mail hostname */
+            jmap?: boolean;
+            /** @description Lets clients collect mail over POP3, on ports 110 and 995 */
+            pop3?: boolean;
+        };
+        MailQuarantineInput: {
+            /** @description The queue IDs of the held messages */
+            ids: string[] | null;
+        };
+        MailQueue: {
+            /** @description The messages, oldest first */
+            messages: components["schemas"]["MailQueuedMessage"][] | null;
+        };
+        MailQueueInput: {
+            /** @description The queue IDs of the messages; every message in the queue when left out */
+            ids?: string[] | null;
+        };
+        MailQueueOutput: {
+            /**
+             * Format: int64
+             * @description How many messages the action reached
+             */
+            messages: number;
+        };
+        MailQueuedMessage: {
+            /**
+             * Format: date-time
+             * @description When it arrived
+             */
+            arrived: string;
+            /** @description The message's queue ID */
+            id: string;
+            /** @description The queue it is in: active, deferred, hold, incoming or maildrop */
+            queue: string;
+            /** @description Who it is for, with why it waits */
+            recipients: components["schemas"]["MailQueuedRecipient"][] | null;
+            /** @description Its envelope sender */
+            sender: string;
+            /**
+             * Format: int64
+             * @description Its size in bytes
+             */
+            size: number;
+        };
+        MailQueuedRecipient: {
+            /** @description The recipient's address */
+            address: string;
+            /** @description Why delivery to it waits */
+            reason?: string;
+        };
+        MailRecordCheck: {
+            /** @description What they answer with for the name and type */
+            answers?: string[] | null;
+            /** @description Why this server's DNS can't keep the record beside records already in the zone, which stay */
+            conflict?: string;
+            /** @description Why the name couldn't be checked */
+            error?: string;
+            /** @description Whether the domain's name servers answer with it */
+            found: boolean;
+            /** @description Whether this server's DNS keeps the record; otherwise make it where the domain's DNS is hosted */
+            managed?: boolean;
+            /** @description The record's name */
+            name: string;
+            /**
+             * @description What the record is for
+             * @enum {string}
+             */
+            purpose: "mx" | "spf" | "dkim" | "dmarc" | "mta-sts" | "tls-rpt" | "client-setup" | "webmail";
+            /** @description Its type */
+            type: string;
+            /** @description Its value, as a zone file writes it */
+            value: string;
+        };
+        MailRelaySettings: {
+            /**
+             * @description The provider's submission server; mail goes straight to the recipients' servers when empty
+             * @example smtp.relay.example
+             */
+            host?: string;
+            /** @description The provider's password; send its value in the change's secrets, as relay.password */
+            password?: string;
+            /**
+             * Format: int64
+             * @description Its port: 587 when left out
+             */
+            port?: number;
+            /** @description The user name the provider gave, if it wants one */
+            username?: string;
+        };
+        MailRotateOutput: {
+            /** @description A new selector being published, to sign with at the next rotation */
+            published?: string;
+            /** @description The selector mail is signed with now */
+            signing: string;
+        };
+        MailSPFSettings: {
+            /** @description Other senders' SPF records to include, such as a newsletter service's */
+            include?: string[] | null;
+            /** @description Further addresses or networks that send the domain's mail */
+            ips?: string[] | null;
+            /**
+             * @description What receivers do with mail from other servers: softfail (~all) when left out, fail (-all) or neutral (?all)
+             * @enum {string}
+             */
+            policy?: "softfail" | "fail" | "neutral";
+        };
+        MailScriptStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The Sieve script the mailbox runs, as the panel keeps it */
+            script?: string;
+        };
+        MailSendTestInput: {
+            /** @description Who it comes from; the panel's own address when left out */
+            from?: string;
+            /**
+             * @description Who gets the test message
+             * @example you@example.org
+             */
+            to: string;
+        };
+        MailSendTestOutput: {
+            /** @description The test message's Message-ID, which the message trace finds it by */
+            messageId: string;
+        };
+        /** @description Mail server: The mail server's settings, which apply to every mail domain: its name, a relay outgoing mail goes through, how much mail may go out, spam filtering and the protocols mail clients reach it with. The mail module adds it with the first mail domain; its actions manage the mail queue. */
+        MailServer: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the mail server should be: its settings */
+            spec: components["schemas"]["MailServerSpec"];
+            /** @description What Racksail last saw of the mail server, as its reconciler reports */
+            status?: components["schemas"]["MailServerStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        MailServerCertificate: {
+            /** @description Where the certificate chain Postfix and Cyrus read is */
+            chain?: string;
+            /** @description Why a trusted certificate couldn't be had */
+            error?: string;
+            /** @description Where its private key is */
+            key?: string;
+            /**
+             * Format: date-time
+             * @description When it expires
+             */
+            notAfter?: string;
+            /** @description Whether it comes from a public authority through the edge, rather than the server's own self-signed one */
+            trusted?: boolean;
+        };
+        /** @description A new mail server. */
+        MailServerCreateRequest: {
+            /** @description An ID chosen up front, starting with mailsrv_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: relay.password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new mail server's settings */
+            spec: components["schemas"]["MailServerSpec"];
+        };
+        /** @description One page of servers. */
+        MailServerList: {
+            /** @description The servers on this page */
+            items: components["schemas"]["MailServer"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        MailServerSpec: {
+            /**
+             * @description The mail server's name: the MX of every domain, what it greets other servers with, and the name its certificate is for; the server's own name when left out
+             * @example mail.example.com
+             */
+            hostname?: string;
+            /** @description How much mail may go out */
+            limits?: components["schemas"]["MailLimits"];
+            /**
+             * Format: int64
+             * @description The largest message the server takes or sends, in MB; 50 when left out
+             */
+            messageSizeMB?: number;
+            /** @description The address the panel's notifications and customer emails come from; racksail at the mail hostname when left out */
+            platformSender?: string;
+            /** @description Where mail to postmaster and abuse at the mail hostname goes, and bounces of the panel's own mail */
+            postmaster?: string[] | null;
+            /** @description How mail clients reach the server beyond IMAP and submission */
+            protocols?: components["schemas"]["MailProtocols"];
+            /** @description A provider all outgoing mail goes through */
+            relay?: components["schemas"]["MailRelaySettings"];
+            /**
+             * Format: int64
+             * @description How long DMARC and TLS reports are kept, in days; 180 when left out
+             */
+            reportDays?: number;
+            /** @description How incoming mail is filtered for spam */
+            spam?: components["schemas"]["MailSpamSettings"];
+        };
+        MailServerStatus: {
+            /** @description The certificate in use */
+            certificate?: components["schemas"]["MailServerCertificate"];
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The mail hostname in use */
+            hostname?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The state of each of the mail services */
+            services?: components["schemas"]["MailServiceState"][] | null;
+        };
+        /** @description New settings for a mail server. */
+        MailServerUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: relay.password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The mail server's new settings, which replace the old ones whole */
+            spec: components["schemas"]["MailServerSpec"];
+        };
+        MailServiceState: {
+            /** @description Its state, such as active or failed */
+            active: string;
+            /** @description The systemd unit */
+            unit: string;
+        };
+        MailSieveScript: {
+            /** @description Whether it is the script that runs */
+            active?: boolean;
+            /** @description The script's name */
+            name: string;
+        };
+        MailSieveView: {
+            /** @description The script that runs, as the server has it */
+            active?: string;
+            /** @description The mailbox's scripts, with which one runs */
+            scripts: components["schemas"]["MailSieveScript"][] | null;
+        };
+        MailSpamSettings: {
+            /** @description Senders, as addresses or @domains, whose mail is never treated as spam */
+            allowList?: string[] | null;
+            /** @description Senders, as addresses or @domains, whose mail is always refused */
+            blockList?: string[] | null;
+            /** @description Asks unknown senders whose mail looks doubtful to try again a few minutes later, which most spam never does */
+            greylisting?: boolean;
+            /**
+             * Format: double
+             * @description The spam score above which mail goes to the Junk folder; 6 when left out
+             */
+            junkScore?: number;
+            /**
+             * Format: double
+             * @description The score above which mail is held in quarantine for someone to release or delete; 15 when left out
+             */
+            quarantineScore?: number;
+            /**
+             * Format: double
+             * @description The score above which mail is refused before it is accepted; 30 when left out
+             */
+            rejectScore?: number;
+        };
+        MailSpamVerdict: {
+            /** @description What the filter did */
+            action?: string;
+            /** @description Its score, as X-Spamd-Result or X-Spam-Score says */
+            score?: string;
+            /** @description The rules that matched */
+            symbols?: string;
+        };
+        MailTLSFailure: {
+            /**
+             * Format: int64
+             * @description How many connections
+             */
+            count: number;
+            /** @description The MX it tried */
+            receivingMx?: string;
+            /** @description What went wrong, such as certificate-expired */
+            resultType: string;
+            /** @description The sending server's address */
+            sendingIp?: string;
+        };
+        MailTLSReport: {
+            /**
+             * Format: date-time
+             * @description The start of the time it covers
+             */
+            begin: string;
+            /** @description The domain it is about */
+            domain: string;
+            /**
+             * Format: date-time
+             * @description The end of the time it covers
+             */
+            end: string;
+            /**
+             * Format: int64
+             * @description Connections that couldn't
+             */
+            failed: number;
+            /** @description Why they couldn't */
+            failures?: components["schemas"]["MailTLSFailure"][] | null;
+            /** @description The report's ID here */
+            id: string;
+            /** @description Who sent it */
+            org: string;
+            /** @description The policy the sender applied: sts, tlsa or no-policy-found */
+            policyType?: string;
+            /**
+             * Format: date-time
+             * @description When it arrived
+             */
+            received: string;
+            /** @description The sender's ID of the report */
+            reportId: string;
+            /**
+             * Format: int64
+             * @description Connections that used TLS as the policy asks
+             */
+            successful: number;
+        };
+        MailTrace: {
+            /** @description Whether every log line of the time asked about was read; otherwise only the newest were */
+            complete: boolean;
+            /** @description The messages, newest first */
+            messages: components["schemas"]["MailTraceMessage"][] | null;
+        };
+        MailTraceEvent: {
+            /** @description What logged it, such as postfix/smtpd or rspamd */
+            program: string;
+            /** @description The line */
+            text: string;
+            /**
+             * Format: date-time
+             * @description When it was logged
+             */
+            time: string;
+        };
+        MailTraceMessage: {
+            /** @description The server or program it came from */
+            client?: string;
+            /** @description The log lines about it, oldest first */
+            events: components["schemas"]["MailTraceEvent"][] | null;
+            /** @description Its envelope sender */
+            from?: string;
+            /** @description The message's Message-ID header */
+            messageId?: string;
+            /** @description The ID Postfix gave the message while the server had it; empty for mail refused before it was taken */
+            queueId: string;
+            /**
+             * Format: date-time
+             * @description When it arrived
+             */
+            received: string;
+            /** @description What happened for each recipient */
+            recipients: components["schemas"]["MailTraceRecipient"][] | null;
+            /** @description The mailbox or app password that signed in to send it */
+            saslUser?: string;
+            /**
+             * Format: int64
+             * @description Its size in bytes
+             */
+            size?: number;
+            /** @description What the spam filter made of it */
+            spam?: components["schemas"]["MailTraceSpam"];
+            /**
+             * @description How it ended, or how it stands
+             * @enum {string}
+             */
+            status: "delivered" | "deferred" | "bounced" | "held" | "rejected" | "discarded" | "queued";
+        };
+        MailTraceRecipient: {
+            /** @description The recipient */
+            address: string;
+            /** @description What the other end said */
+            detail?: string;
+            /** @description The delivery status code, such as 2.0.0 or 5.1.1 */
+            dsn?: string;
+            /** @description Where it went: the other server, or the mailbox store */
+            relay?: string;
+            /**
+             * @description How the last try ended, or held while the message is in quarantine
+             * @enum {string}
+             */
+            status: "sent" | "deferred" | "bounced" | "expired" | "rejected" | "held";
+            /**
+             * Format: date-time
+             * @description When the last try was
+             */
+            time: string;
+        };
+        MailTraceSpam: {
+            /** @description What it did: no action, add header, rewrite subject, greylist, quarantine or reject */
+            action: string;
+            /**
+             * Format: double
+             * @description The score at which mail is rejected
+             */
+            required: number;
+            /**
+             * Format: double
+             * @description The message's score
+             */
+            score: number;
+            /** @description The rules that matched */
+            symbols?: string[] | null;
+        };
+        /** @description Webmail: Roundcube as a site the mail module manages: served through the edge at its host and at webmail.<domain> for every domain that wants it, colored like the panel, with the panel's sign-in opening a mailbox without its password. Roundcube is installed when webmail is set up and sleeps while nobody uses it. */
+        MailWebmail: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the webmail should be: its settings */
+            spec: components["schemas"]["MailWebmailSpec"];
+            /** @description What Racksail last saw of the webmail, as its reconciler reports */
+            status?: components["schemas"]["MailWebmailStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new webmail. */
+        MailWebmailCreateRequest: {
+            /** @description An ID chosen up front, starting with mwebmail_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new webmail's settings */
+            spec: components["schemas"]["MailWebmailSpec"];
+        };
+        /** @description One page of webmail. */
+        MailWebmailList: {
+            /** @description The webmail on this page */
+            items: components["schemas"]["MailWebmail"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        MailWebmailSession: {
+            /**
+             * Format: date-time
+             * @description When the token stops working
+             */
+            expires: string;
+            /** @description The form field the token goes in */
+            field: string;
+            /** @description The sign-in token, which webmail passes to the mail server as the mailbox's password */
+            token: string;
+            /** @description Where to post the token, webmail's sign-in */
+            url: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        MailWebmailSpec: {
+            /**
+             * @description Where webmail is served; webmail at the mail hostname when left out
+             * @example webmail.example.com
+             */
+            host?: string;
+            /** @description Roundcube plugins to turn on beside the panel's own: managesieve, markasjunk, archive, zipdownload, newmail_notifier, emoticons or vcard_attachments; managesieve, markasjunk, archive and zipdownload when left out */
+            plugins?: string[] | null;
+            /** @description The name webmail shows; Webmail when left out */
+            productName?: string;
+            /**
+             * Format: int64
+             * @description How long a webmail session lasts, in hours; 8 when left out
+             */
+            sessionHours?: number;
+            /**
+             * @description panel colors webmail like the panel's theme; roundcube keeps its own; panel when left out
+             * @enum {string}
+             */
+            theme?: "panel" | "roundcube";
+            /**
+             * Format: int64
+             * @description The largest attachment, in MB; 25 when left out
+             */
+            uploadMB?: number;
+        };
+        MailWebmailStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Where webmail is reached */
+            urls?: string[] | null;
+        };
+        /** @description New settings for a webmail. */
+        MailWebmailUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The webmail's new settings, which replace the old ones whole */
+            spec: components["schemas"]["MailWebmailSpec"];
+        };
+        MailboxSpam: {
+            /** @description Senders, as addresses or @domains, whose mail is never spam for this mailbox */
+            allowList?: string[] | null;
+            /** @description Senders, as addresses or @domains, whose mail to this mailbox is dropped without being delivered */
+            blockList?: string[] | null;
+            /**
+             * @description off lets every message through as it is; on when left out
+             * @enum {string}
+             */
+            filter?: "on" | "off";
+            /**
+             * Format: double
+             * @description The score above which mail goes to Junk for this mailbox; the server's when left out
+             */
+            junkScore?: number;
+            /**
+             * Format: double
+             * @description The score above which mail for this mailbox is held in quarantine; the server's when left out
+             */
+            quarantineScore?: number;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        MailboxSpec: {
+            /**
+             * @description The mailbox's address, which is also what its owner signs in with
+             * @example jo@example.com
+             */
+            address: string;
+            /** @description Addresses that also get a copy of every message */
+            forwardTo?: string[] | null;
+            /**
+             * @description no keeps no copy of forwarded mail in the mailbox; yes when left out
+             * @enum {string}
+             */
+            keepCopy?: "yes" | "no";
+            /**
+             * @description Who reads it, as mail clients show it
+             * @example Jo Doe
+             */
+            name?: string;
+            /** @description Lifts any quota, the domain's default included */
+            noQuota?: boolean;
+            /** @description The password; send its value in the change's secrets, as password */
+            password?: string;
+            /** @description A password hash carried over from another server, such as {SHA512-CRYPT}$6$...; send its value in the change's secrets, as passwordHash. A new password replaces it. */
+            passwordHash?: string;
+            /**
+             * Format: int64
+             * @description How much mail the mailbox keeps, in MB; the domain's default when left out
+             */
+            quotaMB?: number;
+            /**
+             * Format: int64
+             * @description Messages the mailbox may send in an hour; the domain's or the server's limit when left out
+             */
+            sendPerHour?: number;
+            /** @description The mailbox's own spam settings */
+            spam?: components["schemas"]["MailboxSpam"];
+            /** @description Keeps receiving mail, but nobody signs in or sends from it */
+            suspended?: boolean;
+        };
+        MailboxStatus: {
+            /** @description The address Cyrus IMAP keeps the mailbox under */
+            address?: string;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: date-time
+             * @description When its owner last signed in
+             */
+            lastLogin?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description Its quota; none when left out
+             */
+            quotaBytes?: number;
+            /**
+             * Format: int64
+             * @description How much mail the mailbox keeps
+             */
+            usedBytes?: number;
+        };
         Manifest: {
             /** @description What it offers to other modules and needs from them */
             capabilities?: components["schemas"]["Capabilities"];
@@ -11831,6 +18261,8 @@ export interface components {
             actionLabel?: string;
             /** @description What happened and what to do, in plain text */
             body: string;
+            /** @description The name an email comes from and is signed with; the server's when empty */
+            brand?: string;
             /** @description The messages a summary of quiet hours stands for */
             digest?: components["schemas"]["Message"][] | null;
             /** @description The event the message is about, when there is one */
@@ -11839,15 +18271,23 @@ export interface components {
             id?: string;
             /** @description The language of the panel's own words in the message, such as de or pt-BR; English when empty */
             locale?: string;
+            /** @description Where replies to an email go, such as a reseller's support address; to whoever sent it when empty */
+            replyTo?: string;
             /**
              * @description How serious it is: info, notice, warning, error or critical
              * @enum {string}
              */
             severity: "info" | "notice" | "warning" | "error" | "critical";
+            /** @description Whose theme dresses an email, as scopes are written, such as reseller:<id>; the server's when empty */
+            theme?: string;
             /** @description What happened, in a few words */
             title: string;
             /** @description Where in the panel to look */
             url?: string;
+        };
+        MetersOutputBody: {
+            /** @description Every meter plans can limit, those of modules that are off included */
+            meters: components["schemas"]["HostingMeterInfo"][] | null;
         };
         MfaFinishInputBody: {
             /** @description The ceremony the step's first half answered with */
@@ -11987,6 +18427,1589 @@ export interface components {
              * @description When they were last changed
              */
             readonly updatedAt?: string;
+        };
+        /** @description IP address: One of the server's IPv4 or IPv6 addresses, with its role: shared by every site and account without one of their own, dedicated to an account, a reseller or a site, a nameserver's, an account's outgoing mail address, or reserved. It can name the public address NAT maps it to, send an account's outgoing traffic, keep its reverse DNS, and float between servers through a failover provider. */
+        NetworkAddress: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the IP address should be: its settings */
+            spec: components["schemas"]["NetworkAddressSpec"];
+            /** @description What Racksail last saw of the IP address, as its reconciler reports */
+            status?: components["schemas"]["NetworkAddressStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        NetworkAddressCheck: {
+            /**
+             * @description The address checked: the public one the world reaches, when NAT maps it
+             * @example 203.0.113.10
+             */
+            address: string;
+            /**
+             * Format: date-time
+             * @description When it was checked
+             */
+            at: string;
+            /** @description What each DNS blocklist said */
+            blocklists?: components["schemas"]["NetworkBlocklistResult"][] | null;
+            /** @description Whether any blocklist lists it */
+            listed: boolean;
+            /** @description Whether its reverse DNS gives the name it should, when it should give one */
+            reverseMatches?: boolean;
+            /** @description The names its reverse DNS gives */
+            reverseNames?: string[] | null;
+            /** @description Why the address wasn't checked */
+            skipped?: string;
+        };
+        /** @description A new ip address. */
+        NetworkAddressCreateRequest: {
+            /** @description An ID chosen up front, starting with netip_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new IP address's settings */
+            spec: components["schemas"]["NetworkAddressSpec"];
+        };
+        /** @description One page of addresses. */
+        NetworkAddressList: {
+            /** @description The addresses on this page */
+            items: components["schemas"]["NetworkAddress"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        NetworkAddressSpec: {
+            /**
+             * @description The address
+             * @example 203.0.113.10
+             */
+            address: string;
+            /** @description Whether something other than Racksail configures the address, such as DHCP or the installer's settings; Racksail then only records it for its role */
+            external?: boolean;
+            /** @description For a floating or failover address, the provider that routes it */
+            failover?: components["schemas"]["NetworkFailoverSpec"];
+            /**
+             * @description The interface or bridge it is on
+             * @example enp1s0
+             */
+            interface: string;
+            /**
+             * @description For a nameserver address, the nameserver's name, which gets an address record
+             * @example ns1.example.com
+             */
+            nameserver?: string;
+            /** @description Notes for the people who run the server */
+            note?: string;
+            /** @description Whether everything the account it is dedicated to sends leaves from this address */
+            outbound?: boolean;
+            /** @description The account, reseller or site a dedicated address belongs to, or the account whose mail leaves from it */
+            owner?: string;
+            /**
+             * Format: int64
+             * @description The length of its network's prefix, such as 24 or 64
+             * @example 24
+             */
+            prefix: number;
+            /**
+             * @description The public address NAT maps this one to, for servers behind NAT; DNS records name it
+             * @example 198.51.100.20
+             */
+            public?: string;
+            /**
+             * @description The name the address's reverse DNS should give; Racksail keeps it where this server serves the reverse zone
+             * @example mail.example.com
+             */
+            reverseName?: string;
+            /**
+             * @description What the address is for: shared by every site without its own, dedicated to one account, reseller or site, a nameserver's, outgoing mail's, or reserved for nothing
+             * @enum {string}
+             */
+            role: "shared" | "dedicated" | "nameserver" | "mail" | "reserved";
+        };
+        NetworkAddressStatus: {
+            /** @description What the DNS blocklists said at the last check */
+            blocklists?: components["schemas"]["NetworkBlocklistResult"][] | null;
+            /**
+             * Format: date-time
+             * @description When it was last checked
+             */
+            checkedAt?: string;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Whether a blocklist listed the address at the last check */
+            listed?: boolean;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Whether the address is on the server */
+            present: boolean;
+            /** @description The names its reverse DNS gave at the last check */
+            reverseNames?: string[] | null;
+            /** @description For a failover address, whether its provider routes it to this server */
+            routedHere?: boolean;
+        };
+        /** @description New settings for a ip address. */
+        NetworkAddressUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The IP address's new settings, which replace the old ones whole */
+            spec: components["schemas"]["NetworkAddressSpec"];
+        };
+        NetworkBan: {
+            /**
+             * @description The banned address or network
+             * @example 203.0.113.66
+             */
+            address: string;
+            /**
+             * Format: date-time
+             * @description When it was banned, when the panel knows
+             */
+            bannedAt?: string;
+            /**
+             * Format: int64
+             * @description How many failures led to the ban
+             */
+            failures?: number;
+            /**
+             * @description What banned it
+             * @enum {string}
+             */
+            jail: "ssh" | "sftp" | "panel" | "mail" | "wordpress" | "manual";
+            /** @description Why it was banned, when the panel knows */
+            reason?: string;
+            /**
+             * Format: int64
+             * @description How much longer the ban lasts, in nanoseconds
+             */
+            remaining: number;
+            /**
+             * Format: date-time
+             * @description When the ban ends
+             */
+            until: string;
+        };
+        NetworkBanInput: {
+            /**
+             * @description The address or network to ban
+             * @example 203.0.113.66
+             */
+            address: string;
+            /** @description Why, for the list of bans */
+            reason?: string;
+            /**
+             * Format: int64
+             * @description How long the ban lasts, in seconds; a day when left out
+             */
+            seconds?: number;
+        };
+        NetworkBanList: {
+            /** @description The addresses banned now, those whose ban ends last first */
+            bans: components["schemas"]["NetworkBan"][] | null;
+            /** @description Pass as cursor to get the page after this one; empty on the last page */
+            next?: string;
+            /**
+             * Format: int64
+             * @description How many bans are in force, on every page
+             */
+            total: number;
+        };
+        NetworkBanSettings: {
+            /** @description Whether the brute-force watchers are off */
+            disabled?: boolean;
+            /** @description Whether an address banned again within a day is banned twice as long, up to a week; yes when left out */
+            escalate?: boolean;
+            /** @description Addresses and networks never banned, besides the allow list */
+            ignore?: string[] | null;
+            /**
+             * Format: int64
+             * @description How many leading bits of an IPv6 address make the network its failures count for and its ban covers, from 48 to 128; 64 when left out
+             */
+            ipv6Network?: number;
+            /** @description Each watcher's settings; the defaults for those left out */
+            jails?: components["schemas"]["NetworkJail"][] | null;
+        };
+        NetworkBlocklistResult: {
+            /** @description What the blocklist answered, which says why the address is listed */
+            codes?: string[] | null;
+            /** @description Why the blocklist couldn't be asked */
+            error?: string;
+            /** @description Whether it lists the address */
+            listed: boolean;
+            /**
+             * @description The blocklist
+             * @example zen.spamhaus.org
+             */
+            zone: string;
+        };
+        /** @description Bridge: A bridge VMs and containers attach to: on the local network, bridging one of the server's interfaces; behind NAT, with private addresses the server hands out by DHCP and router advertisements; or isolated, reaching nothing but what is attached. Bridges made for VMs and containers are shared, and go with the last of them. */
+        NetworkBridge: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the bridge should be: its settings */
+            spec: components["schemas"]["NetworkBridgeSpec"];
+            /** @description What Racksail last saw of the bridge, as its reconciler reports */
+            status?: components["schemas"]["NetworkBridgeStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new bridge. */
+        NetworkBridgeCreateRequest: {
+            /** @description An ID chosen up front, starting with netbridge_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new bridge's settings */
+            spec: components["schemas"]["NetworkBridgeSpec"];
+        };
+        /** @description One page of bridges. */
+        NetworkBridgeList: {
+            /** @description The bridges on this page */
+            items: components["schemas"]["NetworkBridge"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        NetworkBridgeSpec: {
+            /** @description Whether the bridge was made for what attaches to it, and goes when the last of them does */
+            auto?: boolean;
+            /**
+             * @description lan puts what attaches on the local network; nat gives it private addresses behind the server's; isolated reaches nothing else
+             * @enum {string}
+             */
+            mode: "lan" | "nat" | "isolated";
+            /**
+             * @description The bridge's interface, which VMs and containers attach to
+             * @example rsbr0
+             */
+            name: string;
+            /** @description Notes for the people who run the server */
+            note?: string;
+            /** @description Whether the bridge takes part in the spanning tree protocol */
+            stp?: boolean;
+            /**
+             * @description For a nat or isolated bridge, its networks; the server takes the first address of each and hands out the rest
+             * @example [
+             *       "10.64.0.0/24"
+             *     ]
+             */
+            subnets?: string[] | null;
+            /** @description For a lan bridge, the interface it bridges; that interface's addresses move to the bridge */
+            uplink?: string;
+            /** @description The VMs and containers attached to it */
+            users?: string[] | null;
+        };
+        NetworkBridgeStatus: {
+            /** @description Whether anything attached has a link */
+            carrier?: boolean;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Whether the bridge exists on the server */
+            present: boolean;
+        };
+        /** @description New settings for a bridge. */
+        NetworkBridgeUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The bridge's new settings, which replace the old ones whole */
+            spec: components["schemas"]["NetworkBridgeSpec"];
+        };
+        NetworkChangeOutcome: {
+            /** @description Whether this request kept or undid the change, rather than an earlier one */
+            done: boolean;
+        };
+        NetworkChangeToken: {
+            /** @description The change's token, as the pending change says it */
+            token: string;
+        };
+        NetworkCountryData: {
+            /** @description How many networks are blocked for each blocked country */
+            blocked?: {
+                [key: string]: number;
+            };
+            /** @description Why the last download failed */
+            error?: string;
+            /** @description Blocked countries the lists have no addresses for */
+            missing?: string[] | null;
+            /** @description The registries whose lists were read */
+            registries?: string[] | null;
+            /** @description How many IPv4 and IPv6 networks each country has */
+            sizes?: {
+                [key: string]: components["schemas"]["NetworkIPCount"];
+            };
+            /**
+             * Format: date-time
+             * @description When the registries' lists were last downloaded
+             */
+            updatedAt?: string;
+        };
+        NetworkFailoverAddress: {
+            /**
+             * @description The address
+             * @example 198.51.100.40
+             */
+            address: string;
+            /** @description Whether it is routed to this server */
+            here: boolean;
+            /** @description The provider's own ID of the address */
+            id?: string;
+            /** @description The provider's ID of the server it is routed to */
+            target?: string;
+        };
+        /** @description Failover provider: An account at a provider whose floating or failover addresses can be moved to this server: Hetzner Cloud floating IPs, Hetzner Robot failover IPs, DigitalOcean reserved IPs, Vultr reserved IPs or Linode IP addresses, or a provider an add-on adds. Its API token or password is kept as a secret. */
+        NetworkFailoverProvider: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the failover provider should be: its settings */
+            spec: components["schemas"]["NetworkFailoverProviderSpec"];
+            /** @description What Racksail last saw of the failover provider, as its reconciler reports */
+            status?: components["schemas"]["NetworkFailoverProviderStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new failover provider. */
+        NetworkFailoverProviderCreateRequest: {
+            /** @description An ID chosen up front, starting with netfailover_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password, token */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new failover provider's settings */
+            spec: components["schemas"]["NetworkFailoverProviderSpec"];
+        };
+        /** @description One page of failover providers. */
+        NetworkFailoverProviderList: {
+            /** @description The failover providers on this page */
+            items: components["schemas"]["NetworkFailoverProvider"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        NetworkFailoverProviderSpec: {
+            /**
+             * @description What the account is called here
+             * @example Hetzner project
+             */
+            name: string;
+            /** @description The API user's password, kept as a secret */
+            password?: string;
+            /**
+             * @description The provider, as its failover provider is named: hetzner-cloud, hetzner-robot, digitalocean, vultr, linode, or one an add-on adds
+             * @example hetzner-cloud
+             */
+            provider: string;
+            /**
+             * @description This server's ID at the provider, which addresses are moved to: a server number, droplet, instance or Linode ID, or for Hetzner's Robot its main address
+             * @example 4711
+             */
+            server: string;
+            /** @description The API token, kept as a secret */
+            token?: string;
+            /** @description The API user, for providers that use one */
+            username?: string;
+        };
+        NetworkFailoverProviderStatus: {
+            /** @description The account's movable addresses and where they're routed */
+            addresses?: components["schemas"]["NetworkFailoverAddress"][] | null;
+            /**
+             * Format: date-time
+             * @description When the provider was last asked
+             */
+            checkedAt?: string;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a failover provider. */
+        NetworkFailoverProviderUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password, token */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The failover provider's new settings, which replace the old ones whole */
+            spec: components["schemas"]["NetworkFailoverProviderSpec"];
+        };
+        NetworkFailoverSpec: {
+            /** @description The failover provider account the address belongs to */
+            provider: string;
+        };
+        /** @description Firewall: The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress. */
+        NetworkFirewall: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the firewall should be: its settings */
+            spec: components["schemas"]["NetworkFirewallSpec"];
+            /** @description What Racksail last saw of the firewall, as its reconciler reports */
+            status?: components["schemas"]["NetworkFirewallStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new firewall. */
+        NetworkFirewallCreateRequest: {
+            /** @description An ID chosen up front, starting with netfw_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new firewall's settings */
+            spec: components["schemas"]["NetworkFirewallSpec"];
+        };
+        /** @description One page of firewall. */
+        NetworkFirewallList: {
+            /** @description The firewall on this page */
+            items: components["schemas"]["NetworkFirewall"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        NetworkFirewallSpec: {
+            /**
+             * @description Addresses and networks that reach every port and are never banned
+             * @example [
+             *       "198.51.100.7"
+             *     ]
+             */
+            allow?: string[] | null;
+            /** @description How addresses that keep failing to sign in are banned */
+            bans: components["schemas"]["NetworkBanSettings"];
+            /**
+             * @description Countries to block, by ISO 3166 code, from the address lists the regional internet registries publish
+             * @example [
+             *       "KP"
+             *     ]
+             */
+            countries?: string[] | null;
+            /**
+             * @description Addresses and networks that reach nothing
+             * @example [
+             *       "203.0.113.0/24"
+             *     ]
+             */
+            deny?: string[] | null;
+            /** @description Ports whose traffic goes on to an address behind the server, such as a VM's */
+            forwards?: components["schemas"]["NetworkForward"][] | null;
+            /** @description Whether dropped traffic is logged, a few lines a minute */
+            logDrops?: boolean;
+            /** @description Ports where one address may open only so many new connections */
+            rateLimits?: components["schemas"]["NetworkRateLimit"][] | null;
+            /** @description Your own rules, checked after the rate limits and before the ports modules open */
+            rules?: components["schemas"]["NetworkRule"][] | null;
+            /** @description How SSH is reached, which stays open so the server can always be reached */
+            ssh: components["schemas"]["NetworkSSHAccess"];
+        };
+        NetworkFirewallStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The country address lists, as last downloaded */
+            countries?: components["schemas"]["NetworkCountryData"];
+            /** @description The brute-force watchers as they run, defaults filled in */
+            jails?: components["schemas"]["NetworkJail"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description What is open, and why */
+            open?: components["schemas"]["NetworkOpenPort"][] | null;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a firewall. */
+        NetworkFirewallUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The firewall's new settings, which replace the old ones whole */
+            spec: components["schemas"]["NetworkFirewallSpec"];
+        };
+        NetworkForward: {
+            /**
+             * @description Where the traffic goes
+             * @example 10.64.0.12
+             */
+            address: string;
+            /** @description Where the traffic may come from; anywhere when left out */
+            from?: string[] | null;
+            /**
+             * @description What the forward is for
+             * @example Game server
+             */
+            name: string;
+            /**
+             * Format: int64
+             * @description The port there; the same port when left out
+             */
+            port?: number;
+            /**
+             * @description The server's port, or a range such as 8000-8100
+             * @example 25565
+             */
+            ports: string;
+            /**
+             * @description tcp or udp
+             * @enum {string}
+             */
+            protocol: "tcp" | "udp";
+            /** @description Which of the server's addresses it arrives at; any when left out */
+            to?: string[] | null;
+        };
+        NetworkIPCount: {
+            /**
+             * Format: int64
+             * @description IPv4 networks
+             */
+            v4: number;
+            /**
+             * Format: int64
+             * @description IPv6 networks
+             */
+            v6: number;
+        };
+        /** @description Network interface: A network interface Racksail configures through systemd-networkd: a network card, a bond of several cards, or a VLAN on another interface, with DHCP, IPv6 router advertisements, DNS servers and MTU. Addresses on it are network.address resources. Changes are applied on probation and rolled back unless kept from the panel within 60 seconds. */
+        NetworkInterface: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the network interface should be: its settings */
+            spec: components["schemas"]["NetworkInterfaceSpec"];
+            /** @description What Racksail last saw of the network interface, as its reconciler reports */
+            status?: components["schemas"]["NetworkInterfaceStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new network interface. */
+        NetworkInterfaceCreateRequest: {
+            /** @description An ID chosen up front, starting with netif_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new network interface's settings */
+            spec: components["schemas"]["NetworkInterfaceSpec"];
+        };
+        /** @description One page of interfaces. */
+        NetworkInterfaceList: {
+            /** @description The interfaces on this page */
+            items: components["schemas"]["NetworkInterface"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        NetworkInterfaceSpec: {
+            /** @description Whether the interface takes IPv6 addresses and routes from router advertisements; yes when left out */
+            acceptRa?: boolean;
+            /**
+             * @description How a bond uses its cards: active-backup keeps one in reserve, 802.3ad (LACP) needs a switch that does it
+             * @enum {string}
+             */
+            bondMode?: "active-backup" | "802.3ad" | "balance-alb" | "balance-tlb" | "balance-rr" | "balance-xor" | "broadcast";
+            /**
+             * @description Which addresses the interface gets from the network's DHCP server
+             * @enum {string}
+             */
+            dhcp?: "none" | "ipv4" | "ipv6" | "both";
+            /**
+             * @description The DNS servers to use, besides any DHCP gives
+             * @example [
+             *       "9.9.9.9"
+             *     ]
+             */
+            dns?: string[] | null;
+            /** @description Domains to search names in */
+            domains?: string[] | null;
+            /**
+             * @description How an 802.3ad or balance-xor bond spreads traffic over its cards
+             * @enum {string}
+             */
+            hashPolicy?: "layer2" | "layer3+4" | "layer2+3";
+            /** @description The network card's MAC address, to find it by that rather than by its name */
+            mac?: string;
+            /** @description The network cards a bond is made of */
+            members?: string[] | null;
+            /**
+             * Format: int64
+             * @description The largest packet the interface sends, in bytes; the network's default when left out
+             */
+            mtu?: number;
+            /**
+             * @description The interface's name, such as enp1s0, bond0 or vlan100
+             * @example enp1s0
+             */
+            name: string;
+            /** @description Notes for the people who run the server */
+            note?: string;
+            /** @description Whether the server boots without waiting for this interface */
+            optional?: boolean;
+            /** @description The interface a VLAN runs on */
+            parent?: string;
+            /**
+             * @description A network card, a bond of several, or a VLAN on another interface
+             * @enum {string}
+             */
+            type: "ethernet" | "bond" | "vlan";
+            /**
+             * Format: int64
+             * @description The VLAN's tag, from 1 to 4094
+             */
+            vlan?: number;
+        };
+        NetworkInterfaceStatus: {
+            /** @description Whether it has a link */
+            carrier?: boolean;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /** @description The systemd-networkd file that configures it; when it isn't Racksail's, Racksail's settings for it don't apply */
+            networkFile?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Whether the interface exists on the server */
+            present: boolean;
+            /** @description Whether it is up */
+            up?: boolean;
+        };
+        /** @description New settings for a network interface. */
+        NetworkInterfaceUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The network interface's new settings, which replace the old ones whole */
+            spec: components["schemas"]["NetworkInterfaceSpec"];
+        };
+        NetworkInventory: {
+            /** @description Its fully qualified name, as the network settings set it */
+            fqdn?: string;
+            /** @description The server's host name */
+            hostname: string;
+            /** @description Its network interfaces, with their addresses */
+            interfaces: components["schemas"]["NetworkInventoryInterface"][] | null;
+            /** @description A network change waiting to be kept */
+            pending?: components["schemas"]["NetworkPendingChange"];
+            /** @description Its routes, of every routing table */
+            routes: components["schemas"]["Route"][] | null;
+        };
+        NetworkInventoryAddress: {
+            /**
+             * @description The address with its prefix length
+             * @example 203.0.113.10/24
+             */
+            cidr: string;
+            /** @description Whether DHCP or router advertisements gave it */
+            dynamic?: boolean;
+            /** @description The address's record in Racksail */
+            resource?: string;
+            /** @description The role its record gives it */
+            role?: string;
+            /** @description global, link or host */
+            scope?: string;
+        };
+        NetworkInventoryInterface: {
+            /** @description Its addresses */
+            addresses?: components["schemas"]["NetworkInventoryAddress"][] | null;
+            /** @description Whether it has a link */
+            carrier: boolean;
+            /** @description The driver of its network card */
+            driver?: string;
+            /**
+             * Format: int64
+             * @description The kernel's number for it
+             */
+            index: number;
+            /** @description Its MAC address */
+            mac?: string;
+            /** @description The bond or bridge it is a port of */
+            master?: string;
+            /**
+             * Format: int64
+             * @description The largest packet it sends
+             */
+            mtu: number;
+            /**
+             * @description The interface's name
+             * @example enp1s0
+             */
+            name: string;
+            /** @description The systemd-networkd file that configures it */
+            networkFile?: string;
+            /** @description The interface or bridge resource Racksail configures it with; empty when something else does */
+            resource?: string;
+            /** @description How far networkd got configuring it */
+            setupState?: string;
+            /** @description Whether a networkd file that isn't Racksail's configures it, so Racksail's settings for it don't apply */
+            shadowed?: boolean;
+            /**
+             * Format: int64
+             * @description Its link speed in Mbit/s
+             */
+            speedMbps?: number;
+            /** @description ether, loopback, bond, vlan, bridge, wireguard or other */
+            type: string;
+            /** @description Whether it is up */
+            up: boolean;
+        };
+        NetworkJail: {
+            /**
+             * Format: int64
+             * @description Seconds an address stays banned
+             */
+            banTime?: number;
+            /** @description Whether this watcher is off */
+            disabled?: boolean;
+            /**
+             * Format: int64
+             * @description Seconds within which the failures count
+             */
+            findTime?: number;
+            /**
+             * Format: int64
+             * @description Failures that ban an address
+             */
+            maxRetry?: number;
+            /**
+             * @description What the watcher watches
+             * @enum {string}
+             */
+            name: "ssh" | "sftp" | "panel" | "mail" | "wordpress";
+        };
+        NetworkMailCheck: {
+            /**
+             * Format: date-time
+             * @description When the check ran
+             */
+            at: string;
+            /** @description Whether the mail server answered, so port 25 isn't blocked */
+            open: boolean;
+            /** @description What the mail server answered, or why the connection failed */
+            result?: string;
+            /** @description The server's address the connection came from */
+            source?: string;
+            /** @description The mail server tried */
+            target: string;
+        };
+        NetworkOpenPort: {
+            /** @description What it is for */
+            description?: string;
+            /** @description Who may reach it; everyone when left out */
+            from?: string[] | null;
+            /** @description The module whose port it is */
+            module?: string;
+            /** @description The resource it is open for */
+            owner?: string;
+            /**
+             * @description The port or range
+             * @example 443
+             */
+            ports: string;
+            /** @description tcp or udp */
+            protocol: string;
+            /**
+             * @description Why it is open: the panel and SSH, a module that is active, a resource, your own rule or a forward
+             * @enum {string}
+             */
+            source: "core" | "module" | "owner" | "rule" | "forward";
+            /** @description Which of the server's addresses; all when left out */
+            to?: string[] | null;
+        };
+        /** @description Firewall opening: What a resource, such as an app or a VM, asked the firewall to let in through the network.firewall capability: ports from everyone or some networks, to some of the server's addresses, or forwarded to an address behind the server. It goes when its resource does. */
+        NetworkOpening: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the firewall opening should be: its settings */
+            spec: components["schemas"]["NetworkOpeningSpec"];
+            /** @description What Racksail last saw of the firewall opening, as its reconciler reports */
+            status?: components["schemas"]["NetworkOpeningStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new firewall opening. */
+        NetworkOpeningCreateRequest: {
+            /** @description An ID chosen up front, starting with netopen_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new firewall opening's settings */
+            spec: components["schemas"]["NetworkOpeningSpec"];
+        };
+        /** @description One page of openings. */
+        NetworkOpeningList: {
+            /** @description The openings on this page */
+            items: components["schemas"]["NetworkOpening"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        NetworkOpeningSpec: {
+            /** @description What it asked to let in */
+            openings: components["schemas"]["FirewallOpening"][] | null;
+            /** @description The resource the openings are for */
+            owner: string;
+            /** @description Its kind, such as containers.app */
+            ownerKind: string;
+        };
+        NetworkOpeningStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a firewall opening. */
+        NetworkOpeningUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The firewall opening's new settings, which replace the old ones whole */
+            spec: components["schemas"]["NetworkOpeningSpec"];
+        };
+        NetworkPendingAnswer: {
+            /** @description The change waiting to be kept; none when nothing waits */
+            pending?: components["schemas"]["NetworkPendingChange"];
+        };
+        NetworkPendingChange: {
+            /**
+             * Format: date-time
+             * @description When the server goes back to the configuration before, unless the change is kept
+             */
+            deadline: string;
+            /** @description What keeping or undoing the change names it by */
+            token: string;
+        };
+        NetworkRateLimit: {
+            /**
+             * Format: int64
+             * @description How many more it may open at once before the rate counts
+             */
+            burst?: number;
+            /**
+             * @description The period
+             * @enum {string}
+             */
+            per: "second" | "minute" | "hour";
+            /**
+             * Format: int64
+             * @description The port
+             * @example 22
+             */
+            port: number;
+            /**
+             * @description tcp or udp
+             * @enum {string}
+             */
+            protocol: "tcp" | "udp";
+            /**
+             * Format: int64
+             * @description New connections one address may open per period
+             * @example 10
+             */
+            rate: number;
+        };
+        /** @description Route: A gateway or a static route. With a source network it is policy routing: traffic from those addresses leaves through this gateway, as a block of addresses with a gateway of its own needs. IPv6 link-local gateways such as fe80::1 work. Changes are applied on probation and rolled back unless kept from the panel within 60 seconds. */
+        NetworkRoute: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the route should be: its settings */
+            spec: components["schemas"]["NetworkRouteSpec"];
+            /** @description What Racksail last saw of the route, as its reconciler reports */
+            status?: components["schemas"]["NetworkRouteStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new route. */
+        NetworkRouteCreateRequest: {
+            /** @description An ID chosen up front, starting with netroute_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new route's settings */
+            spec: components["schemas"]["NetworkRouteSpec"];
+        };
+        /** @description One page of routes. */
+        NetworkRouteList: {
+            /** @description The routes on this page */
+            items: components["schemas"]["NetworkRoute"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        NetworkRouteSpec: {
+            /**
+             * @description The network reached through the gateway; the default route when left out
+             * @example 198.51.100.0/24
+             */
+            destination?: string;
+            /**
+             * @description The gateway's address; an IPv6 link-local gateway such as fe80::1 works too
+             * @example 203.0.113.1
+             */
+            gateway: string;
+            /**
+             * @description The interface or bridge the gateway is on
+             * @example enp1s0
+             */
+            interface: string;
+            /**
+             * Format: int64
+             * @description The route's preference; lower wins
+             */
+            metric?: number;
+            /** @description Notes for the people who run the server */
+            note?: string;
+            /** @description Whether the gateway is reached directly even though it isn't in the interface's network, as some providers require */
+            onLink?: boolean;
+            /**
+             * @description Route only traffic from this network this way, for a block of addresses with a gateway of its own
+             * @example 198.51.100.64/28
+             */
+            source?: string;
+        };
+        NetworkRouteStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Whether the route is in the server's routing tables */
+            present: boolean;
+            /**
+             * Format: int64
+             * @description The routing table a source route is in
+             */
+            table?: number;
+        };
+        /** @description New settings for a route. */
+        NetworkRouteUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The route's new settings, which replace the old ones whole */
+            spec: components["schemas"]["NetworkRouteSpec"];
+        };
+        NetworkRule: {
+            /**
+             * @description Let it in, drop it, or refuse it
+             * @enum {string}
+             */
+            action: "accept" | "drop" | "reject";
+            /** @description Where the traffic comes from; anywhere when left out */
+            from?: string[] | null;
+            /**
+             * @description What the rule is called
+             * @example Office VPN
+             */
+            name: string;
+            /**
+             * @description Ports or ranges such as 8000-8100
+             * @example [
+             *       "8080"
+             *     ]
+             */
+            ports?: string[] | null;
+            /**
+             * @description tcp or udp; both when left out, without ports
+             * @enum {string}
+             */
+            protocol?: "tcp" | "udp";
+            /** @description Which of the server's addresses it is for; any when left out */
+            to?: string[] | null;
+        };
+        NetworkSSHAccess: {
+            /** @description Networks SSH is open to; everyone when left out */
+            from?: string[] | null;
+            /**
+             * Format: int64
+             * @description The port SSH listens on; 22 when left out
+             */
+            port?: number;
+            /** @description Other ports SSH listens on, which stay open the same way */
+            ports?: number[] | null;
+        };
+        /** @description Network settings: The server's host name and fully qualified name, the DNS blocklists its addresses are checked against, and the mail server the outbound mail check connects to. Changes to interfaces, addresses, routes and bridges are applied on probation: unless someone keeps them from the panel within 60 seconds, the server goes back to the configuration before. */
+        NetworkSettings: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the network settings should be: its settings */
+            spec: components["schemas"]["NetworkSettingsSpec"];
+            /** @description What Racksail last saw of the network settings, as its reconciler reports */
+            status?: components["schemas"]["NetworkSettingsStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new network settings. */
+        NetworkSettingsCreateRequest: {
+            /** @description An ID chosen up front, starting with netset_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new network settings's settings */
+            spec: components["schemas"]["NetworkSettingsSpec"];
+        };
+        /** @description One page of settings. */
+        NetworkSettingsList: {
+            /** @description The settings on this page */
+            items: components["schemas"]["NetworkSettings"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        NetworkSettingsSpec: {
+            /**
+             * @description The DNS blocklists the server's addresses are checked against, by the zone they answer in
+             * @example [
+             *       "zen.spamhaus.org"
+             *     ]
+             */
+            blocklists?: string[] | null;
+            /**
+             * @description The domain the server's name is in; with the host name it is the server's fully qualified name
+             * @example example.com
+             */
+            domain?: string;
+            /**
+             * @description The server's host name, without its domain
+             * @example server1
+             */
+            hostname: string;
+            /**
+             * @description The mail server the outbound mail check connects to, as host:port on port 25
+             * @example gmail-smtp-in.l.google.com:25
+             */
+            mailProbe?: string;
+        };
+        NetworkSettingsStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description A fingerprint of the network configuration someone last kept */
+            confirmed?: string;
+            /**
+             * Format: date-time
+             * @description When it was kept
+             */
+            confirmedAt?: string;
+            /** @description The server's fully qualified name, as it is set */
+            fqdn?: string;
+            /** @description How the last check of outgoing mail went */
+            mail?: components["schemas"]["NetworkMailCheck"];
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description A fingerprint of the network configuration that was rolled back because nobody kept it, or someone undid it */
+            rolledBack?: string;
+            /**
+             * Format: date-time
+             * @description When it was rolled back
+             */
+            rolledBackAt?: string;
+            /** @description Whether someone undid the change from the panel, rather than its time running out */
+            undone?: boolean;
+        };
+        /** @description New settings for a network settings. */
+        NetworkSettingsUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The network settings's new settings, which replace the old ones whole */
+            spec: components["schemas"]["NetworkSettingsSpec"];
+        };
+        NetworkUnbanInput: {
+            /**
+             * @description The banned address
+             * @example 203.0.113.66
+             */
+            address: string;
         };
         Notice: {
             /** @description The change set that made the write, if one did */
@@ -12403,6 +20426,19 @@ export interface components {
              */
             protocol: "tcp" | "udp";
         };
+        PortForward: {
+            /**
+             * Format: ip
+             * @description The address traffic is sent on to
+             * @example 10.64.0.12
+             */
+            address: string;
+            /**
+             * Format: int32
+             * @description The port it is sent to; the same port when left out
+             */
+            port?: number;
+        };
         Preferences: {
             /**
              * @description Standard or high contrast, or the system's
@@ -12666,6 +20702,10 @@ export interface components {
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
             /** @description Where people reach it */
             url?: string;
+        };
+        QuarantineOutputBody: {
+            /** @description The mailbox's messages the spam filter holds, oldest first */
+            messages: components["schemas"]["MailQueuedMessage"][] | null;
         };
         QuietHours: {
             /** @description The days quiet hours start on, as mon to sun; every day when empty */
@@ -12978,6 +21018,24 @@ export interface components {
         RotateInputBody: {
             /** @description The new password, at least 12 characters; a strong one is made when left out */
             password?: string;
+        };
+        Route: {
+            /** @description A prefix such as 0.0.0.0/0 */
+            destination: string;
+            /** @description The gateway traffic goes through; none for a network on the link */
+            gateway?: string;
+            /** @description The interface traffic leaves through */
+            interface?: string;
+            /**
+             * Format: int64
+             * @description The route's preference; lower wins
+             */
+            metric?: number;
+            /**
+             * Format: int64
+             * @description The routing table it is in; the main table when left out
+             */
+            table?: number;
         };
         RuntimeOffer: {
             /** @description php, node, python or ruby */
@@ -13457,6 +21515,8 @@ export interface components {
             providers: components["schemas"]["SignInOption"][] | null;
             /** @description Whether the panel still waits for its first admin */
             setupRequired: boolean;
+            /** @description How the panel looks at the address it was opened at before anyone signs in: the server's theme, and under a reseller's own host name the reseller's over it, with the reseller's brand name */
+            theme?: components["schemas"]["SessionTheme"];
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         SignInPolicySpec: {
@@ -13805,6 +21865,10 @@ export interface components {
             };
             /** @description The package's theme, as the JSON of its theme.yaml */
             theme: unknown;
+        };
+        TlsOutputBody: {
+            /** @description The reports, newest first */
+            reports: components["schemas"]["MailTLSReport"][] | null;
         };
         TokenInput: {
             /** @description The accounts the token may act on; leave it out for wherever you may */
@@ -27793,6 +35857,2312 @@ export interface operations {
             };
         };
     };
+    getHostingAccountUsage: {
+        parameters: {
+            query?: {
+                /** @description How many days of history to answer with */
+                days?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The account */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingAccountUsage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHostingBillingConnections: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of billing connections */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingBillingList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHostingBilling: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingBillingCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingBilling: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The billing connection's ID, which starts with bill_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The billing connection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingBilling"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateHostingBilling: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The billing connection's ID, which starts with bill_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingBillingUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteHostingBilling: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the billing connection since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The billing connection's ID, which starts with bill_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the billing connection from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingBillingHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The billing connection's ID, which starts with bill_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHostingCustomers: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, plan, state, billingService, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose plan is this value */
+                plan?: string;
+                /** @description Only those whose state is this value */
+                state?: string;
+                /** @description Only those whose billing.service is this value */
+                billingService?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of customers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingCustomerList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHostingCustomer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingCustomerCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingCustomer: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The customer's ID, which starts with cust_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The customer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingCustomer"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateHostingCustomer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer's ID, which starts with cust_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingCustomerUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteHostingCustomer: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the customer since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer's ID, which starts with cust_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the customer from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    notifyHostingCustomer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer's ID, which starts with cust_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingNotifyInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    reinstateHostingCustomer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer's ID, which starts with cust_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    suspendHostingCustomer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer's ID, which starts with cust_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingSuspendInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    terminateHostingCustomer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer's ID, which starts with cust_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingTerminateInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    throttleHostingCustomer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer's ID, which starts with cust_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingThrottleInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unsuspendHostingCustomer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer's ID, which starts with cust_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unthrottleHostingCustomer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer's ID, which starts with cust_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingCustomerHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The customer's ID, which starts with cust_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHostingEmailTemplates: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, template, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose template is this value */
+                template?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of email templates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingEmailTemplateList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHostingEmailTemplate: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingEmailTemplateCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingEmailTemplate: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The customer email's ID, which starts with etpl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The customer email */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingEmailTemplate"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateHostingEmailTemplate: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer email's ID, which starts with etpl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingEmailTemplateUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteHostingEmailTemplate: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the customer email since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer email's ID, which starts with etpl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the customer email from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingEmailTemplateHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The customer email's ID, which starts with etpl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    previewHostingEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingEmailPreviewInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingEmailPreview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHostingMeters: {
+        parameters: {
+            query?: {
+                /** @description Whose plans the meters are for: server, the default, or reseller:<id> */
+                scope?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHostingNotices: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of notices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingNoticeList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHostingNotice: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingNoticeCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingNotice: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The customer notice's ID, which starts with ntc_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The customer notice */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingNotice"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateHostingNotice: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer notice's ID, which starts with ntc_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingNoticeUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteHostingNotice: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the customer notice since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer notice's ID, which starts with ntc_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the customer notice from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sendHostingNotice: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer notice's ID, which starts with ntc_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingNoticeHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The customer notice's ID, which starts with ntc_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingOverview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHostingPlans: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, code, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose code is this value */
+                code?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of plans */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingPlanList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHostingPlan: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingPlanCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingPlan: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The plan's ID, which starts with plan_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plan */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingPlan"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateHostingPlan: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The plan's ID, which starts with plan_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingPlanUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteHostingPlan: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the plan since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The plan's ID, which starts with plan_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the plan from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingPlanHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The plan's ID, which starts with plan_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    provisionHostingAccount: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingProvisionInput"];
+            };
+        };
+        responses: {
+            /** @description The preview, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingProvisioned"];
+                };
+            };
+            /** @description The account's change set, applied to the settings, with what it opened */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingProvisioned"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingProvisionedAccount: {
+        parameters: {
+            query?: {
+                /** @description For service:<reference>, the billing system that opened the account, as it named itself in billing.system; only its accounts match */
+                system?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The account: its ID, its customer record's ID, its short name, or service:<reference> for the billing system's reference of its service */
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingProvisionedAccount"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    changeHostingProvisionedAccount: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+                /** @description For service:<reference>, the billing system that opened the account, as it named itself in billing.system; only its accounts match */
+                system?: string;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account: its ID, its customer record's ID, its short name, or service:<reference> for the billing system's reference of its service */
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingAccountChange"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHostingResellers: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, panelHostname, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose branding.panelHostname is this value, in any case */
+                panelHostname?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of resellers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingResellerList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHostingReseller: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingResellerCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingReseller: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The reseller's ID, which starts with rsl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reseller */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingReseller"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateHostingReseller: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The reseller's ID, which starts with rsl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingResellerUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteHostingReseller: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the reseller since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The reseller's ID, which starts with rsl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the reseller from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingResellerHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The reseller's ID, which starts with rsl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    removeHostingReseller: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The reseller */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listInbox: {
         parameters: {
             query?: {
@@ -28606,6 +38976,3678 @@ export interface operations {
                 /** @description The kind, such as guard.rule; GET /api/v1/kinds lists them with their paths */
                 name: string;
                 /** @description The resource's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMailAliases: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, address, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose address is this value, in any case */
+                address?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of aliases */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailAliasList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createMailAlias: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailAliasCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailAlias: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The alias's ID, which starts with malias_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The alias */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailAlias"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateMailAlias: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The alias's ID, which starts with malias_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailAliasUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteMailAlias: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the alias since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The alias's ID, which starts with malias_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the alias from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailAliasHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The alias's ID, which starts with malias_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMailAppPasswords: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, mailbox, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose mailbox is this value */
+                mailbox?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of app passwords */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailAppPasswordList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createMailAppPassword: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailAppPasswordCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailAppPassword: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The app password's ID, which starts with mapp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The app password */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailAppPassword"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateMailAppPassword: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The app password's ID, which starts with mapp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailAppPasswordUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteMailAppPassword: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the app password since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The app password's ID, which starts with mapp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the app password from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailAppPasswordHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The app password's ID, which starts with mapp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMailAutoresponders: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, mailbox, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose mailbox is this value */
+                mailbox?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of autoresponders */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailAutoresponderList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createMailAutoresponder: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailAutoresponderCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailAutoresponder: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The automatic reply's ID, which starts with mauto_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The automatic reply */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailAutoresponder"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateMailAutoresponder: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The automatic reply's ID, which starts with mauto_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailAutoresponderUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteMailAutoresponder: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the automatic reply since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The automatic reply's ID, which starts with mauto_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the automatic reply from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailAutoresponderHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The automatic reply's ID, which starts with mauto_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMailDomains: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value, in any case */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of domains */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailDomainList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createMailDomain: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailDomainCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailDomain: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The mail domain's ID, which starts with mdom_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The mail domain */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailDomain"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateMailDomain: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mail domain's ID, which starts with mdom_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailDomainUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteMailDomain: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the mail domain since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mail domain's ID, which starts with mdom_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the mail domain from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    retireDkimMailDomain: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mail domain's ID, which starts with mdom_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rotateDkimMailDomain: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mail domain's ID, which starts with mdom_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    suspendMailDomain: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mail domain's ID, which starts with mdom_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unsuspendMailDomain: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mail domain's ID, which starts with mdom_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkMailDeliverability: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The mail domain's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailDeliverability"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    fixMailDeliverability: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mail domain's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FixInputBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set that makes the fix, once it is applied */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailDomainHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The mail domain's ID, which starts with mdom_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMailDmarcReports: {
+        parameters: {
+            query?: {
+                /** @description Reports that ended since this time; the last 30 days when left out */
+                since?: string;
+                /** @description Most reports to return; 100 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The mail domain's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DmarcOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMailTlsReports: {
+        parameters: {
+            query?: {
+                /** @description Reports that ended since this time; the last 30 days when left out */
+                since?: string;
+                /** @description Most reports to return; 100 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The mail domain's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TlsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    traceMailDomain: {
+        parameters: {
+            query?: {
+                /** @description A queue ID, a Message-ID or an address; every message from or to the domain when left out */
+                q?: string;
+                /** @description Messages since this time; the last day when left out */
+                since?: string;
+                /** @description Most messages to return; 100 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The mail domain's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailTrace"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMailFilters: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, mailbox, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose mailbox is this value */
+                mailbox?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of filters */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailFilterList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createMailFilter: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailFilterCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailFilter: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The mail filter's ID, which starts with mfilter_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The mail filter */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailFilter"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateMailFilter: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mail filter's ID, which starts with mfilter_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailFilterUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteMailFilter: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the mail filter since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mail filter's ID, which starts with mfilter_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the mail filter from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailFilterHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The mail filter's ID, which starts with mfilter_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMailImports: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, mailbox, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose mailbox is this value */
+                mailbox?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of imports */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailImportList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createMailImport: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailImportCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailImport: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The mail import's ID, which starts with mimport_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The mail import */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailImport"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateMailImport: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mail import's ID, which starts with mimport_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailImportUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteMailImport: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the mail import since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mail import's ID, which starts with mimport_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the mail import from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    runMailImport: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mail import's ID, which starts with mimport_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailImportHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The mail import's ID, which starts with mimport_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMailMailboxes: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, address, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose address is this value, in any case */
+                address?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of mailboxes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailMailboxList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createMailMailbox: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailMailboxCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailMailbox: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The mailbox's ID, which starts with mbox_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The mailbox */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailMailbox"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateMailMailbox: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mailbox's ID, which starts with mbox_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailMailboxUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteMailMailbox: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the mailbox since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mailbox's ID, which starts with mbox_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the mailbox from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteQuarantinedMailMailbox: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mailbox's ID, which starts with mbox_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailQuarantineInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    learnMailMailbox: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mailbox's ID, which starts with mbox_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailLearnInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    releaseQuarantinedMailMailbox: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mailbox's ID, which starts with mbox_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailQuarantineInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    suspendMailMailbox: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mailbox's ID, which starts with mbox_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unsuspendMailMailbox: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mailbox's ID, which starts with mbox_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailMailboxHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The mailbox's ID, which starts with mbox_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailAppleProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The mailbox's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    "Content-Type"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMailQuarantine: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The mailbox's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuarantineOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailQuarantined: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The mailbox's ID */
+                id: string;
+                /** @description The message's queue ID */
+                queueId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailMessageView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailClientSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The mailbox's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailClientSetup"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailSieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The mailbox's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailSieveView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    openMailWebmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The mailbox's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailWebmailSession"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMailQueue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailQueue"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailQueueMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The message's queue ID */
+                queueId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailMessageView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMailServers: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of servers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailServerList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createMailServer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailServerCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailServer: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The mail server's ID, which starts with mailsrv_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The mail server */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailServer"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateMailServer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mail server's ID, which starts with mailsrv_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailServerUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteMailServer: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the mail server since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mail server's ID, which starts with mailsrv_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the mail server from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteMessagesMailServer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mail server's ID, which starts with mailsrv_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailQueueInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    flushQueueMailServer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mail server's ID, which starts with mailsrv_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    holdMessagesMailServer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mail server's ID, which starts with mailsrv_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailQueueInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    learnMessagesMailServer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mail server's ID, which starts with mailsrv_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailLearnInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    releaseMessagesMailServer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mail server's ID, which starts with mailsrv_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailQueueInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sendTestMailServer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mail server's ID, which starts with mailsrv_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailSendTestInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailServerHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The mail server's ID, which starts with mailsrv_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    traceMail: {
+        parameters: {
+            query?: {
+                /** @description A queue ID, a Message-ID, an address or a domain; every message when left out */
+                q?: string;
+                /** @description Messages since this time; the last day when left out */
+                since?: string;
+                /** @description Most messages to return; 100 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailTrace"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMailWebmail: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of webmail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailWebmailList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createMailWebmail: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailWebmailCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailWebmail: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The webmail's ID, which starts with mwebmail_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The webmail */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MailWebmail"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateMailWebmail: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The webmail's ID, which starts with mwebmail_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MailWebmailUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteMailWebmail: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the webmail since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The webmail's ID, which starts with mwebmail_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the webmail from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMailWebmailHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The webmail's ID, which starts with mwebmail_ */
                 id: string;
             };
             cookie?: never;
@@ -30186,6 +44228,2711 @@ export interface operations {
                 };
             };
             /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listNetworkAddresses: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, address, role, owner, interface, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose address is this value, in any case */
+                address?: string;
+                /** @description Only those whose role is this value */
+                role?: string;
+                /** @description Only those whose owner is this value */
+                owner?: string;
+                /** @description Only those whose interface is this value */
+                interface?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of addresses */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkAddressList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createNetworkAddress: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkAddressCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkAddress: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The IP address's ID, which starts with netip_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The IP address */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkAddress"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateNetworkAddress: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The IP address's ID, which starts with netip_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkAddressUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteNetworkAddress: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the IP address since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The IP address's ID, which starts with netip_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the IP address from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    takeOverNetworkAddress: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The IP address's ID, which starts with netip_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkNetworkAddress: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The address's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the last check of the address found, without asking anything, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkAddressCheck"];
+                };
+            };
+            /** @description What the check found, which the address's status now says too */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkAddressCheck"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkAddressHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The IP address's ID, which starts with netip_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listNetworkBans: {
+        parameters: {
+            query?: {
+                /** @description Continues the list where the page before it ended, as its next says */
+                cursor?: string;
+                /** @description How many to return; 100 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkBanList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listNetworkBridges: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, mode, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Only those whose mode is this value */
+                mode?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of bridges */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkBridgeList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createNetworkBridge: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkBridgeCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkBridge: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The bridge's ID, which starts with netbridge_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bridge */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkBridge"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateNetworkBridge: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The bridge's ID, which starts with netbridge_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkBridgeUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteNetworkBridge: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the bridge since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The bridge's ID, which starts with netbridge_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the bridge from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkBridgeHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The bridge's ID, which starts with netbridge_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkPendingChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkPendingAnswer"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    confirmNetworkChange: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkChangeToken"];
+            };
+        };
+        responses: {
+            /** @description Whether there is a change waiting that keeping it would keep, without keeping it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkChangeOutcome"];
+                };
+            };
+            /** @description Whether the change was kept; false when it was kept already */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkChangeOutcome"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    undoNetworkChange: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkChangeToken"];
+            };
+        };
+        responses: {
+            /** @description Whether there is a change waiting that undoing it would undo, without undoing it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkChangeOutcome"];
+                };
+            };
+            /** @description Whether the configuration from before the change was put back */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkChangeOutcome"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listNetworkFailoverProviders: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of failover providers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkFailoverProviderList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createNetworkFailoverProvider: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkFailoverProviderCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkFailoverProvider: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The failover provider's ID, which starts with netfailover_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The failover provider */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkFailoverProvider"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateNetworkFailoverProvider: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The failover provider's ID, which starts with netfailover_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkFailoverProviderUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteNetworkFailoverProvider: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the failover provider since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The failover provider's ID, which starts with netfailover_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the failover provider from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    refreshNetworkFailoverProvider: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The failover provider's ID, which starts with netfailover_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkFailoverProviderHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The failover provider's ID, which starts with netfailover_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listNetworkFirewall: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of firewall */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkFirewallList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createNetworkFirewall: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkFirewallCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkFirewall: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The firewall's ID, which starts with netfw_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The firewall */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkFirewall"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateNetworkFirewall: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The firewall's ID, which starts with netfw_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkFirewallUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteNetworkFirewall: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the firewall since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The firewall's ID, which starts with netfw_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the firewall from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    banNetworkFirewall: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The firewall's ID, which starts with netfw_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkBanInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    refreshCountriesNetworkFirewall: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The firewall's ID, which starts with netfw_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unbanNetworkFirewall: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The firewall's ID, which starts with netfw_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkUnbanInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkFirewallHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The firewall's ID, which starts with netfw_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listNetworkInterfaces: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of interfaces */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkInterfaceList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createNetworkInterface: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkInterfaceCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkInterface: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The network interface's ID, which starts with netif_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The network interface */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkInterface"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateNetworkInterface: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The network interface's ID, which starts with netif_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkInterfaceUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteNetworkInterface: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the network interface since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The network interface's ID, which starts with netif_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the network interface from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkInterfaceHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The network interface's ID, which starts with netif_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkInventory"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkNetworkMail: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the last check found, without connecting anywhere, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkMailCheck"];
+                };
+            };
+            /** @description What the check found, which the network settings' status now says too */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkMailCheck"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listNetworkOpenings: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, owner, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose owner is this value */
+                owner?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of openings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkOpeningList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createNetworkOpening: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkOpeningCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkOpening: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The firewall opening's ID, which starts with netopen_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The firewall opening */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkOpening"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateNetworkOpening: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The firewall opening's ID, which starts with netopen_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkOpeningUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteNetworkOpening: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the firewall opening since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The firewall opening's ID, which starts with netopen_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the firewall opening from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkOpeningHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The firewall opening's ID, which starts with netopen_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listNetworkRoutes: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of routes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkRouteList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createNetworkRoute: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkRouteCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkRoute: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The route's ID, which starts with netroute_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The route */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkRoute"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateNetworkRoute: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The route's ID, which starts with netroute_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkRouteUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteNetworkRoute: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the route since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The route's ID, which starts with netroute_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the route from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkRouteHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The route's ID, which starts with netroute_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listNetworkSettings: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkSettingsList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createNetworkSettings: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkSettingsCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkSettings: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The network settings's ID, which starts with netset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The network settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkSettings"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateNetworkSettings: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The network settings's ID, which starts with netset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkSettingsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteNetworkSettings: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the network settings since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The network settings's ID, which starts with netset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the network settings from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    applyAgainNetworkSettings: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The network settings's ID, which starts with netset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkSettingsHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The network settings's ID, which starts with netset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;

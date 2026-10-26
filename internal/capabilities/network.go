@@ -119,6 +119,36 @@ type AddressPlan struct {
 	Addresses []NetworkAddress
 }
 
+// AddressAssigned is the event the network module publishes once an
+// address is dedicated to an account, a reseller or a site, or freed,
+// whichever change did it. What consumers make of where their resources
+// are reached, such as a site's or a mail domain's address records, follows
+// it: the resource it went to and the one it left, and what belongs to an
+// account or a reseller it went to or left.
+const AddressAssigned = "network.address.assigned"
+
+// AddressAssignment is what network.address.assigned carries.
+type AddressAssignment struct {
+	Address string `json:"address" doc:"The address"`
+	Role    string `json:"role" doc:"Its role now"`
+	// Owner and Previous are whom it is dedicated to now and was before;
+	// empty when it is or was free.
+	Owner    store.ID `json:"owner,omitempty" doc:"The account, reseller or site it is dedicated to now; empty once it is freed"`
+	Previous store.ID `json:"previous,omitempty" doc:"Whom it was dedicated to before; empty when it was free"`
+}
+
+// Concerns reports whether the assignment changes where something is
+// reached that is reached at the addresses of the owners given, as a site
+// is at its own, its account's or its account's reseller's.
+func (a AddressAssignment) Concerns(owners ...store.ID) bool {
+	for _, id := range owners {
+		if id != "" && (id == a.Owner || id == a.Previous) {
+			return true
+		}
+	}
+	return false
+}
+
 // BridgeAllocation makes the bridges VMs and containers attach to.
 type BridgeAllocation interface {
 	// Bridges lists the server's bridges.
@@ -229,8 +259,10 @@ type FirewallOpening struct {
 	// From lets in only these networks; everyone when empty.
 	From []netip.Prefix `json:"from,omitempty" doc:"The networks let in; everyone when left out"`
 	// To narrows it to some of the server's addresses, such as a site's
-	// dedicated one; all of them when empty.
-	To []netip.Addr `json:"to,omitempty" doc:"The server's addresses it applies to; all of them when left out"`
+	// dedicated one. When empty it is all of them, but for an account's
+	// or a reseller's resource, whose openings are on the addresses it is
+	// reached at.
+	To []netip.Addr `json:"to,omitempty" doc:"The server's addresses it applies to; when left out, all of them, or for an account's or a reseller's resource the addresses it is reached at"`
 	// Forward sends what arrives on to an address behind the server, such
 	// as a VM on a nat bridge, instead of to the server itself.
 	Forward *PortForward `json:"forward,omitempty" doc:"Where what arrives is sent on to, when it isn't for the server itself"`

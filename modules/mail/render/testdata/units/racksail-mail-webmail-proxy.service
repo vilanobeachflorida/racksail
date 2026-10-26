@@ -1,0 +1,34 @@
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Racksail webmail (wake proxy)
+Requires=racksail-mail-webmail.service racksail-mail-webmail.socket
+After=racksail-mail-webmail.service racksail-mail-webmail.socket
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/racksail wake-proxy --upstream /run/racksail-webmail/php-cgi.sock --idle-timeout 900s --start-timeout 30s
+User=racksail-webmail
+Group=racksail-webmail
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/run/racksail
+MemoryDenyWriteExecute=yes
+BindPaths=/run/racksail-webmail
+SocketBindDeny=any

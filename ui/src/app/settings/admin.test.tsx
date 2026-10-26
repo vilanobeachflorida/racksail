@@ -961,7 +961,7 @@ describe("the notifications page, live", () => {
     expect(await screen.findByText("Held for quiet hours")).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Sent" })).toBeInTheDocument();
     log = [delivery("ntf_1", "Backup failed", "merged", { finishedAt: ago(0) })];
-    expect(await screen.findByText("In a summary", {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(await screen.findByText("In a summary")).toBeInTheDocument();
 
     // Events turn into deliveries; however many arrive at once, the log
     // reads again once.
@@ -979,9 +979,7 @@ describe("the notifications page, live", () => {
         message: "The disk is almost full.",
       });
     }
-    expect(
-      await screen.findByText("The disk is almost full", {}, { timeout: 4000 }),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("The disk is almost full")).toBeInTheDocument();
     expect(reads).toBe(before + 1);
   });
 });

@@ -3,9 +3,6 @@ import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 import { floatingClasses } from "./floating";
 
-// Popovers are a file of their own so that only the screens that show one
-// load them: the first screen has none.
-
 export const Popover = PopoverPrimitive.Root;
 export const PopoverTrigger = PopoverPrimitive.Trigger;
 export const PopoverAnchor = PopoverPrimitive.Anchor;

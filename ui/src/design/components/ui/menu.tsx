@@ -4,18 +4,13 @@ import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 import { floatingClasses } from "./floating";
 
-// The menus themselves, which overlay.tsx loads the first time a menu is
-// about to open, or once the first screen has shown: no screen needs them
-// to appear, and they and what they position with are much of what the
-// shell would load otherwise.
+export const DropdownMenu = MenuPrimitive.Root;
+export const DropdownMenuTrigger = MenuPrimitive.Trigger;
+export const DropdownMenuGroup = MenuPrimitive.Group;
+export const DropdownMenuSub = MenuPrimitive.Sub;
+export const DropdownMenuRadioGroup = MenuPrimitive.RadioGroup;
 
-export const Root = MenuPrimitive.Root;
-export const Trigger = MenuPrimitive.Trigger;
-export const Group = MenuPrimitive.Group;
-export const Sub = MenuPrimitive.Sub;
-export const RadioGroup = MenuPrimitive.RadioGroup;
-
-export function Content({
+export function DropdownMenuContent({
   className,
   sideOffset = 6,
   ...props
@@ -39,7 +34,7 @@ export function Content({
 const itemClasses =
   "relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent focus:text-accent-foreground focus-visible:focus-ring-inset data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0";
 
-export function Item({
+export function DropdownMenuItem({
   className,
   destructive,
   ...props
@@ -53,7 +48,7 @@ export function Item({
   );
 }
 
-export function CheckboxItem({
+export function DropdownMenuCheckboxItem({
   className,
   children,
   ...props
@@ -70,7 +65,7 @@ export function CheckboxItem({
   );
 }
 
-export function RadioItem({
+export function DropdownMenuRadioItem({
   className,
   children,
   ...props
@@ -87,7 +82,10 @@ export function RadioItem({
   );
 }
 
-export function Label({ className, ...props }: ComponentProps<typeof MenuPrimitive.Label>) {
+export function DropdownMenuLabel({
+  className,
+  ...props
+}: ComponentProps<typeof MenuPrimitive.Label>) {
   return (
     <MenuPrimitive.Label
       className={cn("px-2 py-1.5 font-medium text-muted-foreground text-xs", className)}
@@ -96,13 +94,25 @@ export function Label({ className, ...props }: ComponentProps<typeof MenuPrimiti
   );
 }
 
-export function Separator({ className, ...props }: ComponentProps<typeof MenuPrimitive.Separator>) {
+export function DropdownMenuSeparator({
+  className,
+  ...props
+}: ComponentProps<typeof MenuPrimitive.Separator>) {
   return (
     <MenuPrimitive.Separator className={cn("-mx-1 my-1 h-px bg-border", className)} {...props} />
   );
 }
 
-export function SubTrigger({
+export function DropdownMenuShortcut({ className, ...props }: ComponentProps<"span">) {
+  return (
+    <span
+      className={cn("ms-auto text-muted-foreground text-xs tracking-wide", className)}
+      {...props}
+    />
+  );
+}
+
+export function DropdownMenuSubTrigger({
   className,
   children,
   ...props
@@ -118,7 +128,7 @@ export function SubTrigger({
   );
 }
 
-export function SubContent({
+export function DropdownMenuSubContent({
   className,
   ...props
 }: ComponentProps<typeof MenuPrimitive.SubContent>) {

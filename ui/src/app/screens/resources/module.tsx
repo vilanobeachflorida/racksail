@@ -4,9 +4,8 @@ import { useIntl } from "react-intl";
 import { isOn, useModuleStates, useModules } from "@/app/modules";
 import { EmptyState, ErrorState } from "@/design/components/ui/states";
 import { isModuleId } from "@/modules/registry";
-import { messages as shellMessages } from "../../messages";
 import { ScreenSkeleton } from "../catalog";
-import { resourceMessages as m } from "../messages";
+import { resourceMessages as m, panelMessages } from "../messages";
 import { type Kind, kindDescription, kindPath, kindPlural, moduleName, useKinds } from "./kinds";
 import { ModuleOff } from "./layout";
 
@@ -54,7 +53,7 @@ export default function ModuleIndex() {
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
       <div className="flex flex-col gap-1">
         <h1 className="font-semibold text-2xl">
-          {moduleName(intl, modules, module, shellMessages.resourcesPanel)}
+          {moduleName(intl, modules, module, panelMessages.resourcesPanel)}
         </h1>
         <p className="text-muted-foreground">
           {ui ? intl.formatMessage(ui.description) : intl.formatMessage(m.panelDescription)}

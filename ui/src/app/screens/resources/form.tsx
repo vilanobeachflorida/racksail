@@ -2,7 +2,6 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { useIntl } from "react-intl";
 import { usePageTitle } from "@/app/page-title";
 import { DiffRow } from "@/design/components/change-preview";
 import { SchemaForm } from "@/design/components/schema-form";
@@ -30,7 +29,7 @@ import {
   SelectValue,
 } from "@/design/components/ui/select";
 import { Skeleton } from "@/design/components/ui/skeleton";
-import { designMessages } from "@/design/messages";
+import { words as designWords, useDesignIntl } from "@/design/words";
 import { ApiError, type Problem } from "@/lib/api/client";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
@@ -88,7 +87,7 @@ function LabelsEditor({
   onChange: (rows: LabelRow[]) => void;
   problem: string | undefined;
 }) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-1 font-medium text-sm">{intl.formatMessage(m.labels)}</legend>
@@ -209,7 +208,7 @@ function OwnerField({
   onChange: (id: string) => void;
   error: string | undefined;
 }) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   // Settled as the form shows, so owners that load or go away later never
   // swap the field for another under someone typing an ID.
   const [listed] = useState(() => owners !== undefined && (choices?.length ?? 0) > 0);
@@ -222,7 +221,7 @@ function OwnerField({
         description={help}
         error={error}
         required
-        requiredLabel={intl.formatMessage(designMessages.formRequiredMark)}
+        requiredLabel={intl.formatMessage(designWords.formRequiredMark)}
       >
         {(control) => (
           <Select value={value} onValueChange={onChange}>
@@ -247,7 +246,7 @@ function OwnerField({
       description={help}
       error={error}
       required
-      requiredLabel={intl.formatMessage(designMessages.formRequiredMark)}
+      requiredLabel={intl.formatMessage(designWords.formRequiredMark)}
     >
       <Input
         value={value}
@@ -357,7 +356,7 @@ function ChangedSince({
   latest: Resource;
   onReload: () => void;
 }) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const listId = useId();
   if (latest.deletedAt) {
     return (
@@ -426,7 +425,7 @@ function ResourceForm({
   /** Opens the form again on the latest settings. */
   onReload?: () => void;
 }) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const api = useApi();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -615,7 +614,7 @@ function ResourceForm({
 
 /** /<module>/<plural>/new: a new resource of the kind. */
 export default function CreateResource() {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const { kind, kinds } = useRouteKind();
   if (!kind) {
     return null;
@@ -643,7 +642,7 @@ export default function CreateResource() {
 
 /** /<module>/<plural>/<id>/edit: new settings for a resource. */
 export function EditResource() {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const { kind, kinds, id } = useRouteKind();
   const resource = useResource(kind, id);
   // Bumped to open the form again on the latest settings.

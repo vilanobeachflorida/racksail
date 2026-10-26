@@ -75,6 +75,7 @@ type Machine struct {
 	stats     *statsState
 	downloads map[string][]byte
 	programs  map[string]Program
+	probe     *probeState
 	calls     []Call
 	failures  map[string][]error
 	// virt is what the simulated Incus keeps, once something asked it.
@@ -163,6 +164,7 @@ func (m *Machine) Backend() *system.Backend {
 		Metrics:   simMetrics{m},
 		Exec:      simExec{m},
 		Virt:      simVirt{m},
+		Probe:     simProbe{m},
 	}
 }
 

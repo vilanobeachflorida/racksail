@@ -289,3 +289,16 @@ func (l *Link) Close() {
 		<-done
 	}
 }
+
+// Traffic implements TrafficReader: what the edge served for each owner
+// since it started. A stopped edge served nothing since and isn't started
+// to say so.
+func (l *Link) Traffic(ctx context.Context) (Traffic, error) {
+	l.mu.Lock()
+	active := len(l.active) > 0
+	l.mu.Unlock()
+	if !active && !l.running(ctx) {
+		return Traffic{Owners: []OwnerTraffic{}}, nil
+	}
+	return l.opts.Client.Traffic(ctx)
+}

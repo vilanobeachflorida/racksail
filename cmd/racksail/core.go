@@ -36,6 +36,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/secrets"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/theme"
 	"github.com/vilanobeachflorida/racksail/internal/theme/themes"
 	"github.com/vilanobeachflorida/racksail/internal/updates"
 	"github.com/vilanobeachflorida/racksail/internal/webui"
@@ -64,6 +65,9 @@ type core struct {
 	// identity signs people in; owners says whose each account is.
 	identity *identity.Service
 	owners   *account.Ownership
+	// hosts are the other names the panel is served under, such as
+	// resellers' own.
+	hosts auth.PanelHosts
 	// publishing is what the panel does with the edge for modules, and
 	// answers the edge about requests to what it publishes.
 	publishing *publishing.Service
@@ -200,7 +204,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	authorizer := auth.NewRoleAuthorizer(nil)
 	var owners auth.Ownership
 	ruleEngine := rules.NewEngine(rules.Options{
-		Registry: hookReg, Facts: rules.StoreFacts{Store: st, Machine: facts},
+		Registry: hookReg, Facts: rules.StoreFacts{Store: st, Capabilities: svc.Capabilities, Machine: facts},
 		Ownership: func() auth.Ownership { return owners },
 	})
 	for _, r := range ruleEngine.Reconcilers() {
@@ -216,6 +220,14 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 		Store: st, Log: timeline, Secrets: vault, Registry: hookReg, Directory: users, Authorizer: authorizer, BrandName: "Racksail",
 		Link: panelLink(cfg), AllowNetworks: hooksAllowed, Retention: time.Duration(keep.Deliveries), Logger: log,
 		LocalRelay: func(ctx context.Context) (*notify.Relay, error) { return localRelay(ctx, svc.Capabilities) },
+		// Emails wear the server's theme, or the reseller's a message names,
+		// once the themes' files are kept.
+		Theme: func(ctx context.Context) (*theme.Package, error) {
+			return emailTheme(ctx, svc, st, store.ServerScope().String())
+		},
+		ThemeOf: func(ctx context.Context, owner string) (*theme.Package, error) {
+			return emailTheme(ctx, svc, st, owner)
+		},
 	})
 	if err != nil {
 		return nil, err
@@ -292,6 +304,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 		return nil, err
 	}
 	looks := themes.New(themes.Options{Files: themeFiles, Store: st, Log: log})
+	svc.Themes = looks
 	// The labels Racksail sets itself are kept from what isn't the panel's
 	// own code, whatever the kind.
 	for _, h := range slices.Concat(manager.Hooks(), addonRuntime.Hooks(), notifier.Hooks(), recipeEngine.Hooks(), looks.Hooks(), hooks.ReservedLabelHooks(), publishing.ManagedHooks()) {
@@ -317,9 +330,16 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	ownership := account.NewOwnership(st, resellers)
 	owners = ownership
 	authorizer.SetOwnership(ownership)
+	// The module that keeps resellers knows their own names for the panel;
+	// the panel's own name stays the server's.
+	hosts, err := reg.PanelHosts(svc)
+	if err != nil {
+		return nil, err
+	}
+	hosts = auth.ExceptOwn(hosts, cfg.Panel.Hostname)
 	ids := identity.New(identity.Options{
 		Store: people, Resources: st, Pipeline: pipeline, Refresh: runner.Enqueue, Secrets: vault, Channels: notifier.Env,
-		Events: timeline, Audit: timeline, Hooks: hookRunner, Authorizer: authorizer, Hostname: cfg.Panel.Hostname,
+		Events: timeline, Audit: timeline, Hooks: hookRunner, Authorizer: authorizer, Hostname: cfg.Panel.Hostname, PanelHosts: hosts,
 		SetupFile: filepath.Join(cfg.Paths.State, setupCodeFile), Log: log,
 	})
 	// Users and sign-in providers are reconciled by the service that signs
@@ -363,7 +383,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	}
 	c = &core{
 		log: log, agent: agentClient, modules: reg, manager: manager, services: svc, db: db, timeline: timeline, webhooks: dispatcher,
-		queue: queue, runner: runner, inbox: attention, answers: answers, themes: looks, identity: ids, owners: ownership, cancel: cancel,
+		queue: queue, runner: runner, inbox: attention, answers: answers, themes: looks, identity: ids, owners: ownership, hosts: hosts, cancel: cancel,
 		publishing: edges,
 	}
 	// These are what a new release must have working to confirm itself.
@@ -538,6 +558,15 @@ func localRelay(ctx context.Context, caps *capabilities.Registry) (*notify.Relay
 	}, nil
 }
 
+// emailTheme is the theme an owner's emails wear: its own, the server's,
+// or Racksail's, and Racksail's until the themes' files are kept.
+func emailTheme(ctx context.Context, svc *modules.Services, rd store.Reader, owner string) (*theme.Package, error) {
+	if svc.Themes == nil {
+		return nil, nil
+	}
+	return svc.Themes.ThemeOf(rd)(ctx, owner)
+}
+
 // moduleHealthChecks returns the health checks modules declare, named
 // "<module id>.<check>". Each runs only while its module is on or active.
 func moduleHealthChecks(reg *modules.Registry, manager *modules.Manager, svc *modules.Services) []api.HealthCheck {
@@ -609,7 +638,7 @@ func (c *core) apiServer(authn auth.Authenticator, dev bool) (*api.Server, error
 	states := func() map[string]modules.State { return c.manager.States() }
 	return api.New(api.Options{
 		Auth: authn, Dev: dev, Modules: c.modules, Services: c.services, Timeline: c.timeline, Webhooks: c.webhooks,
-		Identity: c.identity, Accounts: c.owners, ModuleStates: states,
+		Identity: c.identity, Accounts: c.owners, PanelHosts: c.hosts, ModuleStates: states,
 		Inbox: c.inbox, Health: c.health, AllowFrom: allow, RateLimit: api.RateLimit{PerActor: cfg.API.RateLimit, PerAddress: cfg.API.AnonymousRateLimit},
 		Metrics: c.metrics, Answers: c.answers, Themes: c.themes, UI: webui.Handler(assets), Log: c.log,
 	}), nil

@@ -5,7 +5,7 @@ import { EmptyState, ErrorState } from "@/design/components/ui/states";
 import { isModuleId } from "@/modules/registry";
 import { messages as shellMessages } from "../../messages";
 import { ScreenSkeleton } from "../catalog";
-import { resourceMessages as m } from "../messages";
+import { resourceMessages as m, panelMessages } from "../messages";
 import { type Kind, moduleName, useKinds } from "./kinds";
 import { KindEntry } from "./module";
 
@@ -33,8 +33,8 @@ export default function ResourcesIndex() {
       ? -1
       : b === "core"
         ? 1
-        : moduleName(intl, modules, a, shellMessages.resourcesPanel).localeCompare(
-            moduleName(intl, modules, b, shellMessages.resourcesPanel),
+        : moduleName(intl, modules, a, panelMessages.resourcesPanel).localeCompare(
+            moduleName(intl, modules, b, panelMessages.resourcesPanel),
             intl.locale,
           ),
   );
@@ -62,7 +62,7 @@ export default function ResourcesIndex() {
         order.map((module) => (
           <section key={module} className="flex flex-col gap-3" aria-labelledby={`kinds-${module}`}>
             <h2 id={`kinds-${module}`} className="font-semibold text-lg">
-              {moduleName(intl, modules, module, shellMessages.resourcesPanel)}
+              {moduleName(intl, modules, module, panelMessages.resourcesPanel)}
             </h2>
             <ul className="flex flex-col gap-2">
               {(groups.get(module) ?? []).map((kind) => (

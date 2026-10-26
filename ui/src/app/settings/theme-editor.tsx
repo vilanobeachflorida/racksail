@@ -50,7 +50,7 @@ import {
 } from "@/design/theme/validate";
 import type { SchemaIssue } from "@/lib/schema";
 import { messages } from "../messages";
-import { themeMessages as tm } from "../screens/messages";
+import { panelMessages, themeMessages as tm } from "../screens/messages";
 import { ThemePreview } from "./theme-preview";
 
 type Mode = "light" | "dark";
@@ -938,8 +938,10 @@ export default function ThemeEditor() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="comfortable">{t(messages.densityComfortable)}</SelectItem>
-                    <SelectItem value="compact">{t(messages.densityCompact)}</SelectItem>
+                    <SelectItem value="comfortable">
+                      {t(panelMessages.densityComfortable)}
+                    </SelectItem>
+                    <SelectItem value="compact">{t(panelMessages.densityCompact)}</SelectItem>
                   </SelectContent>
                 </Select>
               )}

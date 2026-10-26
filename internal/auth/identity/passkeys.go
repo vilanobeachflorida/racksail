@@ -35,16 +35,19 @@ func (w webUser) WebAuthnCredentials() []webauthn.Credential { return w.creds }
 
 // PasskeysAvailable reports whether passkeys work for a browser at origin,
 // and if not, the error that says why.
-func (s *Service) PasskeysAvailable(origin string) error {
-	_, err := s.relyingParty(origin)
+func (s *Service) PasskeysAvailable(ctx context.Context, origin string) error {
+	_, err := s.relyingParty(ctx, origin)
 	return err
 }
 
 // relyingParty returns the WebAuthn relying party for a browser at origin.
 // Passkeys are bound to the panel's name, or the name the browser used when
 // the panel has none set; addresses can't have passkeys, and outside
-// localhost they need HTTPS.
-func (s *Service) relyingParty(origin string) (*webauthn.WebAuthn, error) {
+// localhost they need HTTPS. Another name that serves the panel for
+// someone, such as a reseller's, has passkeys of its own, bound to it and
+// made for its brand, since a passkey only works at the name it was made
+// for.
+func (s *Service) relyingParty(ctx context.Context, origin string) (*webauthn.WebAuthn, error) {
 	unavailable := auth.ErrPasskeysUnavailable.New("hostname", s.hostnameHint())
 	u, err := url.Parse(origin)
 	if err != nil || u.Host == "" || u.Path != "" && u.Path != "/" {
@@ -54,23 +57,44 @@ func (s *Service) relyingParty(origin string) (*webauthn.WebAuthn, error) {
 	if net.ParseIP(host) != nil {
 		return nil, unavailable
 	}
-	rpID := host
-	if name := strings.ToLower(s.opts.Hostname); name != "" && host != "localhost" {
-		if host != name && !strings.HasSuffix(host, "."+name) {
+	rpID, display := host, s.opts.Issuer
+	name := strings.ToLower(s.opts.Hostname)
+	switch {
+	case host == "localhost":
+	case name != "" && (host == name || strings.HasSuffix(host, "."+name)):
+		rpID = name
+	default:
+		other, ok, err := s.panelHost(ctx, host)
+		switch {
+		case err != nil:
+			return nil, err
+		case ok:
+			if other.Brand != "" {
+				display = other.Brand
+			}
+		case name != "":
 			return nil, unavailable
 		}
-		rpID = name
 	}
 	if u.Scheme != "https" && host != "localhost" {
 		return nil, unavailable
 	}
 	return webauthn.New(&webauthn.Config{
-		RPID: rpID, RPDisplayName: s.opts.Issuer, RPOrigins: []string{u.Scheme + "://" + u.Host},
+		RPID: rpID, RPDisplayName: display, RPOrigins: []string{u.Scheme + "://" + u.Host},
 		AuthenticatorSelection: protocol.AuthenticatorSelection{
 			ResidentKey: protocol.ResidentKeyRequirementRequired, RequireResidentKey: protocol.ResidentKeyRequired(),
 			UserVerification: protocol.VerificationRequired,
 		},
 	})
+}
+
+// panelHost finds another name the panel is served under, when the panel
+// knows of any.
+func (s *Service) panelHost(ctx context.Context, host string) (auth.PanelHost, bool, error) {
+	if s.opts.PanelHosts == nil {
+		return auth.PanelHost{}, false, nil
+	}
+	return s.opts.PanelHosts.PanelHost(ctx, host)
 }
 
 func (s *Service) hostnameHint() string {
@@ -134,7 +158,7 @@ func (s *Service) BeginPasskeyRegistration(ctx context.Context, actor *auth.Acto
 	if actor.Impersonator != "" {
 		return "", nil, auth.ErrImpersonating.New("user", actor.Name, "action", "add passkeys")
 	}
-	rp, err := s.relyingParty(origin)
+	rp, err := s.relyingParty(ctx, origin)
 	if err != nil {
 		return "", nil, err
 	}
@@ -180,7 +204,7 @@ func (s *Service) FinishPasskeyRegistration(ctx context.Context, actor *auth.Act
 	if !s.challenges.consume(ceremony) || c.user != actor.Person() {
 		return PasskeyView{}, auth.ErrChallengeExpired.New()
 	}
-	rp, err := s.relyingParty(origin)
+	rp, err := s.relyingParty(ctx, origin)
 	if err != nil {
 		return PasskeyView{}, err
 	}
@@ -321,7 +345,7 @@ func (s *Service) BeginPasskeySignIn(ctx context.Context, origin string, client 
 	if err := s.limiter.take(client.IP); err != nil {
 		return "", nil, err
 	}
-	rp, err := s.relyingParty(origin)
+	rp, err := s.relyingParty(ctx, origin)
 	if err != nil {
 		return "", nil, err
 	}
@@ -354,7 +378,7 @@ func (s *Service) FinishPasskeySignIn(ctx context.Context, ceremony string, resp
 	if !s.challenges.consume(ceremony) {
 		return nil, auth.ErrChallengeExpired.New()
 	}
-	rp, err := s.relyingParty(origin)
+	rp, err := s.relyingParty(ctx, origin)
 	if err != nil {
 		return nil, err
 	}
@@ -451,7 +475,7 @@ func (s *Service) BeginSecondStepPasskey(ctx context.Context, challengeSecret, o
 
 // beginAssertion asks the browser for one of u's passkeys.
 func (s *Service) beginAssertion(ctx context.Context, u *User, origin string) (json.RawMessage, []byte, error) {
-	rp, err := s.relyingParty(origin)
+	rp, err := s.relyingParty(ctx, origin)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -480,7 +504,7 @@ func (s *Service) finishPasskey(ctx context.Context, u *User, data []byte, respo
 	if len(data) == 0 {
 		return nil, auth.ErrChallengeExpired.New()
 	}
-	rp, err := s.relyingParty(origin)
+	rp, err := s.relyingParty(ctx, origin)
 	if err != nil {
 		return nil, err
 	}

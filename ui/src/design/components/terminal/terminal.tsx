@@ -4,11 +4,10 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { type ITheme, Terminal as XTerm } from "@xterm/xterm";
 import { useEffect, useId, useRef, useState } from "react";
-import { useIntl } from "react-intl";
 import { useOptionalTheme } from "@/design/theme/provider";
 import { readToken } from "@/design/tokens";
 import { cn } from "@/lib/utils";
-import { designMessages as m } from "../../messages";
+import { words as m, useDesignIntl } from "../../words";
 import { Button } from "../ui/button";
 import { StatusDot } from "../ui/states";
 import type { TerminalTransport } from "./transport";
@@ -66,7 +65,7 @@ export default function Terminal({
   screenReaderMode = false,
   className,
 }: TerminalProps) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const host = useRef<HTMLDivElement>(null);
   const term = useRef<XTerm | null>(null);
   const [state, setState] = useState<State>("connecting");

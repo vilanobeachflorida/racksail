@@ -26,7 +26,7 @@ Other points:
 | `core.os_upgrade.check`, `core.os_upgrade.before`, `core.os_upgrade.after` | An upgrade of Debian to its next release is planned (validate hooks can refuse it), starts, and finished or failed |
 | `backups.run.before`, `backups.run.after`, `migration.cutover.before`, `migration.cutover.after` | Around a backup and a migration's cutover |
 | `auth.login.validate`, `auth.provider`, `auth.mfa` | Sign-in policies, identity providers and second factors |
-| `provide.<capability>` | Providers: `provide.dns`, `provide.registrar`, `provide.backup-target`, `provide.notifier`, `provide.ai`, `provide.billing`, `provide.importer` |
+| `provide.<capability>` | Providers: `provide.dns`, `provide.registrar`, `provide.backup-target`, `provide.notifier`, `provide.ai`, `provide.billing`, `provide.importer`, `provide.failover-ip` |
 | `ui.nav`, `ui.tab`, `ui.card`, `ui.command`, `ui.settings`, `ui.column`, `api.routes` | An add-on's entries in the panel and the API routes it serves |
 
 **Settings → Rules** and `GET /api/v1/hooks/points` list every point; `GET /api/v1/hooks` lists the hooks attached to them, in the order they run.
