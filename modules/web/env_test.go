@@ -56,6 +56,8 @@ type testEnvOptions struct {
 	Zones []string
 	// Kinds are core kinds the panel has besides accounts and modules.
 	Kinds []store.Kind
+	// Plans, when set, stand in for the hosting module's plans.
+	Plans *capabilitiestest.Plans
 }
 
 // newTestEnvWith builds the panel as the options say.
@@ -70,7 +72,11 @@ func newTestEnvWith(t *testing.T, opts testEnvOptions, extra ...modules.Module) 
 	mods := append([]modules.Module{
 		modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall()), capabilities.Addresses.Provide(addrs)),
 	}, extra...)
-	e := modulestest.New(t, modulestest.Options{Kinds: opts.Kinds, Capabilities: map[string][]capabilities.Provision{"dns": {capabilities.DNS.Provide(dns)}}}, append(mods, mod)...)
+	fakes := map[string][]capabilities.Provision{"dns": {capabilities.DNS.Provide(dns)}}
+	if opts.Plans != nil {
+		fakes["hosting"] = []capabilities.Provision{capabilities.Plans.Provide(opts.Plans)}
+	}
+	e := modulestest.New(t, modulestest.Options{Kinds: opts.Kinds, Capabilities: fakes}, append(mods, mod)...)
 	e.Services.Edge = fe
 	te := &testEnv{Env: e, mod: mod, edge: fe, dns: dns}
 	te.scope, te.slug = te.account(t)

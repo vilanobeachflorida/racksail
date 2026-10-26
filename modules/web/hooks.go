@@ -46,6 +46,10 @@ func (m *Module) Hooks(svc *servicesT) []hooks.Registration {
 			Point: hooks.KindPoint(Site.Name(), "*", changeset.StageValidate), Kind: hooks.Validate, Owner: hookOwner,
 			Security: true, Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Web hosting", OnValidate: m.checkZones,
 		},
+		{
+			Point: hooks.KindPoint(Site.Name(), "*", changeset.StageValidate), Kind: hooks.Validate, Owner: hookOwner,
+			Failure: hooks.Block, Deadline: 5 * time.Second, Label: "Web hosting", OnValidate: m.checkPlan,
+		},
 	}
 	// The pages visitors see instead of a site wear the host's theme, so
 	// sites showing one follow a change of it, where the panel keeps themes.
