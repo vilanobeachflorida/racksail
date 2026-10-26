@@ -120,8 +120,15 @@ function useRefs<T>(a: Ref<T> | undefined, b: Ref<T> | undefined): (node: T | nu
 
 const MenuContext = createContext<MenuState | null>(null);
 
+// What a menu's parts render with is what their own DropdownMenu has
+// loaded, never what another menu loaded meanwhile: a trigger of the menus'
+// code inside a DropdownMenu still standing in for it would find no menu.
+function menusOf(state: MenuState | null): Menus | null {
+  return state ? state.menus : menus;
+}
+
 function useMenus(part: string): Menus {
-  const loaded = useContext(MenuContext)?.menus ?? menus;
+  const loaded = menusOf(useContext(MenuContext));
   if (!loaded) {
     throw new Error(`${part} is only shown inside an open DropdownMenu`);
   }
@@ -251,7 +258,7 @@ export function DropdownMenuTrigger({
   ...props
 }: ComponentProps<typeof MenuPrimitive.Trigger>) {
   const state = useContext(MenuContext);
-  const loaded = state?.menus ?? menus;
+  const loaded = menusOf(state);
   const refocus = state?.refocus;
   const focus = useCallback(
     (node: HTMLButtonElement | null) => {
@@ -273,7 +280,7 @@ export function DropdownMenuTrigger({
 }
 
 export function DropdownMenuContent(props: ComponentProps<typeof MenuPrimitive.Content>) {
-  const loaded = useContext(MenuContext)?.menus ?? menus;
+  const loaded = menusOf(useContext(MenuContext));
   // A menu is closed until its code is there.
   if (!loaded) {
     return null;

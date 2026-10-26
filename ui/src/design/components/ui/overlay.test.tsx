@@ -74,4 +74,42 @@ describe("menus shown before their code has loaded", () => {
     await userEvent.click(screen.getByRole("button", { name: "Help" }));
     expect(await screen.findByRole("menuitem", { name: "Shortcuts" })).toBeInTheDocument();
   });
+
+  it("keep to their own code while another menu's has loaded", async () => {
+    const { render, screen, act, waitFor, overlay, Button } = await fresh();
+    function Menu({ name }: { name: string }) {
+      return (
+        <overlay.DropdownMenu>
+          <overlay.DropdownMenuTrigger asChild>
+            <Button>{name}</Button>
+          </overlay.DropdownMenuTrigger>
+          <overlay.DropdownMenuContent>
+            <overlay.DropdownMenuItem>{name} item</overlay.DropdownMenuItem>
+          </overlay.DropdownMenuContent>
+        </overlay.DropdownMenu>
+      );
+    }
+    const { rerender } = render(
+      <>
+        <Menu name="One" />
+        <Menu name="Two" />
+      </>,
+    );
+    // The code arrives for every menu, and they render again before each
+    // has heard of it, as when something else on the screen changes.
+    await act(async () => {
+      await overlay.loadMenus();
+      rerender(
+        <>
+          <Menu name="One" />
+          <Menu name="Two" />
+          <span>changed</span>
+        </>,
+      );
+    });
+    // Each then takes the menus' code as its own.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Two" })).toHaveAttribute("id"));
+    await userEvent.click(screen.getByRole("button", { name: "Two" }));
+    expect(await screen.findByRole("menuitem", { name: "Two item" })).toBeInTheDocument();
+  });
 });
