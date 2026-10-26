@@ -1,0 +1,422 @@
+package backups
+
+import (
+	"archive/tar"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/secrets"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// A backup of the server holds the panel's own state beside its data: a
+// consistent copy of the panel's database, its secrets as they are kept
+// encrypted, and the key they are encrypted with, which is otherwise
+// sealed to this machine. The backup key encrypts all of it at the
+// destination. Restoring the server puts them back and reseals the key
+// for the new machine.
+
+// panelStateFile is where the panel's state goes in the server's staging.
+const panelStateFile = "panel/state.tar.gz"
+
+// Names in the archive of the panel's state.
+const (
+	stateDatabase   = "state.db"
+	stateSecrets    = "secrets"
+	stateKeyFile    = "secrets.key"
+	stateCredential = "credential"
+)
+
+// panelStater writes a copy of the panel's state.
+type panelStater interface {
+	// Save writes the panel's state, as a gzipped tar of its database,
+	// its secrets and their key, to w.
+	Save(ctx context.Context, w io.Writer) error
+}
+
+// stater returns what copies the panel's state: the one set for tests,
+// or the panel's own when its state is in a database the module can copy.
+func (m *Module) stater(svc *modules.Services) panelStater {
+	m.mu.Lock()
+	set := m.panelState
+	m.mu.Unlock()
+	if set != nil {
+		return set
+	}
+	if svc == nil || svc.Config.Paths.State == "" {
+		return nil
+	}
+	sq, ok := svc.Store.(*store.SQLite)
+	if !ok {
+		return nil
+	}
+	return livePanel{db: sq.DB(), state: svc.Config.Paths.State, agent: svc.Agent}
+}
+
+func (m *Module) hasPanelState(svc *modules.Services) bool { return m.stater(svc) != nil }
+
+// livePanel copies the running panel's state.
+type livePanel struct {
+	db    *store.DB
+	state string
+	agent agent.Client
+}
+
+// Save implements panelStater: the database is copied as it is at one
+// moment with VACUUM INTO, so writes during the copy don't tear it.
+func (p livePanel) Save(ctx context.Context, w io.Writer) error {
+	tmp, err := os.MkdirTemp(p.state, ".backup-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	db := filepath.Join(tmp, stateDatabase)
+	if _, err := p.db.Exec(ctx, "VACUUM INTO ?", db); err != nil {
+		return fmt.Errorf("copying the panel's database: %w", err)
+	}
+	gz := gzip.NewWriter(w)
+	tw := tar.NewWriter(gz)
+	add := func(name, file string) error {
+		f, err := os.Open(file)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil {
+			return err
+		}
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: info.Size(), ModTime: info.ModTime().UTC(), Format: tar.FormatPAX}); err != nil {
+			return err
+		}
+		_, err = io.Copy(tw, f)
+		return err
+	}
+	if err := add(stateDatabase, db); err != nil {
+		return err
+	}
+	dir := filepath.Join(p.state, stateSecrets)
+	err = filepath.WalkDir(dir, func(file string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(dir, file)
+		if err != nil {
+			return err
+		}
+		return add(stateSecrets+"/"+filepath.ToSlash(rel), file)
+	})
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if _, err := os.Stat(filepath.Join(p.state, stateKeyFile)); err == nil {
+		if err := add(stateKeyFile, filepath.Join(p.state, stateKeyFile)); err != nil {
+			return err
+		}
+	}
+	if p.agent != nil {
+		if cred, err := agent.UnsealCredential.Call(ctx, p.agent, agent.CredentialInput{Name: secrets.CredentialName}, agent.CallOptions{}); err == nil && len(cred.Value) > 0 {
+			if err := tw.WriteHeader(&tar.Header{Name: stateCredential, Mode: 0o600, Size: int64(len(cred.Value)), ModTime: time.Now().UTC(), Format: tar.FormatPAX}); err != nil {
+				return err
+			}
+			if _, err := tw.Write(cred.Value); err != nil {
+				return err
+			}
+		}
+	}
+	if err := tw.Close(); err != nil {
+		return err
+	}
+	return gz.Close()
+}
+
+// stagePanel puts a copy of the panel's state in the server's staging.
+func (m *Module) stagePanel(ctx context.Context, svc *modules.Services, dir string) error {
+	st := m.stater(svc)
+	if st == nil {
+		return nil
+	}
+	streamer, ok := svc.Agent.(agent.Streamer)
+	if !ok {
+		return errors.New("the agent can't take files here")
+	}
+	file := path.Join(dir, panelStateFile)
+	if _, err := agent.EnsureDir.Call(ctx, svc.Agent, agent.EnsureDirInput{Path: path.Dir(file), Mode: 0o700, Parents: true}, agent.CallOptions{}); err != nil {
+		return err
+	}
+	pr, pw := io.Pipe()
+	go func() { pw.CloseWithError(st.Save(ctx, pw)) }()
+	err := streamer.Upload(ctx, agent.UploadInput{Path: file, Mode: 0o600}, pr)
+	pr.CloseWithError(err)
+	return err
+}
+
+// ServerRestoreMarker is what a server's restore leaves for the restored
+// panel, which finishes it once it starts: it puts each account's data
+// back from the backups of the same run.
+type ServerRestoreMarker struct {
+	// Snapshot is the backup of the server the panel's state came from,
+	// at Destination, taken at Time.
+	Snapshot    string    `json:"snapshot" doc:"The backup of the server the panel's state came from"`
+	Destination store.ID  `json:"destination,omitempty" doc:"The destination it is at, as the restored panel knows it"`
+	Location    string    `json:"location" doc:"Where its repository is, without credentials"`
+	Time        time.Time `json:"time" doc:"When the backup was taken"`
+	// Started is when the restore began.
+	Started time.Time `json:"started" doc:"When the restore began"`
+}
+
+// markerFile is where the marker is kept until the restored panel is done.
+const markerFile = WorkDir + "/server-restore.json"
+
+// restoredState is where the panel's restored state is unpacked before it
+// takes the running state's place.
+const restoredState = WorkDir + "/panel-restore"
+
+// PanelStateInput puts a restored panel's state in place.
+type PanelStateInput struct {
+	// Archive is the panel's state as a backup holds it, restored into the
+	// backups' staging.
+	Archive string `json:"archive" doc:"The panel's state as a backup of the server holds it, restored into the backups' staging"`
+	// Marker is what the restored panel finishes the restore with.
+	Marker ServerRestoreMarker `json:"marker" doc:"What the restored panel finishes the restore with"`
+}
+
+// Validate implements agent.Input.
+func (in PanelStateInput) Validate() error {
+	if !strings.HasPrefix(in.Archive, StagingDir+"/") || path.Clean(in.Archive) != in.Archive || path.Base(in.Archive) != "state.tar.gz" {
+		return fmt.Errorf("the panel's state comes from a restore in %s", StagingDir)
+	}
+	if !snapshotIDPattern.MatchString(in.Marker.Snapshot) || len(in.Marker.Location) > 1024 || !printable(in.Marker.Location) {
+		return fmt.Errorf("the restore's marker names no backup")
+	}
+	return nil
+}
+
+// panelUnit is the panel's service, which a restore stops while the
+// state under it changes, and starts again.
+const panelUnit = "racksail-panel.service"
+
+// panelUser owns the panel's state.
+const panelUser = "racksail"
+
+var secretFilePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,200}(/[A-Za-z0-9_.-]{1,200}){0,4}$`)
+
+// RestorePanelState puts the panel's state from a backup of the server in
+// place of the running one: it checks the state, then stops the panel,
+// keeps what was there aside, puts the restored database and secrets in
+// place, seals their key for this machine and starts the panel again,
+// which then puts each account's data back. The panel goes away while it
+// does that, so the work goes on after the operation answers.
+var RestorePanelState = agent.Register(agent.Def[PanelStateInput, agent.Result]{
+	Name:    "backups.RestorePanelState",
+	Summary: "Put a restored panel's state in place",
+	Description: "Checks the panel's state a backup of the server holds, then stops the panel, keeps its current database and secrets aside, " +
+		"puts the restored ones in place with their key sealed for this machine, and starts the panel again. It answers once the state is checked; " +
+		"the panel restarts right after.",
+	Sensitive: true,
+	Effects: func(in PanelStateInput) []system.Effect {
+		return panelStateEffects()
+	},
+	Run: func(ctx context.Context, env *agent.Env, in PanelStateInput) (agent.Result, error) {
+		staging := env.System.Files.Beneath(StagingDir)
+		if _, err := staging.Stat(ctx, in.Archive); err != nil {
+			return agent.Result{}, err
+		}
+		if env.Check {
+			return agent.Changed(panelStateEffects()...), nil
+		}
+		work := env.System.Files.Beneath(system.StateDir)
+		if err := work.RemoveAll(ctx, restoredState); err != nil && !errors.Is(err, system.ErrNotFound) {
+			return agent.Result{}, err
+		}
+		if err := ensureDir(ctx, work, restoredState, 0o700); err != nil {
+			return agent.Result{}, err
+		}
+		t, err := work.OpenTree(ctx, WorkDir)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		archive := strings.TrimPrefix(in.Archive, WorkDir+"/")
+		_, err = system.Unpack(ctx, t, system.UnpackSpec{Archive: archive, Dest: path.Base(restoredState), Format: system.FormatTarGz, Merge: true, MaxBytes: 64 << 30, MaxEntries: 1 << 20})
+		t.Close()
+		if err != nil {
+			return agent.Result{}, fmt.Errorf("unpacking the panel's state: %w", err)
+		}
+		if err := checkRestoredState(ctx, work); err != nil {
+			return agent.Result{}, err
+		}
+		marker, err := json.Marshal(in.Marker)
+		if err != nil {
+			return agent.Result{}, err
+		}
+		if err := work.WriteFile(ctx, markerFile, marker, 0o600, system.Owner{}); err != nil {
+			return agent.Result{}, err
+		}
+		// The panel that asked is stopped by what follows, so the swap
+		// outlives the call.
+		go swapPanelState(context.WithoutCancel(ctx), env)
+		return agent.Changed(panelStateEffects()...), nil
+	},
+})
+
+func panelStateEffects() []system.Effect {
+	return []system.Effect{
+		{Type: system.EffectService, Action: "restart", Target: panelUnit},
+		{Type: system.EffectFile, Action: "replace", Target: system.StateDir + "/" + stateDatabase, Destructive: true},
+		{Type: system.EffectFile, Action: "replace", Target: system.StateDir + "/" + stateSecrets, Destructive: true},
+	}
+}
+
+// checkRestoredState checks what was unpacked: the database is there and
+// every other name is one the panel's state has.
+func checkRestoredState(ctx context.Context, work system.Files) error {
+	info, err := work.Stat(ctx, restoredState+"/"+stateDatabase)
+	if err != nil || !info.Mode.IsRegular() {
+		return ErrServerRestore.New("reason", "the backup holds no copy of the panel's database")
+	}
+	entries, err := work.ReadDir(ctx, restoredState)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		switch name := path.Base(e.Path); {
+		case name == stateDatabase || name == stateKeyFile || name == stateCredential:
+			if !e.Mode.IsRegular() {
+				return ErrServerRestore.New("reason", name+" isn't a file")
+			}
+		case name == stateSecrets:
+			if !e.IsDir() {
+				return ErrServerRestore.New("reason", "the secrets aren't a directory")
+			}
+		default:
+			return ErrServerRestore.New("reason", "the backup's copy of the panel's state holds "+name+", which the panel's state doesn't")
+		}
+	}
+	return nil
+}
+
+// swapPanelState stops the panel, keeps its state aside, puts the
+// restored state in place and starts the panel again.
+func swapPanelState(ctx context.Context, env *agent.Env) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	log := func(msg string, args ...any) {
+		if env.Log != nil {
+			env.Log.Info(msg, args...)
+		}
+	}
+	units := env.System.Units
+	if err := units.Stop(ctx, panelUnit); err != nil && !errors.Is(err, system.ErrNotFound) {
+		log("stopping the panel to restore its state", "error", err)
+	}
+	if err := placePanelState(ctx, env); err != nil {
+		log("putting the restored panel's state in place", "error", err)
+	}
+	if err := units.Start(ctx, panelUnit); err != nil && !errors.Is(err, system.ErrNotFound) {
+		log("starting the restored panel", "error", err)
+	}
+}
+
+// placePanelState moves the running state aside and the restored one in.
+func placePanelState(ctx context.Context, env *agent.Env) error {
+	state := env.System.Files.Beneath(system.StateDir)
+	aside := WorkDir + "/replaced-" + time.Now().UTC().Format("20060102T150405")
+	if err := ensureDir(ctx, state, aside, 0o700); err != nil {
+		return err
+	}
+	for _, name := range []string{stateDatabase, stateDatabase + "-wal", stateDatabase + "-shm", stateSecrets, stateKeyFile} {
+		from := system.StateDir + "/" + name
+		if _, err := state.Stat(ctx, from); errors.Is(err, system.ErrNotFound) {
+			continue
+		}
+		if err := state.Rename(ctx, from, aside+"/"+name); err != nil {
+			return err
+		}
+	}
+	owner := system.Owner{User: panelUser, Group: panelUser}
+	if _, err := env.System.Users.LookupUser(ctx, panelUser); err != nil {
+		owner = system.Owner{}
+	}
+	restored := env.System.Files.Beneath(system.StateDir)
+	copyFile := func(from, to string) error {
+		r, err := restored.Open(ctx, from)
+		if err != nil {
+			return err
+		}
+		defer r.Close()
+		return state.WriteFrom(ctx, to, r, 0o600, owner)
+	}
+	if err := copyFile(restoredState+"/"+stateDatabase, system.StateDir+"/"+stateDatabase); err != nil {
+		return err
+	}
+	if err := state.Mkdir(ctx, system.StateDir+"/"+stateSecrets, 0o700, owner); err != nil && !errors.Is(err, system.ErrExists) {
+		return err
+	}
+	var walk func(dir string) error
+	walk = func(dir string) error {
+		entries, err := restored.ReadDir(ctx, restoredState+"/"+stateSecrets+dir)
+		if errors.Is(err, system.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			rel := dir + "/" + path.Base(e.Path)
+			if !secretFilePattern.MatchString(strings.TrimPrefix(rel, "/")) {
+				continue
+			}
+			switch {
+			case e.IsDir():
+				if err := state.Mkdir(ctx, system.StateDir+"/"+stateSecrets+rel, 0o700, owner); err != nil && !errors.Is(err, system.ErrExists) {
+					return err
+				}
+				if err := walk(rel); err != nil {
+					return err
+				}
+			case e.Mode.IsRegular():
+				if err := copyFile(restoredState+"/"+stateSecrets+rel, system.StateDir+"/"+stateSecrets+rel); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if err := walk(""); err != nil {
+		return err
+	}
+	if _, err := restored.Stat(ctx, restoredState+"/"+stateKeyFile); err == nil {
+		if err := copyFile(restoredState+"/"+stateKeyFile, system.StateDir+"/"+stateKeyFile); err != nil {
+			return err
+		}
+	}
+	if cred, err := restored.ReadFile(ctx, restoredState+"/"+stateCredential, 64<<10); err == nil && len(cred) > 0 {
+		name := secrets.CredentialName
+		remove, _ := json.Marshal(agent.CredentialInput{Name: name})
+		if _, err := agent.RemoveCredential.Invoke(ctx, env, remove); err != nil {
+			return err
+		}
+		seal, _ := json.Marshal(agent.SealCredentialInput{Name: name, Value: cred})
+		if _, err := agent.SealCredential.Invoke(ctx, env, seal); err != nil {
+			return err
+		}
+	}
+	return restored.RemoveAll(ctx, restoredState)
+}

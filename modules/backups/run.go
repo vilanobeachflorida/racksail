@@ -1,0 +1,734 @@
+package backups
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/jobs"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// runArgs are what a backup job runs.
+type runArgs struct {
+	Policy    store.ID `json:"policy"`
+	Frequency string   `json:"frequency"`
+	Manual    bool     `json:"manual,omitempty"`
+	Run       store.ID `json:"run"`
+	// Scopes keeps the backup to some of what the policy takes, as when
+	// an account's people back their account up now.
+	Scopes []store.Scope `json:"scopes,omitempty"`
+}
+
+// Hook points of backups, beside those of the module's kinds.
+const (
+	pointRunBefore hooks.Point = "backups.run.before"
+	pointRunAfter  hooks.Point = "backups.run.after"
+)
+
+// RunHookData is what hooks at backups.run.before and .after are given.
+type RunHookData struct {
+	Run       store.ID      `json:"run" doc:"The backup's ID"`
+	Policy    store.ID      `json:"policy" doc:"The policy it runs for"`
+	Name      string        `json:"name" doc:"The policy's name"`
+	Frequency string        `json:"frequency" doc:"Which of the policy's frequencies it runs at"`
+	Manual    bool          `json:"manual,omitempty" doc:"Whether someone started it"`
+	Scopes    []store.Scope `json:"scopes" doc:"What it backs up: the server and the accounts"`
+	// Destinations are where it goes; Record, after it ran, how it went.
+	Destinations []store.ID `json:"destinations" doc:"Where it goes"`
+	Record       *RunRecord `json:"record,omitempty" doc:"How it went, once it ran"`
+}
+
+// enqueueRun starts a backup of a policy at one of its frequencies.
+func (m *Module) enqueueRun(ctx context.Context, svc *modules.Services, pol *store.Object[PolicySpec, PolicyStatus], frequency string, manual bool, actor *auth.Actor) (*jobs.Job, error) {
+	return m.enqueueRunOf(ctx, svc, pol, frequency, manual, actor, nil)
+}
+
+// enqueueRunOf starts a backup of a policy at one of its frequencies,
+// kept to some scopes of what it takes when they are given.
+func (m *Module) enqueueRunOf(ctx context.Context, svc *modules.Services, pol *store.Object[PolicySpec, PolicyStatus], frequency string, manual bool, actor *auth.Actor, scopes []store.Scope) (*jobs.Job, error) {
+	if svc == nil || svc.Jobs == nil {
+		return nil, i18n.ErrUnavailable.New("what", "The job queue")
+	}
+	if j, ok := running(ctx, svc.Jobs, jobRun, pol.ID); ok {
+		if manual {
+			return j, nil
+		}
+		return nil, ErrRunning.New("what", "backup")
+	}
+	if actor == nil {
+		actor = auth.System("backups")
+	}
+	args := runArgs{Policy: pol.ID, Frequency: frequency, Manual: manual, Run: store.NewID("bkrun"), Scopes: scopes}
+	opts := jobs.Options{Title: "Back up " + pol.Spec.Name, Actor: actor, Resource: pol.ID}
+	if len(scopes) == 1 {
+		opts.Scope = scopes[0]
+	}
+	return svc.Jobs.Enqueue(ctx, jobRun, args, opts)
+}
+
+// runBackup backs up what a policy takes at one of its frequencies, to
+// each of its destinations, and forgets what its retention no longer
+// keeps there.
+func (m *Module) runBackup(ctx context.Context, job *jobs.Job, raw json.RawMessage, r jobs.Reporter) (any, error) {
+	var args runArgs
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return nil, err
+	}
+	svc := m.services()
+	if svc == nil {
+		return nil, errors.New("the backups module isn't started")
+	}
+	pol, err := Policy.Get(ctx, svc.Store, args.Policy)
+	if err != nil {
+		return nil, err
+	}
+	release, err := m.acquire(ctx, r, "policy:"+string(pol.ID))
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	rec := RunRecord{ID: args.Run, Policy: pol.ID, Frequency: args.Frequency, Manual: args.Manual, Job: job.ID, Started: m.clock(), Outcome: OutcomeRunning}
+	if err := m.records().PutRun(ctx, rec); err != nil {
+		return nil, err
+	}
+	m.policyRunning(ctx, svc, pol.ID, job.ID, rec)
+	out, err := m.backup(ctx, svc, pol, args, &rec, job, r)
+	rec.Finished = m.clock()
+	if err != nil {
+		rec.Outcome = OutcomeFailed
+		if rec.Message == "" {
+			rec.Message = i18n.From(err).Message
+		}
+	}
+	if perr := m.records().PutRun(context.WithoutCancel(ctx), rec); perr != nil && svc.Log != nil {
+		svc.Log.Error("recording a backup", "run", rec.ID, "error", perr)
+	}
+	m.policyFinished(context.WithoutCancel(ctx), svc, pol.ID, rec)
+	m.publishRun(context.WithoutCancel(ctx), svc, pol, rec, job.Actor)
+	data := RunHookData{Run: rec.ID, Policy: pol.ID, Name: pol.Spec.Name, Frequency: rec.Frequency, Manual: rec.Manual, Scopes: rec.Scopes, Destinations: pol.Spec.Destinations, Record: &rec}
+	if svc.Hooks != nil {
+		svc.Hooks.Notify(context.WithoutCancel(ctx), pointRunAfter, job.Actor, data)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// backupEnded records a backup the panel stopped under, or one canceled
+// before it ran, so its policy doesn't look busy.
+func (m *Module) backupEnded(ctx context.Context, job *jobs.Job) {
+	if job.State == jobs.StateSucceeded || job.State == jobs.StateFailed && job.StartedAt != nil && job.Error != nil && job.Error.Code != jobs.ErrInterrupted.Code {
+		return
+	}
+	var args runArgs
+	if json.Unmarshal(job.Args, &args) != nil || args.Run == "" {
+		return
+	}
+	svc := m.services()
+	if svc == nil {
+		return
+	}
+	rec, err := m.records().Run(ctx, args.Run)
+	if err != nil || rec.Outcome != OutcomeRunning {
+		if store.ErrNotFound.Is(err) {
+			rec = RunRecord{ID: args.Run, Policy: args.Policy, Frequency: args.Frequency, Manual: args.Manual, Job: job.ID, Started: m.clock()}
+		} else {
+			return
+		}
+	}
+	rec.Outcome, rec.Finished = OutcomeFailed, m.clock()
+	if job.Error != nil {
+		rec.Message = job.Error.Message
+	} else {
+		rec.Message = "The backup was canceled."
+	}
+	_ = m.records().PutRun(ctx, rec)
+	m.policyFinished(ctx, svc, args.Policy, rec)
+}
+
+// RunOutcome is what a backup job answers with.
+type RunOutcome struct {
+	Run     store.ID `json:"run" doc:"The backup's ID"`
+	Outcome string   `json:"outcome" doc:"How it went"`
+}
+
+// destinationAccess is a destination a run goes to, with how restic
+// reaches it.
+type destinationAccess struct {
+	Object *store.Object[DestinationSpec, DestinationStatus]
+	Repo   Repo
+	Run    *DestinationRun
+}
+
+// backup does the work of a backup run.
+func (m *Module) backup(ctx context.Context, svc *modules.Services, pol *store.Object[PolicySpec, PolicyStatus], args runArgs, rec *RunRecord, job *jobs.Job, r jobs.Reporter) (RunOutcome, error) {
+	out := RunOutcome{Run: rec.ID}
+	if pol.Deleted() || (pol.Spec.Paused && !args.Manual) {
+		rec.Outcome, rec.Message = OutcomeFailed, "The policy is paused or being deleted."
+		out.Outcome = rec.Outcome
+		return out, nil
+	}
+	data, err := capabilities.Data.Get(svc.Capabilities)
+	if err != nil {
+		return out, err
+	}
+	work, keep, err := m.planRun(ctx, svc, pol, args.Frequency, data)
+	if err != nil {
+		return out, err
+	}
+	if len(args.Scopes) > 0 {
+		work = slices.DeleteFunc(work, func(w scopeWork) bool { return !slices.Contains(args.Scopes, w.Scope) })
+	}
+	for _, w := range work {
+		rec.Scopes = append(rec.Scopes, w.Scope)
+	}
+	if len(work) == 0 {
+		rec.Outcome, rec.Message = OutcomeSucceeded, "There was nothing to back up at this frequency."
+		out.Outcome = rec.Outcome
+		return out, nil
+	}
+	acc := access{rd: svc.Store, sec: svc.Secrets, hooks: hooksRegistry(svc), caps: svc.Capabilities}
+	var dests []*destinationAccess
+	for _, id := range pol.Spec.Destinations {
+		d, err := Destination.Get(ctx, svc.Store, id)
+		if err != nil {
+			continue
+		}
+		da := &destinationAccess{Object: d, Run: &DestinationRun{Destination: d.ID, Name: d.Spec.Name, Outcome: OutcomeRunning}}
+		rec.Destinations = append(rec.Destinations, *da.Run)
+		repo, _, err := acc.repo(ctx, d, false)
+		if err == nil && !d.Status.ready() {
+			err = fmt.Errorf("the destination isn't ready: %s", firstNonEmpty(d.Status.Message, "it hasn't been set up yet"))
+		}
+		if err != nil {
+			da.Run.Outcome, da.Run.Message = OutcomeFailed, i18n.From(err).Message
+			r.Log(slog.LevelWarn, "Skipping a destination that can't be reached", "destination", d.Spec.Name, "error", da.Run.Message)
+		} else {
+			da.Repo = repo
+		}
+		dests = append(dests, da)
+	}
+	syncDests := func() {
+		rec.Destinations = rec.Destinations[:0]
+		for _, d := range dests {
+			rec.Destinations = append(rec.Destinations, *d.Run)
+		}
+	}
+	defer syncDests()
+	if svc.Hooks != nil {
+		hookData := RunHookData{Run: rec.ID, Policy: pol.ID, Name: pol.Spec.Name, Frequency: args.Frequency, Manual: args.Manual, Scopes: rec.Scopes, Destinations: pol.Spec.Destinations}
+		if err := svc.Hooks.Check(ctx, pointRunBefore, job.Actor, hookData); err != nil {
+			rec.Outcome, rec.Message = OutcomeHeld, i18n.From(err).Message
+			out.Outcome = rec.Outcome
+			r.Log(slog.LevelInfo, "A hook held the backup back", "reason", rec.Message)
+			return out, nil
+		}
+		svc.Hooks.Notify(ctx, pointRunBefore, job.Actor, hookData)
+	}
+	host := hostnameOf(ctx, svc)
+	total := int64(len(work) * len(dests))
+	step := int64(0)
+	// Accounts go first and the server last, so the copy of the panel's
+	// state the server's backup holds lists every account's backup of
+	// this run.
+	slices.SortStableFunc(work, func(a, b scopeWork) int {
+		return boolCmp(a.Scope.Level == store.ScopeServer, b.Scope.Level == store.ScopeServer)
+	})
+	for _, w := range work {
+		if err := ctx.Err(); err != nil {
+			return out, err
+		}
+		label := labelRun + idPart(rec.ID) + "_" + strings.ReplaceAll(w.Slug, "-", "_")
+		binds, staged, err := m.prepare(ctx, svc, w, label, r)
+		if err != nil {
+			for _, d := range dests {
+				d.Run.Problems = appendProblem(d.Run.Problems, w.Slug+": "+i18n.From(err).Message)
+				if d.Run.Outcome == OutcomeRunning {
+					d.Run.Outcome = OutcomePartial
+				}
+			}
+			r.Log(slog.LevelError, "Couldn't prepare a backup", "of", w.Slug, "error", i18n.From(err).Message)
+			m.cleanup(ctx, svc, w, binds)
+			step += int64(len(dests))
+			continue
+		}
+		paths := w.allPaths(staged)
+		for _, d := range dests {
+			step++
+			r.Progress(step, total, "Backing up "+w.Slug+" to "+d.Object.Spec.Name)
+			if d.Repo.Location == "" || d.Run.Outcome == OutcomeFailed && d.Run.Snapshots == 0 && d.Run.Message != "" {
+				continue
+			}
+			res, err := Backup.Call(ctx, svc.Agent, BackupInput{
+				Repo: d.Repo, Paths: paths, Exclude: w.excludes(pol.Spec.Target.Exclude), Tags: runTags(pol.ID, w.Scope), Host: host, Binds: binds,
+			}, agent.CallOptions{Owner: pol.ID})
+			if err != nil {
+				d.Run.Problems = appendProblem(d.Run.Problems, w.Slug+": "+i18n.From(err).Message)
+				r.Log(slog.LevelError, "A backup failed", "of", w.Slug, "to", d.Object.Spec.Name, "error", i18n.From(err).Message)
+				continue
+			}
+			d.Run.Snapshots++
+			d.Run.Added += res.Summary.DataAddedPacked
+			d.Run.Processed += res.Summary.TotalBytesProcessed
+			d.Run.Files += res.Summary.TotalFilesProcessed
+			for _, p := range res.Problems {
+				d.Run.Problems = appendProblem(d.Run.Problems, w.Slug+": "+p)
+			}
+			point := Point{
+				ID: backupPointID(d.Object.ID, res.Summary.SnapshotID), Source: SourceBackup, Time: m.clock(), Scope: w.Scope,
+				Origin: pol.ID, Destination: d.Object.ID, Run: rec.ID, Snapshot: res.Summary.SnapshotID, SizeBytes: res.Summary.DataAddedPacked,
+				Resources: w.points(true), Paths: w.Paths, Manifest: w.Scope.Level == store.ScopeAccount && staged, Panel: w.Panel && m.hasPanelState(svc),
+			}
+			if err := m.records().PutPoints(ctx, []Point{point}); err != nil {
+				return out, err
+			}
+			r.Log(slog.LevelInfo, "Backed up", "of", w.Slug, "to", d.Object.Spec.Name, "files", res.Summary.TotalFilesProcessed, "added", res.Summary.DataAddedPacked)
+		}
+		m.cleanup(ctx, svc, w, binds)
+		syncDests()
+		_ = m.records().PutRun(ctx, *rec)
+	}
+	// Each destination keeps what the policy's retention, or an
+	// account's plan, says.
+	for _, d := range dests {
+		if d.Repo.Location == "" || d.Run.Snapshots == 0 {
+			continue
+		}
+		groups := forgetGroups(pol.ID, work, pol.Spec.Keep, keep)
+		res, err := Forget.Call(ctx, svc.Agent, ForgetInput{Repo: d.Repo, Groups: groups}, agent.CallOptions{Owner: pol.ID})
+		if err != nil {
+			d.Run.Problems = appendProblem(d.Run.Problems, "forgetting old backups: "+i18n.From(err).Message)
+			continue
+		}
+		var gone []string
+		for _, id := range res.Removed {
+			gone = append(gone, backupPointID(d.Object.ID, id))
+		}
+		if err := m.records().DeletePoints(ctx, gone); err != nil {
+			return out, err
+		}
+		m.destinationBackedUp(ctx, svc, d.Object.ID)
+	}
+	for _, d := range dests {
+		switch {
+		case d.Run.Outcome == OutcomeFailed:
+		case d.Run.Snapshots == 0:
+			d.Run.Outcome = OutcomeFailed
+			if d.Run.Message == "" && len(d.Run.Problems) > 0 {
+				d.Run.Message = d.Run.Problems[0]
+			}
+		case d.Run.Snapshots < len(work) || len(d.Run.Problems) > 0:
+			d.Run.Outcome = OutcomePartial
+		default:
+			d.Run.Outcome = OutcomeSucceeded
+		}
+		rec.Added += d.Run.Added
+		rec.Processed += d.Run.Processed
+	}
+	syncDests()
+	rec.Outcome = overall(rec.Destinations)
+	if rec.Outcome != OutcomeSucceeded && rec.Message == "" {
+		for _, d := range rec.Destinations {
+			if d.Message != "" {
+				rec.Message = d.Name + ": " + d.Message
+				break
+			}
+			if len(d.Problems) > 0 {
+				rec.Message = d.Name + ": " + d.Problems[0]
+				break
+			}
+		}
+	}
+	out.Outcome = rec.Outcome
+	return out, nil
+}
+
+// OutcomeHeld is a backup a hook held back, which runs at its next time.
+const OutcomeHeld = "held"
+
+// overall is how a run went from how it went at each destination.
+func overall(dests []DestinationRun) string {
+	succeeded, failed := 0, 0
+	for _, d := range dests {
+		switch d.Outcome {
+		case OutcomeSucceeded:
+			succeeded++
+		case OutcomeFailed:
+			failed++
+		}
+	}
+	switch {
+	case len(dests) > 0 && succeeded == len(dests):
+		return OutcomeSucceeded
+	case len(dests) == 0 || failed == len(dests):
+		return OutcomeFailed
+	}
+	return OutcomePartial
+}
+
+func appendProblem(list []string, p string) []string {
+	if len(list) >= 100 {
+		return list
+	}
+	return append(list, p)
+}
+
+func boolCmp(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	}
+	return -1
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// ready reports whether a destination was set up and works.
+func (s DestinationStatus) ready() bool { return s.Repository != "" && s.Phase == store.PhaseReady }
+
+// backupPointID names the restore point of a backup at a destination.
+func backupPointID(dest store.ID, snapshot string) string {
+	return SourceBackup + ":" + string(dest) + ":" + snapshot
+}
+
+// runTags are the tags of a policy's backup of a scope, which keep each
+// account's backups apart for retention.
+func runTags(policy store.ID, scope store.Scope) []string {
+	return []string{"racksail", tag("policy", string(policy)), tag("scope", scopeTag(scope))}
+}
+
+// forgetGroups are the groups of a policy's backups of the scopes of work
+// at a destination, one for each retention they are kept by: the policy's
+// own, and those accounts' plans give them.
+func forgetGroups(policy store.ID, work []scopeWork, own Retention, plans map[store.Scope]Retention) []ForgetGroup {
+	var groups []ForgetGroup
+	index := map[Retention]int{}
+	for _, w := range work {
+		keep := own
+		if k, ok := plans[w.Scope]; ok {
+			keep = k
+		}
+		i, ok := index[keep]
+		if !ok {
+			i = len(groups)
+			index[keep] = i
+			groups = append(groups, ForgetGroup{Tags: []string{"racksail", tag("policy", string(policy))}, Keep: keep})
+		}
+		groups[i].Scopes = append(groups[i].Scopes, scopeTag(w.Scope))
+	}
+	return groups
+}
+
+// scopeTag is the value of a scope's tag on its backups.
+func scopeTag(scope store.Scope) string {
+	if scope.Level == store.ScopeAccount {
+		return string(scope.ID)
+	}
+	return "server"
+}
+
+// planRun works out what a backup of a policy at one frequency takes: the
+// server, single resources and paths at the policy's own frequency, and
+// each account at its plan's when the policy follows plans, or the
+// policy's. keep is the retention of accounts their plans keep apart.
+func (m *Module) planRun(ctx context.Context, svc *modules.Services, pol *store.Object[PolicySpec, PolicyStatus], frequency string, data capabilities.DataContributions) ([]scopeWork, map[store.Scope]Retention, error) {
+	res := resolver{rd: svc.Store, kinds: svc.Kinds, data: data}
+	all, err := res.resolve(ctx, pol.Spec.Target)
+	if err != nil {
+		return nil, nil, err
+	}
+	plans := m.planPolicies(ctx, svc, pol, all)
+	keep := map[store.Scope]Retention{}
+	var out []scopeWork
+	for _, w := range all {
+		freq := pol.Spec.Frequency
+		if p, ok := plans[w.Scope]; ok {
+			if p.Frequency == capabilities.BackupNone {
+				continue
+			}
+			freq = p.Frequency
+			keep[w.Scope] = p.Keep
+		}
+		if freq == frequency {
+			out = append(out, w)
+		}
+	}
+	return out, keep, nil
+}
+
+// planPolicy is how a plan backs an account up.
+type planPolicy struct {
+	Frequency string
+	Keep      Retention
+}
+
+// planPolicies reads how the plans of the accounts a policy backs up have
+// them backed up: as their plan says when the policy follows plans, and
+// otherwise as the policy says, kept to what their plan allows. Accounts
+// without hosting follow the policy.
+func (m *Module) planPolicies(ctx context.Context, svc *modules.Services, pol *store.Object[PolicySpec, PolicyStatus], work []scopeWork) map[store.Scope]planPolicy {
+	out := map[store.Scope]planPolicy{}
+	plans, err := capabilities.Plans.Get(svc.Capabilities)
+	if err != nil {
+		return out
+	}
+	for _, w := range work {
+		if w.Scope.Level != store.ScopeAccount {
+			continue
+		}
+		p, has, err := plans.Plan(ctx, svc.Store, w.Scope.ID)
+		if err != nil || !has {
+			continue
+		}
+		b := p.Backups
+		if !pol.Spec.FollowPlans {
+			freq, keep := within(pol.Spec.Frequency, pol.Spec.Keep, b)
+			out[w.Scope] = planPolicy{Frequency: freq, Keep: keep}
+			continue
+		}
+		freq := b.Frequency
+		if freq == "" {
+			freq = pol.Spec.Frequency
+		}
+		keep, ok := planRetention(b)
+		if !ok {
+			keep = pol.Spec.Keep
+		}
+		out[w.Scope] = planPolicy{Frequency: freq, Keep: keep}
+	}
+	return out
+}
+
+// prepare puts together what a scope's backup takes beside its files: the
+// settings of an account's resources, the panel's state, and the dumps of
+// what isn't plain files, with writes paused around them as each module
+// says. It then takes read-only snapshots of the subvolumes the scope's
+// data is on, which the backup reads in their place. staged says the
+// scope's staging directory holds something to back up.
+func (m *Module) prepare(ctx context.Context, svc *modules.Services, w scopeWork, label string, r jobs.Reporter) (binds []agent.Snapshot, staged bool, err error) {
+	dir := stagingOf(w.Scope)
+	steps := []agent.Step{
+		agent.RemovePath.Titled("Clear the staging of "+w.Slug, agent.RemovePathInput{Path: dir, Recursive: true}),
+		agent.EnsureDir.Titled("Make the staging of "+w.Slug, agent.EnsureDirInput{Path: dir, Mode: 0o700, Parents: true}),
+	}
+	if _, err := agent.Execute(ctx, svc.Agent, steps, agent.CallOptions{}, nil); err != nil {
+		return nil, false, err
+	}
+	if w.Scope.Level == store.ScopeAccount {
+		if err := m.writeManifest(ctx, svc, w, dir); err != nil {
+			r.Log(slog.LevelWarn, "Couldn't keep the settings of an account's resources with its backup", "account", w.Slug, "error", i18n.From(err).Message)
+		} else {
+			staged = true
+		}
+	}
+	if w.Panel && m.hasPanelState(svc) {
+		if err := m.stagePanel(ctx, svc, dir); err != nil {
+			return nil, staged, fmt.Errorf("copying the panel's state: %w", err)
+		}
+		staged = true
+	}
+	var dumps, quiesce, resume []agent.Step
+	for _, res := range w.Resources {
+		b := res.Backup
+		if b.Dump == nil {
+			continue
+		}
+		into := dumpDir(w.Scope, res.Resource.ID)
+		dumps = append(dumps, agent.EnsureDir.Titled("Make the dumps' directory of "+res.Title, agent.EnsureDirInput{Path: into, Mode: 0o700, Parents: true}))
+		s, err := b.Dump(ctx, res.Resource, into)
+		if err != nil {
+			return nil, staged, fmt.Errorf("dumping %s: %w", res.Title, err)
+		}
+		dumps = append(dumps, s...)
+		staged = true
+	}
+	for _, res := range w.Resources {
+		if q := res.Backup.Quiesce; q != nil {
+			s, err := q(ctx, res.Resource)
+			if err != nil {
+				return nil, staged, err
+			}
+			quiesce = append(quiesce, s...)
+		}
+		if rs := res.Backup.Resume; rs != nil {
+			s, err := rs(ctx, res.Resource)
+			if err != nil {
+				return nil, staged, err
+			}
+			resume = append(resume, s...)
+		}
+	}
+	paths := w.allPaths(false)
+	runQuiesced := func() error {
+		if len(quiesce) > 0 {
+			if _, err := agent.Execute(ctx, svc.Agent, quiesce, agent.CallOptions{}, nil); err != nil {
+				return err
+			}
+		}
+		var errs []error
+		if len(dumps) > 0 {
+			if _, err := agent.Execute(ctx, svc.Agent, dumps, agent.CallOptions{}, nil); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		if len(paths) > 0 && labelPattern.MatchString(label) {
+			res, err := agent.SnapshotPaths.Call(ctx, svc.Agent, agent.SnapshotPathsInput{Paths: paths, Label: label}, agent.CallOptions{})
+			if err != nil {
+				errs = append(errs, err)
+			}
+			binds = res.Snapshots
+		}
+		if len(resume) > 0 {
+			if _, err := agent.Execute(context.WithoutCancel(ctx), svc.Agent, resume, agent.CallOptions{}, nil); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		return errors.Join(errs...)
+	}
+	if err := runQuiesced(); err != nil {
+		return binds, staged, err
+	}
+	// Snapshots of the system's own subvolumes are kept from restic, which
+	// reads what is on them live instead.
+	binds = slices.DeleteFunc(binds, func(s agent.Snapshot) bool { return checkBinds([]agent.Snapshot{s}) != nil })
+	return binds, staged, nil
+}
+
+// cleanup deletes the snapshots a scope's backup took and empties its
+// staging, which dumps make large.
+func (m *Module) cleanup(ctx context.Context, svc *modules.Services, w scopeWork, binds []agent.Snapshot) {
+	ctx = context.WithoutCancel(ctx)
+	var steps []agent.Step
+	for _, s := range binds {
+		steps = append(steps, agent.DeleteSubvolume.Titled("Delete the snapshot of "+s.Source, agent.SubvolumeInput{Path: s.Path}))
+	}
+	steps = append(steps, agent.RemovePath.Titled("Clear the staging of "+w.Slug, agent.RemovePathInput{Path: stagingOf(w.Scope), Recursive: true}))
+	if _, err := agent.Execute(ctx, svc.Agent, steps, agent.CallOptions{}, nil); err != nil && svc.Log != nil {
+		svc.Log.Warn("cleaning up after a backup", "of", w.Slug, "error", err)
+	}
+}
+
+// hostnameOf is the server's name, which backups are taken as.
+func hostnameOf(ctx context.Context, svc *modules.Services) string {
+	facts, err := agent.GetFacts.Call(ctx, svc.Agent, agent.Empty{}, agent.CallOptions{})
+	if err == nil && hostnamePattern.MatchString(facts.Hostname) {
+		return facts.Hostname
+	}
+	return "racksail"
+}
+
+// hooksRegistry is the registry of the panel's hooks, or nil.
+func hooksRegistry(svc *modules.Services) *hooks.Registry {
+	if svc == nil || svc.Hooks == nil {
+		return nil
+	}
+	return svc.Hooks.Registry
+}
+
+// policyRunning marks a policy as backing up now.
+func (m *Module) policyRunning(ctx context.Context, svc *modules.Services, id, job store.ID, rec RunRecord) {
+	_ = updateStatus(ctx, svc.Store, id, Policy, func(st *PolicyStatus) {
+		st.Job = job
+		sum := summary(rec)
+		st.Last = &sum
+	})
+}
+
+// policyFinished records how a policy's backup went in its status.
+func (m *Module) policyFinished(ctx context.Context, svc *modules.Services, id store.ID, rec RunRecord) {
+	err := updateStatus(ctx, svc.Store, id, Policy, func(st *PolicyStatus) {
+		if st.Job == rec.Job {
+			st.Job = ""
+		}
+		sum := summary(rec)
+		st.Last = &sum
+		if rec.Outcome == OutcomeSucceeded {
+			st.LastSuccess = rec.Finished
+		}
+		if rec.Outcome != OutcomeHeld && !rec.Manual {
+			if st.Ran == nil {
+				st.Ran = map[string]time.Time{}
+			}
+			st.Ran[rec.Frequency] = rec.Started
+		}
+	})
+	if err != nil && !store.ErrNotFound.Is(err) && svc.Log != nil {
+		svc.Log.Warn("recording how a backup went", "policy", id, "error", err)
+	}
+}
+
+func summary(rec RunRecord) RunSummary {
+	return RunSummary{Run: rec.ID, Started: rec.Started, Finished: rec.Finished, Outcome: rec.Outcome, Added: rec.Added, Processed: rec.Processed, Message: rec.Message}
+}
+
+// destinationBackedUp records when a backup last went to a destination.
+func (m *Module) destinationBackedUp(ctx context.Context, svc *modules.Services, id store.ID) {
+	now := m.clock()
+	_ = updateStatus(ctx, svc.Store, id, Destination, func(st *DestinationStatus) { st.LastBackup = now })
+}
+
+// updateStatus changes a typed status in a transaction of its own, leaving
+// the rest as the reconciler last wrote it. Status writes never conflict
+// with changes of a resource's settings.
+func updateStatus[S, T any](ctx context.Context, st store.Store, id store.ID, kind *store.KindOf[S, T], fn func(*T)) error {
+	return st.Write(ctx, store.WriteMeta{Actor: "system:backups"}, func(tx store.Tx) error {
+		r, err := tx.Get(ctx, id)
+		if err != nil {
+			return err
+		}
+		obj, err := kind.Decode(r)
+		if err != nil {
+			return err
+		}
+		fn(&obj.Status)
+		raw, err := json.Marshal(obj.Status)
+		if err != nil {
+			return err
+		}
+		return tx.UpdateStatus(ctx, id, raw)
+	})
+}
+
+// publishRun publishes how a backup went.
+func (m *Module) publishRun(ctx context.Context, svc *modules.Services, pol *store.Object[PolicySpec, PolicyStatus], rec RunRecord, actor *auth.Actor) {
+	e := events.Event{Type: EventRunFinished, Severity: events.SeverityInfo, Subject: pol.ID, Kind: Policy.Name(), Scope: pol.Scope, Actor: actor,
+		Message: "The backup of " + pol.Spec.Name + " finished."}
+	switch rec.Outcome {
+	case OutcomeFailed:
+		e.Type, e.Severity, e.Message = EventRunFailed, events.SeverityError, "The backup of "+pol.Spec.Name+" failed: "+rec.Message
+	case OutcomePartial:
+		e.Type, e.Severity, e.Message = EventRunPartial, events.SeverityWarning, "The backup of "+pol.Spec.Name+" worked only in part: "+rec.Message
+	case OutcomeHeld:
+		e.Type, e.Severity, e.Message = EventRunHeld, events.SeverityNotice, "The backup of "+pol.Spec.Name+" was held back: "+rec.Message
+	}
+	publish(ctx, svc, e, RunEvent{Run: rec.ID, Policy: pol.Spec.Name, Outcome: rec.Outcome, Added: rec.Added, Processed: rec.Processed, Message: rec.Message,
+		Duration: rec.Finished.Sub(rec.Started).Round(time.Second).String()})
+}
+
+// ensurePath is a step that makes sure a directory of root's exists.
+func ensurePath(dir string) agent.Step {
+	return agent.EnsureDir.Titled("Make "+dir, agent.EnsureDirInput{Path: dir, Mode: 0o700, Parents: true})
+}

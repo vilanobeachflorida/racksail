@@ -1,0 +1,474 @@
+package backups
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// PlaceInput puts what a restore brought back in place.
+type PlaceInput struct {
+	// From is what the restore brought back, a file or a directory in
+	// the backups' staging.
+	From string `json:"from" doc:"What a restore brought back: a file or directory in the backups' staging"`
+	// To is where it goes, which is made when missing.
+	To string `json:"to" doc:"Where it goes; made when missing"`
+	// Replace overwrites files that are there; otherwise they stay and
+	// only what is missing is placed.
+	Replace bool `json:"replace,omitempty" doc:"Whether files that are there are replaced; otherwise only what is missing is placed"`
+	// Owner, when set, owns everything placed, as when an account's files
+	// are restored into its own directory; otherwise each keeps the owner
+	// it had.
+	Owner system.Owner `json:"owner,omitzero" doc:"Who owns everything placed; each keeps the owner it had when left out"`
+}
+
+// Validate implements agent.Input.
+func (in PlaceInput) Validate() error {
+	if !path.IsAbs(in.From) || path.Clean(in.From) != in.From || !(strings.HasPrefix(in.From, StagingDir+"/") || fromSnapshot(in.From)) {
+		return fmt.Errorf("what is placed comes from %s or from a snapshot", StagingDir)
+	}
+	if fromSnapshot(in.From) {
+		if err := agent.CheckRead(in.From); err != nil {
+			return err
+		}
+	}
+	if !path.IsAbs(in.To) || path.Clean(in.To) != in.To || in.To == "/" {
+		return fmt.Errorf("%q must be an absolute, clean path", in.To)
+	}
+	if underAny(in.To, []string{WorkDir}) {
+		return fmt.Errorf("restored data doesn't go back into the backups' own directories")
+	}
+	if err := agent.CheckWrite(in.To); err != nil {
+		return err
+	}
+	if in.Owner.User != "" && !userPattern.MatchString(in.Owner.User) || in.Owner.Group != "" && !userPattern.MatchString(in.Owner.Group) {
+		return fmt.Errorf("owner %s:%s", in.Owner.User, in.Owner.Group)
+	}
+	return nil
+}
+
+// PlaceResult says what was placed.
+type PlaceResult struct {
+	agent.Result
+	Files   int64 `json:"files" doc:"Files placed"`
+	Bytes   int64 `json:"bytes" doc:"Bytes placed"`
+	Kept    int64 `json:"kept,omitempty" doc:"Files that were there already and stayed"`
+	Skipped int64 `json:"skipped,omitempty" doc:"Links that would have pointed outside where they were placed, which were left out"`
+}
+
+// PlaceFiles copies what a restore brought back into its place, through
+// trees that never follow a symbolic link, so neither the restored data
+// nor what is at the destination can send a write elsewhere.
+var PlaceFiles = agent.Register(agent.Def[PlaceInput, PlaceResult]{
+	Name:    "backups.PlaceFiles",
+	Summary: "Put restored files in place",
+	Description: "Copies files and directories a restore brought back into the backups' staging to where they belong, keeping or replacing what is there, " +
+		"with their modes and owners or the owner given. Symbolic links are copied as links, never followed, and those that would point outside are left out.",
+	Effects: func(in PlaceInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "restore", Target: in.To, Destructive: in.Replace}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in PlaceInput) (PlaceResult, error) {
+		effect := system.Effect{Type: system.EffectFile, Action: "restore", Target: in.To, Destructive: in.Replace}
+		staging := env.System.Files.Beneath(StagingDir)
+		if fromSnapshot(in.From) {
+			view, err := agent.Beneath(env, in.From, true)
+			if err != nil {
+				return PlaceResult{}, err
+			}
+			staging = view
+		}
+		info, err := staging.Stat(ctx, in.From)
+		if err != nil {
+			return PlaceResult{}, err
+		}
+		if env.Check {
+			return PlaceResult{Result: agent.Changed(effect)}, nil
+		}
+		dest, err := agent.Beneath(env, in.To, false)
+		if err != nil {
+			return PlaceResult{}, err
+		}
+		var res PlaceResult
+		if !info.IsDir() {
+			if info.IsSymlink() || !info.Mode.IsRegular() {
+				return PlaceResult{}, fmt.Errorf("%s isn't a file or a directory: %w", in.From, system.ErrInvalid)
+			}
+			if err := ensureDirOwned(ctx, dest, path.Dir(in.To), in.Owner); err != nil {
+				return PlaceResult{}, err
+			}
+			if _, err := dest.Stat(ctx, in.To); err == nil && !in.Replace {
+				res.Kept++
+				return res, nil
+			}
+			src, err := staging.Open(ctx, in.From)
+			if err != nil {
+				return PlaceResult{}, err
+			}
+			defer src.Close()
+			counted := &countingReader{r: src}
+			if err := dest.WriteFrom(ctx, in.To, counted, info.Perm(), ownerOf(info, in.Owner)); err != nil {
+				return PlaceResult{}, err
+			}
+			res.Files, res.Bytes = 1, counted.n
+			effect.DiskBytes = counted.n
+			res.Result = agent.Changed(effect)
+			return res, nil
+		}
+		if err := ensureDirOwned(ctx, dest, in.To, in.Owner); err != nil {
+			return PlaceResult{}, err
+		}
+		from, err := staging.OpenTree(ctx, in.From)
+		if err != nil {
+			return PlaceResult{}, err
+		}
+		defer from.Close()
+		to, err := dest.OpenTree(ctx, in.To)
+		if err != nil {
+			return PlaceResult{}, err
+		}
+		defer to.Close()
+		if err := copyTree(ctx, from, to, ".", in, &res); err != nil {
+			return res, err
+		}
+		effect.DiskBytes = res.Bytes
+		res.Result = agent.Changed(effect)
+		return res, nil
+	},
+})
+
+// fromSnapshot reports whether a path is inside a snapshot Racksail took,
+// on the system disk or a data disk, rather than the system's own.
+func fromSnapshot(p string) bool {
+	i := strings.Index(p, "/.snapshots/racksail/")
+	return i >= 0 && !strings.HasPrefix(p, "/.snapshots/racksail-system")
+}
+
+// ownerOf is who owns a placed file: the owner given, or the one it had.
+func ownerOf(info system.FileInfo, owner system.Owner) system.Owner {
+	if owner.User != "" {
+		return owner
+	}
+	return system.Owner{User: info.Owner, Group: info.Group}
+}
+
+// ensureDirOwned makes dir and what is missing above it, owned by owner.
+func ensureDirOwned(ctx context.Context, files system.Files, dir string, owner system.Owner) error {
+	if info, err := files.Stat(ctx, dir); err == nil {
+		if !info.IsDir() {
+			return fmt.Errorf("%s isn't a directory: %w", dir, system.ErrExists)
+		}
+		return nil
+	} else if !errors.Is(err, system.ErrNotFound) {
+		return err
+	}
+	if parent := path.Dir(dir); parent != dir {
+		if err := ensureDirOwned(ctx, files, parent, owner); err != nil {
+			return err
+		}
+	}
+	if err := files.Mkdir(ctx, dir, 0o755, owner); err != nil && !errors.Is(err, system.ErrExists) {
+		return err
+	}
+	return nil
+}
+
+// copyTree copies the directory name of from into to, keeping what is in
+// to unless in.Replace says otherwise.
+func copyTree(ctx context.Context, from, to system.Tree, name string, in PlaceInput, res *PlaceResult) error {
+	entries, err := from.ReadDir(name)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		child := path.Join(name, path.Base(e.Path))
+		owner := ownerOf(e, in.Owner)
+		switch {
+		case e.IsDir():
+			if err := to.Mkdir(child, e.Perm(), owner); err != nil && !errors.Is(err, system.ErrExists) {
+				return err
+			}
+			if err := copyTree(ctx, from, to, child, in, res); err != nil {
+				return err
+			}
+		case e.IsSymlink():
+			if !system.LinkStaysInside(child, e.Target) {
+				res.Skipped++
+				continue
+			}
+			if _, err := to.Lstat(child); err == nil {
+				if !in.Replace {
+					res.Kept++
+					continue
+				}
+				if err := to.Remove(child); err != nil {
+					return err
+				}
+			}
+			if err := to.Symlink(e.Target, child, owner); err != nil {
+				return err
+			}
+			res.Files++
+		case e.Mode.IsRegular():
+			if existing, err := to.Lstat(child); err == nil {
+				if !in.Replace {
+					res.Kept++
+					continue
+				}
+				if existing.IsDir() {
+					res.Kept++
+					continue
+				}
+			}
+			r, err := from.Open(child)
+			if err != nil {
+				return err
+			}
+			n, err := to.Create(child, r, e.Perm(), owner)
+			r.Close()
+			if err != nil {
+				return err
+			}
+			res.Files++
+			res.Bytes += n
+		default:
+			res.Skipped++
+		}
+	}
+	return nil
+}
+
+// countingReader counts what is read through it.
+type countingReader struct {
+	r io.Reader
+	n int64
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
+}
+
+// HashInput names files whose checksums are wanted.
+type HashInput struct {
+	Dir   string   `json:"dir" doc:"The directory the files are in"`
+	Names []string `json:"names" doc:"The files, relative to the directory"`
+}
+
+// Validate implements agent.Input.
+func (in HashInput) Validate() error {
+	if !path.IsAbs(in.Dir) || path.Clean(in.Dir) != in.Dir || !strings.HasPrefix(in.Dir, WorkDir+"/") {
+		return fmt.Errorf("files are hashed in the backups' own directories")
+	}
+	if len(in.Names) > 100000 {
+		return fmt.Errorf("too many files")
+	}
+	for _, n := range in.Names {
+		if clean, err := system.CleanTreeName(n); err != nil || clean != n || n == "." {
+			return fmt.Errorf("file name %q", n)
+		}
+	}
+	return nil
+}
+
+// FileSum is a file's checksum and size.
+type FileSum struct {
+	Name   string `json:"name" doc:"The file, relative to the directory"`
+	SHA256 string `json:"sha256" doc:"Its SHA-256, in hex"`
+	Size   int64  `json:"size" doc:"Its size, in bytes"`
+}
+
+// HashResult lists checksums.
+type HashResult struct {
+	Files []FileSum `json:"files" doc:"The files' checksums, in the order asked"`
+}
+
+// HashFiles reads files of the backups' own and answers with their
+// checksums, as an archive's manifest lists its contents.
+var HashFiles = agent.Register(agent.Def[HashInput, HashResult]{
+	Name:        "backups.HashFiles",
+	Summary:     "Checksum files in the backups' directories",
+	Description: "Reads files in the backups' own directories, such as an archive's contents, and answers with each one's SHA-256 and size.",
+	ReadOnly:    true,
+	Run: func(ctx context.Context, env *agent.Env, in HashInput) (HashResult, error) {
+		t, err := env.System.Files.Beneath(system.StateDir).OpenTree(ctx, in.Dir)
+		if err != nil {
+			return HashResult{}, err
+		}
+		defer t.Close()
+		out := HashResult{Files: make([]FileSum, 0, len(in.Names))}
+		for _, n := range in.Names {
+			info, err := t.Lstat(n)
+			if err != nil {
+				return HashResult{}, err
+			}
+			if !info.Mode.IsRegular() {
+				return HashResult{}, fmt.Errorf("%s isn't a file: %w", n, system.ErrInvalid)
+			}
+			r, err := t.Open(n)
+			if err != nil {
+				return HashResult{}, err
+			}
+			h := sha256.New()
+			size, err := io.Copy(h, r)
+			r.Close()
+			if err != nil {
+				return HashResult{}, err
+			}
+			out.Files = append(out.Files, FileSum{Name: n, SHA256: hex.EncodeToString(h.Sum(nil)), Size: size})
+		}
+		return out, nil
+	},
+})
+
+// SecretsInput writes an archive's secrets file.
+type SecretsInput struct {
+	Path    string `json:"path" doc:"The secrets file, in an archive being made"`
+	Content []byte `json:"content" doc:"What it holds"`
+}
+
+// Validate implements agent.Input.
+func (in SecretsInput) Validate() error {
+	if !path.IsAbs(in.Path) || path.Clean(in.Path) != in.Path || !strings.HasPrefix(in.Path, ArchivesDir+"/") && !strings.HasPrefix(in.Path, StagingDir+"/") {
+		return fmt.Errorf("secrets files are written in archives and backups being made")
+	}
+	switch path.Base(in.Path) {
+	case "secrets.json", "secrets.json.age":
+	default:
+		return fmt.Errorf("%s isn't a secrets file", in.Path)
+	}
+	if len(in.Content) > 64<<20 {
+		return fmt.Errorf("the secrets file is too large")
+	}
+	return nil
+}
+
+// WriteSecrets writes the file of an archive or a backup that holds the
+// secret values its items need, readable by root alone. It takes secrets,
+// so the audit trail keeps no hash of what it writes.
+var WriteSecrets = agent.Register(agent.Def[SecretsInput, agent.Result]{
+	Name:        "backups.WriteSecrets",
+	Summary:     "Write an archive's secrets",
+	Description: "Writes the file beside an archive's or a backup's manifest that holds the secret values its items need, encrypted or not, readable by root alone.",
+	Sensitive:   true,
+	Effects: func(in SecretsInput) []system.Effect {
+		return []system.Effect{{Type: system.EffectFile, Action: "write", Target: in.Path}}
+	},
+	Run: func(ctx context.Context, env *agent.Env, in SecretsInput) (agent.Result, error) {
+		effect := system.Effect{Type: system.EffectFile, Action: "write", Target: in.Path}
+		if env.Check {
+			return agent.Changed(effect), nil
+		}
+		files := env.System.Files.Beneath(system.StateDir)
+		if err := ensureDir(ctx, files, path.Dir(in.Path), 0o700); err != nil {
+			return agent.Result{}, err
+		}
+		return agent.Changed(effect), files.WriteFile(ctx, in.Path, in.Content, 0o600, system.Owner{})
+	},
+})
+
+// HostKeyInput names an SSH server.
+type HostKeyInput struct {
+	Host string `json:"host" doc:"The server's name or address"`
+	Port int    `json:"port,omitempty" doc:"The SSH port; 22 when left out"`
+}
+
+// Validate implements agent.Input.
+func (in HostKeyInput) Validate() error {
+	if !validHost(in.Host) || strings.HasPrefix(in.Host, "-") {
+		return fmt.Errorf("host %q", in.Host)
+	}
+	if in.Port < 0 || in.Port > 65535 {
+		return fmt.Errorf("port %d", in.Port)
+	}
+	return nil
+}
+
+// HostKey is a key an SSH server answered with.
+type HostKey struct {
+	Key         string `json:"key" doc:"The key as known_hosts and the destination's hostKey take it, such as ssh-ed25519 AAAA..."`
+	Type        string `json:"type" doc:"The key's type"`
+	Fingerprint string `json:"fingerprint" doc:"Its SHA-256 fingerprint, as ssh shows it, to compare with what the server's owner says" example:"SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU"`
+}
+
+// HostKeysResult lists a server's keys.
+type HostKeysResult struct {
+	Keys []HostKey `json:"keys" doc:"The keys the server answered with"`
+}
+
+// ScanHostKey asks an SSH server for its keys, so a person can check one
+// and pin it in an SFTP destination.
+var ScanHostKey = agent.Register(agent.Def[HostKeyInput, HostKeysResult]{
+	Name:        "backups.ScanHostKey",
+	Summary:     "Read an SSH server's keys",
+	Description: "Asks an SSH server for its public keys with ssh-keyscan, with their fingerprints, for a person to check against what the server's owner says before an SFTP destination pins one. It changes nothing.",
+	ReadOnly:    true,
+	Run: func(ctx context.Context, env *agent.Env, in HostKeyInput) (HostKeysResult, error) {
+		port := in.Port
+		if port == 0 {
+			port = 22
+		}
+		out, err := env.System.Exec.Run(ctx, system.Command{
+			Path: "/usr/bin/ssh-keyscan", Args: []string{"-T", "10", "-p", strconv.Itoa(port), "-t", "ed25519,ecdsa,rsa", "--", in.Host},
+			Timeout: 30 * time.Second, MaxOutput: 64 << 10,
+		})
+		if err != nil && len(out.Stdout) == 0 {
+			return HostKeysResult{}, ErrHostKey.New("host", in.Host, "reason", "it didn't answer")
+		}
+		keys := parseKeyscan(out.Stdout)
+		if len(keys) == 0 {
+			return HostKeysResult{}, ErrHostKey.New("host", in.Host, "reason", "it answered with no key")
+		}
+		return HostKeysResult{Keys: keys}, nil
+	},
+})
+
+// parseKeyscan reads what ssh-keyscan prints: a host, a key type and the
+// key, one key a line.
+func parseKeyscan(out []byte) []HostKey {
+	var keys []HostKey
+	sc := bufio.NewScanner(bytes.NewReader(out))
+	for sc.Scan() {
+		f := strings.Fields(sc.Text())
+		if len(f) < 3 || strings.HasPrefix(f[0], "#") {
+			continue
+		}
+		key := f[1] + " " + f[2]
+		if !hostKeyPattern.MatchString(key) {
+			continue
+		}
+		fp, err := fingerprint(f[2])
+		if err != nil || slices.ContainsFunc(keys, func(k HostKey) bool { return k.Key == key }) {
+			continue
+		}
+		keys = append(keys, HostKey{Key: key, Type: f[1], Fingerprint: fp})
+	}
+	return keys
+}
+
+// fingerprint is an SSH key's SHA-256 fingerprint as ssh prints it.
+func fingerprint(blob string) (string, error) {
+	raw, err := base64.StdEncoding.DecodeString(blob)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(raw)
+	return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:]), nil
+}

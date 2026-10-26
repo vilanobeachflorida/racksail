@@ -1,0 +1,277 @@
+package backups
+
+import (
+	"context"
+	"hash/fnv"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// Backups are spread out: each policy, frequency and destination has a
+// moment of its own, chosen from its ID, within the hour for hourly work
+// and within the backup window for daily and weekly work, so servers and
+// destinations never get every backup at once, and the moment stays the
+// same from one day to the next.
+
+// tickEvery is how often the scheduler looks at what is due.
+const tickEvery = time.Minute
+
+// spread is a stable number for an ID, from which its moment is chosen.
+func spread(id string) uint64 {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(id))
+	return h.Sum64()
+}
+
+// windowOffset is when within the backup window an ID's work starts, from
+// midnight.
+func windowOffset(id string, s settings) time.Duration {
+	window := time.Duration(s.WindowHours) * time.Hour
+	return time.Duration(s.WindowStart)*time.Hour + time.Duration(spread(id)%uint64(window/time.Second))*time.Second
+}
+
+// nextDue is when work at a frequency is next due after it last ran, or,
+// when it never ran, at its first moment after it was made.
+func nextDue(freq, id string, last, created time.Time, s settings) time.Time {
+	from := last
+	if from.IsZero() {
+		from = created
+	}
+	from = from.UTC()
+	day := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, time.UTC)
+	switch freq {
+	case FrequencyHourly:
+		at := from.Truncate(time.Hour).Add(time.Duration(spread(id)%3600) * time.Second)
+		for !at.After(from) {
+			at = at.Add(time.Hour)
+		}
+		return at
+	case FrequencyWeekly:
+		weekday := time.Weekday(spread(id+"/weekday") % 7)
+		at := day.Add(windowOffset(id, s))
+		for at.Weekday() != weekday || !at.After(from) {
+			at = at.AddDate(0, 0, 1)
+		}
+		return at
+	default:
+		at := day.Add(windowOffset(id, s))
+		for !at.After(from) {
+			at = at.AddDate(0, 0, 1)
+		}
+		return at
+	}
+}
+
+// nextEvery is when work every few minutes is next due after it last ran,
+// at an offset of its own; right away when it never ran.
+func nextEvery(id string, minutes int, last, now time.Time) time.Time {
+	if minutes <= 0 {
+		return time.Time{}
+	}
+	if last.IsZero() {
+		return now.UTC()
+	}
+	period := time.Duration(minutes) * time.Minute
+	offset := time.Duration(spread(id)%uint64(minutes)) * time.Minute
+	at := last.UTC().Truncate(period).Add(offset)
+	for !at.After(last) {
+		at = at.Add(period)
+	}
+	return at
+}
+
+// monthlyDue is when a destination's monthly check is next due: on a day
+// of the month of its own, within the window.
+func monthlyDue(id string, last, created time.Time, s settings) time.Time {
+	from := last
+	if from.IsZero() {
+		from = created
+	}
+	from = from.UTC()
+	day := int(spread(id+"/check")%28) + 1
+	at := time.Date(from.Year(), from.Month(), day, 0, 0, 0, 0, time.UTC).Add(windowOffset(id+"/check", s))
+	for !at.After(from) {
+		at = at.AddDate(0, 1, 0)
+	}
+	return at
+}
+
+// schedule looks at what is due every minute until ctx ends.
+func (m *Module) schedule(ctx context.Context) {
+	svc := m.services()
+	if svc != nil {
+		m.finishServerRestore(ctx, svc)
+	}
+	timer := time.NewTimer(10 * time.Second)
+	defer timer.Stop()
+	daily := time.Time{}
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		if svc := m.services(); svc != nil {
+			now := m.clock()
+			m.tick(ctx, svc, now)
+			m.mu.Lock()
+			m.lastTick = time.Now()
+			m.mu.Unlock()
+			if now.Sub(daily) >= 24*time.Hour {
+				daily = now
+				m.daily(ctx, svc, now)
+			}
+		}
+		timer.Reset(tickEvery)
+	}
+}
+
+// tick starts whatever is due now: backups, snapshots, checks, prunes and
+// copies, and expires what is past its time.
+func (m *Module) tick(ctx context.Context, svc *modules.Services, now time.Time) {
+	log := func(what string, err error) {
+		if err != nil && svc.Log != nil && ctx.Err() == nil {
+			svc.Log.Warn("backups: "+what, "error", err)
+		}
+	}
+	s := m.settingsOf(ctx)
+	policies, err := listAll(ctx, svc.Store, Policy.Name(), nil)
+	log("listing the policies", err)
+	for _, res := range policies {
+		pol, err := Policy.Decode(res)
+		if err != nil || pol.Deleted() || pol.Spec.Paused || pol.Status.Phase != store.PhaseReady {
+			continue
+		}
+		for _, f := range m.frequencies(ctx, svc, pol) {
+			if now.Before(nextDue(f, string(pol.ID)+f, pol.Status.Ran[f], pol.CreatedAt, s)) {
+				continue
+			}
+			if _, busy := running(ctx, svc.Jobs, jobRun, pol.ID); busy {
+				break
+			}
+			_, err := m.enqueueRun(ctx, svc, pol, f, false, nil)
+			log("starting a backup", err)
+			break
+		}
+	}
+	schedules, err := listAll(ctx, svc.Store, Schedule.Name(), nil)
+	log("listing the snapshot schedules", err)
+	for _, res := range schedules {
+		sch, err := Schedule.Decode(res)
+		if err != nil || sch.Deleted() || sch.Spec.Paused || sch.Status.Phase != store.PhaseReady {
+			continue
+		}
+		if now.Before(nextEvery(string(sch.ID), sch.Spec.Every, sch.Status.Last, now)) {
+			continue
+		}
+		_, err = m.enqueueSnapshot(ctx, svc, sch, false, nil)
+		log("starting a snapshot", err)
+	}
+	dests, err := listAll(ctx, svc.Store, Destination.Name(), nil)
+	log("listing the destinations", err)
+	for _, res := range dests {
+		d, err := Destination.Decode(res)
+		if err != nil || d.Deleted() || !d.Status.ready() {
+			continue
+		}
+		var lastCheck time.Time
+		if d.Status.Check != nil {
+			lastCheck = d.Status.Check.At
+		}
+		if s.RestoreTests && !now.Before(monthlyDue(string(d.ID), lastCheck, d.CreatedAt, s)) {
+			_, err := m.enqueueCheck(ctx, svc, d, false, nil)
+			log("starting a check", err)
+			continue
+		}
+		if !d.Status.LastBackup.IsZero() {
+			last := d.Status.LastPrune
+			if last.IsZero() {
+				last = d.CreatedAt
+			}
+			due := nextDue(FrequencyDaily, string(d.ID)+"/prune", last.Add(time.Duration(s.PruneDays-1)*24*time.Hour), d.CreatedAt, s)
+			if !now.Before(due) {
+				_, err := m.enqueuePrune(ctx, svc, d, nil)
+				log("starting a prune", err)
+			}
+		}
+	}
+	replications, err := listAll(ctx, svc.Store, Replication.Name(), nil)
+	log("listing the replications", err)
+	for _, res := range replications {
+		rp, err := Replication.Decode(res)
+		if err != nil || rp.Deleted() || rp.Spec.Paused || rp.Status.Phase != store.PhaseReady {
+			continue
+		}
+		if now.Before(nextEvery(string(rp.ID), rp.Spec.Every, rp.Status.Last, now)) {
+			continue
+		}
+		_, err = m.enqueueReplicate(ctx, svc, rp, nil)
+		log("starting a copy", err)
+	}
+	log("deleting the snapshots past their time", m.expirePoints(ctx, svc))
+	log("deleting the archives past their time", m.expireArchives(ctx, svc, now))
+}
+
+// daily does what needs doing once a day: it forgets old records, and says
+// when the backup key is due for a new one.
+func (m *Module) daily(ctx context.Context, svc *modules.Services, now time.Time) {
+	if err := m.records().Prune(ctx, now.Add(-recordsKept)); err != nil && svc.Log != nil {
+		svc.Log.Warn("backups: forgetting old records", "error", err)
+	}
+	m.keyRotationDue(ctx, svc, now)
+}
+
+// frequencies are those a policy runs at: its own, and those the plans of
+// its accounts have them backed up at.
+func (m *Module) frequencies(ctx context.Context, svc *modules.Services, pol *store.Object[PolicySpec, PolicyStatus]) []string {
+	out := []string{pol.Spec.Frequency}
+	data, err := capabilities.Data.Get(svc.Capabilities)
+	if err != nil {
+		return out
+	}
+	work, err := resolver{rd: svc.Store, kinds: svc.Kinds, data: data}.resolve(ctx, pol.Spec.Target)
+	if err != nil {
+		return out
+	}
+	for _, p := range m.planPolicies(ctx, svc, pol, work) {
+		if p.Frequency != capabilities.BackupNone && !contains(out, p.Frequency) {
+			out = append(out, p.Frequency)
+		}
+	}
+	return out
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// expireArchives deletes the archives made for download whose time came,
+// as a change of the panel's own.
+func (m *Module) expireArchives(ctx context.Context, svc *modules.Services, now time.Time) error {
+	list, err := listAll(ctx, svc.Store, Archive.Name(), nil)
+	if err != nil {
+		return err
+	}
+	var changes []changeset.Change
+	for _, res := range list {
+		arc, err := Archive.Decode(res)
+		if err != nil || arc.Deleted() || arc.Status.Expires.IsZero() || now.Before(arc.Status.Expires) {
+			continue
+		}
+		changes = append(changes, changeset.Change{Op: changeset.OpDelete, Kind: Archive.Name(), ID: arc.ID})
+	}
+	if len(changes) == 0 || svc.Pipeline == nil {
+		return nil
+	}
+	_, err = svc.Pipeline.Submit(ctx, changeset.Request{Title: "Delete archives past their time", Changes: changes, Actor: systemActor()})
+	return err
+}

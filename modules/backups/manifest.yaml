@@ -7,7 +7,13 @@ description: >-
 version: 0.1.0
 license: AGPL-3.0-or-later
 category: storage
-dependencies: {}
+dependencies:
+  uses: [storage, hosting, cluster]
+  note: >-
+    Every module's data is backed up as the module says it belongs to its resources. Local
+    destinations go on a storage pool when Storage is on, accounts on a hosting plan follow the
+    plan's backup policy when Hosting business is on, and replication reaches its standby server
+    through Multi-server.
 profiles: [all-in-one, web-hosting, home-server, virtualization-host, mail-server, dns-server]
 hardware:
   arch: [amd64, arm64]
@@ -15,16 +21,107 @@ cost:
   idleMemoryMB: 5
   activeMemoryMB: 60
   diskMB: 30
-  notes: Memory is used while a backup runs; backups run at low priority and are spread out.
+  notes: >-
+    restic takes memory only while it runs, about 60 MB plus 1 MB for each GB of data it hasn't
+    seen before, at the lowest CPU and disk priority. Snapshots and local destinations take the
+    space of what changed since they were made.
+services:
+  - unit: racksail-backup-*.service
+    description: >-
+      Runs restic for one backup, restore, check or restore test at the lowest CPU and disk
+      priority, and goes away once it is done.
 upstream:
   - id: restic
     name: restic
     license: BSD-2-Clause
     homepage: https://restic.net/
     source:
-      type: debian
-      packages: [restic]
-    install: When the first backup destination is set up.
+      type: vendor-archive
+      url: https://github.com/restic/restic/releases
+      verification: >-
+        The SHA-256 of each build, pinned in Racksail, and restic's signed list of checksums,
+        checked with the release key of restic's maintainer, which is built into Racksail
+        (fingerprint CF8F 18F2 8445 7597 3F79 D4E1 91A6 868B D3F7 A907).
+    install: >-
+      When the first destination is set up, into a directory of its release under
+      /opt/racksail/runtimes/restic.
+    downloadMB: 10
+    diskMB: 28
 capabilities:
-  provides: [backups.snapshots, backups.repositories, backups.archives, monitoring.targets]
+  provides: [backups.snapshots, monitoring.targets]
   needs: [core.data]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    concurrency:
+      type: integer
+      minimum: 1
+      maximum: 4
+      default: 1
+      description: How many backups, checks and restore tests run at once.
+    windowStart:
+      type: integer
+      minimum: 0
+      maximum: 23
+      default: 1
+      description: The hour, in UTC, from which daily and weekly backups start.
+    windowHours:
+      type: integer
+      minimum: 1
+      maximum: 24
+      default: 5
+      description: How many hours daily and weekly backups are spread over.
+    pruneDays:
+      type: integer
+      minimum: 1
+      maximum: 90
+      default: 7
+      description: How often each destination gives back the space of backups no longer kept, in days.
+    restoreTests:
+      type: boolean
+      default: true
+      description: Whether each destination is checked and test-restored once a month.
+    testSampleMB:
+      type: integer
+      minimum: 16
+      maximum: 10240
+      default: 256
+      description: How much a monthly restore test restores, at most, in MB.
+    snapshotKeepDays:
+      type: integer
+      minimum: 1
+      maximum: 365
+      default: 7
+      description: How long snapshots taken before risky changes are kept, in days, unless the change asks otherwise.
+    archiveKeepDays:
+      type: integer
+      minimum: 1
+      maximum: 90
+      default: 7
+      description: How long account archives made for download are kept, in days.
+    rotateKeyDays:
+      type: integer
+      minimum: 0
+      maximum: 3650
+      default: 365
+      description: How old the backup key gets before the panel suggests a new one, in days; 0 never suggests it.
+permissions:
+  - name: backups.point.read
+    description: Browse the restore points of what one may read, and the files in them.
+  - name: backups.destination.key
+    description: Make the backup key and see it once, and replace it with a new one.
+  - name: backups.account.backup
+    description: Back an account up now, beside its scheduled backups, as its hosting plan allows.
+  - name: backups.server.restore
+    description: Restore the whole server from a backup, its panel and every account.
+hooks:
+  - point: backups.run.before
+    description: >-
+      Runs before a backup starts, with the policy, its destinations and what it backs up.
+      Validate hooks may hold the backup back, such as during maintenance; it is tried at its next
+      time.
+  - point: backups.run.after
+    description: >-
+      Runs once a backup ended, with how it ended at each destination, what it took and how long
+      it ran.

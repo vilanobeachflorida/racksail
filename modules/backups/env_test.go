@@ -1,0 +1,429 @@
+package backups
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/netip"
+	"path"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/jobs"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+)
+
+var ctx = context.Background()
+
+// siteSpec is a site, as far as the tests need one: a directory of an
+// account's that holds its files.
+type siteSpec struct {
+	Name string `json:"name" doc:"The site's name"`
+}
+
+type siteStatus struct {
+	store.Status
+}
+
+// siteKind stands in for the web module's sites, whose data is their
+// directory, its cache left out.
+var siteKind = store.Define[siteSpec, siteStatus](store.KindInfo{
+	Name: "web.site", Prefix: "tsite", Scope: store.ScopeAccount, Title: "Site", Plural: "sites", Description: "A site the tests make.",
+	UI: store.UIHints{TitleField: "name"},
+})
+
+// dbSpec is a database, whose data is a dump.
+type dbSpec struct {
+	Name string `json:"name" doc:"The database's name"`
+}
+
+type dbStatus struct {
+	store.Status
+}
+
+// dbKind stands in for the databases module's databases.
+var dbKind = store.Define[dbSpec, dbStatus](store.KindInfo{
+	Name: "databases.database", Prefix: "tdb", Scope: store.ScopeAccount, Title: "Database", Plural: "databases", Description: "A database the tests make.",
+	UI: store.UIHints{TitleField: "name"},
+})
+
+const fakeWebManifest = `id: web
+name: Web
+description: Keeps sites in the backups' tests.
+version: 0.0.0
+license: AGPL-3.0-or-later
+category: hosting
+dependencies: {}
+profiles: [all-in-one]
+hardware: {arch: [amd64, arm64]}
+cost: {idleMemoryMB: 0, activeMemoryMB: 0, diskMB: 0}
+upstream: []
+capabilities: {provides: [accounts.archive]}
+`
+
+const fakeDatabasesManifest = `id: databases
+name: Databases
+description: Keeps databases in the backups' tests.
+version: 0.0.0
+license: AGPL-3.0-or-later
+category: hosting
+dependencies: {}
+profiles: [all-in-one]
+hardware: {arch: [amd64, arm64]}
+cost: {idleMemoryMB: 0, activeMemoryMB: 0, diskMB: 0}
+upstream: []
+`
+
+// slugOf reads an account's slug through the store.
+func slugOf(ctx context.Context, rd store.Reader, scope store.Scope) string {
+	acct, err := account.Kind.Get(ctx, rd, scope.ID)
+	if err != nil {
+		return ""
+	}
+	return acct.Spec.Slug
+}
+
+// siteDir is where a site's files are.
+func siteDir(slug, name string) string { return accountHome(slug) + "/sites/" + name }
+
+// fakeWeb keeps sites: their data is their directory, and each is an item
+// of an account's archive.
+type fakeWeb struct {
+	modules.Base
+	archive *capabilitiestest.Archive
+	st      func() store.Reader
+}
+
+func (fakeWeb) Kinds() []store.Kind { return []store.Kind{siteKind} }
+
+func (w fakeWeb) Backups() []modules.Backup {
+	return []modules.Backup{{
+		Kind: siteKind.Name(), Exclude: []string{"cache"},
+		Paths: func(ctx context.Context, r *store.Resource) ([]string, error) {
+			s, err := siteKind.Decode(r)
+			if err != nil {
+				return nil, err
+			}
+			return []string{siteDir(slugOf(ctx, w.st(), r.Scope), s.Spec.Name)}, nil
+		},
+	}}
+}
+
+func (w fakeWeb) Capabilities(*modules.Services) []capabilities.Provision {
+	return []capabilities.Provision{capabilities.Archive.Provide(w.archive)}
+}
+
+// fakeDatabases keeps databases, which are dumped to a file and loaded
+// back by writing what the dump held where the tests look.
+type fakeDatabases struct {
+	modules.Base
+	st func() store.Reader
+}
+
+func (fakeDatabases) Kinds() []store.Kind { return []store.Kind{dbKind} }
+
+// loadedFrom is where loading a database's dump says what it loaded.
+func loadedFrom(slug, name string) string { return accountHome(slug) + "/loaded-" + name }
+
+func (d fakeDatabases) Backups() []modules.Backup {
+	return []modules.Backup{{
+		Kind: dbKind.Name(),
+		Dump: func(ctx context.Context, r *store.Resource, dir string) ([]agent.Step, error) {
+			db, err := dbKind.Decode(r)
+			if err != nil {
+				return nil, err
+			}
+			return []agent.Step{agent.WriteFile.Step(agent.WriteFileInput{Path: dir + "/dump.sql", Content: []byte("dump of " + db.Spec.Name), Mode: 0o600})}, nil
+		},
+		Restore: func(ctx context.Context, r *store.Resource, dir string) ([]agent.Step, error) {
+			db, err := dbKind.Decode(r)
+			if err != nil {
+				return nil, err
+			}
+			slug := slugOf(ctx, d.st(), r.Scope)
+			return []agent.Step{agent.WriteFile.Step(agent.WriteFileInput{Path: loadedFrom(slug, db.Spec.Name), Content: []byte(dir), Mode: 0o600})}, nil
+		},
+	}}
+}
+
+// testEnv is a panel with the backups module on, sites and databases to
+// back up, hosting plans, a cluster and a clock the tests move.
+type testEnv struct {
+	*modulestest.Env
+	m       *Module
+	plans   *capabilitiestest.Plans
+	cluster *capabilitiestest.Cluster
+	archive *capabilitiestest.Archive
+
+	mu   sync.Mutex
+	now  time.Time
+	uids int
+}
+
+func newEnv(t *testing.T) *testEnv {
+	t.Helper()
+	te := &testEnv{m: New(), plans: capabilitiestest.NewPlans(), archive: capabilitiestest.NewArchive([]string{siteKind.Name()}, capabilities.ItemSite),
+		now: time.Date(2026, 10, 26, 12, 0, 0, 0, time.UTC)}
+	te.m.now = te.clock
+	var st store.Reader
+	read := func() store.Reader { return st }
+	web := fakeWeb{Base: modules.NewBase([]byte(fakeWebManifest)), archive: te.archive, st: read}
+	dbs := fakeDatabases{Base: modules.NewBase([]byte(fakeDatabasesManifest)), st: read}
+	machine := newMachine()
+	te.cluster = capabilitiestest.NewCluster(capabilities.ClusterServer{Name: "panel", Online: true}, agent.NewLocal(machine.Backend(), quiet))
+	te.Env = modulestest.New(t, modulestest.Options{Machine: machine},
+		modulestest.StandIn("storage"), modulestest.StandIn("hosting", capabilities.Plans.Provide(te.plans)),
+		modulestest.StandIn("cluster", capabilities.Servers.Provide(te.cluster)), web, dbs, te.m)
+	st = te.Store
+	for _, id := range []string{"web", "databases", "backups"} {
+		te.TurnOn(t, id)
+	}
+	t.Cleanup(func() { _ = te.m.Stop(context.Background()) })
+	return te
+}
+
+// newMachine is a simulated server.
+func newMachine() *sim.Machine { return sim.New(sim.Options{}) }
+
+// quiet is a logger that keeps what it is told to itself.
+var quiet = slog.New(slog.DiscardHandler)
+
+func (te *testEnv) clock() time.Time {
+	te.mu.Lock()
+	defer te.mu.Unlock()
+	return te.now
+}
+
+// advance moves the module's clock.
+func (te *testEnv) advance(d time.Duration) {
+	te.mu.Lock()
+	defer te.mu.Unlock()
+	te.now = te.now.Add(d)
+}
+
+// key makes the backup key through the key ceremony and returns it.
+func (te *testEnv) key(t *testing.T) string {
+	t.Helper()
+	actor := te.Admin.String()
+	id, cer, err := te.m.ceremonies.begin(actor, te.clock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := te.m.ceremonies.take(id, actor, strings.ToLower(strings.ReplaceAll(cer.Key, "-", " ")), te.clock())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := te.m.keyRequest(ctx, te.Services, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	te.MustApply(t, req)
+	return key
+}
+
+// destination makes a local destination in its own directory.
+func (te *testEnv) destination(t *testing.T, name string) *store.Object[DestinationSpec, DestinationStatus] {
+	t.Helper()
+	id := store.NewID(Destination.Info().Prefix)
+	te.MustApply(t, changeset.Request{Title: "Add " + name, Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Destination.Name(), ID: id, Scope: store.ServerScope(),
+		Spec: modulestest.JSON(t, DestinationSpec{Name: name, Type: TypeLocal}),
+	}}})
+	d, err := Destination.Get(ctx, te.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Status.Phase != store.PhaseReady || d.Status.Repository == "" {
+		t.Fatalf("destination %s = %+v", name, d.Status)
+	}
+	return d
+}
+
+// policy makes a policy.
+func (te *testEnv) policy(t *testing.T, spec PolicySpec) *store.Object[PolicySpec, PolicyStatus] {
+	t.Helper()
+	id := store.NewID(Policy.Info().Prefix)
+	te.MustApply(t, changeset.Request{Title: "Add " + spec.Name, Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Policy.Name(), ID: id, Scope: store.ServerScope(), Spec: modulestest.JSON(t, spec),
+	}}})
+	p, err := Policy.Get(ctx, te.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// account opens an account whose directory is a subvolume of its own,
+// as the accounts' area has them.
+func (te *testEnv) account(t *testing.T) (store.Scope, string) {
+	t.Helper()
+	scope := te.Account(t)
+	slug := slugOf(ctx, te.Store, scope)
+	te.mu.Lock()
+	te.uids++
+	uid := system.AccountUIDMin + te.uids
+	te.mu.Unlock()
+	if _, err := agent.EnsureGroup.Call(ctx, te.Agent, agent.EnsureGroupInput{Name: slug, GID: uid}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agent.EnsureUser.Call(ctx, te.Agent, agent.EnsureUserInput{Name: slug, UID: uid, GID: uid, Home: accountHome(slug)}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := agent.EnsureSubvolume.Call(ctx, te.Agent, agent.SubvolumeInput{Path: accountHome(slug)}, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	return scope, slug
+}
+
+// site makes a site with files.
+func (te *testEnv) site(t *testing.T, scope store.Scope, name string, files map[string]string) store.ID {
+	t.Helper()
+	id := store.NewID(siteKind.Info().Prefix)
+	te.MustApply(t, changeset.Request{Title: "Add " + name, Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: siteKind.Name(), ID: id, Scope: scope, Spec: modulestest.JSON(t, siteSpec{Name: name}),
+	}}})
+	te.write(t, siteDir(slugOf(ctx, te.Store, scope), name), files)
+	return id
+}
+
+// database makes a database.
+func (te *testEnv) database(t *testing.T, scope store.Scope, name string) store.ID {
+	t.Helper()
+	id := store.NewID(dbKind.Info().Prefix)
+	te.MustApply(t, changeset.Request{Title: "Add " + name, Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: dbKind.Name(), ID: id, Scope: scope, Spec: modulestest.JSON(t, dbSpec{Name: name}),
+	}}})
+	return id
+}
+
+// write writes files below a directory.
+func (te *testEnv) write(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, content := range files {
+		p := path.Join(dir, name)
+		if _, err := agent.EnsureDir.Call(ctx, te.Agent, agent.EnsureDirInput{Path: path.Dir(p), Mode: 0o755, Parents: true}, agent.CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := agent.WriteFile.Call(ctx, te.Agent, agent.WriteFileInput{Path: p, Content: []byte(content), Mode: 0o644}, agent.CallOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// read reads a file of the server, empty when it isn't there.
+func (te *testEnv) read(t *testing.T, p string) string {
+	t.Helper()
+	data, err := te.Machine.Backend().Files.ReadFile(ctx, p, 0)
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+// exists reports whether a path is on the server.
+func (te *testEnv) exists(p string) bool {
+	_, err := te.Machine.Backend().Files.Stat(ctx, p)
+	return err == nil
+}
+
+// run runs a policy now and waits for it, returning how it went.
+func (te *testEnv) run(t *testing.T, pol *store.Object[PolicySpec, PolicyStatus]) RunRecord {
+	t.Helper()
+	cs := te.MustApply(t, changeset.Request{Title: "Back up " + pol.Spec.Name, Changes: []changeset.Change{{
+		Op: changeset.OpAction, Action: "run", Kind: Policy.Name(), ID: pol.ID,
+	}}})
+	var out RunOutput
+	if err := json.Unmarshal(cs.Changes[0].Output, &out); err != nil || out.Job == "" {
+		t.Fatalf("running %s = %s, %v", pol.Spec.Name, cs.Changes[0].Output, err)
+	}
+	return te.runOf(t, out.Job)
+}
+
+// runOf waits for a backup's job and returns its record.
+func (te *testEnv) runOf(t *testing.T, job store.ID) RunRecord {
+	t.Helper()
+	j := te.wait(t, job)
+	var args runArgs
+	if err := json.Unmarshal(j.Args, &args); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := te.m.records().Run(ctx, args.Run)
+	if err != nil {
+		t.Fatalf("the record of %s: %v (job %s %v)", job, err, j.State, j.Error)
+	}
+	return rec
+}
+
+// wait waits for a job to end.
+func (te *testEnv) wait(t *testing.T, id store.ID) *jobs.Job {
+	t.Helper()
+	c, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	j, err := te.Queue.Wait(c, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return j
+}
+
+// points lists restore points.
+func (te *testEnv) points(t *testing.T, f PointFilter) []Point {
+	t.Helper()
+	f.Limit = maxPage
+	list, _, err := te.m.records().Points(ctx, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return list
+}
+
+// restore makes a restore and waits for it to end.
+func (te *testEnv) restore(t *testing.T, scope store.Scope, spec RestoreSpec, actor *auth.Actor) *store.Object[RestoreSpec, RestoreStatus] {
+	t.Helper()
+	id := store.NewID(Restore.Info().Prefix)
+	te.MustApply(t, changeset.Request{Actor: actor, Title: "Restore", Changes: []changeset.Change{{
+		Op: changeset.OpCreate, Kind: Restore.Name(), ID: id, Scope: scope, Spec: modulestest.JSON(t, spec),
+	}}})
+	obj, err := Restore.Get(ctx, te.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if obj.Status.Job == "" {
+		t.Fatalf("the restore started no job: %+v", obj.Status)
+	}
+	te.wait(t, obj.Status.Job)
+	obj, err = Restore.Get(ctx, te.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return obj
+}
+
+// owner is an account's owner.
+func owner(scope store.Scope) *auth.Actor {
+	return &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "owner", Source: auth.SourceUI,
+		Grants: []auth.Grant{{Role: auth.RoleOwner, Scope: scope}}}
+}
+
+// standby joins a server of its own to the cluster, whose agent the tests
+// reach as the panel would.
+func (te *testEnv) standby(t *testing.T, name string) (store.ID, *agent.Local) {
+	t.Helper()
+	m := newMachine()
+	client := agent.NewLocal(m.Backend(), quiet)
+	id := store.NewID("srv")
+	te.cluster.Join(capabilities.ClusterServer{ID: id, Name: name, Address: netip.MustParseAddr("10.0.0.2"), Online: true}, client)
+	return id, client
+}

@@ -935,14 +935,18 @@ func (p simPackages) InstallArchive(ctx context.Context, a system.Archive) error
 	if err := a.Verify(hex.EncodeToString(sum[:]), open, signature, checksums); err != nil {
 		return err
 	}
-	if a.Format == system.FormatFile {
+	if a.Format == system.FormatFile || a.Format == system.FormatFileBzip2 {
+		var file bytes.Buffer
+		if _, err := a.CopyFile(&file, bytes.NewReader(data)); err != nil {
+			return err
+		}
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		if err := m.mkdir(a.Dest, 0o755, system.Owner{}); err != nil {
 			return err
 		}
 		m.archives[a.Dest] = a
-		return m.writeFile(path.Join(a.Dest, a.FileName()), data, 0o644, system.Owner{})
+		return m.writeFile(path.Join(a.Dest, a.FileName()), file.Bytes(), a.FileMode(), system.Owner{})
 	}
 	if a.Format == "tar.xz" {
 		return fmt.Errorf("simulated downloads can't be xz archives; register a tar.gz, tar.zst or zip: %w", system.ErrInvalid)
