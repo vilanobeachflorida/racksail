@@ -14,3 +14,5 @@ runtimes/php-8-4/
   recipe.yaml
   icon.svg
 ```
+
+The PHP items are written from the builder's tables in `modules/builder`, as each line's popular build, the one Racksail's registry has prebuilt: after a change to the tables, `go test ./modules/builder -update` rewrites them, and the builder's tests fail until it has.

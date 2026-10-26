@@ -51,7 +51,7 @@ func newPanelCommand() *cobra.Command {
 			agentClient := agent.DialUnix(cfg.Agent.Socket)
 			link := edgeLink(ctx, cfg, agentClient, socket != nil, log)
 			defer link.Close()
-			c, err := newCore(ctx, cfg, log, agentClient, link)
+			c, err := newCore(ctx, cfg, log, agentClient, link, socket != nil)
 			if err != nil {
 				return err
 			}
@@ -67,9 +67,9 @@ func newPanelCommand() *cobra.Command {
 				log.Info("the panel only accepts requests from panel.allow_from", "networks", cfg.Panel.AllowFrom)
 			}
 			if socket != nil {
-				servePanelSocket(ctx, socket, apiServer, log)
+				servePanelSocket(ctx, socket, c.handler(apiServer), log)
 			}
-			srv := newHTTPServer(cfg.Panel.Listen, apiServer, log)
+			srv := newHTTPServer(cfg.Panel.Listen, c.handler(apiServer), apiServer, log)
 			if cfg.Panel.Insecure {
 				return serveUntilDone(ctx, srv, false)
 			}
@@ -102,12 +102,13 @@ func panelSocket() (net.Listener, error) {
 }
 
 // servePanelSocket answers the panel's API on the Unix socket systemd passes
-// in for the edge. Requests that arrive there are the only ones whose
-// forwarded client address the panel believes, since account sandboxes
-// can't reach /run/racksail. The socket server shuts down with ctx.
-func servePanelSocket(ctx context.Context, ln net.Listener, apiServer *api.Server, log *slog.Logger) {
+// in for the edge, with handler. Requests that arrive there are the only
+// ones whose forwarded client address the panel believes, since account
+// sandboxes can't reach /run/racksail. The socket server shuts down with
+// ctx.
+func servePanelSocket(ctx context.Context, ln net.Listener, handler http.Handler, log *slog.Logger) {
 	srv := &http.Server{
-		Handler:           apiServer.Handler(),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),

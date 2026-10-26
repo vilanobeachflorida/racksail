@@ -25,8 +25,8 @@ const errorCatalogs = import.meta.glob<Messages>("../app/messages/errors/*.json"
 const moduleCatalogs = import.meta.glob<Messages>("../modules/*/messages/*.json", {
   import: "default",
 });
-// A module's errors are the panel's answers too, explained in English by
-// the answers themselves, so their catalogs load with other languages alone.
+// A module may keep its error codes' messages apart in the same way, in
+// messages/errors, which only other languages load.
 const moduleErrorCatalogs = import.meta.glob<Messages>("../modules/*/messages/errors/*.json", {
   import: "default",
 });
@@ -141,7 +141,7 @@ export async function loadMessages(
   moduleIds: readonly string[],
 ): Promise<Messages> {
   if (isPseudoLocale(locale)) {
-    const [{ pseudoMessages }, english, ...errors] = await Promise.all([
+    const [{ pseudoMessages }, english, errors, ...moduleErrors] = await Promise.all([
       import("./pseudo"),
       loadMessages(defaultLocale, moduleIds),
       load(errorCatalogs, `../app/messages/errors/${defaultLocale}.json`),
@@ -149,7 +149,7 @@ export async function loadMessages(
         load(moduleErrorCatalogs, `../modules/${id}/messages/errors/${defaultLocale}.json`),
       ),
     ]);
-    return pseudoMessages(Object.assign({}, english, ...errors), locale);
+    return pseudoMessages(Object.assign({ ...english, ...errors }, ...moduleErrors), locale);
   }
   const layers = locale === defaultLocale ? [defaultLocale] : [defaultLocale, locale];
   const loads: Promise<Messages>[] = [];
@@ -165,11 +165,7 @@ export async function loadMessages(
     for (const id of moduleIds) {
       loads.push(load(moduleCatalogs, `../modules/${id}/messages/${layer}.json`));
       if (layer !== defaultLocale) {
-        // English under a translation fills in the errors it leaves out.
-        loads.push(
-          load(moduleErrorCatalogs, `../modules/${id}/messages/errors/${defaultLocale}.json`),
-          load(moduleErrorCatalogs, `../modules/${id}/messages/errors/${layer}.json`),
-        );
+        loads.push(load(moduleErrorCatalogs, `../modules/${id}/messages/errors/${layer}.json`));
       }
     }
   }

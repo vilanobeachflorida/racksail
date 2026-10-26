@@ -211,6 +211,15 @@ func (l *Link) AccessLog(ctx context.Context, owner store.ID, q AccessQuery) ([]
 	return l.opts.Client.AccessLog(ctx, owner, q)
 }
 
+// RouteCertificate returns a bundle route's certificate and key. A
+// stopped edge has none and isn't started to say so.
+func (l *Link) RouteCertificate(ctx context.Context, owner store.ID, route string) (ExportedCertificate, error) {
+	if !l.serving(ctx) {
+		return ExportedCertificate{}, fmt.Errorf("the edge isn't running: %w", fs.ErrNotExist)
+	}
+	return l.opts.Client.RouteCertificate(ctx, owner, route)
+}
+
 // flush sends the changes that waited. The caller holds l.mu.
 func (l *Link) flush(ctx context.Context) error {
 	for _, owner := range slices.Sorted(maps.Keys(l.pending)) {

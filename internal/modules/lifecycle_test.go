@@ -844,3 +844,50 @@ func TestUsersCantAddModules(t *testing.T) {
 		t.Error("an account owner can't turn modules on or off")
 	}
 }
+
+// portKeeper stands in for the panel's publishing through the edge, which
+// keeps ports open whichever modules are on.
+type portKeeper struct {
+	modules.Publishing
+	ports map[string]string
+}
+
+func (k portKeeper) KeptPorts(ctx context.Context, rd store.Reader) (map[string]string, error) {
+	return k.ports, nil
+}
+
+// A port the panel itself keeps open, as the edge's while it publishes
+// something, stays open when the last module that lists it goes, and the
+// preview says why.
+func TestRemovingKeepsPortsThePanelUses(t *testing.T) {
+	ctx := context.Background()
+	e := modulestest.New(t, modulestest.Options{Reconcilers: func(svc *modules.Services) []reconcile.Reconciler {
+		svc.Publishing = portKeeper{ports: map[string]string{"tcp/443": "Publishing through the edge"}}
+		return nil
+	}}, newNet(), newWeb())
+	e.TurnOn(t, "web")
+	e.MustApply(t, changeset.Request{Changes: []changeset.Change{page(t, "index.html", "Hi")}})
+	e.RequireState(t, "web", modules.StateActive)
+	req, err := e.Manager.RemoveRequest(ctx, "web", "Web", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.DryRun = true
+	preview, err := e.Submit(t, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, eff := range preview.Effects {
+		got[string(eff.Type)+" "+eff.Action+" "+eff.Target] = eff.Detail
+	}
+	if got["port keep tcp/443"] != "Publishing through the edge still uses it" {
+		t.Errorf("removing web doesn't keep the edge's port: %v", got)
+	}
+	if _, ok := got["port close tcp/443"]; ok {
+		t.Errorf("removing web closes the edge's port: %v", got)
+	}
+	if got["service stop webd.service"] == "" {
+		t.Errorf("removing web keeps what only it runs: %v", got)
+	}
+}

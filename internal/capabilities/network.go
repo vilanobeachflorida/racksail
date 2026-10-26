@@ -181,6 +181,11 @@ type BridgePlan struct {
 
 // FirewallOpenings opens the firewall for what resources serve. The ports
 // a module's manifest lists are opened while it is active without asking.
+// The edge is the core's, so what it keeps for modules whichever are on,
+// publications (edge.routes) and certificates for services
+// (edge.certificates), opens its ports itself: each owns openings of
+// tcp/80 and tcp/443, and publications udp/443 too, so those stay open on
+// a server without web hosting while any of them is kept.
 type FirewallOpenings interface {
 	// Open returns the changes that make an owner's openings the ones
 	// asked for, replacing those it asked for before. Asking for none

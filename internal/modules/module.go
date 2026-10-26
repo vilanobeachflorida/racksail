@@ -4,6 +4,7 @@ import (
 	"context"
 	"io/fs"
 	"log/slog"
+	"net/http"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -72,7 +73,21 @@ type Services struct {
 	// Capabilities has what modules provide each other, such as DNS
 	// records or database provisioning; see internal/capabilities.
 	Capabilities *capabilities.Registry
-	Log          *slog.Logger
+	// Publishing is what the panel does with the edge for modules, which
+	// it provides as capabilities.Edge and capabilities.Certificates.
+	Publishing Publishing
+	Log        *slog.Logger
+}
+
+// Publishing is the panel's side of publishing through the edge, which
+// internal/edge/publishing implements: the edge's capabilities, and the
+// API's route where the browser comes to sign in to a web interface
+// published with the panel's sign-in in front.
+type Publishing interface {
+	capabilities.EdgePublishing
+	capabilities.ServiceCertificates
+	// SignIn serves GET /api/v1/edge/sign-in.
+	SignIn() http.Handler
 }
 
 // KindProvider declares a module's kinds. Kind names must start with the

@@ -379,6 +379,7 @@ func unitStateFromProperties(name string, p map[string]any) system.UnitState {
 		UnitFileState: str(p["UnitFileState"]),
 		MainPID:       int(num(p["MainPID"])),
 		Restarts:      int(num(p["NRestarts"])),
+		Slice:         str(p["Slice"]),
 	}
 	if st.ActiveState == "active" || st.ActiveState == "reloading" {
 		st.FreezerState = str(p["FreezerState"])

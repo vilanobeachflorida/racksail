@@ -348,6 +348,250 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/builder/bundles/{hash}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find the build of a recipe hash
+         * @description Says what this server has of the build of a recipe hash: whether it is installed and where, whether it is being built, where it came from and which recipes ask for it. Builds are shared by every recipe with the same hash.
+         */
+        get: operations["getBuilderBundle"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/builder/caches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List caches
+         * @description How the builder keeps builds: how long builds and build roots nothing uses stay, how large the cache may grow, where prebuilt bundles come from, and the limits of builds compiled here. Without it the builder keeps unused builds 14 days and build roots 30. Lists the caches you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listBuilderCaches"];
+        put?: never;
+        /**
+         * Create a build cache
+         * @description How the builder keeps builds: how long builds and build roots nothing uses stay, how large the cache may grow, where prebuilt bundles come from, and the limits of builds compiled here. Without it the builder keeps unused builds 14 days and build roots 30. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createBuilderCache"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/builder/caches/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a build cache
+         * @description Returns one build cache: its settings (spec), and what Racksail last saw of it (status). How the builder keeps builds: how long builds and build roots nothing uses stay, how large the cache may grow, where prebuilt bundles come from, and the limits of builds compiled here. Without it the builder keeps unused builds 14 days and build roots 30.
+         */
+        get: operations["getBuilderCache"];
+        /**
+         * Change a build cache
+         * @description Replaces the build cache's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateBuilderCache"];
+        post?: never;
+        /**
+         * Delete a build cache
+         * @description Deletes the build cache and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteBuilderCache"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/builder/caches/{id}/actions/clean": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove builds nothing uses
+         * @description Removes the builds no recipe uses and the build roots and downloaded sources no build used, whose days are up, or with all every one of them now, leaving alone what a running build uses and the builds services run from. They are downloaded or built again when a recipe needs them. The preview lists what the cache held when it was last read. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["cleanBuilderCache"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/builder/caches/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a build cache's history
+         * @description Returns every recorded version of the build cache's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getBuilderCacheHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/builder/offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what can be built
+         * @description Lists every runtime the builder builds, each version with the Debian release of its build root and whether upstream still fixes it, and what each version can be built with: for PHP the extensions it comes with and those a recipe can add, with their PECL releases, and the build options. Extensions and options that can't be built for a version say why, such as a library its build root lacks.
+         */
+        get: operations["listBuilderOffers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/builder/recipes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List recipes
+         * @description A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail. A recipe that names a line, such as 8.4, follows its newest release. Lists the recipes you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listBuilderRecipes"];
+        put?: never;
+        /**
+         * Create a build recipe
+         * @description A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail. A recipe that names a line, such as 8.4, follows its newest release. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createBuilderRecipe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/builder/recipes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a build recipe
+         * @description Returns one build recipe: its settings (spec), and what Racksail last saw of it (status). A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail. A recipe that names a line, such as 8.4, follows its newest release.
+         */
+        get: operations["getBuilderRecipe"];
+        /**
+         * Change a build recipe
+         * @description Replaces the build recipe's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateBuilderRecipe"];
+        post?: never;
+        /**
+         * Delete a build recipe
+         * @description Deletes the build recipe and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteBuilderRecipe"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/builder/recipes/{id}/actions/rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compile the recipe here again
+         * @description Compiles the recipe on this server again, even when a build of it is in the cache or Racksail's registry, and switches to the new build. Use it when a build seems broken, or to try again a build that failed. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["rebuildBuilderRecipe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/builder/recipes/{id}/actions/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Go back to the build in use before
+         * @description Puts the recipe's previous settings back, so its link switches back to the build in use before the last change. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["rollbackBuilderRecipe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/builder/recipes/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a build recipe's history
+         * @description Returns every recorded version of the build recipe's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getBuilderRecipeHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/catalog/install": {
         parameters: {
             query?: never;
@@ -1504,6 +1748,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/core/publications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List publications
+         * @description A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it. Lists the publications you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listCorePublications"];
+        put?: never;
+        /**
+         * Create a publication
+         * @description A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createCorePublication"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/publications/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a publication
+         * @description Returns one publication: its settings (spec), and what Racksail last saw of it (status). A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it.
+         */
+        get: operations["getCorePublication"];
+        /**
+         * Change a publication
+         * @description Replaces the publication's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateCorePublication"];
+        post?: never;
+        /**
+         * Delete a publication
+         * @description Deletes the publication and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteCorePublication"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/publications/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a publication's history
+         * @description Returns every recorded version of the publication's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getCorePublicationHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/core/reseller-policies": {
         parameters: {
             query?: never;
@@ -1660,6 +1976,78 @@ export interface paths {
          * @description Returns every recorded version of the installed item's settings, oldest first, with the change set that wrote it and who made the change.
          */
         get: operations["getCoreServerInstallationHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/service-certificates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List service certificates
+         * @description A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. Lists the service certificates you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listCoreServiceCertificates"];
+        put?: never;
+        /**
+         * Create a service certificate
+         * @description A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createCoreServiceCertificate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/service-certificates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a service certificate
+         * @description Returns one service certificate: its settings (spec), and what Racksail last saw of it (status). A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it.
+         */
+        get: operations["getCoreServiceCertificate"];
+        /**
+         * Change a service certificate
+         * @description Replaces the service certificate's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateCoreServiceCertificate"];
+        post?: never;
+        /**
+         * Delete a service certificate
+         * @description Deletes the service certificate and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteCoreServiceCertificate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/core/service-certificates/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a service certificate's history
+         * @description Returns every recorded version of the service certificate's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getCoreServiceCertificateHistory"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2494,6 +2882,574 @@ export interface paths {
         get: operations["getCoreWebhookHistory"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/adminer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List adminer
+         * @description Adminer, the web interface to databases, run by Racksail and reached through the edge. People open a database in it from the panel with a one-time link that signs them in as one of the database's users; it takes no passwords of its own. Lists the adminer you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listDatabasesAdminer"];
+        put?: never;
+        /**
+         * Create an adminer
+         * @description Adminer, the web interface to databases, run by Racksail and reached through the edge. People open a database in it from the panel with a one-time link that signs them in as one of the database's users; it takes no passwords of its own. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createDatabasesAdminer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/adminer/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an adminer
+         * @description Returns one adminer: its settings (spec), and what Racksail last saw of it (status). Adminer, the web interface to databases, run by Racksail and reached through the edge. People open a database in it from the panel with a one-time link that signs them in as one of the database's users; it takes no passwords of its own.
+         */
+        get: operations["getDatabasesAdminer"];
+        /**
+         * Change an adminer
+         * @description Replaces the adminer's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateDatabasesAdminer"];
+        post?: never;
+        /**
+         * Delete an adminer
+         * @description Deletes the adminer and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteDatabasesAdminer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/adminer/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an adminer's history
+         * @description Returns every recorded version of the adminer's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getDatabasesAdminerHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/databases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List databases
+         * @description A database on a database server, with its size measured against its quota: past the quota its writes are locked until it shrinks. It can be filled from an SQL file, exported, dumped and restored, and copied for staging. Lists the databases you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listDatabasesDatabases"];
+        put?: never;
+        /**
+         * Create a database
+         * @description A database on a database server, with its size measured against its quota: past the quota its writes are locked until it shrinks. It can be filled from an SQL file, exported, dumped and restored, and copied for staging. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createDatabasesDatabase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/databases/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a database
+         * @description Returns one database: its settings (spec), and what Racksail last saw of it (status). A database on a database server, with its size measured against its quota: past the quota its writes are locked until it shrinks. It can be filled from an SQL file, exported, dumped and restored, and copied for staging.
+         */
+        get: operations["getDatabasesDatabase"];
+        /**
+         * Change a database
+         * @description Replaces the database's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateDatabasesDatabase"];
+        post?: never;
+        /**
+         * Delete a database
+         * @description Deletes the database and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteDatabasesDatabase"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/databases/{id}/actions/dump": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep a dump of the database as a restore point
+         * @description Dumps the database on its server, where the dump is kept as a restore point; the newest ten are kept. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["dumpDatabasesDatabase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/databases/{id}/actions/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write the database out as an SQL file
+         * @description Dumps the database as a gzip-compressed SQL file into the account's directory. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["exportDatabasesDatabase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/databases/{id}/actions/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Load an SQL file into the database
+         * @description Loads an SQL file from the account's directory into the database, plain or gzip-compressed, emptying the database first when asked. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["importDatabasesDatabase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/databases/{id}/actions/measure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Measure the database's size now
+         * @description Measures how much the database takes and checks it against its quota, which otherwise happens every few minutes. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["measureDatabasesDatabase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/databases/{id}/actions/optimize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rebuild the database's tables and statistics
+         * @description Rebuilds tables to give back unused space and refreshes the statistics query plans are made from. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["optimizeDatabasesDatabase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/databases/{id}/actions/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put the database back as one of its dumps has it
+         * @description Empties the database and loads one of its dumps back, after keeping a dump of how it is now. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["restoreDatabasesDatabase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/databases/{id}/adminer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open a database in Adminer
+         * @description Answers with a one-time link that opens a database in Adminer, signed in as one of its users with all access to it, or the one named. The link works once, within two minutes; Adminer takes no passwords of its own. Opening is recorded in the audit log.
+         */
+        post: operations["openDatabasesDatabaseInAdminer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/databases/{id}/clone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Copy a database for staging
+         * @description Makes a new database that starts as a copy of another, on the same server or another of the same family, as a clone for staging. Its users can get the same access to the copy. The copy is a change you can preview and undo.
+         */
+        post: operations["cloneDatabasesDatabase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/databases/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a database's history
+         * @description Returns every recorded version of the database's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getDatabasesDatabaseHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/engines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the database engines
+         * @description Lists every engine and version database servers can run, where its software comes from, the machines it runs on, and which run on this machine already, so making another server of them downloads nothing.
+         */
+        get: operations["getDatabasesEngines"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/placements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the servers new databases can go on
+         * @description Lists the database servers an account's new databases and users can go on, the default one first: the servers every account shares and those dedicated to the account. Anyone who may make databases for the account may list them, without reading the servers themselves.
+         */
+        get: operations["listDatabasesPlacements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List servers
+         * @description A database server: MariaDB, MySQL, Percona Server, PostgreSQL, Valkey or Memcached at a version of its own, shared by the accounts on this machine or dedicated to one, running as a sandboxed systemd unit. Its software is installed the first time a server of its engine and version is created. Lists the servers you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listDatabasesServers"];
+        put?: never;
+        /**
+         * Create a database server
+         * @description A database server: MariaDB, MySQL, Percona Server, PostgreSQL, Valkey or Memcached at a version of its own, shared by the accounts on this machine or dedicated to one, running as a sandboxed systemd unit. Its software is installed the first time a server of its engine and version is created. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createDatabasesServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/servers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a database server
+         * @description Returns one database server: its settings (spec), and what Racksail last saw of it (status). A database server: MariaDB, MySQL, Percona Server, PostgreSQL, Valkey or Memcached at a version of its own, shared by the accounts on this machine or dedicated to one, running as a sandboxed systemd unit. Its software is installed the first time a server of its engine and version is created.
+         */
+        get: operations["getDatabasesServer"];
+        /**
+         * Change a database server
+         * @description Replaces the database server's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateDatabasesServer"];
+        post?: never;
+        /**
+         * Delete a database server
+         * @description Deletes the database server and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteDatabasesServer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/servers/{id}/actions/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restart the database server
+         * @description Stops and starts the server, which ends every connection to it for a moment. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["restartDatabasesServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/servers/{id}/actions/switch_engine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move the server to another engine or a newer version
+         * @description Dumps every database, keeps the old data aside, starts the new engine and loads the dumps into it with the same databases, users and grants. MariaDB, MySQL and Percona Server switch between each other; PostgreSQL moves to a newer version. The compatibility check runs first and stops the switch when something can't move. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["switchEngineDatabasesServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/servers/{id}/compatibility": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check whether a server can switch engines
+         * @description Inspects what a running server's databases use, such as storage engines, column types and collations, and lists what stands in the way of switching it to another engine or version: blocking problems first, then warnings a switch can accept.
+         */
+        get: operations["checkDatabasesServerCompatibility"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/servers/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a database server's history
+         * @description Returns every recorded version of the database server's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getDatabasesServerHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List users
+         * @description A user of a database server, with the databases it may use and how, where it may connect from, and how many connections and how long a query it may have. Its password is set through the change's secrets and rotated with rotateDatabasesUserPassword. Lists the users you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listDatabasesUsers"];
+        put?: never;
+        /**
+         * Create a database user
+         * @description A user of a database server, with the databases it may use and how, where it may connect from, and how many connections and how long a query it may have. Its password is set through the change's secrets and rotated with rotateDatabasesUserPassword. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createDatabasesUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a database user
+         * @description Returns one database user: its settings (spec), and what Racksail last saw of it (status). A user of a database server, with the databases it may use and how, where it may connect from, and how many connections and how long a query it may have. Its password is set through the change's secrets and rotated with rotateDatabasesUserPassword.
+         */
+        get: operations["getDatabasesUser"];
+        /**
+         * Change a database user
+         * @description Replaces the database user's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateDatabasesUser"];
+        post?: never;
+        /**
+         * Delete a database user
+         * @description Deletes the database user and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteDatabasesUser"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/users/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a database user's history
+         * @description Returns every recorded version of the database user's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getDatabasesUserHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/databases/users/{id}/rotate-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rotate a database user's password
+         * @description Gives a database user a new password, the one sent or a strong one made for it, as a change of the user you can preview and undo. The server takes it over its own protocol; apps the user was made for pick it up, and databases.user.password_rotated says it changed.
+         */
+        post: operations["rotateDatabasesUserPassword"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4824,78 +5780,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/web/certificates": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List certificates
-         * @description A certificate the edge obtains and renews for a service that isn't a website, such as mail or DNS over TLS, installed where the service reads it, which is reloaded whenever it changes. Lists the certificates you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
-         */
-        get: operations["listWebCertificates"];
-        put?: never;
-        /**
-         * Create a service certificate
-         * @description A certificate the edge obtains and renews for a service that isn't a website, such as mail or DNS over TLS, installed where the service reads it, which is reloaded whenever it changes. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
-         */
-        post: operations["createWebCertificate"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/web/certificates/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get a service certificate
-         * @description Returns one service certificate: its settings (spec), and what Racksail last saw of it (status). A certificate the edge obtains and renews for a service that isn't a website, such as mail or DNS over TLS, installed where the service reads it, which is reloaded whenever it changes.
-         */
-        get: operations["getWebCertificate"];
-        /**
-         * Change a service certificate
-         * @description Replaces the service certificate's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
-         */
-        put: operations["updateWebCertificate"];
-        post?: never;
-        /**
-         * Delete a service certificate
-         * @description Deletes the service certificate and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
-         */
-        delete: operations["deleteWebCertificate"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/web/certificates/{id}/history": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Show a service certificate's history
-         * @description Returns every recorded version of the service certificate's settings, oldest first, with the change set that wrote it and who made the change.
-         */
-        get: operations["getWebCertificateHistory"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/web/presets": {
         parameters: {
             query?: never;
@@ -5000,78 +5884,6 @@ export interface paths {
          * @description Returns every recorded version of the preview's settings, oldest first, with the change set that wrote it and who made the change.
          */
         get: operations["getWebPreviewHistory"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/web/publications": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List publications
-         * @description Web interfaces of an app, a VM or another resource, served through the edge with HTTPS at host names of their own. The modules whose resources they are make them; they go when those resources do. Lists the publications you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
-         */
-        get: operations["listWebPublications"];
-        put?: never;
-        /**
-         * Create a publication
-         * @description Web interfaces of an app, a VM or another resource, served through the edge with HTTPS at host names of their own. The modules whose resources they are make them; they go when those resources do. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
-         */
-        post: operations["createWebPublication"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/web/publications/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get a publication
-         * @description Returns one publication: its settings (spec), and what Racksail last saw of it (status). Web interfaces of an app, a VM or another resource, served through the edge with HTTPS at host names of their own. The modules whose resources they are make them; they go when those resources do.
-         */
-        get: operations["getWebPublication"];
-        /**
-         * Change a publication
-         * @description Replaces the publication's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
-         */
-        put: operations["updateWebPublication"];
-        post?: never;
-        /**
-         * Delete a publication
-         * @description Deletes the publication and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
-         */
-        delete: operations["deleteWebPublication"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/web/publications/{id}/history": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Show a publication's history
-         * @description Returns every recorded version of the publication's settings, oldest first, with the change set that wrote it and who made the change.
-         */
-        get: operations["getWebPublicationHistory"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5998,6 +6810,10 @@ export interface components {
             /** @description The version whose program runs */
             version?: string;
         };
+        AdminerInputBody: {
+            /** @description The database user to sign in as; one with all access to the database when left out */
+            user?: string;
+        };
         AlertChannelInput: {
             /** @description The channel's settings, as its form asks for them. They're kept encrypted and never shown again */
             settings?: unknown;
@@ -6120,6 +6936,559 @@ export interface components {
              * @example 1.0.0
              */
             version: string;
+        };
+        BuilderBuildRef: {
+            /** @description The recipe hash of the build */
+            hash: string;
+            /** @description Where the build is installed */
+            path: string;
+            /** @description What the build is of */
+            recipe: components["schemas"]["BuilderRecipeContent"];
+            /**
+             * Format: date-time
+             * @description When it was switched to
+             */
+            since?: string;
+            /**
+             * Format: int64
+             * @description The build's size on disk, in bytes
+             */
+            size?: number;
+            /**
+             * @description Where the build came from: Racksail's registry, a build on this server, or the cache
+             * @enum {string}
+             */
+            source?: "prebuilt" | "local" | "cache";
+        };
+        BuilderBuildRun: {
+            /**
+             * Format: date-time
+             * @description When it was asked for
+             */
+            asked?: string;
+            /** @description The error code that translates the message */
+            code?: string;
+            /**
+             * Format: date-time
+             * @description When it ended
+             */
+            finished?: string;
+            /**
+             * Format: int64
+             * @description The generation of the recipe's settings it was built for
+             */
+            generation?: number;
+            /** @description The recipe hash being built */
+            hash: string;
+            /** @description The job that builds it, whose log is the build's log; a recipe whose hash another recipe's job builds names that job */
+            job?: string;
+            /** @description Why it failed, in English */
+            message?: string;
+            /** @description Whether it builds again a bundle that is installed, as the rebuild action does */
+            rebuild?: boolean;
+            /** @description The Debian release of the build root it was compiled in */
+            root?: string;
+            /**
+             * @description Whether it was downloaded or compiled here
+             * @enum {string}
+             */
+            source?: "prebuilt" | "local" | "cache";
+            /**
+             * Format: date-time
+             * @description When the build started
+             */
+            started?: string;
+            /**
+             * @description Where the build is: queued to start, waiting for the builds ahead of it to finish, running, or ended
+             * @enum {string}
+             */
+            state: "queued" | "waiting" | "running" | "succeeded" | "failed";
+        };
+        BuilderBundleInfo: {
+            /** @description Whether it is being built now */
+            building: boolean;
+            /** @description The recipe hash */
+            hash: string;
+            /** @description Where the build is installed */
+            path?: string;
+            /** @description Whether the build is installed */
+            ready: boolean;
+            /** @description The recipes that ask for it */
+            recipes?: string[] | null;
+            /** @description What the registry has of a build no recipe here makes */
+            registry?: components["schemas"]["BuilderRegistryBundle"];
+            /** @description The runtime */
+            runtime?: string;
+            /**
+             * Format: int64
+             * @description Its size on disk, in bytes
+             */
+            size?: number;
+            /** @description Where the build came from: prebuilt, local or cache */
+            source?: string;
+            /** @description The runtime version */
+            version?: string;
+        };
+        /** @description Build cache: How the builder keeps builds: how long builds and build roots nothing uses stay, how large the cache may grow, where prebuilt bundles come from, and the limits of builds compiled here. Without it the builder keeps unused builds 14 days and build roots 30. */
+        BuilderCache: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the build cache should be: its settings */
+            spec: components["schemas"]["BuilderCacheSpec"];
+            /** @description What Racksail last saw of the build cache, as its reconciler reports */
+            status?: components["schemas"]["BuilderCacheStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new build cache. */
+        BuilderCacheCreateRequest: {
+            /** @description An ID chosen up front, starting with bcch_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new build cache's settings */
+            spec: components["schemas"]["BuilderCacheSpec"];
+        };
+        /** @description One page of caches. */
+        BuilderCacheList: {
+            /** @description The caches on this page */
+            items: components["schemas"]["BuilderCache"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        BuilderCacheSpec: {
+            /**
+             * Format: int64
+             * @description How many compile jobs a build runs at once; 0 uses half the server's processors
+             */
+            buildJobs?: number;
+            /**
+             * Format: int64
+             * @description The most memory a build may use, in MB; 0 for 2048
+             */
+            buildMemoryMB?: number;
+            /**
+             * Format: int64
+             * @description How long a build may take before it is stopped, in minutes; 0 for 240
+             */
+            buildMinutes?: number;
+            /**
+             * Format: int64
+             * @description How many builds compile on this server at once; 0 for one. The others wait their turn, each account with builds waiting in turn
+             */
+            buildsAtOnce?: number;
+            /**
+             * Format: int64
+             * @description How many days a build root no build used stays
+             */
+            keepRootsDays: number;
+            /**
+             * Format: int64
+             * @description How many days a build no recipe uses stays in the cache; 0 removes it at the next cleanup
+             */
+            keepUnusedDays: number;
+            /** @description Compile every build on this server, never downloading prebuilt bundles */
+            localOnly?: boolean;
+            /**
+             * Format: int64
+             * @description The most the cache may hold, in GB; unused builds go first when it has more. 0 for no limit
+             */
+            maxSizeGB?: number;
+            /** @description The OCI repository prebuilt bundles come from, such as a mirror of Racksail's; their signatures are checked against Racksail's builds workflow wherever they come from */
+            registry?: string;
+        };
+        BuilderCacheStatus: {
+            /** @description The builds in the cache */
+            bundles?: components["schemas"]["BuilderCachedBundle"][] | null;
+            /**
+             * Format: int64
+             * @description What the builds, their packed copies and the sources take, in bytes
+             */
+            bytes?: number;
+            /**
+             * Format: date-time
+             * @description When what the cache holds was last read
+             */
+            checked?: string;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: int64
+             * @description What the last cleanup that removed something freed, in bytes
+             */
+            freed?: number;
+            /**
+             * Format: date-time
+             * @description When a cleanup last removed something
+             */
+            lastCleanup?: string;
+            /** @description What builds and downloads that stopped halfway left */
+            leftovers?: string[] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The build roots */
+            roots?: components["schemas"]["BuilderCachedRoot"][] | null;
+            /** @description The downloaded sources */
+            sources?: components["schemas"]["BuilderCachedSource"][] | null;
+        };
+        /** @description New settings for a build cache. */
+        BuilderCacheUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The build cache's new settings, which replace the old ones whole */
+            spec: components["schemas"]["BuilderCacheSpec"];
+        };
+        BuilderCachedBundle: {
+            /** @description The recipe hash */
+            hash: string;
+            /** @description Whether a recipe uses it */
+            inUse: boolean;
+            /**
+             * Format: date-time
+             * @description When a recipe last used it
+             */
+            lastUsed?: string;
+            /**
+             * Format: int64
+             * @description What its packed copy in the cache takes, in bytes
+             */
+            packed?: number;
+            /** @description Where it is installed */
+            path: string;
+            /** @description Whether a service on the server runs from it */
+            running?: boolean;
+            /** @description The runtime */
+            runtime: string;
+            /**
+             * Format: int64
+             * @description Its size on disk, in bytes
+             */
+            size: number;
+            /** @description prebuilt, local or cache */
+            source?: string;
+            /** @description The runtime version */
+            version: string;
+        };
+        BuilderCachedRoot: {
+            /** @description The architecture */
+            arch: string;
+            /** @description Whether a build runs in it now */
+            busy?: boolean;
+            /**
+             * Format: date-time
+             * @description When it was made
+             */
+            created: string;
+            /** @description The Debian release's codename */
+            debian: string;
+            /**
+             * Format: date-time
+             * @description When a build last used it
+             */
+            lastUsed?: string;
+            /** @description The root's directory name */
+            name: string;
+            /**
+             * Format: int64
+             * @description What it takes on disk, in bytes
+             */
+            size?: number;
+        };
+        BuilderCachedSource: {
+            /** @description Whether a build uses it now */
+            busy?: boolean;
+            /**
+             * Format: date-time
+             * @description When a build last used it
+             */
+            lastUsed?: string;
+            /** @description The checksum of the archive it was unpacked from, which names it */
+            sha256: string;
+            /**
+             * Format: int64
+             * @description What it takes unpacked, in bytes
+             */
+            size: number;
+            /** @description Where it was downloaded from */
+            url?: string;
+        };
+        BuilderCleanInput: {
+            /** @description Remove every build and build root nothing uses now, however recently they were used */
+            all?: boolean;
+        };
+        BuilderCleanOutput: {
+            /**
+             * Format: int64
+             * @description What was freed, in bytes
+             */
+            freed: number;
+            /** @description What was removed */
+            removed?: string[] | null;
+        };
+        BuilderRebuildInput: {
+            /** @description Why, for the timeline */
+            reason?: string;
+        };
+        BuilderRebuildOutput: {
+            /** @description The build job, whose log is the build's log; empty while the rebuild waits for the builds ahead of it */
+            job?: string;
+        };
+        /** @description Build recipe: A runtime build: PHP with the extensions and versions it lists, or Node.js, Python or Ruby, with build options and php.ini defaults. Its hash is its identity: the same recipe is built once and shared. The builder downloads a signed prebuilt bundle when Racksail's registry has one and compiles it here at low priority otherwise, in a build root of the runtime version's years. What uses the recipe runs from its link, which switches to a new build atomically when the recipe changes, and back when the new build's checks fail. A recipe that names a line, such as 8.4, follows its newest release. */
+        BuilderRecipe: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the build recipe should be: its settings */
+            spec: components["schemas"]["BuilderRecipeSpec"];
+            /** @description What Racksail last saw of the build recipe, as its reconciler reports */
+            status?: components["schemas"]["BuilderRecipeStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        BuilderRecipeContent: {
+            /** @description The extensions with their PECL releases */
+            extensions?: components["schemas"]["BuilderRecipeExtension"][] | null;
+            /** @description The build options */
+            flags?: string[] | null;
+            /** @description The php.ini defaults */
+            ini?: {
+                [key: string]: string;
+            };
+            /** @description The runtime */
+            runtime: string;
+            /** @description The exact version */
+            version: string;
+        };
+        /** @description A new build recipe. */
+        BuilderRecipeCreateRequest: {
+            /** @description An ID chosen up front, starting with brcp_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the account; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new build recipe's settings */
+            spec: components["schemas"]["BuilderRecipeSpec"];
+        };
+        BuilderRecipeExtension: {
+            /** @description The extension, such as intl or redis */
+            name: string;
+            /** @description The PECL release to build, such as 6.3.0; filled in with the release the builder picks for the runtime version when left out, and empty for extensions PHP comes with */
+            version?: string;
+        };
+        /** @description One page of recipes. */
+        BuilderRecipeList: {
+            /** @description The recipes on this page */
+            items: components["schemas"]["BuilderRecipe"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        BuilderRecipeSpec: {
+            /** @description Checks that confirm a switch to a new build worked, each waiting at most a minute; when one fails, the previous build is put back. On a recipe of an account, only an admin or the module the recipe is made for sets them */
+            checks?: components["schemas"]["HealthCheck"][] | null;
+            /** @description PHP extensions to build in besides those every build has, with their PECL release */
+            extensions?: components["schemas"]["BuilderRecipeExtension"][] | null;
+            /** @description Build options, such as zts for a thread-safe PHP */
+            flags?: string[] | null;
+            /** @description php.ini defaults the build carries in its own php.ini, such as memory_limit, for its commands; a site's PHP-FPM reads the site's php.ini instead. PHP only */
+            ini?: {
+                [key: string]: string;
+            };
+            /** @description Racksail services restarted when the build in use changes, so what runs on it moves to the new build; for a recipe of an account, the account's own services, which only an admin or the module the recipe is made for sets */
+            restart?: string[] | null;
+            /**
+             * @description The runtime to build
+             * @enum {string}
+             */
+            runtime: "php" | "node" | "python" | "ruby";
+            /** @description The upstream version, such as 8.4.26, or a line, such as 8.4, which follows the line's newest release: the build moves to each new release Racksail's updates bring, switching with the recipe's checks and rollback */
+            version: string;
+        };
+        BuilderRecipeStatus: {
+            /** @description The build in use */
+            active?: components["schemas"]["BuilderBuildRef"];
+            /** @description The processor architecture builds are made for */
+            arch?: string;
+            /** @description The latest build */
+            build?: components["schemas"]["BuilderBuildRun"];
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Whether upstream no longer fixes the runtime version */
+            endOfLife?: boolean;
+            /** @description The recipe hash: what is built, whoever asks for it */
+            hash?: string;
+            /** @description The path that leads to the build in use, which what runs on the recipe uses */
+            link?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description Where the recipe's build is installed */
+            path?: string;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The build in use before, kept to switch back to */
+            previous?: components["schemas"]["BuilderBuildRef"];
+            /** @description A switch that didn't pass its checks and was rolled back */
+            switchFailed?: components["schemas"]["BuilderSwitchFailure"];
+            /** @description The exact version the recipe builds now; for a line, its newest release */
+            version?: string;
+        };
+        /** @description New settings for a build recipe. */
+        BuilderRecipeUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The build recipe's new settings, which replace the old ones whole */
+            spec: components["schemas"]["BuilderRecipeSpec"];
+        };
+        BuilderRegistryBundle: {
+            /** @description Why the registry's build can't be had from its recipe here */
+            reason?: string;
+            /** @description The recipe the registry's build was made from, pinned to its releases; make it to install the build */
+            recipe?: components["schemas"]["BuilderRecipeSpec"];
+        };
+        BuilderSwitchFailure: {
+            /** @description The error code that translates the message */
+            code?: string;
+            /**
+             * Format: int64
+             * @description The generation of the settings it was tried for
+             */
+            generation: number;
+            /** @description The build that was switched back from */
+            hash: string;
+            /** @description Why its checks failed, in English */
+            message: string;
+            /**
+             * Format: date-time
+             * @description When it was switched back
+             */
+            time: string;
         };
         Capabilities: {
             /** @description What it needs other modules to provide, such as network.firewall */
@@ -6399,6 +7768,17 @@ export interface components {
             available?: components["schemas"]["Available"];
             /** @description The version running now */
             running: string;
+        };
+        CloneInputBody: {
+            /** @description Whether the original's users get the same access to the copy */
+            copyGrants?: boolean;
+            /**
+             * @description The copy's name on its server; on a shared server it starts with the account's name
+             * @example acme_shop_staging
+             */
+            name: string;
+            /** @description The server the copy goes on, of the same family; the original's when left out */
+            server?: string;
         };
         CodeInputBody: {
             /** @description A code from the authenticator app */
@@ -7323,6 +8703,94 @@ export interface components {
             /** @description The rule's new settings, which replace the old ones whole */
             spec: components["schemas"]["PolicySpec"];
         };
+        /** @description Publication: A web interface of an app, a VM or another resource, served at a host name through the edge with HTTPS, and with the panel's sign-in in front when it asks for it. The resource it belongs to keeps it. */
+        CorePublication: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the publication should be: its settings */
+            spec: components["schemas"]["PublicationSpec"];
+            /** @description What Racksail last saw of the publication, as its reconciler reports */
+            status?: components["schemas"]["PublicationStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new publication. */
+        CorePublicationCreateRequest: {
+            /** @description An ID chosen up front, starting with pub_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account, the reseller or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new publication's settings */
+            spec: components["schemas"]["PublicationSpec"];
+        };
+        /** @description One page of publications. */
+        CorePublicationList: {
+            /** @description The publications on this page */
+            items: components["schemas"]["CorePublication"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description New settings for a publication. */
+        CorePublicationUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The publication's new settings, which replace the old ones whole */
+            spec: components["schemas"]["PublicationSpec"];
+        };
         /** @description Reseller rule: A rule written in CEL that refuses changes or fills in fields of new resources. Validate rules refuse a change when their expression is true, with their message; default rules fill in fields, or override them, when a resource is created. Expressions see request, resource, oldResource, account, plan, user and server. A reseller's rules apply to the reseller's own resources and its customers' accounts. */
         CoreResellerPolicy: {
             /**
@@ -7496,6 +8964,94 @@ export interface components {
             };
             /** @description The installed item's new settings, which replace the old ones whole */
             spec: components["schemas"]["InstallationSpec"];
+        };
+        /** @description Service certificate: A certificate the edge obtains and renews for a service that isn't a website, such as mail's IMAP and SMTP, installed where the service reads it. The resource it belongs to keeps it. */
+        CoreServiceCertificate: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the service certificate should be: its settings */
+            spec: components["schemas"]["ServiceCertificateSpec"];
+            /** @description What Racksail last saw of the service certificate, as its reconciler reports */
+            status?: components["schemas"]["ServiceCertificateStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new service certificate. */
+        CoreServiceCertificateCreateRequest: {
+            /** @description An ID chosen up front, starting with svccert_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account, the reseller or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new service certificate's settings */
+            spec: components["schemas"]["ServiceCertificateSpec"];
+        };
+        /** @description One page of service certificates. */
+        CoreServiceCertificateList: {
+            /** @description The service certificates on this page */
+            items: components["schemas"]["CoreServiceCertificate"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description New settings for a service certificate. */
+        CoreServiceCertificateUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The service certificate's new settings, which replace the old ones whole */
+            spec: components["schemas"]["ServiceCertificateSpec"];
         };
         /** @description Sign-in policy: How people sign in to the panel: how long sessions last, how many failed sign-ins lock a user out, which roles need a second step, and which networks the panel may be used from. Without one, sessions last 12 hours or an hour idle and ten failures lock a user out for 15 minutes. */
         CoreSigninPolicy: {
@@ -8169,6 +9725,935 @@ export interface components {
             /** @description The resources' labels, which the add-on may see, or change when the scope is for changing */
             labels?: boolean;
         };
+        /** @description Adminer: Adminer, the web interface to databases, run by Racksail and reached through the edge. People open a database in it from the panel with a one-time link that signs them in as one of the database's users; it takes no passwords of its own. */
+        DatabasesAdminer: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the adminer should be: its settings */
+            spec: components["schemas"]["DatabasesAdminerSpec"];
+            /** @description What Racksail last saw of the adminer, as its reconciler reports */
+            status?: components["schemas"]["DatabasesAdminerStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new adminer. */
+        DatabasesAdminerCreateRequest: {
+            /** @description An ID chosen up front, starting with adminer_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new adminer's settings */
+            spec: components["schemas"]["DatabasesAdminerSpec"];
+        };
+        DatabasesAdminerLink: {
+            /**
+             * Format: date-time
+             * @description When the link stops working if nobody used it
+             */
+            expiresAt?: string;
+            /** @description The link, which signs in once; empty for a dry run */
+            url?: string;
+            /** @description The database user Adminer signs in as */
+            username: string;
+        };
+        /** @description One page of adminer. */
+        DatabasesAdminerList: {
+            /** @description The adminer on this page */
+            items: components["schemas"]["DatabasesAdminer"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        DatabasesAdminerSpec: {
+            /**
+             * @description The host name Adminer is served at; a name under the server's own when left out
+             * @example adminer.example.com
+             */
+            host?: string;
+        };
+        DatabasesAdminerStatus: {
+            /** @description panel when the edge lets only people signed in to the panel through, tickets when Adminer takes one-time links from the panel alone */
+            access?: string;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Where Adminer is reached */
+            url?: string;
+        };
+        /** @description New settings for a adminer. */
+        DatabasesAdminerUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The adminer's new settings, which replace the old ones whole */
+            spec: components["schemas"]["DatabasesAdminerSpec"];
+        };
+        DatabasesCompatibility: {
+            /** @description The engine and version the server runs */
+            from: string;
+            /** @description What stands in the way, blocking problems first */
+            problems: components["schemas"]["DatabasesProblem"][] | null;
+            /** @description The engine and version it would switch to */
+            to: string;
+        };
+        /** @description Database: A database on a database server, with its size measured against its quota: past the quota its writes are locked until it shrinks. It can be filled from an SQL file, exported, dumped and restored, and copied for staging. */
+        DatabasesDatabase: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the database should be: its settings */
+            spec: components["schemas"]["DatabasesDatabaseSpec"];
+            /** @description What Racksail last saw of the database, as its reconciler reports */
+            status?: components["schemas"]["DatabasesDatabaseStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new database. */
+        DatabasesDatabaseCreateRequest: {
+            /** @description An ID chosen up front, starting with db_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new database's settings */
+            spec: components["schemas"]["DatabasesDatabaseSpec"];
+        };
+        /** @description One page of databases. */
+        DatabasesDatabaseList: {
+            /** @description The databases on this page */
+            items: components["schemas"]["DatabasesDatabase"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        DatabasesDatabaseSource: {
+            /** @description The database copied */
+            database: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        DatabasesDatabaseSpec: {
+            /** @description Its default character set, on MySQL-family servers; utf8mb4 when left out */
+            charset?: string;
+            /** @description Its default collation, on MySQL-family servers; the character set's default when left out */
+            collation?: string;
+            /** @description What the database is for */
+            description?: string;
+            /** @description Whether writes go on over the quota, with a warning, instead of being locked until it shrinks */
+            keepWritable?: boolean;
+            /**
+             * @description The database's name on its server; on a shared server it starts with the account's name and an underscore
+             * @example acme_shop
+             */
+            name: string;
+            /**
+             * Format: int64
+             * @description How much the database may take, in bytes; no limit when left out
+             */
+            quotaBytes?: number;
+            /** @description The database server it is on; when a new database names none, the default MySQL-family server, or else the default PostgreSQL server */
+            server?: string;
+            /** @description Another database the new one starts as a copy of, as a clone for staging */
+            source?: components["schemas"]["DatabasesDatabaseSource"];
+        };
+        DatabasesDatabaseStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Whether the copy of its source was made */
+            copied?: boolean;
+            /** @description Its dumps, newest first */
+            dumps?: components["schemas"]["DatabasesDumpInfo"][] | null;
+            /** @description The engine of the server it is on */
+            engine?: string;
+            /**
+             * Format: date-time
+             * @description When its writes were locked
+             */
+            lockedAt?: string;
+            /**
+             * Format: date-time
+             * @description When it was last measured
+             */
+            measuredAt?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description How much of its quota it takes, in percent
+             */
+            quotaPercent?: number;
+            /**
+             * Format: int64
+             * @description How much it takes, in bytes
+             */
+            sizeBytes?: number;
+            /**
+             * Format: int64
+             * @description How many tables it has
+             */
+            tables?: number;
+            /** @description Whether it is close to its quota */
+            warning?: boolean;
+            /** @description Whether writes are locked because it is over its quota */
+            writeLocked?: boolean;
+        };
+        /** @description New settings for a database. */
+        DatabasesDatabaseUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The database's new settings, which replace the old ones whole */
+            spec: components["schemas"]["DatabasesDatabaseSpec"];
+        };
+        DatabasesDumpInfo: {
+            /** @description The engine and version that wrote it */
+            engine?: string;
+            /** @description Why it was made */
+            label?: string;
+            /**
+             * @description The dump's name, which restoring it names
+             * @example 20261019-120000
+             */
+            name: string;
+            /**
+             * Format: int64
+             * @description Its size, in bytes
+             */
+            sizeBytes?: number;
+            /**
+             * Format: date-time
+             * @description When it was made
+             */
+            time: string;
+        };
+        DatabasesDumpInput: {
+            /** @description Why the dump is made, shown with it */
+            label?: string;
+        };
+        DatabasesDumpOutput: {
+            /** @description The dump's name */
+            name?: string;
+            /** @description Where the file was written */
+            path?: string;
+            /**
+             * Format: int64
+             * @description The file's size, in bytes
+             */
+            sizeBytes?: number;
+        };
+        DatabasesEngineInfo: {
+            /** @description Whether databases of its family get it when they name no engine */
+            default?: boolean;
+            /**
+             * @description What its clients speak
+             * @enum {string}
+             */
+            family: "mysql" | "postgresql" | "keyvalue";
+            /**
+             * @description The engine's id
+             * @example mariadb
+             */
+            id: string;
+            /**
+             * Format: int64
+             * @description The engine's usual port
+             */
+            port: number;
+            /**
+             * @description Where its default version's software comes from: Debian, the PostgreSQL project's repository, or the vendor's archives
+             * @enum {string}
+             */
+            source: "debian" | "pgdg" | "archive";
+            /**
+             * @description The engine's name
+             * @example MariaDB
+             */
+            title: string;
+            /** @description The versions servers can run, newest first */
+            versions: components["schemas"]["DatabasesEngineVersion"][] | null;
+        };
+        DatabasesEngineVersion: {
+            /**
+             * @description The machine architectures the version runs on, such as amd64 and arm64
+             * @example [
+             *       "amd64",
+             *       "arm64"
+             *     ]
+             */
+            architectures: string[] | null;
+            /** @description Whether new servers of the engine get it when they name no version */
+            default?: boolean;
+            /** @description Whether a server of the version runs already, so making another downloads nothing */
+            installed?: boolean;
+            /**
+             * @description Where the version's software comes from: Debian, the PostgreSQL project's repository, or the vendor's archives
+             * @enum {string}
+             */
+            source: "debian" | "pgdg" | "archive";
+            /**
+             * @description The version
+             * @example 11.8
+             */
+            version: string;
+        };
+        DatabasesExportInput: {
+            /**
+             * @description Where to write the dump, relative to the account's directory; databases/<name>-<time>.sql.gz when left out
+             * @example databases/shop.sql.gz
+             */
+            path?: string;
+        };
+        DatabasesGrant: {
+            /**
+             * @description all to change its tables as well as their rows, readwrite to change rows, readonly to read them
+             * @enum {string}
+             */
+            access: "all" | "readwrite" | "readonly";
+            /** @description The database */
+            database: string;
+        };
+        DatabasesImportInput: {
+            /**
+             * @description The SQL file to load, relative to the account's directory; plain or gzip-compressed
+             * @example imports/shop.sql.gz
+             */
+            path: string;
+            /** @description Whether to empty the database before loading the file */
+            replace?: boolean;
+        };
+        DatabasesMeasureOutput: {
+            /**
+             * Format: int64
+             * @description How much the database takes, in bytes
+             */
+            sizeBytes: number;
+            /**
+             * Format: int64
+             * @description How many tables it has
+             */
+            tables: number;
+        };
+        DatabasesPlacement: {
+            /** @description Whether new databases go to it when they name no server */
+            default?: boolean;
+            /**
+             * @description The engine it runs
+             * @enum {string}
+             */
+            engine: "mariadb" | "mysql" | "percona" | "postgresql";
+            /** @description The server's ID */
+            id: string;
+            /**
+             * @description The server's name
+             * @example main
+             */
+            name: string;
+            /** @description Whether every account on this machine uses the server, rather than this account alone */
+            shared?: boolean;
+            /**
+             * @description The engine's version
+             * @example 11.8
+             */
+            version: string;
+        };
+        DatabasesProblem: {
+            /** @description Whether the problem stops the switch */
+            blocking?: boolean;
+            /**
+             * @description What the problem is, for translations
+             * @example aria_tables
+             */
+            code: string;
+            /**
+             * Format: int64
+             * @description How many tables, columns or extensions it is about
+             */
+            count?: number;
+            /** @description The problem, in English */
+            message: string;
+        };
+        DatabasesRestoreInput: {
+            /**
+             * @description The name of the dump to restore
+             * @example 20261019-120000
+             */
+            dump: string;
+        };
+        /** @description Database server: A database server: MariaDB, MySQL, Percona Server, PostgreSQL, Valkey or Memcached at a version of its own, shared by the accounts on this machine or dedicated to one, running as a sandboxed systemd unit. Its software is installed the first time a server of its engine and version is created. */
+        DatabasesServer: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the database server should be: its settings */
+            spec: components["schemas"]["DatabasesServerSpec"];
+            /** @description What Racksail last saw of the database server, as its reconciler reports */
+            status?: components["schemas"]["DatabasesServerStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new database server. */
+        DatabasesServerCreateRequest: {
+            /** @description An ID chosen up front, starting with dbserver_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the account; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new database server's settings */
+            spec: components["schemas"]["DatabasesServerSpec"];
+        };
+        DatabasesServerLimits: {
+            /**
+             * Format: int64
+             * @description How much CPU time it may use, in percent of one CPU
+             */
+            cpuQuotaPercent?: number;
+            /**
+             * Format: int64
+             * @description The most memory the server may use, in MB; it is stopped past it
+             */
+            memoryMaxMB?: number;
+        };
+        /** @description One page of servers. */
+        DatabasesServerList: {
+            /** @description The servers on this page */
+            items: components["schemas"]["DatabasesServer"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        DatabasesServerSpec: {
+            /** @description Whether new databases of its engine's family go to this server when they name none */
+            default?: boolean;
+            /** @description What the server is for */
+            description?: string;
+            /**
+             * @description The database engine it runs
+             * @enum {string}
+             */
+            engine: "mariadb" | "mysql" | "percona" | "postgresql" | "valkey" | "memcached";
+            /**
+             * @description What Valkey drops once its memory is full
+             * @enum {string}
+             */
+            eviction?: "allkeys-lru" | "allkeys-lfu" | "volatile-lru" | "volatile-lfu" | "allkeys-random" | "volatile-ttl" | "noeviction";
+            /** @description How much of the machine the server may use */
+            limits?: components["schemas"]["DatabasesServerLimits"];
+            /**
+             * Format: int64
+             * @description How many clients may connect at once; the engine's usual number when left out
+             */
+            maxConnections?: number;
+            /**
+             * Format: int64
+             * @description Memory for its caches and buffers, in MB
+             */
+            memoryMB?: number;
+            /**
+             * @description The server's name, which names its unit and directories: lowercase letters, digits and hyphens
+             * @example main
+             */
+            name: string;
+            /** @description A reference to the password Valkey clients sign in with; Racksail makes one for a server other accounts could reach when none is set */
+            password?: string;
+            /**
+             * @description What Valkey keeps on disk: nothing, snapshots, or a log of every write
+             * @enum {string}
+             */
+            persistence?: "none" | "snapshot" | "log";
+            /**
+             * Format: int64
+             * @description The TCP port it listens on; the next free one from the engine's usual port when left out, or for a server of an account's own from 20000 up to 29999, such as 23306 for MySQL, and none for a cache reached on its socket alone
+             */
+            port?: number;
+            /** @description Whether it listens on every address, so users allowed to connect from other machines can; the firewall still only lets their networks in */
+            remoteAccess?: boolean;
+            /** @description Further engine settings, by the engine's name for them, such as max_allowed_packet or work_mem */
+            settings?: {
+                [key: string]: string;
+            };
+            /** @description Which queries are recorded as slow */
+            slowQueries?: components["schemas"]["DatabasesSlowQuerySettings"];
+            /**
+             * @description The engine's version; the engine's default when left out
+             * @example 11.8
+             */
+            version?: string;
+        };
+        DatabasesServerStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: int64
+             * @description How many clients were connected when last measured
+             */
+            connections?: number;
+            /**
+             * Format: int64
+             * @description How many databases it holds
+             */
+            databases?: number;
+            /** @description The engine that made the server's data */
+            engine?: string;
+            /**
+             * Format: date-time
+             * @description When its databases were last measured
+             */
+            measuredAt?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description The TCP port it listens on
+             */
+            port?: number;
+            /** @description Whether the server was running when last checked */
+            running?: boolean;
+            /**
+             * Format: int64
+             * @description How much its databases take, in bytes
+             */
+            sizeBytes?: number;
+            /**
+             * Format: date-time
+             * @description When slow queries were last collected
+             */
+            slowCheckedAt?: string;
+            /**
+             * Format: int64
+             * @description How far into the slow query log the server's queries were read
+             */
+            slowLogOffset?: number;
+            /** @description The slowest kinds of query of the last week, slowest first */
+            slowQueries?: components["schemas"]["DatabasesSlowQueryDigest"][] | null;
+            /**
+             * Format: date-time
+             * @description When PostgreSQL's statement statistics last started over
+             */
+            slowResetAt?: string;
+            /** @description Where clients on this machine connect */
+            socket?: string;
+            /** @description The server's systemd unit */
+            unit?: string;
+            /** @description The engine version that made the server's data */
+            version?: string;
+        };
+        /** @description New settings for a database server. */
+        DatabasesServerUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The database server's new settings, which replace the old ones whole */
+            spec: components["schemas"]["DatabasesServerSpec"];
+        };
+        DatabasesSlowQueryDigest: {
+            /**
+             * Format: int64
+             * @description How many times it ran slowly
+             */
+            count: number;
+            /** @description The database it ran in */
+            database?: string;
+            /** @description One query of the kind, with its values replaced */
+            example?: string;
+            /** @description The query with its values replaced by question marks */
+            fingerprint: string;
+            /**
+             * Format: date-time
+             * @description When it first ran slowly
+             */
+            firstSeen: string;
+            /** @description What tells the kind of query apart */
+            id: string;
+            /**
+             * Format: date-time
+             * @description When it last ran slowly
+             */
+            lastSeen: string;
+            /**
+             * Format: double
+             * @description Its slowest run, in milliseconds
+             */
+            maxMs: number;
+            /**
+             * Format: int64
+             * @description Rows it read in all
+             */
+            rowsRead?: number;
+            /**
+             * Format: int64
+             * @description Rows it returned in all
+             */
+            rowsSent?: number;
+            /** @description Indexes that would let it read fewer rows, as statements to create them */
+            suggestions?: string[] | null;
+            /**
+             * Format: double
+             * @description How long it ran in all, in milliseconds
+             */
+            totalMs: number;
+            /** @description The user who ran it */
+            user?: string;
+        };
+        DatabasesSlowQuerySettings: {
+            /** @description Whether slow queries go unrecorded */
+            disabled?: boolean;
+            /**
+             * Format: int64
+             * @description Queries slower than this many milliseconds are recorded; one second when left out
+             */
+            thresholdMs?: number;
+        };
+        DatabasesSwitchEngineInput: {
+            /** @description Whether to switch in spite of the compatibility check's warnings */
+            acceptWarnings?: boolean;
+            /**
+             * @description The engine to switch to
+             * @enum {string}
+             */
+            engine: "mariadb" | "mysql" | "percona" | "postgresql";
+            /** @description The version to switch to */
+            version: string;
+        };
+        /** @description Database user: A user of a database server, with the databases it may use and how, where it may connect from, and how many connections and how long a query it may have. Its password is set through the change's secrets and rotated with rotateDatabasesUserPassword. */
+        DatabasesUser: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the database user should be: its settings */
+            spec: components["schemas"]["DatabasesUserSpec"];
+            /** @description What Racksail last saw of the database user, as its reconciler reports */
+            status?: components["schemas"]["DatabasesUserStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new database user. */
+        DatabasesUserCreateRequest: {
+            /** @description An ID chosen up front, starting with dbuser_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password, passwordHash */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new database user's settings */
+            spec: components["schemas"]["DatabasesUserSpec"];
+        };
+        /** @description One page of users. */
+        DatabasesUserList: {
+            /** @description The users on this page */
+            items: components["schemas"]["DatabasesUser"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        DatabasesUserSpec: {
+            /** @description What the user is for */
+            description?: string;
+            /** @description The databases the user may use, and how */
+            grants?: components["schemas"]["DatabasesGrant"][] | null;
+            /**
+             * Format: int64
+             * @description How many connections the user may have at once; no limit when left out
+             */
+            maxConnections?: number;
+            /**
+             * Format: int64
+             * @description How long one of the user's queries may run before it is stopped, in seconds; no limit when left out
+             */
+            maxQuerySeconds?: number;
+            /** @description A reference to the user's password, set through the change's secrets */
+            password?: string;
+            /** @description A reference to a hash of the password in the engine's own form, as users imported from elsewhere have */
+            passwordHash?: string;
+            /**
+             * @description Addresses or networks the user may connect from besides this machine, such as 203.0.113.7 or 10.0.0.0/8; the firewall lets them in
+             * @example [
+             *       "203.0.113.7"
+             *     ]
+             */
+            remoteHosts?: string[] | null;
+            /** @description The database server the user signs in to; when a new user names none, the server of the first database it may use */
+            server?: string;
+            /**
+             * @description The user's name on its server; on a shared server it starts with the account's name and an underscore
+             * @example acme_shop
+             */
+            username: string;
+        };
+        DatabasesUserStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The engine of its server */
+            engine?: string;
+            /** @description Where the user may connect from, as the server keeps it */
+            hosts?: string[] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description The password the server was last given, as a reference */
+            passwordApplied?: string;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: date-time
+             * @description When the user's password last changed
+             */
+            rotatedAt?: string;
+        };
+        /** @description New settings for a database user. */
+        DatabasesUserUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password, passwordHash */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The database user's new settings, which replace the old ones whole */
+            spec: components["schemas"]["DatabasesUserSpec"];
+        };
         DeliveriesOutputBody: {
             /** @description The deliveries on this page, newest first */
             deliveries: components["schemas"]["Delivery"][] | null;
@@ -8303,33 +10788,6 @@ export interface components {
              */
             until?: string;
         };
-        EdgePublication: {
-            /**
-             * @description Who may reach it: everyone, or people signed in to the panel who may use what it belongs to
-             * @enum {string}
-             */
-            access: "public" | "panel";
-            /** @description A path the edge checks the upstream on */
-            healthPath?: string;
-            /**
-             * @description The host name it is served at; a temporary name under the server's when left out
-             * @example media.example.com
-             */
-            host?: string;
-            /**
-             * @description What the owner calls the publication
-             * @example web
-             */
-            name: string;
-            /** @description The path prefix it is served under; the whole host when left out */
-            path?: string;
-            /** @description The permission on what it belongs to that people need when the panel signs them in */
-            permission?: string;
-            /** @description Whether the path prefix is removed before requests go upstream */
-            stripPath?: boolean;
-            /** @description Where the edge sends its requests */
-            upstream: components["schemas"]["EdgeUpstream"];
-        };
         EdgeUpstream: {
             /**
              * @description host:port for tcp, the socket's path for unix
@@ -8387,6 +10845,10 @@ export interface components {
              * @description How many sessions were ended
              */
             ended: number;
+        };
+        EnginesOutputBody: {
+            /** @description Every engine Racksail runs */
+            engines: components["schemas"]["DatabasesEngineInfo"][] | null;
         };
         EnterSafeModeInputBody: {
             /**
@@ -11248,6 +13710,10 @@ export interface components {
             /** @description The Debian release's number, such as 13 */
             version: string;
         };
+        OffersOutputBody: {
+            /** @description Every runtime, its versions and what each can be built with */
+            runtimes: components["schemas"]["RuntimeOffer"][] | null;
+        };
         OpenAccountInput: {
             /** @description What the account's processes may use together, enforced by the kernel; empty means no limit */
             limits?: components["schemas"]["AccountLimits"];
@@ -11468,6 +13934,10 @@ export interface components {
             secrets?: boolean;
             /** @description The kinds, and the fields of them, the add-on may change, which it may also see */
             write?: components["schemas"]["DataScope"][] | null;
+        };
+        PlacementsOutputBody: {
+            /** @description The servers, the default first */
+            servers: components["schemas"]["DatabasesPlacement"][] | null;
         };
         PointInfo: {
             /** @description Whether patches pass the service's own configuration test before they are kept */
@@ -11750,6 +14220,58 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        PublicationSpec: {
+            /**
+             * @description Who may reach it: everyone, or people signed in to the panel who may use what it belongs to
+             * @enum {string}
+             */
+            access: "public" | "panel";
+            /** @description A path the edge checks the upstream on */
+            healthPath?: string;
+            /**
+             * @description The host name it is served at
+             * @example media.example.com
+             */
+            host: string;
+            /**
+             * @description What the resource calls it, such as web or console
+             * @example web
+             */
+            name: string;
+            /** @description The resource whose web interface this is */
+            owner: string;
+            /** @description The path prefix it is served under; the whole host when left out */
+            path?: string;
+            /** @description The permission on what it belongs to that people need when the panel signs them in */
+            permission?: string;
+            /** @description Whether the path prefix is removed before requests go upstream */
+            stripPath?: boolean;
+            /** @description Whether the host is a temporary name under the server's own */
+            temporary?: boolean;
+            /** @description Where the edge sends its requests */
+            upstream: components["schemas"]["EdgeUpstream"];
+        };
+        PublicationStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Where people reach it */
+            url?: string;
         };
         QuietHours: {
             /** @description The days quiet hours start on, as mon to sun; every day when empty */
@@ -12059,6 +14581,61 @@ export interface components {
             /** @description Why the release is rolled back, for the timeline and the audit log */
             reason?: string;
         };
+        RotateInputBody: {
+            /** @description The new password, at least 12 characters; a strong one is made when left out */
+            password?: string;
+        };
+        RuntimeOffer: {
+            /** @description php, node, python or ruby */
+            runtime: string;
+            /** @description What the runtime is called */
+            title: string;
+            /** @description The versions, oldest first */
+            versions: components["schemas"]["RuntimeVersion"][] | null;
+        };
+        RuntimeOption: {
+            /** @description Whether it can be built for the version */
+            available: boolean;
+            /** @description Why it can't be built, in English */
+            message?: string;
+            /** @description The extension or option */
+            name: string;
+            /** @description What fills in the reason's message */
+            params?: {
+                [key: string]: string;
+            };
+            /** @description Why it can't be built, as a code */
+            reason?: string;
+            /** @description Extensions it needs built along */
+            requires?: string[] | null;
+            /** @description What it is for */
+            summary?: string;
+            /** @description Its PECL releases, the default first */
+            versions?: string[] | null;
+        };
+        RuntimeVersion: {
+            /** @description The Debian release its build root has */
+            debian: string;
+            /**
+             * Format: int64
+             * @description What building it downloads, without extensions, in bytes
+             */
+            downloadBytes?: number;
+            /** @description Whether upstream no longer fixes it */
+            endOfLife?: boolean;
+            /** @description Extensions a recipe can add, with those that can't be built and why */
+            extensions?: components["schemas"]["RuntimeOption"][] | null;
+            /** @description Build options, with those that can't be used and why */
+            flags?: components["schemas"]["RuntimeOption"][] | null;
+            /** @description Extensions every build has */
+            included?: string[] | null;
+            /** @description Whether it is the newest release of its line, which a recipe naming the line builds */
+            latest?: boolean;
+            /** @description Its major and minor version */
+            line: string;
+            /** @description The exact version */
+            version: string;
+        };
         SSHKey: {
             /**
              * Format: int64
@@ -12193,6 +14770,54 @@ export interface components {
             description: string;
             /** @description The systemd unit, such as knot.service */
             unit: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        ServiceCertificateSpec: {
+            /**
+             * @description The system group that may read its key, the service's own
+             * @example mail
+             */
+            group?: string;
+            /** @description The names it is for */
+            hosts: string[] | null;
+            /**
+             * @description What the resource calls the certificate, which names its files under /etc/racksail/certs
+             * @example mail
+             */
+            name: string;
+            /** @description The resource the certificate is for */
+            owner: string;
+            /** @description The units reloaded whenever it is installed or renewed */
+            reload?: string[] | null;
+        };
+        ServiceCertificateStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Why the certificate couldn't be obtained or renewed the last time */
+            error?: string;
+            /** @description The SHA-256 fingerprint of the installed certificate */
+            fingerprint?: string;
+            /** @description Who issued the installed certificate */
+            issuer?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: date-time
+             * @description When the installed certificate expires
+             */
+            notAfter?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
         };
         Session: {
             /** @description The accounts the person's grants name, for switching between them */
@@ -13341,149 +15966,6 @@ export interface components {
              */
             ttlSeconds?: number;
         };
-        /** @description Service certificate: A certificate the edge obtains and renews for a service that isn't a website, such as mail or DNS over TLS, installed where the service reads it, which is reloaded whenever it changes. */
-        WebCertificate: {
-            /**
-             * Format: date-time
-             * @description When the resource was created
-             */
-            createdAt: string;
-            /**
-             * Format: date-time
-             * @description Set when the resource has been deleted and its system state is being removed
-             */
-            deletedAt?: string;
-            /**
-             * Format: int64
-             * @description Increases whenever the desired state changes
-             */
-            generation: number;
-            /** @description Immutable TypeID */
-            id: string;
-            /** @description Kind name, <module>.<name> */
-            kind: string;
-            /** @description Free-form labels for grouping and filtering */
-            labels?: {
-                [key: string]: string;
-            };
-            /**
-             * Format: int64
-             * @description Increases on every write except status updates; send it back to detect conflicting edits
-             */
-            revision: number;
-            /** @description Who the resource belongs to: the server, a reseller or an account */
-            scope: components["schemas"]["Scope"];
-            /** @description Cluster server the resource is placed on; empty for the panel's own server */
-            server?: string;
-            /** @description What the service certificate should be: its settings */
-            spec: components["schemas"]["WebCertificateSpec"];
-            /** @description What Racksail last saw of the service certificate, as its reconciler reports */
-            status?: components["schemas"]["WebCertificateStatus"];
-            /**
-             * Format: date-time
-             * @description When its settings, labels or placement last changed
-             */
-            updatedAt: string;
-        };
-        /** @description A new service certificate. */
-        WebCertificateCreateRequest: {
-            /** @description An ID chosen up front, starting with svccert_; one is made when left out */
-            id?: string;
-            /** @description Labels for grouping and filtering */
-            labels?: {
-                [key: string]: string;
-            };
-            /** @description Where it belongs: the server, the account or the reseller; the server when left out */
-            scope?: components["schemas"]["Scope"];
-            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
-            secrets?: {
-                [key: string]: string;
-            };
-            /** @description The cluster server to place it on; the panel's own server when left out */
-            server?: string;
-            /** @description The new service certificate's settings */
-            spec: components["schemas"]["WebCertificateSpec"];
-        };
-        /** @description One page of certificates. */
-        WebCertificateList: {
-            /** @description The certificates on this page */
-            items: components["schemas"]["WebCertificate"][];
-            /** @description The cursor of the next page; empty on the last one */
-            next?: string;
-        };
-        /** @description The settings: what should exist, which Racksail puts in place */
-        WebCertificateSpec: {
-            /**
-             * @description The system group that may read the key
-             * @example mail
-             */
-            group?: string;
-            /**
-             * @description The names the certificate is for
-             * @example [
-             *       "mail.example.com"
-             *     ]
-             */
-            hosts: string[] | null;
-            /**
-             * @description Names the installed files, /etc/racksail/certs/<name>
-             * @example mail
-             */
-            name: string;
-            /** @description The resource the certificate is for */
-            owner: string;
-            /** @description Its kind */
-            ownerKind: string;
-            /** @description The units reloaded when the certificate changes */
-            reload?: string[] | null;
-        };
-        WebCertificateStatus: {
-            /** @description The error code that translates the message, when it has one */
-            code?: string;
-            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
-            conditions?: components["schemas"]["Condition"][] | null;
-            /** @description Why the last attempt to obtain it failed */
-            error?: string;
-            /** @description The SHA-256 fingerprint of the installed certificate */
-            fingerprint?: string;
-            /** @description Who issued it */
-            issuer?: string;
-            /** @description English summary of the current state */
-            message?: string;
-            /**
-             * Format: date-time
-             * @description When the installed certificate expires
-             */
-            notAfter?: string;
-            /**
-             * Format: int64
-             * @description The generation the reconciler last acted on
-             */
-            observedGeneration?: number;
-            /**
-             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
-             * @enum {string}
-             */
-            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
-        };
-        /** @description New settings for a service certificate. */
-        WebCertificateUpdateRequest: {
-            /** @description Labels for grouping and filtering */
-            labels?: {
-                [key: string]: string;
-            };
-            /**
-             * Format: int64
-             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
-             */
-            revision?: number;
-            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
-            secrets?: {
-                [key: string]: string;
-            };
-            /** @description The service certificate's new settings, which replace the old ones whole */
-            spec: components["schemas"]["WebCertificateSpec"];
-        };
         WebContainerSettings: {
             /** @description A command run instead of the image's own, quoted as in a shell */
             command?: string;
@@ -14064,125 +16546,6 @@ export interface components {
              *     ]
              */
             users: string[] | null;
-        };
-        /** @description Publication: Web interfaces of an app, a VM or another resource, served through the edge with HTTPS at host names of their own. The modules whose resources they are make them; they go when those resources do. */
-        WebPublication: {
-            /**
-             * Format: date-time
-             * @description When the resource was created
-             */
-            createdAt: string;
-            /**
-             * Format: date-time
-             * @description Set when the resource has been deleted and its system state is being removed
-             */
-            deletedAt?: string;
-            /**
-             * Format: int64
-             * @description Increases whenever the desired state changes
-             */
-            generation: number;
-            /** @description Immutable TypeID */
-            id: string;
-            /** @description Kind name, <module>.<name> */
-            kind: string;
-            /** @description Free-form labels for grouping and filtering */
-            labels?: {
-                [key: string]: string;
-            };
-            /**
-             * Format: int64
-             * @description Increases on every write except status updates; send it back to detect conflicting edits
-             */
-            revision: number;
-            /** @description Who the resource belongs to: the server, a reseller or an account */
-            scope: components["schemas"]["Scope"];
-            /** @description Cluster server the resource is placed on; empty for the panel's own server */
-            server?: string;
-            /** @description What the publication should be: its settings */
-            spec: components["schemas"]["WebPublicationSpec"];
-            /** @description What Racksail last saw of the publication, as its reconciler reports */
-            status?: components["schemas"]["WebPublicationStatus"];
-            /**
-             * Format: date-time
-             * @description When its settings, labels or placement last changed
-             */
-            updatedAt: string;
-        };
-        /** @description A new publication. */
-        WebPublicationCreateRequest: {
-            /** @description An ID chosen up front, starting with pub_; one is made when left out */
-            id?: string;
-            /** @description Labels for grouping and filtering */
-            labels?: {
-                [key: string]: string;
-            };
-            /** @description Where it belongs: the account, the server or the reseller */
-            scope: components["schemas"]["Scope"];
-            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
-            secrets?: {
-                [key: string]: string;
-            };
-            /** @description The cluster server to place it on; the panel's own server when left out */
-            server?: string;
-            /** @description The new publication's settings */
-            spec: components["schemas"]["WebPublicationSpec"];
-        };
-        /** @description One page of publications. */
-        WebPublicationList: {
-            /** @description The publications on this page */
-            items: components["schemas"]["WebPublication"][];
-            /** @description The cursor of the next page; empty on the last one */
-            next?: string;
-        };
-        /** @description The settings: what should exist, which Racksail puts in place */
-        WebPublicationSpec: {
-            /** @description The resource whose web interfaces these are */
-            owner: string;
-            /** @description Its kind */
-            ownerKind: string;
-            /** @description The web interfaces served */
-            publications: components["schemas"]["EdgePublication"][] | null;
-        };
-        WebPublicationStatus: {
-            /** @description The error code that translates the message, when it has one */
-            code?: string;
-            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
-            conditions?: components["schemas"]["Condition"][] | null;
-            /** @description English summary of the current state */
-            message?: string;
-            /**
-             * Format: int64
-             * @description The generation the reconciler last acted on
-             */
-            observedGeneration?: number;
-            /**
-             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
-             * @enum {string}
-             */
-            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
-            /** @description Where each web interface is, by name */
-            urls?: {
-                [key: string]: string;
-            };
-        };
-        /** @description New settings for a publication. */
-        WebPublicationUpdateRequest: {
-            /** @description Labels for grouping and filtering */
-            labels?: {
-                [key: string]: string;
-            };
-            /**
-             * Format: int64
-             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
-             */
-            revision?: number;
-            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
-            secrets?: {
-                [key: string]: string;
-            };
-            /** @description The publication's new settings, which replace the old ones whole */
-            spec: components["schemas"]["WebPublicationSpec"];
         };
         WebPurgeInput: {
             /**
@@ -15759,6 +18122,753 @@ export interface operations {
                 content?: never;
             };
             /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBuilderBundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The recipe hash */
+                hash: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuilderBundleInfo"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBuilderCaches: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of caches */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuilderCacheList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createBuilderCache: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuilderCacheCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBuilderCache: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The build cache's ID, which starts with bcch_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The build cache */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuilderCache"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateBuilderCache: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The build cache's ID, which starts with bcch_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuilderCacheUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteBuilderCache: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the build cache since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The build cache's ID, which starts with bcch_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the build cache from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cleanBuilderCache: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The build cache's ID, which starts with bcch_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuilderCleanInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBuilderCacheHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The build cache's ID, which starts with bcch_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBuilderOffers: {
+        parameters: {
+            query?: {
+                /** @description The account the build would be for, when it is for one; the server's otherwise */
+                account?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OffersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listBuilderRecipes: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, runtime, version, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose runtime is this value */
+                runtime?: string;
+                /** @description Only those whose version is this value */
+                version?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of recipes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuilderRecipeList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createBuilderRecipe: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuilderRecipeCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBuilderRecipe: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The build recipe's ID, which starts with brcp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The build recipe */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuilderRecipe"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateBuilderRecipe: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The build recipe's ID, which starts with brcp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuilderRecipeUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteBuilderRecipe: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the build recipe since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The build recipe's ID, which starts with brcp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the build recipe from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rebuildBuilderRecipe: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The build recipe's ID, which starts with brcp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BuilderRebuildInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rollbackBuilderRecipe: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The build recipe's ID, which starts with brcp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBuilderRecipeHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The build recipe's ID, which starts with brcp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -19568,6 +22678,275 @@ export interface operations {
             };
         };
     };
+    listCorePublications: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, host, owner, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose host is this value, in any case */
+                host?: string;
+                /** @description Only those whose owner is this value */
+                owner?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of publications */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorePublicationList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createCorePublication: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorePublicationCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCorePublication: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The publication's ID, which starts with pub_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The publication */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CorePublication"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateCorePublication: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The publication's ID, which starts with pub_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorePublicationUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteCorePublication: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the publication since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The publication's ID, which starts with pub_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the publication from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCorePublicationHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The publication's ID, which starts with pub_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     listCoreResellerPolicies: {
         parameters: {
             query?: {
@@ -20127,6 +23506,277 @@ export interface operations {
             header?: never;
             path: {
                 /** @description The installed item's ID, which starts with sinst_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listCoreServiceCertificates: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, certificate, host, owner, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                certificate?: string;
+                /** @description Only those whose hosts is this value, in any case */
+                host?: string;
+                /** @description Only those whose owner is this value */
+                owner?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of service certificates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoreServiceCertificateList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createCoreServiceCertificate: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoreServiceCertificateCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCoreServiceCertificate: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The service certificate's ID, which starts with svccert_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The service certificate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CoreServiceCertificate"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateCoreServiceCertificate: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The service certificate's ID, which starts with svccert_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CoreServiceCertificateUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteCoreServiceCertificate: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the service certificate since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The service certificate's ID, which starts with svccert_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the service certificate from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getCoreServiceCertificateHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The service certificate's ID, which starts with svccert_ */
                 id: string;
             };
             cookie?: never;
@@ -22584,6 +26234,1720 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDatabasesAdminer: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of adminer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabasesAdminerList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDatabasesAdminer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesAdminerCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDatabasesAdminer: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The adminer's ID, which starts with adminer_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The adminer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabasesAdminer"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDatabasesAdminer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The adminer's ID, which starts with adminer_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesAdminerUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteDatabasesAdminer: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the adminer since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The adminer's ID, which starts with adminer_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the adminer from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDatabasesAdminerHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The adminer's ID, which starts with adminer_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDatabasesDatabases: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, onServer, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose server is this value */
+                onServer?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of databases */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabasesDatabaseList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDatabasesDatabase: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesDatabaseCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDatabasesDatabase: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The database's ID, which starts with db_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The database */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabasesDatabase"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDatabasesDatabase: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database's ID, which starts with db_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesDatabaseUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteDatabasesDatabase: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the database since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database's ID, which starts with db_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the database from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    dumpDatabasesDatabase: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database's ID, which starts with db_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesDumpInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exportDatabasesDatabase: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database's ID, which starts with db_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesExportInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    importDatabasesDatabase: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database's ID, which starts with db_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesImportInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    measureDatabasesDatabase: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database's ID, which starts with db_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    optimizeDatabasesDatabase: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database's ID, which starts with db_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restoreDatabasesDatabase: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database's ID, which starts with db_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesRestoreInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    openDatabasesDatabaseInAdminer: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database to open */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AdminerInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabasesAdminerLink"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cloneDatabasesDatabase: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database to copy */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CloneInputBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job makes the copy */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDatabasesDatabaseHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The database's ID, which starts with db_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDatabasesEngines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnginesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDatabasesPlacements: {
+        parameters: {
+            query?: {
+                /** @description The account the databases are for; the server's own databases when left out */
+                account?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlacementsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDatabasesServers: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, engine, port, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Only those whose engine is this value */
+                engine?: string;
+                /** @description Only those whose port is this value */
+                port?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of servers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabasesServerList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDatabasesServer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesServerCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDatabasesServer: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The database server's ID, which starts with dbserver_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The database server */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabasesServer"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDatabasesServer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database server's ID, which starts with dbserver_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesServerUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteDatabasesServer: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the database server since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database server's ID, which starts with dbserver_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the database server from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restartDatabasesServer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database server's ID, which starts with dbserver_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    switchEngineDatabasesServer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database server's ID, which starts with dbserver_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesSwitchEngineInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkDatabasesServerCompatibility: {
+        parameters: {
+            query: {
+                /** @description The engine to check a switch to */
+                engine: "mariadb" | "mysql" | "percona" | "postgresql";
+                /** @description The version to check a switch to */
+                version: string;
+            };
+            header?: never;
+            path: {
+                /** @description The server's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabasesCompatibility"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDatabasesServerHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The database server's ID, which starts with dbserver_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listDatabasesUsers: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, onServer, username, database, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose server is this value */
+                onServer?: string;
+                /** @description Only those whose username is this value */
+                username?: string;
+                /** @description Only those whose grants.database is this value */
+                database?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of users */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabasesUserList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createDatabasesUser: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesUserCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDatabasesUser: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The database user's ID, which starts with dbuser_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The database user */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DatabasesUser"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateDatabasesUser: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database user's ID, which starts with dbuser_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DatabasesUserUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteDatabasesUser: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the database user since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The database user's ID, which starts with dbuser_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the database user from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getDatabasesUserHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The database user's ID, which starts with dbuser_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rotateDatabasesUserPassword: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The user's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RotateInputBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job sets the password on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
                 };
             };
             /** @description A problem; its code says what went wrong */
@@ -28324,275 +33688,6 @@ export interface operations {
             };
         };
     };
-    listWebCertificates: {
-        parameters: {
-            query?: {
-                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
-                scope?: string;
-                /** @description Only those placed on this cluster server */
-                server?: string;
-                /** @description Only those with this label, as key=value; repeat it to require several */
-                label?: string[];
-                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
-                phase?: string[];
-                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
-                q?: string;
-                /** @description The order: id, createdAt, updatedAt, generation, phase, owner, certName, with - in front for the reverse */
-                sort?: string;
-                /** @description Also list those being removed */
-                includeDeleted?: boolean;
-                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
-                fields?: string;
-                /** @description Only those whose owner is this value */
-                owner?: string;
-                /** @description Only those whose name is this value */
-                certName?: string;
-                /** @description Continues a list where the page before it ended: the next of that page */
-                cursor?: string;
-                /** @description How many to return, from 1 to 1000; 50 when left out */
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of certificates */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebCertificateList"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    createWebCertificate: {
-        parameters: {
-            query?: {
-                /** @description Plan the change and return its change set without applying it */
-                dryRun?: boolean;
-            };
-            header?: {
-                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
-                "Idempotency-Key"?: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WebCertificateCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description The change set without applying it, for a dry run */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description The change set, applied to the settings; its job carries out the change on the server */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    getWebCertificate: {
-        parameters: {
-            query?: {
-                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
-                fields?: string;
-            };
-            header?: never;
-            path: {
-                /** @description The service certificate's ID, which starts with svccert_ */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The service certificate */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebCertificate"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    updateWebCertificate: {
-        parameters: {
-            query?: {
-                /** @description Plan the change and return its change set without applying it */
-                dryRun?: boolean;
-            };
-            header?: {
-                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
-                "Idempotency-Key"?: string;
-            };
-            path: {
-                /** @description The service certificate's ID, which starts with svccert_ */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WebCertificateUpdateRequest"];
-            };
-        };
-        responses: {
-            /** @description The change set without applying it, for a dry run */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description The change set, applied to the settings; its job carries out the change on the server */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    deleteWebCertificate: {
-        parameters: {
-            query?: {
-                /** @description The revision you read; when someone changed the service certificate since, the delete fails with a conflict */
-                revision?: number;
-                /** @description Plan the change and return its change set without applying it */
-                dryRun?: boolean;
-            };
-            header?: {
-                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
-                "Idempotency-Key"?: string;
-            };
-            path: {
-                /** @description The service certificate's ID, which starts with svccert_ */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The change set without applying it, for a dry run */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description The change set; its job removes the service certificate from the server */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    getWebCertificateHistory: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The service certificate's ID, which starts with svccert_ */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The versions */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HistoryBody"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     listWebPresets: {
         parameters: {
             query?: never;
@@ -28914,275 +34009,6 @@ export interface operations {
             header?: never;
             path: {
                 /** @description The preview's ID, which starts with prev_ */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The versions */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HistoryBody"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    listWebPublications: {
-        parameters: {
-            query?: {
-                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
-                scope?: string;
-                /** @description Only those placed on this cluster server */
-                server?: string;
-                /** @description Only those with this label, as key=value; repeat it to require several */
-                label?: string[];
-                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
-                phase?: string[];
-                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
-                q?: string;
-                /** @description The order: id, createdAt, updatedAt, generation, phase, owner, host, with - in front for the reverse */
-                sort?: string;
-                /** @description Also list those being removed */
-                includeDeleted?: boolean;
-                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
-                fields?: string;
-                /** @description Only those whose owner is this value */
-                owner?: string;
-                /** @description Only those whose publications.host is this value, in any case */
-                host?: string;
-                /** @description Continues a list where the page before it ended: the next of that page */
-                cursor?: string;
-                /** @description How many to return, from 1 to 1000; 50 when left out */
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of publications */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebPublicationList"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    createWebPublication: {
-        parameters: {
-            query?: {
-                /** @description Plan the change and return its change set without applying it */
-                dryRun?: boolean;
-            };
-            header?: {
-                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
-                "Idempotency-Key"?: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WebPublicationCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description The change set without applying it, for a dry run */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description The change set, applied to the settings; its job carries out the change on the server */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    getWebPublication: {
-        parameters: {
-            query?: {
-                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
-                fields?: string;
-            };
-            header?: never;
-            path: {
-                /** @description The publication's ID, which starts with pub_ */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The publication */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WebPublication"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    updateWebPublication: {
-        parameters: {
-            query?: {
-                /** @description Plan the change and return its change set without applying it */
-                dryRun?: boolean;
-            };
-            header?: {
-                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
-                "Idempotency-Key"?: string;
-            };
-            path: {
-                /** @description The publication's ID, which starts with pub_ */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WebPublicationUpdateRequest"];
-            };
-        };
-        responses: {
-            /** @description The change set without applying it, for a dry run */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description The change set, applied to the settings; its job carries out the change on the server */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    deleteWebPublication: {
-        parameters: {
-            query?: {
-                /** @description The revision you read; when someone changed the publication since, the delete fails with a conflict */
-                revision?: number;
-                /** @description Plan the change and return its change set without applying it */
-                dryRun?: boolean;
-            };
-            header?: {
-                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
-                "Idempotency-Key"?: string;
-            };
-            path: {
-                /** @description The publication's ID, which starts with pub_ */
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The change set without applying it, for a dry run */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description The change set; its job removes the publication from the server */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChangeSet"];
-                };
-            };
-            /** @description A problem; its code says what went wrong */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    getWebPublicationHistory: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The publication's ID, which starts with pub_ */
                 id: string;
             };
             cookie?: never;

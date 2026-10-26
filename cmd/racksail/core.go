@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/config"
 	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/edge/publishing"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/events/webhook"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
@@ -66,6 +68,9 @@ type core struct {
 	// hosts are the other names the panel is served under, such as
 	// resellers' own.
 	hosts auth.PanelHosts
+	// publishing is what the panel does with the edge for modules, and
+	// answers the edge about requests to what it publishes.
+	publishing *publishing.Service
 	// cancel ends the background work, which work counts, so stop can wait
 	// for it before closing the database.
 	cancel context.CancelFunc
@@ -74,8 +79,9 @@ type core struct {
 
 // newCore wires the panel's services around an agent client and an edge
 // router. Resources, change sets, jobs, the timeline, the audit log and
-// webhook deliveries are kept in the panel database.
-func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClient agent.Client, router edge.Router) (c *core, err error) {
+// webhook deliveries are kept in the panel database. socket says whether
+// the panel answers the edge on the socket systemd passed in.
+func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClient agent.Client, router edge.Router, socket bool) (c *core, err error) {
 	if err := checkRegistries(); err != nil {
 		return nil, err
 	}
@@ -299,7 +305,9 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	}
 	looks := themes.New(themes.Options{Files: themeFiles, Store: st, Log: log})
 	svc.Themes = looks
-	for _, h := range slices.Concat(manager.Hooks(), addonRuntime.Hooks(), notifier.Hooks(), recipeEngine.Hooks(), looks.Hooks()) {
+	// The labels Racksail sets itself are kept from what isn't the panel's
+	// own code, whatever the kind.
+	for _, h := range slices.Concat(manager.Hooks(), addonRuntime.Hooks(), notifier.Hooks(), recipeEngine.Hooks(), looks.Hooks(), hooks.ReservedLabelHooks(), publishing.ManagedHooks()) {
 		if err := hookReg.Register(h); err != nil {
 			return nil, err
 		}
@@ -345,6 +353,18 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	if accounts, err = reg.Accounts(svc); err != nil {
 		return nil, err
 	}
+	// The edge is the core's, so publishing through it is too, whichever
+	// modules are on.
+	edges, err := newPublishing(ctx, cfg, db, svc, router, authorizer, runner, socket, log)
+	if err != nil {
+		return nil, err
+	}
+	svc.Publishing = edges
+	for _, r := range edges.Reconcilers() {
+		if err := recs.Register(r); err != nil {
+			return nil, err
+		}
+	}
 	if err := modules.ProvideCapabilities(svc.Capabilities, reg, svc); err != nil {
 		return nil, err
 	}
@@ -364,6 +384,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	c = &core{
 		log: log, agent: agentClient, modules: reg, manager: manager, services: svc, db: db, timeline: timeline, webhooks: dispatcher,
 		queue: queue, runner: runner, inbox: attention, answers: answers, themes: looks, identity: ids, owners: ownership, hosts: hosts, cancel: cancel,
+		publishing: edges,
 	}
 	// These are what a new release must have working to confirm itself.
 	coreHealth = []api.HealthCheck{
@@ -435,6 +456,9 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	}
 	c.work.Go(func() { catalogs.Run(ctx) })
 	c.work.Go(func() { recipeEngine.Run(ctx) })
+	// Certificates the edge renews reach the services that read them, and
+	// sign-ins to what it publishes expire.
+	c.work.Go(func() { edges.Run(ctx) })
 	if err := timeline.Publish(ctx, events.Event{
 		Type: events.PanelStarted.Name, Severity: events.PanelStarted.Severity, Scope: store.ServerScope(),
 		Actor: auth.System("core"), Message: "Racksail " + updates.Build().Version + " started.",
@@ -466,6 +490,53 @@ func openSecrets(ctx context.Context, cfg config.Config, log *slog.Logger, agent
 	info := vault.Info()
 	log.Info("secrets ready", "key", info.Source, "protection", info.Protection, "new", info.Created)
 	return vault, nil
+}
+
+// The edge's ports stay open while the panel publishes or keeps a
+// certificate through it, whichever modules are on.
+var _ modules.PortKeeper = (*publishing.Service)(nil)
+
+// newPublishing builds the panel's publishing through the edge, which asks
+// the panel about requests where the edge's panel route reaches it, and
+// sends browsers to sign in where people reach the panel.
+func newPublishing(ctx context.Context, cfg config.Config, db *store.DB, svc *modules.Services, router edge.Router,
+	authorizer auth.Authorizer, runner *reconcile.Runner, socket bool, log *slog.Logger) (*publishing.Service, error) {
+	sessions, err := publishing.NewSQLSessions(ctx, db)
+	if err != nil {
+		return nil, err
+	}
+	signedIn, _ := svc.Identity.(auth.SignInChecker)
+	path := ""
+	if socket {
+		path = system.PanelSocket
+	}
+	return publishing.New(publishing.Options{
+		Store: svc.Store, Capabilities: svc.Capabilities, Router: router, Users: svc.Identity, SignedIn: signedIn, Authorizer: authorizer,
+		Sessions: sessions, Enqueue: runner.Enqueue, Hostname: cfg.Panel.Hostname, RunDir: cfg.Paths.Run, Log: log,
+		Panel: func() (edge.Upstream, error) {
+			return edge.PanelUpstream(cfg.Panel.Listen, path, !cfg.Panel.Insecure)
+		},
+		PanelURL: func() string { return panelURL(cfg) },
+	}), nil
+}
+
+// panelURL is where browsers reach the panel: under its hostname on the
+// edge, which serves it there while it serves anything, and otherwise on
+// the panel's own port.
+func panelURL(cfg config.Config) string {
+	if h := cfg.Panel.Hostname; h != "" && h != "localhost" && !cfg.Panel.Insecure {
+		return "https://" + h
+	}
+	if link := panelLink(cfg); link != nil {
+		return strings.TrimSuffix(link(events.Event{}), "/")
+	}
+	return ""
+}
+
+// handler serves the API, with what the edge asks the panel about requests
+// to what it publishes in front of it.
+func (c *core) handler(apiServer *api.Server) http.Handler {
+	return c.publishing.Handler(apiServer.Handler())
 }
 
 // localRelay returns the server's own mail server as the relay for the
@@ -624,10 +695,10 @@ func (c *core) metrics(ctx context.Context) ([]api.Metric, error) {
 // newHTTPServer returns a server with sensible timeouts for the panel. When
 // it shuts down, the API's live streams and waits end, so shutting down
 // doesn't wait for clients that would stay connected.
-func newHTTPServer(addr string, apiServer *api.Server, log *slog.Logger) *http.Server {
+func newHTTPServer(addr string, handler http.Handler, apiServer *api.Server, log *slog.Logger) *http.Server {
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           apiServer.Handler(),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		ErrorLog:          slog.NewLogLogger(log.Handler(), slog.LevelWarn),

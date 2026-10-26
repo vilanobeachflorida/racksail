@@ -27,7 +27,9 @@ func NewCapabilities(m *Manager) *capabilities.Registry {
 
 // ProvideCapabilities adds to caps what every module provides, and what the
 // panel provides from all of them: the data each kind holds, as
-// capabilities.Data. A module may only provide capabilities its manifest
+// capabilities.Data, and with svc.Publishing, what it does with the edge,
+// as capabilities.Edge and capabilities.Certificates; tests without it give
+// fakes of those as the core's. A module may only provide capabilities its manifest
 // lists under capabilities.provides, and one that provides any must provide
 // every capability its manifest lists that has a contract, so manifests,
 // which the module manager checks dependencies with, say what the code
@@ -36,6 +38,11 @@ func ProvideCapabilities(caps *capabilities.Registry, reg *Registry, svc *Servic
 	var errs []error
 	if err := caps.Add(capabilities.Core, capabilities.Data.Provide(DataOf(reg))); err != nil {
 		errs = append(errs, err)
+	}
+	if svc != nil && svc.Publishing != nil {
+		if err := caps.Add(capabilities.Core, capabilities.Edge.Provide(svc.Publishing), capabilities.Certificates.Provide(svc.Publishing)); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	for _, m := range reg.All() {
 		cp, ok := m.(CapabilityProvider)

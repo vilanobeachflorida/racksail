@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { createIntl, type MessageDescriptor } from "react-intl";
 import { describe, expect, it } from "vitest";
 import { loadMessages, shellMessages } from "@/lib/i18n";
+import { pseudoMessage } from "@/lib/pseudo";
 import type { InboxItemView } from "@/modules/types";
 import { fakeApi, json, renderShell, renderWithProviders } from "@/test/render";
 import { changeSet, webhookKind } from "@/test/resources";
@@ -184,7 +185,7 @@ describe("the hosting module's entry", () => {
     }
   });
 
-  it("keeps its errors out of the shell, loading them with other languages", async () => {
+  it("keeps its errors out of the shell, leaving English to the panel's answers", async () => {
     expect(Object.keys(catalog).filter((id) => id.startsWith("error."))).toEqual([]);
     const errors = import.meta.glob<Record<string, string>>("./messages/errors/en.json", {
       eager: true,
@@ -195,8 +196,13 @@ describe("the hosting module's entry", () => {
     expect(
       (await loadMessages("en", ["hosting"]))["error.hosting.allocation_full"],
     ).toBeUndefined();
-    expect((await loadMessages("eo", ["hosting"]))["error.hosting.allocation_full"]).toBe(
-      english["error.hosting.allocation_full"],
+    // A language without a translation of them shows the panel's own
+    // answer too, and a pseudo-locale makes them from English.
+    expect(
+      (await loadMessages("eo", ["hosting"]))["error.hosting.allocation_full"],
+    ).toBeUndefined();
+    expect((await loadMessages("en-XA", ["hosting"]))["error.hosting.allocation_full"]).toBe(
+      pseudoMessage(english["error.hosting.allocation_full"] ?? "", "en-XA"),
     );
   });
 

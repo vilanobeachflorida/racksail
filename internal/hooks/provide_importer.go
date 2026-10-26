@@ -2,6 +2,8 @@ package hooks
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,7 +12,10 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/capabilities"
@@ -94,24 +99,38 @@ func (inv *ImportInventory) Validate() error {
 	check("the source", inv.Items, func(t capabilities.ItemType) bool {
 		return t.At(store.ScopeServer) || t.At(store.ScopeReseller)
 	})
+	names := map[string]bool{}
 	for _, acct := range inv.Accounts {
 		if strings.TrimSpace(acct.Account.Slug) == "" {
 			errs = append(errs, errors.New("an account of the source has no name"))
 			continue
 		}
+		if err := acct.Account.ValidateSource(); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if names[acct.Account.Slug] {
+			errs = append(errs, fmt.Errorf("the source has two accounts called %s", acct.Account.Slug))
+		}
+		names[acct.Account.Slug] = true
 		where := "account " + acct.Account.Slug
 		check(where, acct.Items, func(t capabilities.ItemType) bool { return t.At(store.ScopeAccount) })
 		if plan := acct.Account.Plan; plan != "" && seen[plan] != capabilities.ItemPlan {
 			errs = append(errs, fmt.Errorf("%s is on %s, which isn't one of the source's plans", where, plan))
 		}
 	}
+	for _, w := range inv.Warnings {
+		switch {
+		case w.Item != "" && !capabilities.ValidItemKey(w.Item):
+			errs = append(errs, fmt.Errorf("a warning is about %q, which isn't an item's key", w.Item))
+		case strings.TrimSpace(w.Message) == "" || utf8.RuneCountInString(w.Message) > maxWarning || !plainText(w.Message):
+			errs = append(errs, errors.New("a warning needs a message of one line, up to 1000 characters"))
+		}
+	}
 	places := map[string]string{}
 	for _, it := range inv.Items {
-		if it.Type != capabilities.ItemPool || it.Pool == nil {
-			continue
-		}
-		if err := it.Pool.Validate(); err != nil {
-			errs = append(errs, fmt.Errorf("the source: item %s: %w", it.Key, err))
+		// Pools that aren't valid were reported with their items.
+		if it.Type != capabilities.ItemPool || it.Pool == nil || it.Pool.Validate() != nil {
 			continue
 		}
 		for _, place := range it.Pool.Places() {
@@ -128,8 +147,11 @@ func (inv *ImportInventory) Validate() error {
 type ImportWarning struct {
 	// Item is the key of the item it is about, if any.
 	Item    string `json:"item,omitempty" doc:"The key of the item it is about"`
-	Message string `json:"message" doc:"What won't come over, and what happens instead"`
+	Message string `json:"message" minLength:"1" maxLength:"1000" doc:"What won't come over, and what happens instead, on one line"`
 }
+
+// maxWarning is how long a warning's message may be, in characters.
+const maxWarning = 1000
 
 // TransferMethod is how data comes over from a source.
 type TransferMethod string
@@ -204,11 +226,13 @@ type ImportTransfer struct {
 // SSHEndpoint is how a source is reached over SSH.
 type SSHEndpoint struct {
 	Host string `json:"host" doc:"The source's address" example:"old.example.com"`
-	Port int    `json:"port,omitempty" doc:"Its SSH port; 22 when left out"`
-	User string `json:"user" doc:"The user to sign in as" example:"root"`
+	Port int    `json:"port,omitempty" minimum:"0" maximum:"65535" doc:"Its SSH port; 22 when left out"`
+	// User reaches ssh and rsync as an argument, so it is a plain user
+	// name that never starts with a dash.
+	User string `json:"user" pattern:"^[A-Za-z_][A-Za-z0-9_.-]{0,31}$" doc:"The user to sign in as: letters, digits, _, . and -, starting with a letter or _" example:"root"`
 	// HostKey is the SHA256 fingerprint of the source's host key, which
-	// every connection checks.
-	HostKey string `json:"hostKey" doc:"The SHA256 fingerprint of the source's host key" example:"SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8"`
+	// every connection checks, as ssh-keygen -l prints it.
+	HostKey string `json:"hostKey" pattern:"^SHA256:[A-Za-z0-9+/]{43}$" doc:"The SHA256 fingerprint of the source's host key, as ssh-keygen -l prints it" example:"SHA256:nThbg6kXUpJWGl7E1IGOCspRomTxdCARLviKw6E5SY8"`
 	// Key and Password name the secret setting it signs in with.
 	Key      SecretSetting `json:"key,omitempty" doc:"The secret setting that holds the private key it signs in with" example:"ssh.key"`
 	Password SecretSetting `json:"password,omitempty" doc:"The secret setting that holds the password it signs in with" example:"ssh.password"`
@@ -231,9 +255,11 @@ type HTTPEndpoint struct {
 
 // IMAPEndpoint is an IMAP server a mailbox is copied from.
 type IMAPEndpoint struct {
-	Host     string `json:"host" doc:"The IMAP server" example:"mail.example.com"`
-	Port     int    `json:"port,omitempty" doc:"Its port; 993 when left out"`
-	Username string `json:"username" doc:"The mailbox's user"`
+	Host string `json:"host" doc:"The IMAP server" example:"mail.example.com"`
+	Port int    `json:"port,omitempty" minimum:"0" maximum:"65535" doc:"Its port; 993 when left out"`
+	// Username is sent to the server as it is, so it is one line of text
+	// that doesn't start with a dash or a space.
+	Username string `json:"username" minLength:"1" maxLength:"255" doc:"The mailbox's user: one line of text, not starting with - or a space" example:"jo@example.com"`
 	// Password names the secret setting of the mailbox's password. When it
 	// is left out, people type the password on the migration's mapping
 	// screen, and the migration keeps it as its own secret.
@@ -257,10 +283,97 @@ func (s SecretSetting) Valid() bool { return secretSettingPattern.MatchString(st
 
 var (
 	transferIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
-	headerPattern     = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+	headerPattern     = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$")
 	certPattern       = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	hostPattern       = regexp.MustCompile(`^[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9])?(\.[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9])?)*\.?$`)
+	// sshUserPattern keeps users to plain names: one starting with a dash
+	// would reach ssh as an option, such as -oProxyCommand=..., and one
+	// with an @ or a colon would change the host rsync reaches.
+	sshUserPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}$`)
 )
+
+// Limits on what a transfer says, which come from importers, add-ons'
+// among them.
+const (
+	maxTransferPath = 4096
+	maxExcludes     = 256
+	maxExclude      = 1024
+	maxCommandArgs  = 64
+	maxCommandArg   = 4096
+	maxHeaderPrefix = 256
+	maxIMAPUser     = 255
+	maxURL          = 2048
+	maxHostName     = 253
+)
+
+// ValidHostKey reports whether s is the SHA256 fingerprint of an SSH host
+// key as ssh-keygen -l prints it: SHA256: and the hash in base64 without
+// padding.
+func ValidHostKey(s string) bool {
+	rest, ok := strings.CutPrefix(s, "SHA256:")
+	if !ok || len(rest) != 43 {
+		return false
+	}
+	sum, err := base64.RawStdEncoding.Strict().DecodeString(rest)
+	return err == nil && len(sum) == sha256.Size
+}
+
+// validPort reports whether a port a transfer gives is one, or left out.
+func validPort(port int) bool { return port >= 0 && port <= 65535 }
+
+// plainText reports whether s is text without control characters, such as
+// line breaks, which a value passed to a program or written in a protocol
+// can't hold.
+func plainText(s string) bool {
+	return utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
+}
+
+// validIMAPUser reports whether a mailbox's user is one line of text that
+// a program reading its arguments can't take for an option.
+func validIMAPUser(s string) bool {
+	return s != "" && utf8.RuneCountInString(s) <= maxIMAPUser && plainText(s) &&
+		!strings.HasPrefix(s, "-") && strings.TrimSpace(s) == s
+}
+
+// validate checks how a source is reached over SSH: a host that isn't this
+// server, a port, a plain user name, the host key's fingerprint and the
+// secret it signs in with.
+func (s *SSHEndpoint) validate() error {
+	if s.Host == "" || s.User == "" || s.HostKey == "" {
+		return errors.New("it needs the source's address, user and host key")
+	}
+	if err := remoteHost(s.Host); err != nil {
+		return err
+	}
+	switch {
+	case !sshUserPattern.MatchString(s.User):
+		return fmt.Errorf("%q isn't a user name: use letters, digits, _, . and -, starting with a letter or _", s.User)
+	case !validPort(s.Port):
+		return fmt.Errorf("%d isn't a port", s.Port)
+	case !ValidHostKey(s.HostKey):
+		return fmt.Errorf("%q isn't the SHA256 fingerprint of a host key, as ssh-keygen -l prints it", s.HostKey)
+	case s.Key == "" && s.Password == "":
+		return errors.New("it needs a key or a password to sign in with")
+	}
+	return nil
+}
+
+// validate checks the IMAP server and user a mailbox is copied from.
+func (m *IMAPEndpoint) validate() error {
+	if m.Host == "" || m.Username == "" {
+		return errors.New("it needs the server and the user")
+	}
+	if err := remoteHost(m.Host); err != nil {
+		return err
+	}
+	switch {
+	case !validPort(m.Port):
+		return fmt.Errorf("%d isn't a port", m.Port)
+	case !validIMAPUser(m.Username):
+		return fmt.Errorf("%q isn't a user: it needs one line of text without control characters, not starting with - or a space", m.Username)
+	}
+	return nil
+}
 
 // what names the transfer in messages.
 func (t ImportTransfer) what() string {
@@ -293,7 +406,10 @@ func (t ImportTransfer) SecretSettings() []SecretSetting {
 
 // Validate checks that a transfer says what it fills, has what its method
 // needs and nothing it doesn't, and that its paths stay where its method
-// keeps them.
+// keeps them. Every field is checked as strictly as what it reaches needs,
+// since importers' answers, add-ons' among them, are trusted no more than
+// the sources they read: users, ports, host keys, paths, patterns and
+// commands go to ssh, rsync and IMAP as they are.
 func (t ImportTransfer) Validate() error {
 	if !slices.Contains(TransferMethods, t.Method) {
 		return fmt.Errorf("the transfer of %s has the method %q", t.what(), t.Method)
@@ -305,9 +421,16 @@ func (t ImportTransfer) Validate() error {
 	} else if t.Item == "" || t.Data == "" || t.ID != "" {
 		return errors.New("a transfer needs the item and the data it fills")
 	}
+	if t.Item != "" && !capabilities.ValidItemKey(t.Item) {
+		return fmt.Errorf("a transfer fills the item %q, which isn't an item's key", t.Item)
+	}
+	if t.Data != "" && !capabilities.ValidDataName(t.Data) {
+		return fmt.Errorf("the transfer of %s fills the data %q, which isn't a name of an item's data", t.what(), t.Data)
+	}
 	if (t.SSH != nil) != (t.Method == TransferRsync || t.Method == TransferDump) ||
 		(t.HTTP != nil) != (t.Method == TransferDownload) || (t.IMAP != nil) != (t.Method == TransferIMAP) ||
-		(len(t.Command) > 0) != (t.Method == TransferDump) || t.Archive != "" && t.Method != TransferArchive {
+		(len(t.Command) > 0) != (t.Method == TransferDump) || t.Archive != "" && t.Method != TransferArchive ||
+		t.Path != "" && (t.Method == TransferDump || t.Method == TransferIMAP || t.Method == TransferDownload) {
 		return fmt.Errorf("the %s transfer of %s has what another method needs, or lacks its own", t.Method, t.what())
 	}
 	for _, s := range t.SecretSettings() {
@@ -315,33 +438,41 @@ func (t ImportTransfer) Validate() error {
 			return fmt.Errorf("the %s transfer of %s signs in with %q, which isn't the path of a setting", t.Method, t.what(), s)
 		}
 	}
+	if t.SizeBytes < 0 {
+		return fmt.Errorf("the %s transfer of %s has a negative size", t.Method, t.what())
+	}
+	if len(t.Path) > maxTransferPath || !plainText(t.Path) {
+		return fmt.Errorf("the %s transfer of %s has a path with control characters, or one longer than %d bytes", t.Method, t.what(), maxTransferPath)
+	}
+	if len(t.Exclude) > maxExcludes {
+		return fmt.Errorf("the %s transfer of %s leaves out more than %d patterns", t.Method, t.what(), maxExcludes)
+	}
 	for _, x := range t.Exclude {
-		if strings.TrimSpace(x) == "" || strings.ContainsAny(x, "\r\n\x00") {
+		if strings.TrimSpace(x) == "" || len(x) > maxExclude || !plainText(x) {
 			return fmt.Errorf("the %s transfer of %s leaves out %q, which isn't a pattern", t.Method, t.what(), x)
+		}
+	}
+	if len(t.Command) > maxCommandArgs {
+		return fmt.Errorf("the dump of %s runs a command of more than %d arguments", t.what(), maxCommandArgs)
+	}
+	for _, arg := range t.Command {
+		if len(arg) > maxCommandArg || !plainText(arg) {
+			return fmt.Errorf("the dump of %s runs a command with the argument %q, which has control characters or is too long", t.what(), arg)
 		}
 	}
 	switch t.Method {
 	case TransferRsync, TransferDump:
-		if t.SSH.Host == "" || t.SSH.User == "" || t.SSH.HostKey == "" {
-			return fmt.Errorf("the %s transfer of %s needs the source's address, user and host key", t.Method, t.what())
-		}
-		if err := remoteHost(t.SSH.Host); err != nil {
+		if err := t.SSH.validate(); err != nil {
 			return fmt.Errorf("the %s transfer of %s: %w", t.Method, t.what(), err)
-		}
-		if t.SSH.Key == "" && t.SSH.Password == "" {
-			return fmt.Errorf("the %s transfer of %s needs a key or a password to sign in with", t.Method, t.what())
 		}
 		if t.Method == TransferRsync && (!path.IsAbs(t.Path) || path.Clean(t.Path) != t.Path) {
 			return fmt.Errorf("the rsync transfer of %s needs a clean absolute path on the source", t.what())
 		}
-		if t.Method == TransferDump && !path.IsAbs(t.Command[0]) {
-			return fmt.Errorf("the dump of %s needs a command starting with an absolute path", t.what())
+		if t.Method == TransferDump && (!path.IsAbs(t.Command[0]) || path.Clean(t.Command[0]) != t.Command[0]) {
+			return fmt.Errorf("the dump of %s needs a command starting with a clean absolute path", t.what())
 		}
 	case TransferIMAP:
-		if t.IMAP.Host == "" || t.IMAP.Username == "" {
-			return fmt.Errorf("the IMAP transfer of %s needs the server and the user", t.what())
-		}
-		if err := remoteHost(t.IMAP.Host); err != nil {
+		if err := t.IMAP.validate(); err != nil {
 			return fmt.Errorf("the IMAP transfer of %s: %w", t.what(), err)
 		}
 	case TransferDownload:
@@ -387,9 +518,17 @@ func (t ImportTransfer) Under(mounts map[string]string) (string, error) {
 }
 
 func (h *HTTPEndpoint) validate() error {
+	if len(h.URL) > maxURL || !plainText(h.URL) {
+		return fmt.Errorf("the URL is longer than %d bytes or has control characters", maxURL)
+	}
 	u, err := url.Parse(h.URL)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" {
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Fragment != "" || u.Opaque != "" {
 		return fmt.Errorf("%q isn't an https URL without credentials in it", h.URL)
+	}
+	if port := u.Port(); port != "" {
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+			return fmt.Errorf("%q has the port %s", h.URL, port)
+		}
 	}
 	if err := remoteHost(u.Hostname()); err != nil {
 		return err
@@ -401,8 +540,8 @@ func (h *HTTPEndpoint) validate() error {
 		return errors.New("a header signs the request in with a secret setting, and a secret setting needs its header")
 	case h.Header != "" && !headerPattern.MatchString(h.Header):
 		return fmt.Errorf("%q isn't a header name", h.Header)
-	case strings.ContainsAny(h.Prefix, "\r\n\x00"):
-		return errors.New("the header's prefix has a line break")
+	case len(h.Prefix) > maxHeaderPrefix || !plainText(h.Prefix):
+		return errors.New("the header's prefix has control characters, such as a line break, or is too long")
 	case h.Prefix != "" && h.Header == "":
 		return errors.New("a prefix needs the header it goes in")
 	}
@@ -422,12 +561,15 @@ var numericLabel = regexp.MustCompile(`^([0-9]+|0[xX][0-9A-Fa-f]*)$`)
 // migration connects.
 func remoteHost(host string) error {
 	if addr, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
+		if addr.Zone() != "" {
+			return fmt.Errorf("%s names an interface, which a source isn't reached through", host)
+		}
 		return SourceAddress(addr, nil)
 	}
 	name := strings.ToLower(strings.TrimSuffix(host, "."))
 	labels := strings.Split(name, ".")
 	switch {
-	case !hostPattern.MatchString(host):
+	case len(host) > maxHostName || !hostPattern.MatchString(host):
 		return fmt.Errorf("%q isn't a host name or an address", host)
 	case numericLabel.MatchString(labels[len(labels)-1]):
 		return fmt.Errorf("%s isn't a host name, and addresses are written in full", host)
@@ -543,10 +685,18 @@ func (s ImportScope) Check(t ImportTransfer) error {
 	return nil
 }
 
+// transferFills are the methods that copy one type of data only: a mailbox
+// from an IMAP server, and what a dump command writes, a database's dump.
+var transferFills = map[TransferMethod]capabilities.ContentType{
+	TransferIMAP: capabilities.ContentMailbox,
+	TransferDump: capabilities.ContentDatabase,
+}
+
 // ScopedImporter checks what an importer opened for a migration answers: an
 // inventory that validates, and transfers that fill only data the items
-// asked about have, and sign in with the migration's own secrets alone. The
-// migration uses every importer through it, built-in or an add-on's.
+// asked about have, of the type their method copies, and sign in with the
+// migration's own secrets alone. The migration uses every importer through
+// it, built-in or an add-on's.
 func ScopedImporter(imp Importer, scope ImportScope) Importer {
 	return scopedImporter{imp: imp, scope: scope}
 }
@@ -588,8 +738,12 @@ func (s scopedImporter) Transfers(ctx context.Context, items []capabilities.Arch
 			if !ok {
 				return nil, fmt.Errorf("the source answered with a transfer for %s, which wasn't asked about", t.Item)
 			}
-			if _, ok := it.DataNamed(t.Data); !ok {
+			d, ok := it.DataNamed(t.Data)
+			if !ok {
 				return nil, fmt.Errorf("the source answered with a transfer of the %s data of %s, which has none of that name", t.Data, t.Item)
+			}
+			if want, only := transferFills[t.Method]; only && d.Type != want {
+				return nil, fmt.Errorf("the source answered with a %s transfer of the %s data of %s, which is %s, not %s", t.Method, t.Data, t.Item, d.Type, want)
 			}
 		}
 		if err := s.scope.Check(t); err != nil {
@@ -611,12 +765,12 @@ const (
 
 // ImportItems are the items chosen for import.
 type ImportItems struct {
-	Items []capabilities.ArchiveItem `json:"items"`
+	Items []capabilities.ArchiveItem `json:"items" doc:"The items chosen for import, as the scan answered them"`
 }
 
 // ImportTransferList is how the chosen items' data comes over.
 type ImportTransferList struct {
-	Transfers []ImportTransfer `json:"transfers"`
+	Transfers []ImportTransfer `json:"transfers" doc:"How each piece of the items' data comes over, once each"`
 }
 
 // RemoteImporter returns a Caller, as an add-on's provider opens to, as an

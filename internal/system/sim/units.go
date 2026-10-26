@@ -92,6 +92,15 @@ func (m *Machine) unitState(name string) system.UnitState {
 	if own {
 		st.Description = unitDirective(content, "Description")
 	}
+	// As systemd does, services, sockets and scopes run in system.slice
+	// unless their unit names another.
+	switch path.Ext(name) {
+	case ".service", ".socket", ".scope":
+		st.Slice = "system.slice"
+		if s := unitDirective(content, "Slice"); own && s != "" {
+			st.Slice = s
+		}
+	}
 	switch {
 	case m.enabled[name]:
 		st.UnitFileState = "enabled"

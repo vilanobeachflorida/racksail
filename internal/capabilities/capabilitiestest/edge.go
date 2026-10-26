@@ -20,20 +20,18 @@ type Edge struct {
 	// Hostname is the server's, which temporary names are under;
 	// server.example.com when empty.
 	Hostname string
-	// PanelAccess says the edge can ask the panel about requests, so
-	// publications may have panel access. Without it Publish refuses that
-	// with capabilities.ErrPanelAccessUnavailable, as the provider does
-	// until the core has forward authentication.
-	PanelAccess bool
 
 	mu        sync.Mutex
 	published map[store.ID][]capabilities.EdgePublication
+	scopes    map[store.ID]store.Scope
 }
 
 var _ capabilities.EdgePublishing = (*Edge)(nil)
 
 // NewEdge returns a fake publishing nothing yet.
-func NewEdge() *Edge { return &Edge{published: map[store.ID][]capabilities.EdgePublication{}} }
+func NewEdge() *Edge {
+	return &Edge{published: map[store.ID][]capabilities.EdgePublication{}, scopes: map[store.ID]store.Scope{}}
+}
 
 func (e *Edge) hostname() string {
 	if e.Hostname == "" {
@@ -42,13 +40,13 @@ func (e *Edge) hostname() string {
 	return e.Hostname
 }
 
-// Supports implements capabilities.EdgePublishing.
-func (e *Edge) Supports(access capabilities.EdgeAccess) bool {
-	return access == capabilities.EdgePublic || access == capabilities.EdgePanel && e.PanelAccess
-}
-
 // Publish implements capabilities.EdgePublishing. Publications without a
-// host get <name>-<owner's ID ending>.<hostname>.
+// host, or with the temporary one they were given, get
+// <name>-<owner's ID ending>.<hostname>. Like the panel, it refuses a host
+// another scope publishes, or that another owner publishes at the same
+// path, with capabilities.ErrHostTaken, and with
+// capabilities.ErrHostReserved the hostname itself, and names under it
+// unless the owner is the server's.
 func (e *Edge) Publish(ctx context.Context, rd store.Reader, req capabilities.PublishRequest) (capabilities.PublishPlan, error) {
 	if e.Err != nil {
 		return capabilities.PublishPlan{}, e.Err
@@ -67,12 +65,25 @@ func (e *Edge) Publish(ctx context.Context, rd store.Reader, req capabilities.Pu
 			return capabilities.PublishPlan{}, fmt.Errorf("publication %s needs an upstream", p.Name)
 		case p.Access != capabilities.EdgePublic && p.Access != capabilities.EdgePanel:
 			return capabilities.PublishPlan{}, fmt.Errorf("publication %s: access %q", p.Name, p.Access)
-		case !e.Supports(p.Access):
-			return capabilities.PublishPlan{}, capabilities.ErrPanelAccessUnavailable.New("publication", p.Name)
 		}
-		if p.Host == "" {
-			id := string(req.Owner.ID)
-			p.Host = fmt.Sprintf("%s-%s.%s", p.Name, strings.ToLower(id[len(id)-8:]), e.hostname())
+		id := string(req.Owner.ID)
+		temporary := fmt.Sprintf("%s-%s.%s", p.Name, strings.ToLower(id[len(id)-8:]), e.hostname())
+		switch {
+		case p.Host == "" || p.Host == temporary:
+			p.Host = temporary
+		case p.Host == e.hostname(),
+			strings.HasSuffix(p.Host, "."+e.hostname()) && req.Owner.Scope.Level != store.ScopeServer:
+			return capabilities.PublishPlan{}, capabilities.ErrHostReserved.New("host", p.Host, "what", p.Name)
+		}
+		for other, list := range e.published {
+			if other == req.Owner.ID {
+				continue
+			}
+			for _, q := range list {
+				if q.Host == p.Host && (e.scopes[other] != req.Owner.Scope || q.Path == p.Path) {
+					return capabilities.PublishPlan{}, capabilities.ErrHostTaken.New("host", p.Host, "what", p.Name)
+				}
+			}
 		}
 		plan.Publications = append(plan.Publications, p)
 		path := p.Path
@@ -83,8 +94,10 @@ func (e *Edge) Publish(ctx context.Context, rd store.Reader, req capabilities.Pu
 	}
 	if len(plan.Publications) == 0 {
 		delete(e.published, req.Owner.ID)
+		delete(e.scopes, req.Owner.ID)
 	} else {
 		e.published[req.Owner.ID] = plan.Publications
+		e.scopes[req.Owner.ID] = req.Owner.Scope
 	}
 	return plan, nil
 }
@@ -97,6 +110,7 @@ func (e *Edge) Unpublish(ctx context.Context, rd store.Reader, owner store.ID) (
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	delete(e.published, owner)
+	delete(e.scopes, owner)
 	return nil, nil
 }
 
@@ -154,7 +168,9 @@ func (c *Certificates) Issue(name string, notAfter time.Time, reason string) {
 	}
 }
 
-// Request implements capabilities.ServiceCertificates.
+// Request implements capabilities.ServiceCertificates. Like the panel, it
+// refuses a name another owner keeps a certificate under with
+// capabilities.ErrCertificateNameTaken, since the name names the files.
 func (c *Certificates) Request(ctx context.Context, rd store.Reader, req capabilities.CertificateRequest) (capabilities.CertificatePlan, error) {
 	if c.Err != nil {
 		return capabilities.CertificatePlan{}, c.Err
@@ -172,6 +188,11 @@ func (c *Certificates) Request(ctx context.Context, rd store.Reader, req capabil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	for other, list := range c.certs {
+		if other != req.Owner.ID && slices.ContainsFunc(list, func(have capabilities.ServiceCertificate) bool { return have.Name == req.Name }) {
+			return capabilities.CertificatePlan{}, capabilities.ErrCertificateNameTaken.New("name", req.Name)
+		}
+	}
 	c.asked = append(c.asked, req)
 	dir := "/etc/racksail/certs/" + req.Name + "/"
 	cert := capabilities.ServiceCertificate{Name: req.Name, Hosts: slices.Clone(req.Hosts), Chain: dir + "fullchain.pem", Key: dir + "privkey.pem"}

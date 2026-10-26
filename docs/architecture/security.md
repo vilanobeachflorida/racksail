@@ -18,7 +18,7 @@ Racksail runs as root on machines connected to the internet and is trusted with 
 ## Rules for code
 
 1. The agent exposes only typed operations. Each validates every argument (paths stay inside allowed roots, names match strict patterns, sizes are bounded), and every call, refused ones included, is recorded in the agent's audit trail. Other servers' agents are reached only with mutual TLS, with certificates that name who holds them.
-2. No shell. External programs run with argument vectors only.
+2. No shell. External programs run with argument vectors only. The one exception is the builder's build script: a build root runs the `/bin/sh` script `builder.Build` writes there, as compiling software takes. The script is rendered in Go from the builder's compiled-in tables and validated recipes alone (names, versions and options the tables list, and ini values the recipe check limits to plain characters, written into a quoted here-document), never from text a request passes through, and it runs as the unprivileged build user without network, privileges or capabilities, chrooted into the build root, or for a runtime whose own build is only unpacked, as Node.js, with nothing but an empty `/build` and its sources added to a read-only system.
 3. Every API operation checks permissions through the central authorizer. A test enumerates every operation and fails if one isn't covered.
 4. Every mutation goes through the change pipeline, so it is validated, hooked, previewed (when interactive) and audited.
 5. Secrets are encrypted at rest, redacted in logs, API responses and assistant context, and only decrypted where they're used.

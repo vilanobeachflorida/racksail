@@ -1,0 +1,291 @@
+package databases
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http/httptest"
+	"path"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/modules"
+	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+)
+
+// mkdirAll makes a directory and the ones above it on the simulated
+// server.
+func mkdirAll(t *testing.T, files system.Files, dir string) {
+	t.Helper()
+	if dir == "/" {
+		return
+	}
+	mkdirAll(t, files, path.Dir(dir))
+	if err := files.Mkdir(context.Background(), dir, 0o755, system.Owner{}); err != nil && !errors.Is(err, system.ErrExists) {
+		t.Fatal(err)
+	}
+}
+
+// TestVendorLibraries installs a vendor's build where Debian has libaio
+// only under its new name, and where it has the old one too: the build
+// gets a link of the old name in the first case alone, and installing it
+// again changes nothing.
+func TestVendorLibraries(t *testing.T) {
+	ctx := context.Background()
+	const sysLib = "/usr/lib/x86_64-linux-gnu"
+	for _, c := range []struct {
+		name string
+		have []string
+		link bool
+	}{
+		{"renamed", []string{"libaio.so.1t64"}, true},
+		{"old name", []string{"libaio.so.1t64", "libaio.so.1"}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			te := newEnv(t)
+			files := te.Machine.Backend().Files
+			mkdirAll(t, files, sysLib)
+			for _, f := range c.have {
+				te.writeFile(t, sysLib+"/"+f, "ELF", system.Owner{})
+			}
+			in := ReleaseInput{Engine: enginePercona, Version: "8.4"}
+			preview, err := InstallRelease.Call(ctx, te.Agent, in, agent.CallOptions{Check: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			links := 0
+			for _, e := range preview.Effects {
+				if e.Action == "link" && strings.HasSuffix(e.Target, "/libaio.so.1") {
+					links++
+				}
+			}
+			if (links == 1) != c.link {
+				t.Errorf("the preview's effects: %+v", preview.Effects)
+			}
+			if _, err := InstallRelease.Call(ctx, te.Agent, in, agent.CallOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			link := libraryDir("percona-server") + "/libaio.so.1"
+			info, err := files.Stat(ctx, link)
+			switch {
+			case c.link && (err != nil || !info.IsSymlink() || info.Target != sysLib+"/libaio.so.1t64"):
+				t.Errorf("the link: %+v %v", info, err)
+			case !c.link && err == nil:
+				t.Errorf("a link was made though Debian has the library: %+v", info)
+			}
+			if info, err := files.Stat(ctx, "/opt/racksail/runtimes/percona-server/8.4"); err != nil || info.Target != "8.4.5-5" {
+				t.Errorf("the version's link: %+v %v", info, err)
+			}
+			again, err := InstallRelease.Call(ctx, te.Agent, in, agent.CallOptions{})
+			if err != nil || again.Changed {
+				t.Errorf("installing again: %+v %v", again, err)
+			}
+		})
+	}
+}
+
+// TestVendorBuildsRunWithTheirLibraries checks that a vendor's build runs,
+// and is administered, with its library directory, and Debian's builds
+// without one.
+func TestVendorBuildsRunWithTheirLibraries(t *testing.T) {
+	for _, c := range []struct {
+		engine, version string
+		libs            string
+	}{
+		{engineMySQL, "8.4", "/opt/racksail/runtimes/mysql/lib"},
+		{enginePercona, "8.0", "/opt/racksail/runtimes/percona-server/lib"},
+		{engineMariaDB, "10.11", "/opt/racksail/runtimes/mariadb-archive/lib"},
+		{engineMariaDB, "11.8", ""},
+		{enginePostgreSQL, "17", ""},
+	} {
+		ref := ServerRef{Name: "srv", Engine: c.engine, Version: c.version, Port: 3306}
+		bin := binariesOf(c.engine, c.version)
+		if bin.Libraries != c.libs {
+			t.Errorf("%s %s finds its libraries in %q", c.engine, c.version, bin.Libraries)
+		}
+		unit, err := serverUnit(ServerConfig{Server: ref}, system.ResourceLimits{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		hasEnv := strings.Contains(string(unit), `Environment="LD_LIBRARY_PATH=`+c.libs+`"`)
+		if hasEnv != (c.libs != "") {
+			t.Errorf("%s %s's unit:\n%s", c.engine, c.version, unit)
+		}
+		for _, cmd := range []system.Command{clientCommand(ref, "", nil), dumpCommand(ref, "app", "/tmp/x.sql")} {
+			if want := bin.env(); !slices.Equal(cmd.Env, want) {
+				t.Errorf("%s %s runs %s with %v, want %v", c.engine, c.version, cmd.Path, cmd.Env, want)
+			}
+		}
+	}
+	// MariaDB's archives are administered with Debian's client.
+	if b := binariesOf(engineMariaDB, "11.4"); b.Client != "/usr/bin/mariadb" || b.Init != "/opt/racksail/runtimes/mariadb-archive/11.4/scripts/mariadb-install-db" {
+		t.Errorf("MariaDB 11.4's programs: %+v", b)
+	}
+}
+
+// TestMariaDBFromItsArchives runs a MariaDB version Debian doesn't ship
+// beside Debian's own: it installs Debian's client and the libraries the
+// archive's server needs, and its data directory is made with the
+// archive's own script.
+func TestMariaDBFromItsArchives(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	scope, slug := te.account(t)
+	preview, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{
+		create(t, Server.Name(), store.NewID("dbserver"), store.ServerScope(), ServerSpec{Name: "legacy", Engine: engineMariaDB, Version: "10.11"}, nil),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sources []string
+	for _, e := range preview.Effects {
+		if e.Type == system.EffectDownload {
+			sources = append(sources, e.Source)
+		}
+	}
+	if !slices.ContainsFunc(sources, func(s string) bool { return strings.HasPrefix(s, "https://archive.mariadb.org/mariadb-10.11.14/") }) {
+		t.Errorf("the preview doesn't download MariaDB 10.11 from MariaDB's archive: %v", sources)
+	}
+	legacy := te.server(t, "legacy", engineMariaDB, "10.11")
+	main := te.server(t, "main", engineMariaDB, "")
+	// The archive is checked against the checksum pinned for it, never one
+	// fetched from where the archive comes from.
+	r := releaseOf(engineMariaDB, "10.11")
+	dir, _ := releaseDirs(*r)
+	if marker := te.readFile(t, dir+"/.racksail-archive"); !strings.Contains(marker, "sha256="+r.Files["amd64"].SHA256+"\n") {
+		t.Errorf("the archive was checked as\n%s", marker)
+	}
+	te.RequireUnit(t, "racksail-db-legacy.service", "active")
+	te.RequireUnit(t, "racksail-db-main.service", "active")
+	installed, err := te.Machine.Backend().Packages.Installed(ctx, append([]string{"mariadb-client"}, engineLibraries...)...)
+	if err != nil || len(installed) != 1+len(engineLibraries) {
+		t.Errorf("the packages installed: %+v %v", installed, err)
+	}
+	if st := te.state(t, "legacy"); st.Engine != engineMariaDB || st.Version != "10.11" {
+		t.Errorf("the data of legacy was made by %s %s", st.Engine, st.Version)
+	}
+	cnf := te.readFile(t, "/etc/racksail/databases/legacy/my.cnf")
+	if !strings.Contains(cnf, "basedir = /opt/racksail/runtimes/mariadb-archive/10.11\n") {
+		t.Errorf("my.cnf:\n%s", cnf)
+	}
+	// Databases and users on it work as on Debian's.
+	db, user := store.NewID("db"), store.NewID("dbuser")
+	te.apply(t, "A database on the old version",
+		create(t, Database.Name(), db, scope, DatabaseSpec{Server: legacy, Name: slug + "_old"}, nil),
+		create(t, User.Name(), user, scope, UserSpec{Server: legacy, Username: slug + "_old", Grants: []Grant{{Database: db, Access: accessAll}}}, map[string]string{"password": "an-old-password"}),
+	)
+	if st := te.state(t, "legacy"); st.Databases[slug+"_old"] == nil || st.Users[slug+"_old@localhost"] == nil {
+		t.Errorf("legacy has %v and %v", st.Databases, st.Users)
+	}
+	// The newer server can't go back to the older version: the check, the
+	// switch's first step, stops it before anything is done.
+	cs, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{
+		action(main, Server.Name(), "switch_engine", SwitchEngineInput{Engine: engineMariaDB, Version: "10.11"}),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cs.State != changeset.StateFailed || !strings.Contains(cs.Error, "can't go back") {
+		t.Errorf("switching MariaDB 11.8 back to 10.11 ended %s: %s", cs.State, cs.Error)
+	}
+	if s := te.serverObj(t, main); s.Status.Version != "11.8" {
+		t.Errorf("the server runs %s", s.Status.Version)
+	}
+}
+
+// TestArchitectures refuses a version its vendor builds no archive of for
+// the machine, in the preview of a new server and of a switch, before
+// anything is downloaded, and in the switch's check, and lets one with an
+// archive for it go.
+func TestArchitectures(t *testing.T) {
+	te := newEnvWith(t, modulestest.Options{Machine: sim.New(sim.Options{Arch: "arm64"})})
+	// MariaDB builds the archives of the versions Debian doesn't ship, and
+	// Percona all of its, for amd64 alone.
+	amd64Only := []string{engineMariaDB + " 11.4", engineMariaDB + " 10.11", enginePercona + " 8.4", enginePercona + " 8.0"}
+	for _, v := range amd64Only {
+		engineID, version, _ := strings.Cut(v, " ")
+		_, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{
+			create(t, Server.Name(), "", store.ServerScope(), ServerSpec{Name: "legacy", Engine: engineID, Version: version}, nil),
+		}})
+		if !ErrNoBuild.Is(err) {
+			t.Errorf("%s on arm64: %v", v, err)
+		}
+		if err := buildFor(ServerRef{Name: "x", Engine: engineID, Version: version}, "amd64"); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{
+		create(t, Server.Name(), "", store.ServerScope(), ServerSpec{Name: "oracle", Engine: engineMySQL, Version: "8.4"}, nil),
+	}}); err != nil {
+		t.Errorf("MySQL 8.4 on arm64: %v", err)
+	}
+	// A server can't switch to one either.
+	main := te.server(t, "main", engineMariaDB, "")
+	_, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{
+		action(main, Server.Name(), "switch_engine", SwitchEngineInput{Engine: enginePercona, Version: "8.4"}),
+	}})
+	if !ErrNoBuild.Is(err) {
+		t.Errorf("switching to Percona Server 8.4 on arm64: %v", err)
+	}
+	srv := te.serverObj(t, main)
+	if srv.Spec.Engine != engineMariaDB || srv.Status.Version != "11.8" {
+		t.Errorf("main is %s %s", srv.Spec.Engine, srv.Status.Version)
+	}
+	// Nor does the switch's check clear one.
+	ref, err := refFor(context.Background(), te.Store, srv, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(engineID, version string) error {
+		in := CheckSwitchInput{Server: ref, Engine: engineID, Version: version, Generation: srv.Generation + 1}
+		_, err := CheckSwitch.Call(context.Background(), te.Agent, in, agent.CallOptions{})
+		return err
+	}
+	if err := check(enginePercona, "8.4"); !ErrSwitchBlocked.Is(err) || !strings.Contains(err.Error(), "Percona Server 8.4 has no build for arm64 servers") {
+		t.Errorf("checking a switch to Percona Server 8.4 on arm64: %v", err)
+	}
+	if err := check(engineMySQL, "8.4"); err != nil {
+		t.Errorf("checking a switch to MySQL 8.4 on arm64: %v", err)
+	}
+	// The catalog says which versions run where, for the panel to say so.
+	for _, info := range engineCatalog(nil) {
+		for _, v := range info.Versions {
+			want := machineArchitectures
+			if slices.Contains(amd64Only, info.ID+" "+v.Version) {
+				want = []string{"amd64"}
+			}
+			if !slices.Equal(v.Architectures, want) {
+				t.Errorf("%s %s runs on %v, want %v", info.ID, v.Version, v.Architectures, want)
+			}
+		}
+	}
+	if man := te.m.Manifest(); !slices.ContainsFunc(man.Upstream, func(u modules.Upstream) bool { return u.ID == "mariadb-archive" }) {
+		t.Error("the manifest doesn't describe MariaDB's archives")
+	}
+}
+
+// TestReleasesPassTheAgentProtocol installs every vendor release over the
+// agent's HTTP protocol, as the panel reaches a remote agent, whose schema
+// checks inputs the in-process agent takes as they are.
+func TestReleasesPassTheAgentProtocol(t *testing.T) {
+	ctx := context.Background()
+	m := sim.New(sim.Options{})
+	ts := httptest.NewServer(agent.NewServer(m.Backend(), "test", nil).Handler())
+	defer ts.Close()
+	client := agent.NewHTTPClient(ts.URL, ts.Client())
+	for _, r := range releases {
+		raw, err := json.Marshal(ReleaseInput{Engine: r.Engine, Version: r.Series})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := client.Call(ctx, InstallRelease.Name(), raw, agent.CallOptions{Check: true}); err != nil {
+			t.Errorf("%s %s: %v", r.Engine, r.Series, err)
+		}
+	}
+}

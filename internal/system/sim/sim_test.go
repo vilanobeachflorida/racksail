@@ -581,6 +581,25 @@ func TestExecAndFailures(t *testing.T) {
 	if _, err := b.Exec.Run(ctx, system.Command{Path: "knotc"}); !errors.Is(err, system.ErrInvalid) {
 		t.Errorf("relative program path: %v", err)
 	}
+	m.SetProgram("/usr/bin/cat", func(ctx context.Context, m *Machine, cmd system.Command) (system.Output, error) {
+		return system.Output{Stdout: cmd.Stdin}, nil
+	})
+	if err := b.Files.WriteFile(ctx, "/root/input.sql", []byte("SELECT 1;\n"), 0o600, system.Owner{}); err != nil {
+		t.Fatal(err)
+	}
+	out, err = b.Exec.Run(ctx, system.Command{Path: "/usr/bin/cat", StdinFile: "/root/input.sql", User: "nobody"})
+	if err != nil || string(out.Stdout) != "SELECT 1;\n" {
+		t.Errorf("standard input from a file = %q, %v", out.Stdout, err)
+	}
+	if err := b.Files.Symlink(ctx, "/root/input.sql", "/root/link.sql"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Exec.Run(ctx, system.Command{Path: "/usr/bin/cat", StdinFile: "/root/link.sql"}); err == nil {
+		t.Error("standard input should never come through a link")
+	}
+	if _, err := b.Exec.Run(ctx, system.Command{Path: "/usr/bin/cat", Stdin: []byte("x"), StdinFile: "/root/input.sql"}); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("standard input given twice: %v", err)
+	}
 
 	boom := errors.New("simulated failure")
 	m.FailNext("units.start", "ssh.service", boom)
