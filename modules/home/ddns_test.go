@@ -2,31 +2,45 @@ package home
 
 import (
 	"errors"
-	"net/netip"
-	"slices"
 	"testing"
 )
 
 func TestParsePublicIP(t *testing.T) {
 	for _, tc := range []struct {
-		body string
-		want int
-		addr string
-		err  error
-		ok   bool
+		body     string
+		want     int
+		examples bool
+		addr     string
+		err      error
+		ok       bool
 	}{
-		{"203.0.113.7\n", 4, "203.0.113.7", nil, true},
-		{"  2001:db8::1  ", 6, "2001:db8::1", nil, true},
-		{"::ffff:198.51.100.2", 4, "198.51.100.2", nil, true},
-		{"100.72.1.9", 4, "100.72.1.9", ErrCarrierNAT, false},
-		{"192.168.1.10", 4, "", nil, false},
-		{"127.0.0.1", 4, "", nil, false},
-		{"fe80::1", 6, "", nil, false},
-		{"203.0.113.7", 6, "", nil, false},
-		{"<html>nope</html>", 4, "", nil, false},
-		{"", 4, "", nil, false},
+		{"93.184.215.14\n", 4, false, "93.184.215.14", nil, true},
+		{"  2a00:1450:4001:82a::200e  ", 6, false, "2a00:1450:4001:82a::200e", nil, true},
+		{"::ffff:93.184.215.14", 4, false, "93.184.215.14", nil, true},
+		{"100.72.1.9", 4, false, "100.72.1.9", errCarrierNAT, false},
+		// The ranges set aside for examples reach nothing, except on the
+		// simulated server, which is reached at them.
+		{"203.0.113.7", 4, false, "", nil, false},
+		{"203.0.113.7", 4, true, "203.0.113.7", nil, true},
+		{"2001:db8::10", 6, true, "2001:db8::10", nil, true},
+		{"2001:db8::10", 6, false, "", nil, false},
+		// Private, loopback, link-local and the other special-purpose
+		// ranges never are.
+		{"192.168.1.10", 4, true, "", nil, false},
+		{"127.0.0.1", 4, true, "", nil, false},
+		{"fe80::1", 6, true, "", nil, false},
+		{"198.18.0.1", 4, true, "", nil, false},
+		{"240.0.0.9", 4, true, "", nil, false},
+		{"192.0.0.8", 4, true, "", nil, false},
+		{"0.1.2.3", 4, true, "", nil, false},
+		{"64:ff9b::808:808", 6, true, "", nil, false},
+		{"2002:c000:204::1", 6, true, "", nil, false},
+		{"fd00::1", 6, true, "", nil, false},
+		{"93.184.215.14", 6, false, "", nil, false},
+		{"<html>nope</html>", 4, false, "", nil, false},
+		{"", 4, false, "", nil, false},
 	} {
-		addr, err := ParsePublicIP([]byte(tc.body), tc.want)
+		addr, err := ParsePublicIP([]byte(tc.body), tc.want, tc.examples)
 		if (err == nil) != tc.ok {
 			t.Errorf("ParsePublicIP(%q) error = %v", tc.body, err)
 			continue
@@ -40,22 +54,14 @@ func TestParsePublicIP(t *testing.T) {
 	}
 }
 
-func TestDDNSChanges(t *testing.T) {
-	a := netip.MustParseAddr
-	current := []netip.Addr{a("203.0.113.7"), a("2001:db8::1")}
-
-	add, remove := DDNSChanges(current, []netip.Addr{a("203.0.113.8")})
-	if !slices.Equal(add, []netip.Addr{a("203.0.113.8")}) || !slices.Equal(remove, []netip.Addr{a("203.0.113.7")}) {
-		t.Errorf("new IPv4 address: add %v, remove %v", add, remove)
+func FuzzParsePublicIP(f *testing.F) {
+	for _, s := range []string{"203.0.113.7", "2001:db8::1", "100.64.0.1", "", "x"} {
+		f.Add([]byte(s))
 	}
-
-	add, remove = DDNSChanges(current, []netip.Addr{a("203.0.113.7"), a("2001:db8::1")})
-	if len(add) != 0 || len(remove) != 0 {
-		t.Errorf("nothing changed, yet add %v, remove %v", add, remove)
-	}
-
-	add, remove = DDNSChanges(nil, []netip.Addr{a("2001:db8::2")})
-	if !slices.Equal(add, []netip.Addr{a("2001:db8::2")}) || len(remove) != 0 {
-		t.Errorf("first update: add %v, remove %v", add, remove)
-	}
+	f.Fuzz(func(t *testing.T, body []byte) {
+		addr, err := ParsePublicIP(body, 4, false)
+		if err == nil && (!addr.Is4() || addr.IsPrivate() || addr.IsLoopback() || inAny(unreachable, addr) || inAny(documentation, addr)) {
+			t.Errorf("%q passed as %s", body, addr)
+		}
+	})
 }

@@ -1,37 +1,10 @@
 package home
 
 import (
-	"bytes"
-	"flag"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
-
-var update = flag.Bool("update", false, "rewrite golden files")
-
-func golden(t *testing.T, name string, got []byte) {
-	t.Helper()
-	path := filepath.Join("testdata", name)
-	if *update {
-		if err := os.MkdirAll("testdata", 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, got, 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("%v (run go test -update to create it)", err)
-	}
-	if !bytes.Equal(got, want) {
-		t.Errorf("%s differs from the golden file:\n--- got\n%s\n--- want\n%s", name, got, want)
-	}
-}
 
 // fixedKey makes a deterministic key for golden files.
 func fixedKey(t *testing.T, fill byte) WireGuardKey {
@@ -91,7 +64,7 @@ func TestWireGuardKeys(t *testing.T) {
 func phoneConfig(t *testing.T, mode TunnelMode) ClientConfig {
 	return ClientConfig{
 		PrivateKey:      fixedKey(t, 1),
-		Addresses:       []netip.Prefix{netip.MustParsePrefix("10.66.0.2/32"), netip.MustParsePrefix("fd66::2/128")},
+		Addresses:       []netip.Prefix{netip.MustParsePrefix("10.66.0.2/24"), netip.MustParsePrefix("fd66::2/64")},
 		DNS:             []netip.Addr{netip.MustParseAddr("10.66.0.1")},
 		ServerPublicKey: fixedKey(t, 100),
 		PresharedKey:    fixedKey(t, 200),
@@ -129,20 +102,24 @@ func TestClientConfigGolden(t *testing.T) {
 
 func TestClientConfigSplitRoutes(t *testing.T) {
 	c := phoneConfig(t, TunnelSplit)
+	c.DNS = []netip.Addr{netip.MustParseAddr("192.168.9.9")}
 	c.Routes = []netip.Prefix{netip.MustParsePrefix("192.168.1.7/24"), netip.MustParsePrefix("192.168.1.0/24")}
 	got := joinPrefixes(c.AllowedIPs())
-	if want := "192.168.1.0/24, 10.66.0.1/32"; got != want {
+	if want := "10.66.0.0/24, fd66::/64, 192.168.1.0/24, 192.168.9.9/32"; got != want {
 		t.Errorf("AllowedIPs = %s, want %s", got, want)
 	}
-	c.Routes = append(c.Routes, netip.MustParsePrefix("10.66.0.0/24"))
-	if got := joinPrefixes(c.AllowedIPs()); got != "192.168.1.0/24, 10.66.0.0/24" {
-		t.Errorf("AllowedIPs with the tunnel network = %s", got)
+	// A resolver inside the tunnel needs no route of its own.
+	c.DNS = []netip.Addr{netip.MustParseAddr("10.66.0.1")}
+	if got := joinPrefixes(c.AllowedIPs()); got != "10.66.0.0/24, fd66::/64, 192.168.1.0/24" {
+		t.Errorf("AllowedIPs with a resolver in the tunnel = %s", got)
+	}
+	if got := joinPrefixes(phoneConfig(t, TunnelFull).AllowedIPs()); got != "0.0.0.0/0, ::/0" {
+		t.Errorf("a full tunnel's AllowedIPs = %s", got)
 	}
 }
 
 func TestClientConfigRejects(t *testing.T) {
 	for name, change := range map[string]func(*ClientConfig){
-		"no private key":   func(c *ClientConfig) { c.PrivateKey = WireGuardKey{} },
 		"no server key":    func(c *ClientConfig) { c.ServerPublicKey = WireGuardKey{} },
 		"no address":       func(c *ClientConfig) { c.Addresses = nil },
 		"split, no routes": func(c *ClientConfig) { c.Tunnel = TunnelSplit; c.Routes = nil },
@@ -152,6 +129,11 @@ func TestClientConfigRejects(t *testing.T) {
 		"injected host":    func(c *ClientConfig) { c.Endpoint = "a\nPostUp = x:1" },
 		"keepalive":        func(c *ClientConfig) { c.Keepalive = -1 },
 		"mtu":              func(c *ClientConfig) { c.MTU = 100 },
+		"signed port":      func(c *ClientConfig) { c.Endpoint = "home.racksail.com:+51820" },
+		"zero port":        func(c *ClientConfig) { c.Endpoint = "home.racksail.com:0" },
+		"invalid DNS":      func(c *ClientConfig) { c.DNS = []netip.Addr{{}} },
+		"zoned DNS":        func(c *ClientConfig) { c.DNS = []netip.Addr{netip.MustParseAddr("fe80::1%wlan0")} },
+		"invalid route":    func(c *ClientConfig) { c.Tunnel = TunnelSplit; c.Routes = []netip.Prefix{{}} },
 	} {
 		c := phoneConfig(t, TunnelFull)
 		change(&c)
@@ -160,5 +142,99 @@ func TestClientConfigRejects(t *testing.T) {
 		} else if strings.TrimSpace(err.Error()) == "" {
 			t.Errorf("%s: empty error", name)
 		}
+	}
+}
+
+// A peer that made its own keys gets a configuration with a line for its
+// private key.
+func TestClientConfigWithoutPrivateKey(t *testing.T) {
+	c := phoneConfig(t, TunnelFull)
+	c.PrivateKey = WireGuardKey{}
+	out, err := c.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "PrivateKey = "+privateKeyPlaceholder+"\n") {
+		t.Errorf("configuration:\n%s", out)
+	}
+}
+
+func homeServer(t *testing.T) WireGuardServer {
+	return WireGuardServer{
+		Interface: "wg0", Port: 51820, MTU: 1420, Forward: true,
+		Addresses: []string{"10.8.0.1/24", "fd42:8::1/64"},
+		Peers: []WireGuardPeer{
+			{ID: "vpnpeer_phone", PublicKey: fixedKey(t, 10).String(), PresharedKey: fixedKey(t, 20).String(), AllowedIPs: []string{"10.8.0.2/32", "fd42:8::2/128"}},
+			{ID: "vpnpeer_laptop", PublicKey: fixedKey(t, 30).String(), AllowedIPs: []string{"10.8.0.3/32"}},
+		},
+	}
+}
+
+func TestWireGuardServerGolden(t *testing.T) {
+	files, err := homeServer(t).Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden(t, "wireguard-server.golden", joinedFiles(files))
+	// Peers that reach the server alone need no forwarding.
+	s := homeServer(t)
+	s.Forward, s.Addresses = false, s.Addresses[:1]
+	files, err = s.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if network := string(files[s.NetworkName()]); strings.Contains(network, "Forwarding") || strings.Contains(network, "IPMasquerade") {
+		t.Errorf("a VPN to the server alone forwards:\n%s", network)
+	}
+	// The network module's configuration only replaces files starting
+	// with 50-racksail.
+	for name := range files {
+		if strings.HasPrefix(name, "50-racksail") {
+			t.Errorf("%s would be replaced by the network module", name)
+		}
+	}
+}
+
+func TestWireGuardServerRejects(t *testing.T) {
+	for name, change := range map[string]func(*WireGuardServer){
+		"interface":        func(s *WireGuardServer) { s.Interface = "eth0" },
+		"port":             func(s *WireGuardServer) { s.Port = 0 },
+		"no address":       func(s *WireGuardServer) { s.Addresses = nil },
+		"bad address":      func(s *WireGuardServer) { s.Addresses = []string{"10.8.0.1"} },
+		"mtu":              func(s *WireGuardServer) { s.MTU = 100 },
+		"bad peer id":      func(s *WireGuardServer) { s.Peers[0].ID = "../etc" },
+		"same peer twice":  func(s *WireGuardServer) { s.Peers[1].ID = s.Peers[0].ID },
+		"shared key":       func(s *WireGuardServer) { s.Peers[1].PublicKey = s.Peers[0].PublicKey },
+		"bad psk":          func(s *WireGuardServer) { s.Peers[0].PresharedKey = "x" },
+		"network route":    func(s *WireGuardServer) { s.Peers[0].AllowedIPs = []string{"10.8.0.0/24"} },
+		"injected address": func(s *WireGuardServer) { s.Peers[0].AllowedIPs = []string{"10.8.0.2/32\n[WireGuardPeer]"} },
+	} {
+		s := homeServer(t)
+		change(&s)
+		if _, err := s.Render(); err == nil {
+			t.Errorf("%s: rendered", name)
+		}
+	}
+}
+
+// Peers get addresses in order, never the network's own, its broadcast or
+// the server's, and their IPv6 addresses sit where their IPv4 ones do.
+func TestPeerAddresses(t *testing.T) {
+	n4 := netip.MustParsePrefix("10.8.0.0/29")
+	var usable []string
+	for a := n4.Addr(); n4.Contains(a); a = a.Next() {
+		if usablePeerAddress(n4, a) {
+			usable = append(usable, a.String())
+		}
+	}
+	if got := strings.Join(usable, " "); got != "10.8.0.2 10.8.0.3 10.8.0.4 10.8.0.5 10.8.0.6" {
+		t.Errorf("usable addresses: %s", got)
+	}
+	a6, ok := peerAddress6(n4, netip.MustParsePrefix("fd42:8::/64"), netip.MustParseAddr("10.8.0.6"))
+	if !ok || a6.String() != "fd42:8::6" {
+		t.Errorf("IPv6 address = %s, %v", a6, ok)
+	}
+	if _, ok := peerAddress6(netip.MustParsePrefix("10.8.0.0/16"), netip.MustParsePrefix("fd42:8::ff00/120"), netip.MustParseAddr("10.8.3.1")); ok {
+		t.Error("an IPv6 network too small for the address gave one")
 	}
 }

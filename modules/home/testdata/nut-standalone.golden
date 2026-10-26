@@ -1,7 +1,9 @@
-### /etc/nut/nut.conf
+### nut.conf
+# Managed by Racksail. Changes made here are overwritten.
 MODE=standalone
 
-### /etc/nut/ups.conf
+### ups.conf
+# Managed by Racksail. Changes made here are overwritten.
 maxretry = 3
 
 [rack]
@@ -12,19 +14,22 @@ maxretry = 3
 	productid = 0002
 	serial = "AS1234"
 
-### /etc/nut/upsd.conf
+### upsd.conf
+# Managed by Racksail. Changes made here are overwritten.
 LISTEN 127.0.0.1 3493
 LISTEN ::1 3493
 
-### /etc/nut/upsd.users
+### upsd.users
+# Managed by Racksail. Changes made here are overwritten.
 [racksail]
 	password = "s3cret\\pw"
 	upsmon primary
 
-### /etc/nut/upsmon.conf
+### upsmon.conf
+# Managed by Racksail. Changes made here are overwritten.
 MONITOR rack@localhost 1 racksail "s3cret\\pw" primary
 MINSUPPLIES 1
-SHUTDOWNCMD "/usr/bin/systemctl poweroff"
+SHUTDOWNCMD "/sbin/shutdown -h +0"
 NOTIFYCMD "/usr/sbin/upssched"
 POLLFREQ 5
 POLLFREQALERT 5
@@ -44,19 +49,21 @@ NOTIFYFLAG SHUTDOWN SYSLOG+EXEC
 NOTIFYFLAG REPLBATT SYSLOG+EXEC
 NOTIFYFLAG NOCOMM SYSLOG+EXEC
 
-### /etc/nut/upssched.conf
+### upssched.conf
+# Managed by Racksail. Changes made here are overwritten.
 CMDSCRIPT "/usr/bin/racksail ups-event"
 PIPEFN /run/nut/upssched.pipe
 LOCKFN /run/nut/upssched.lock
-AT ONLINE * EXECUTE online
-AT ONBATT * EXECUTE onbatt
-AT LOWBATT * EXECUTE lowbatt
-AT FSD * EXECUTE fsd
-AT COMMOK * EXECUTE commok
-AT COMMBAD * EXECUTE commbad
-AT SHUTDOWN * EXECUTE shutdown
-AT REPLBATT * EXECUTE replbatt
-AT NOCOMM * EXECUTE nocomm
-AT ONBATT * START-TIMER onbatt-shutdown 300
-AT ONLINE * CANCEL-TIMER onbatt-shutdown
+
+AT ONLINE rack@localhost EXECUTE rack.online
+AT ONBATT rack@localhost EXECUTE rack.onbatt
+AT LOWBATT rack@localhost EXECUTE rack.lowbatt
+AT FSD rack@localhost EXECUTE rack.fsd
+AT COMMOK rack@localhost EXECUTE rack.commok
+AT COMMBAD rack@localhost EXECUTE rack.commbad
+AT SHUTDOWN rack@localhost EXECUTE rack.shutdown
+AT REPLBATT rack@localhost EXECUTE rack.replbatt
+AT NOCOMM rack@localhost EXECUTE rack.nocomm
+AT ONBATT rack@localhost START-TIMER rack.deadline 300
+AT ONLINE rack@localhost CANCEL-TIMER rack.deadline
 

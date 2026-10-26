@@ -327,6 +327,28 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"rotateDatabasesUserPassword":    {path: map[string]string{"id": string(store.NewID("dbuser"))}, body: map[string]any{}},
 		"cloneDatabasesDatabase":         {path: map[string]string{"id": string(store.NewID("db"))}, body: map[string]any{"name": "acme_copy"}},
 		"openDatabasesDatabaseInAdminer": {path: map[string]string{"id": string(store.NewID("db"))}, body: map[string]any{}},
+
+		// The home extras module: reading a UPS, a peer's configuration or
+		// a mesh user's keys, adding a peer and making keys act on that
+		// resource, whose permissions decide; the mesh network's devices,
+		// the sensors, the public address, the DNS providers and the
+		// sign-in provider are for who may read or manage those kinds, and
+		// who may use an app is for who may see the app and the users.
+		"getHomeUpsReadings":    {path: map[string]string{"id": string(store.NewID("ups"))}},
+		"addHomeVpnPeer":        {path: map[string]string{"id": string(store.NewID("vpn"))}, body: map[string]any{"name": "Phone"}},
+		"rekeyHomeVpnPeer":      {path: map[string]string{"id": string(store.NewID("vpnpeer"))}},
+		"getHomeVpnPeerConfig":  {path: map[string]string{"id": string(store.NewID("vpnpeer"))}},
+		"listHomeMeshNodes":     {},
+		"removeHomeMeshNode":    {path: map[string]string{"node": "1"}},
+		"approveHomeMeshRoutes": {path: map[string]string{"node": "1"}, body: map[string]any{"routes": []string{"192.168.1.0/24"}}},
+		"listHomeMeshUserKeys":  {path: map[string]string{"id": string(store.NewID("meshuser"))}},
+		"createHomeMeshUserKey": {path: map[string]string{"id": string(store.NewID("meshuser"))}, body: map[string]any{}},
+		"expireHomeMeshUserKey": {path: map[string]string{"id": string(store.NewID("meshuser")), "key": "1"}},
+		"readHomeSensors":       {},
+		"getHomePublicAddress":  {},
+		"listHomeDnsProviders":  {},
+		"getHomeAccess":         {query: url.Values{"resource": {string(store.NewID("ssoapp"))}}},
+		"getHomeOidcProvider":   {},
 	}
 
 	do := func(who, method, path string, body any) *http.Response {

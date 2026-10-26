@@ -1,0 +1,140 @@
+package home
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/reconcile"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// headscaleConfigOf is the configuration a mesh network's settings give.
+func headscaleConfigOf(s MeshSpec) HeadscaleConfig {
+	return HeadscaleConfig{
+		Host: s.Host, BaseDomain: s.BaseDomain, MagicDNS: s.MagicDNS != "off", Nameservers: s.Nameservers,
+		Prefix4: s.Prefix4, Prefix6: s.Prefix6, EmbeddedRelay: s.Relay == "embedded", ExpiryDays: s.ExpiryDays,
+	}
+}
+
+type meshReconciler struct{ m *Module }
+
+func (r *meshReconciler) Plan(ctx context.Context, obj *store.Object[MeshSpec, MeshStatus], req reconcile.Request) (reconcile.Plan, error) {
+	if obj.Deleted() {
+		return reconcile.Plan{
+			Steps: []agent.Step{
+				agent.RemoveUnit.Titled("Stop and remove Headscale's service", agent.UnitInput{Name: headscaleUnit}),
+				RemoveHeadscaleData.Titled("Remove Headscale's users and devices", NoInput{}),
+				agent.DeleteUser.Titled("Remove the user Headscale ran as", agent.DeleteUserInput{Name: headscaleUser}),
+				agent.DeleteGroup.Step(agent.NameInput{Name: headscaleUser}),
+			},
+			Effects: []system.Effect{{
+				Type: system.EffectStorage, Action: "delete", Target: headscaleState, Destructive: true,
+				Detail: "the mesh network's users and devices, which join again with new keys if it comes back",
+			}},
+		}, nil
+	}
+	if _, ok := headscaleRelease.Files[req.Facts.Arch]; !ok && req.Facts.Arch != "" {
+		return reconcile.Plan{}, fmt.Errorf("headscale has no build for %s servers", req.Facts.Arch)
+	}
+	cfg := headscaleConfigOf(obj.Spec)
+	unit, err := headscaleUnitFile(cfg)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	return reconcile.Plan{
+		Steps: []agent.Step{
+			InstallHeadscale.Titled("Install Headscale "+headscaleRelease.Version, NoInput{}),
+			agent.EnsureUser.Titled("Make the user Headscale runs as", agent.EnsureUserInput{
+				Name: headscaleUser, System: true, Home: "/nonexistent", Locked: true, Comment: "Racksail mesh network",
+			}),
+			ConfigureHeadscale.Titled("Configure Headscale for "+cfg.Host, HeadscaleInput{Config: cfg}),
+			agent.EnsureUnit.Titled("Install Headscale's service", agent.EnsureUnitInput{Name: headscaleUnit, Content: unit}),
+			agent.EnableUnits.Step(agent.UnitsInput{Names: []string{headscaleUnit}}),
+			agent.StartUnit.Titled("Start Headscale", agent.UnitInput{Name: headscaleUnit}),
+		},
+		Checks:  []reconcile.HealthCheck{{Name: "Headscale runs", Type: reconcile.CheckUnit, Target: headscaleUnit}},
+		Effects: []system.Effect{{Type: system.EffectProcess, Action: "run", Target: "Headscale", MemoryBytes: 60 << 20}},
+	}, nil
+}
+
+func (r *meshReconciler) Apply(ctx context.Context, obj *store.Object[MeshSpec, MeshStatus], plan reconcile.Plan, ex reconcile.Executor) (MeshStatus, error) {
+	st := obj.Status
+	err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now())
+	if err == nil && !obj.Deleted() {
+		st.Version = headscaleRelease.Version
+		st.URL = headscaleConfigOf(obj.Spec).ServerURL()
+	}
+	return st, err
+}
+
+// PlanAction implements reconcile.ActionPlanner for the mesh network.
+func (r *meshReconciler) PlanAction(ctx context.Context, req reconcile.ActionRequest) (reconcile.ActionPlan, error) {
+	if req.Action != "restart" {
+		return reconcile.ActionPlan{}, fmt.Errorf("the mesh network has no action %q", req.Action)
+	}
+	return reconcile.ActionPlan{Plan: reconcile.Plan{
+		Steps:  []agent.Step{agent.RestartUnit.Titled("Restart Headscale", agent.UnitInput{Name: headscaleUnit})},
+		Checks: []reconcile.HealthCheck{{Name: "Headscale runs", Type: reconcile.CheckUnit, Target: headscaleUnit}},
+	}}, nil
+}
+
+// theMesh returns the mesh network, if there is one that isn't being
+// deleted.
+func theMesh(ctx context.Context, rd store.Reader) (*store.Object[MeshSpec, MeshStatus], error) {
+	all, err := listAll(ctx, rd, Mesh, nil)
+	if err != nil || len(all) == 0 {
+		return nil, err
+	}
+	return all[0], nil
+}
+
+type meshUserReconciler struct{ m *Module }
+
+func (r *meshUserReconciler) Plan(ctx context.Context, obj *store.Object[MeshUserSpec, MeshUserStatus], req reconcile.Request) (reconcile.Plan, error) {
+	mesh, err := theMesh(ctx, req.Read)
+	if err != nil {
+		return reconcile.Plan{}, err
+	}
+	if obj.Deleted() {
+		if mesh == nil {
+			// The mesh network's data went with it.
+			return reconcile.Plan{}, nil
+		}
+		return reconcile.Plan{Steps: []agent.Step{
+			RemoveHeadscaleUser.Titled("Remove "+obj.Spec.Name+" and their devices from the mesh network", HeadscaleNameInput{Name: obj.Spec.Name}),
+		}}, nil
+	}
+	if mesh == nil {
+		return reconcile.Plan{}, ErrNoMesh.New()
+	}
+	return reconcile.Plan{Steps: []agent.Step{
+		EnsureHeadscaleUser.Titled("Add "+obj.Spec.Name+" to the mesh network", HeadscaleUserInput{
+			Name: obj.Spec.Name, DisplayName: obj.Spec.DisplayName, Email: obj.Spec.Email,
+		}),
+	}}, nil
+}
+
+func (r *meshUserReconciler) Apply(ctx context.Context, obj *store.Object[MeshUserSpec, MeshUserStatus], plan reconcile.Plan, ex reconcile.Executor) (MeshUserStatus, error) {
+	st := obj.Status
+	results, err := ex.Run(ctx, plan.Steps)
+	now := time.Now()
+	if err != nil {
+		failed(&st.Status, obj.Generation, err, now)
+		return st, err
+	}
+	ready(&st.Status, obj.Generation, now)
+	for _, res := range results {
+		if res.Step.Op != EnsureHeadscaleUser.Name() {
+			continue
+		}
+		var out HeadscaleUserOutput
+		if json.Unmarshal(res.Output, &out) == nil && out.ID != 0 {
+			st.HeadscaleID = out.ID
+		}
+	}
+	return st, nil
+}

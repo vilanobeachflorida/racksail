@@ -1,0 +1,838 @@
+package home
+
+import (
+	"context"
+	"encoding/json"
+	"net/netip"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/auth/identity"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/hooks"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/inbox"
+	"github.com/vilanobeachflorida/racksail/internal/secrets"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/internal/system/sim"
+)
+
+// A UPS plugged in by USB installs NUT and runs it; what NUT reports
+// becomes the UPS's status, its events alerts, and sharing it opens NUT's
+// port to the home network.
+func TestUPSFlow(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	rack := store.NewID(UPS.Info().Prefix)
+	te.apply(t, "Set up the UPS", create(t, UPS.Name(), rack, UPSSpec{Name: "rack", Connection: "usb", ShutdownAfter: 300}, nil))
+	te.RequireUnit(t, nutServerUnit, "active")
+	te.RequireUnit(t, nutMonitorUnit, "active")
+	if conf := te.readFile(t, nutDir+"/"+upsmonConf); !strings.Contains(conf, "MONITOR rack@localhost 1 racksail") {
+		t.Errorf("upsmon.conf:\n%s", conf)
+	}
+	if sched := te.readFile(t, nutDir+"/"+upsschedConf); !strings.Contains(sched, "START-TIMER rack.deadline 300") {
+		t.Errorf("upssched.conf:\n%s", sched)
+	}
+	if u := get(t, te, UPS, rack); u.Spec.Driver != "usbhid-ups" || u.Spec.Load != "server" {
+		t.Errorf("the defaults: %+v", u.Spec)
+	}
+
+	// The status follows what upsc reports.
+	if err := te.m.watchUPS(ctx, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	u := get(t, te, UPS, rack)
+	if !u.Status.Reachable || u.Status.Charge == nil || *u.Status.Charge != 100 || u.Status.Model != "Back-UPS RS 1500G" || u.Status.OnBattery {
+		t.Errorf("the status: %+v", u.Status)
+	}
+	var reading UPSReading
+	te.getJSON(t, "/api/v1/home/ups/"+string(rack)+"/readings", &reading)
+	if !reading.Reachable || reading.Status.Model == "" {
+		t.Errorf("the live reading: %+v", reading)
+	}
+
+	// The power goes out: NUT's event becomes an alert, the UPS runs on its
+	// battery, and other modules hear the server does.
+	writeEvent(t, te, UPSEvent{UPS: "rack", Event: "onbatt", Time: time.Now().UTC()})
+	te.Machine.SetProgram(progUpsc, func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+		return system.Output{Stdout: []byte("battery.charge: 87\nbattery.runtime: 1500\nups.status: OB DISCHRG\n")}, nil
+	})
+	if err := te.m.watchUPS(ctx, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if got := te.eventsOf(t, EventOnBattery); len(got) != 1 || !strings.Contains(got[0], "rack runs on its battery") {
+		t.Errorf("on battery: %v", got)
+	}
+	u = get(t, te, UPS, rack)
+	if !u.Status.OnBattery || u.Status.PowerLostAt.IsZero() || u.Status.ShutdownAt.Sub(u.Status.PowerLostAt) != 5*time.Minute {
+		t.Errorf("on battery: %+v", u.Status)
+	}
+	power, err := (&power{m: te.m}).Power(ctx, te.Store)
+	if err != nil || !power.OnBattery || power.Charge == nil || *power.Charge != 87 || !slices.Equal(power.UPS, []string{"rack"}) {
+		t.Errorf("home.ups says %+v, %v", power, err)
+	}
+	items, err := te.m.inboxItems(ctx, te.Services)
+	if err != nil || len(items) != 1 || items[0].Code != "on_battery" || items[0].Params["charge"] != "87" {
+		t.Errorf("the inbox: %+v, %v", items, err)
+	}
+
+	// Sharing the UPS lets other machines watch it as a user of their own,
+	// from the home network.
+	shared := u.Spec
+	shared.Share = UPSShare{Enabled: true, Password: "pending"}
+	shared.Share.Password = ""
+	te.apply(t, "Share the UPS", changeset.Change{Op: changeset.OpUpdate, Kind: UPS.Name(), ID: rack, Spec: mustJSON(shared),
+		Secrets: map[string]string{"share.password": "watch-the-rack"}})
+	if users := te.readFile(t, nutDir+"/"+upsdUsers); !strings.Contains(users, "[rack-monitor]") || !strings.Contains(users, "watch-the-rack") {
+		t.Errorf("upsd.users:\n%s", users)
+	}
+	if listen := te.readFile(t, nutDir+"/"+upsdConf); !strings.Contains(listen, "LISTEN 0.0.0.0 3493") {
+		t.Errorf("upsd.conf:\n%s", listen)
+	}
+	if !te.firewall.Opened("tcp", 3493) {
+		t.Error("NUT's port isn't open for the machines watching")
+	}
+	if openings, _ := te.firewall.Openings(ctx, te.Store, rack); len(openings) != 1 || !slices.Contains(openings[0].From, netip.MustParsePrefix("192.168.0.0/16")) {
+		t.Errorf("the opening: %+v", openings)
+	}
+
+	// Shutting down now goes through upsmon.
+	te.Machine.ResetCalls()
+	te.apply(t, "Shut down", action(UPS.Name(), rack, "shutdown_server", nil))
+	if !te.ran(progUpsmon) {
+		t.Error("upsmon -c fsd didn't run")
+	}
+
+	// Another machine's UPS is watched, and its shutdown is that machine's.
+	nas := store.NewID(UPS.Info().Prefix)
+	te.apply(t, "Watch the NAS's UPS", create(t, UPS.Name(), nas,
+		UPSSpec{Name: "nas", Connection: "network", Host: "fd00::5", RemoteName: "ups", Username: "monuser", Load: "other"},
+		map[string]string{"password": "secret"}))
+	if conf := te.readFile(t, nutDir+"/"+upsmonConf); !strings.Contains(conf, `MONITOR ups@[fd00::5]:3493 0 monuser "secret" secondary`) {
+		t.Errorf("upsmon.conf:\n%s", conf)
+	}
+	if _, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{action(UPS.Name(), nas, "shutdown_server", nil)}}); !ErrNotLocalUPS.Is(err) {
+		t.Errorf("shutting down for another machine's UPS: %v", err)
+	}
+
+	// What can't work is refused before anything changes.
+	for name, spec := range map[string]UPSSpec{
+		"serial without a port":   {Name: "old", Connection: "serial", Driver: "apcsmart"},
+		"serial at a file":        {Name: "old", Connection: "serial", Driver: "apcsmart", Port: "/etc/passwd"},
+		"network without a login": {Name: "far", Connection: "network", Host: "nas"},
+		"shared from elsewhere":   {Name: "far", Connection: "network", Host: "nas", Username: "u", Password: "x", Share: UPSShare{Enabled: true, Password: "y"}},
+		"taken name":              {Name: "rack", Connection: "usb"},
+	} {
+		if _, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{create(t, UPS.Name(), "", spec, nil)}}); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+
+	// Without a UPS, NUT stops.
+	te.apply(t, "Remove the UPSes", remove(UPS.Name(), rack), remove(UPS.Name(), nas))
+	if st, _ := te.Machine.Backend().Units.Status(ctx, nutMonitorUnit); st.Active() {
+		t.Error("upsmon runs without a UPS")
+	}
+	if te.firewall.Opened("tcp", 3493) {
+		t.Error("NUT's port stayed open")
+	}
+}
+
+// writeEvent leaves an event in the spool, as racksail ups-event does.
+func writeEvent(t *testing.T, te *testEnv, ev UPSEvent) {
+	t.Helper()
+	raw, _ := json.Marshal(ev)
+	name := nutSpoolDir + "/" + strconv.FormatInt(ev.Time.UnixNano(), 10) + "-1.json"
+	if err := te.Machine.Backend().Files.WriteFile(context.Background(), name, raw, 0o640, system.Owner{Group: nutGroup}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A VPN makes its key on the server; peers added through the panel get
+// keys, an address and a configuration shown once, and connect.
+func TestVPNFlow(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	vpn := store.NewID(VPN.Info().Prefix)
+	te.apply(t, "Set up the VPN", create(t, VPN.Name(), vpn, VPNSpec{Interface: "wg0", Endpoint: "home.example.com", DNS: []string{"192.168.1.1"}}, nil))
+	v := get(t, te, VPN, vpn)
+	if v.Status.PublicKey == "" || v.Status.Address != "10.8.0.1" || v.Status.Endpoint != "home.example.com:51820" || v.Spec.Tunnel != "full" {
+		t.Fatalf("the VPN: %+v %+v", v.Spec, v.Status)
+	}
+	if !te.firewall.Opened("udp", 51820) {
+		t.Error("WireGuard's port isn't open")
+	}
+
+	// A dry run makes no keys and shows nothing.
+	code, body := te.post(t, "/api/v1/home/vpns/"+string(vpn)+"/peers?dryRun=true", PeerBody{Name: "Ann's phone"})
+	var keys PeerKeys
+	if err := json.Unmarshal(body, &keys); err != nil || code != 200 || keys.Config != "" || !keys.ChangeSet.DryRun {
+		t.Fatalf("the dry run: %d %s", code, body)
+	}
+	code, body = te.post(t, "/api/v1/home/vpns/"+string(vpn)+"/peers", PeerBody{Name: "Ann's phone"})
+	keys = PeerKeys{}
+	if err := json.Unmarshal(body, &keys); err != nil || code != 202 {
+		t.Fatalf("adding a peer: %d %s", code, body)
+	}
+	te.Settle(t)
+	for _, want := range []string{"PrivateKey = ", "Address = 10.8.0.2/24", "DNS = 192.168.1.1", "PublicKey = " + v.Status.PublicKey, "PresharedKey = ", "AllowedIPs = 0.0.0.0/0, ::/0", "Endpoint = home.example.com:51820"} {
+		if !strings.Contains(keys.Config, want) {
+			t.Errorf("the configuration lacks %q:\n%s", want, keys.Config)
+		}
+	}
+	if !strings.HasPrefix(keys.QR, "data:image/png;base64,") || keys.FileName != "ann-s-phone.conf" {
+		t.Errorf("the QR code and file: %.40s %s", keys.QR, keys.FileName)
+	}
+	phone := get(t, te, VPNPeer, keys.Peer)
+	if phone.Spec.Address != "10.8.0.2" || !strings.HasPrefix(phone.Spec.PresharedKey, string(phone.ID)+"/") {
+		t.Errorf("the peer: %+v", phone.Spec)
+	}
+	// The private key is in the answer alone.
+	private := strings.TrimPrefix(strings.Split(keys.Config, "\n")[1], "PrivateKey = ")
+	if spec, _ := json.Marshal(phone.Spec); strings.Contains(string(spec), private) {
+		t.Error("the private key was kept")
+	}
+	netdev := te.readFile(t, system.NetworkdDir+"/60-racksail-wg0.netdev")
+	if !strings.Contains(netdev, "PublicKey="+phone.Spec.PublicKey) || !strings.Contains(netdev, "AllowedIPs=10.8.0.2/32") {
+		t.Errorf("the netdev:\n%s", netdev)
+	}
+	if !te.exists(PresharedKeyPath("wg0", string(phone.ID))) {
+		t.Error("the preshared key isn't on the server")
+	}
+
+	// The next peer gets the next address, and a split tunnel reaches the
+	// home network alone.
+	code, body = te.post(t, "/api/v1/home/vpns/"+string(vpn)+"/peers", PeerBody{Name: "Laptop", Tunnel: "split", Routes: []string{"192.168.1.0/24"}})
+	laptop := PeerKeys{}
+	if err := json.Unmarshal(body, &laptop); err != nil || code != 202 {
+		t.Fatalf("adding the laptop: %d %s", code, body)
+	}
+	if !strings.Contains(laptop.Config, "Address = 10.8.0.3/24") || !strings.Contains(laptop.Config, "AllowedIPs = 10.8.0.0/24, 192.168.1.0/24") {
+		t.Errorf("the laptop's configuration:\n%s", laptop.Config)
+	}
+
+	// The configuration without its private key, for a peer's device that
+	// made its own.
+	var cfg struct {
+		Config string `json:"config"`
+	}
+	te.getJSON(t, "/api/v1/home/vpn-peers/"+string(phone.ID)+"/config", &cfg)
+	if !strings.Contains(cfg.Config, privateKeyPlaceholder) || strings.Contains(cfg.Config, private) {
+		t.Errorf("the configuration without its key:\n%s", cfg.Config)
+	}
+
+	// A lost phone gets new keys; its old ones stop working.
+	code, body = te.post(t, "/api/v1/home/vpn-peers/"+string(phone.ID)+"/rekey", nil)
+	rekeyed := PeerKeys{}
+	if err := json.Unmarshal(body, &rekeyed); err != nil || code != 202 || rekeyed.Config == "" || rekeyed.Config == keys.Config {
+		t.Fatalf("new keys: %d %s", code, body)
+	}
+	te.Settle(t)
+	if again := get(t, te, VPNPeer, phone.ID); again.Spec.PublicKey == phone.Spec.PublicKey || again.Spec.Address != phone.Spec.Address {
+		t.Errorf("after new keys: %+v", again.Spec)
+	}
+	if len(te.eventsOf(t, EventKeysIssued)) != 3 {
+		t.Errorf("keys issued: %v", te.eventsOf(t, EventKeysIssued))
+	}
+
+	// A peer that connects is seen as connected.
+	phone = get(t, te, VPNPeer, phone.ID)
+	te.Machine.SetProgram(progWG, func(ctx context.Context, m *sim.Machine, cmd system.Command) (system.Output, error) {
+		out := "PRIV\t" + v.Status.PublicKey + "\t51820\toff\n" +
+			phone.Spec.PublicKey + "\t(hidden)\t198.51.100.20:51000\t10.8.0.2/32\t" + itoa(time.Now().Unix()) + "\t4096\t8192\t0\n"
+		return system.Output{Stdout: []byte(out)}, nil
+	})
+	if err := te.m.watchPeers(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if p := get(t, te, VPNPeer, phone.ID); !p.Status.Connected || p.Status.Endpoint != "198.51.100.20:51000" || p.Status.SentBytes != 8192 {
+		t.Errorf("the phone's status: %+v", p.Status)
+	}
+	if got := te.eventsOf(t, EventPeerConnected); len(got) != 1 {
+		t.Errorf("connected: %v", got)
+	}
+	if v := get(t, te, VPN, vpn); v.Status.Peers != 2 || v.Status.Connected != 1 || !v.Status.Up {
+		t.Errorf("the VPN's status: %+v", v.Status)
+	}
+
+	// Its network is one other services can let in.
+	nets, err := (&vpnProvider{m: te.m}).Networks(ctx, te.Store)
+	if err != nil || len(nets) != 1 || nets[0].Prefixes[0] != netip.MustParsePrefix("10.8.0.0/24") {
+		t.Errorf("home.vpn says %+v, %v", nets, err)
+	}
+
+	// A second VPN can't overlap the first.
+	if _, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{create(t, VPN.Name(), "", VPNSpec{Interface: "wg1", Port: 51821, Network: "10.8.0.128/25"}, nil)}}); err == nil {
+		t.Error("an overlapping VPN was accepted")
+	}
+
+	// Deleting the VPN takes its peers, its key and its port.
+	te.apply(t, "Remove the VPN", remove(VPN.Name(), vpn))
+	if peers, _ := listAll(ctx, te.Store, VPNPeer, nil); len(peers) != 0 {
+		t.Errorf("%d peers stayed", len(peers))
+	}
+	if te.exists(ServerKeyPath("wg0")) || te.firewall.Opened("udp", 51820) {
+		t.Error("the VPN's key or port stayed")
+	}
+}
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// eventsAudit selects the audit records of an action.
+func eventsAudit(action string) events.Query {
+	return events.Query{Types: []string{action}, Limit: 100}
+}
+
+// Headscale installs from its pinned release behind the edge; its users
+// get keys their devices join with, and devices can be managed.
+func TestMeshFlow(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	// A user needs the mesh network first.
+	if _, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{create(t, MeshUser.Name(), "", MeshUserSpec{Name: "ann"}, nil)}}); !ErrNoMesh.Is(err) {
+		t.Errorf("a user without the mesh network: %v", err)
+	}
+	mesh := store.NewID(Mesh.Info().Prefix)
+	ann := store.NewID(MeshUser.Info().Prefix)
+	te.apply(t, "Set up the mesh network",
+		create(t, Mesh.Name(), mesh, MeshSpec{Host: "mesh.example.com", Relay: "embedded"}, nil),
+		create(t, MeshUser.Name(), ann, MeshUserSpec{Name: "ann", DisplayName: "Ann"}, nil),
+	)
+	te.RequireUnit(t, headscaleUnit, "active")
+	m := get(t, te, Mesh, mesh)
+	if m.Status.URL != "https://mesh.example.com" || m.Status.Version != headscaleRelease.Version || m.Spec.BaseDomain != defaultBaseDomain {
+		t.Errorf("the mesh network: %+v %+v", m.Spec, m.Status)
+	}
+	pubs, err := te.edge.Publications(ctx, te.Store, mesh)
+	if err != nil || len(pubs) != 1 || pubs[0].Host != "mesh.example.com" || pubs[0].Upstream.Address != headscaleListen || pubs[0].Access != capabilities.EdgePublic {
+		t.Errorf("Headscale's publication: %+v, %v", pubs, err)
+	}
+	if !te.firewall.Opened("udp", stunPort) {
+		t.Error("the relay's STUN port isn't open")
+	}
+	if u := get(t, te, MeshUser, ann); u.Status.HeadscaleID == 0 {
+		t.Errorf("ann isn't in Headscale: %+v", u.Status)
+	}
+
+	// A key for ann's laptop, shown once with the command that joins it.
+	code, body := te.post(t, "/api/v1/home/mesh-users/"+string(ann)+"/keys?dryRun=true", map[string]any{"hours": 48})
+	if code != 200 || strings.Contains(string(body), "hskey") {
+		t.Fatalf("the dry run: %d %s", code, body)
+	}
+	code, body = te.post(t, "/api/v1/home/mesh-users/"+string(ann)+"/keys", map[string]any{"hours": 48, "reusable": true})
+	var made struct {
+		Key     NewMeshKey `json:"key"`
+		Command string     `json:"command"`
+	}
+	if err := json.Unmarshal(body, &made); err != nil || code != 200 || made.Key.Key == "" ||
+		made.Command != "tailscale up --login-server https://mesh.example.com --auth-key "+made.Key.Key {
+		t.Fatalf("making a key: %d %s", code, body)
+	}
+	var keys MeshKeys
+	te.getJSON(t, "/api/v1/home/mesh-users/"+string(ann)+"/keys", &keys)
+	if len(keys.Keys) != 1 || keys.Keys[0].Prefix == made.Key.Key {
+		t.Errorf("the keys: %+v", keys)
+	}
+	if got := te.eventsOf(t, EventMeshKey); len(got) != 1 {
+		t.Errorf("key events: %v", got)
+	}
+	records, _, err := te.Events.QueryAudit(ctx, eventsAudit(string(PermMeshKeys)))
+	if err != nil || len(records) != 1 || strings.Contains(records[0].Summary, made.Key.Key) {
+		t.Errorf("the audit log: %+v, %v", records, err)
+	}
+	code, body = te.post(t, "/api/v1/home/mesh-users/"+string(ann)+"/keys/"+itoa(int64(made.Key.ID))+"/expire", nil)
+	if code != 200 || !strings.Contains(string(body), `"done":true`) {
+		t.Errorf("expiring the key: %d %s", code, body)
+	}
+
+	// The laptop joins and offers the home network; its route is
+	// approved, then it is removed.
+	node, err := simJoinNode(ctx, te.Machine, "ann", "laptop", "192.168.1.0/24")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var nodes MeshNodes
+	te.getJSON(t, "/api/v1/home/mesh/nodes", &nodes)
+	if len(nodes.Nodes) != 1 || nodes.Nodes[0].Name != "laptop" || !slices.Equal(nodes.Nodes[0].AvailableRoutes, []string{"192.168.1.0/24"}) {
+		t.Fatalf("the devices: %+v", nodes)
+	}
+	resp := te.api.PutCtx(te.ctx(), "/api/v1/home/mesh/nodes/"+itoa(int64(node))+"/routes", map[string]any{"routes": []string{"192.168.1.0/24"}})
+	if resp.Code != 200 {
+		t.Fatalf("approving the route: %d %s", resp.Code, resp.Body)
+	}
+	if err := te.m.watchMesh(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if m := get(t, te, Mesh, mesh); m.Status.Nodes != 1 || m.Status.Online != 1 || m.Status.Users != 1 {
+		t.Errorf("the mesh network's status: %+v", m.Status)
+	}
+	if u := get(t, te, MeshUser, ann); u.Status.Nodes != 1 {
+		t.Errorf("ann's devices: %+v", u.Status)
+	}
+	resp = te.api.DeleteCtx(te.ctx(), "/api/v1/home/mesh/nodes/"+itoa(int64(node)))
+	if resp.Code != 200 {
+		t.Fatalf("removing the laptop: %d %s", resp.Code, resp.Body)
+	}
+	te.getJSON(t, "/api/v1/home/mesh/nodes", &nodes)
+	if len(nodes.Nodes) != 0 {
+		t.Errorf("the laptop stayed: %+v", nodes)
+	}
+
+	// The network's devices come from its prefixes, which other services
+	// can let in.
+	nets, err := (&vpnProvider{m: te.m}).Networks(ctx, te.Store)
+	if err != nil || len(nets) != 1 || nets[0].Kind != "mesh" || len(nets[0].Prefixes) != 2 {
+		t.Errorf("home.vpn says %+v, %v", nets, err)
+	}
+
+	// Removing the mesh network takes its users, Headscale and its data.
+	te.apply(t, "Remove the mesh network", remove(Mesh.Name(), mesh))
+	if users, _ := listAll(ctx, te.Store, MeshUser, nil); len(users) != 0 {
+		t.Errorf("%d users stayed", len(users))
+	}
+	if te.exists(headscaleState) || te.exists(headscaleConfig) {
+		t.Error("Headscale's data stayed")
+	}
+	if pubs, _ := te.edge.Publications(ctx, te.Store, mesh); len(pubs) != 0 {
+		t.Errorf("Headscale is still published: %+v", pubs)
+	}
+}
+
+// A machine on the network is woken with its magic packet, its SecureOn
+// password included, and the wake-up is recorded.
+func TestWakeFlow(t *testing.T) {
+	te := newEnv(t)
+	pc := store.NewID(WakeDevice.Info().Prefix)
+	te.apply(t, "Add the desktop", create(t, WakeDevice.Name(), pc, WakeDeviceSpec{Name: "Desktop", MAC: "52-54-00-AA-BB-CC", Interface: "enp1s0"},
+		map[string]string{"secureOn": "11:22:33:44:55:66"}))
+	if d := get(t, te, WakeDevice, pc); d.Spec.MAC != "52:54:00:aa:bb:cc" || d.Spec.Port != 9 {
+		t.Errorf("the defaults: %+v", d.Spec)
+	}
+	preview, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{action(WakeDevice.Name(), pc, "wake", nil)}})
+	if err != nil || len(te.Machine.SentPackets()) != 0 {
+		t.Fatalf("the preview sent packets: %v", err)
+	}
+	if steps, _ := json.Marshal(preview); strings.Contains(string(steps), "11:22:33:44:55:66") {
+		t.Error("the SecureOn password is in the change set")
+	}
+	cs := te.apply(t, "Wake the desktop", action(WakeDevice.Name(), pc, "wake", nil))
+	sent := te.Machine.SentPackets()
+	want, _ := system.WakePacket{MAC: "52:54:00:aa:bb:cc", SecureOn: "11:22:33:44:55:66"}.Bytes()
+	if len(sent) != wakeCount || string(sent[0].Payload) != string(want) || sent[0].Address.String() != "255.255.255.255" || sent[0].Interface != "enp1s0" {
+		t.Fatalf("sent %+v", sent)
+	}
+	if raw, _ := json.Marshal(cs); strings.Contains(string(raw), "11:22:33:44:55:66") {
+		t.Error("the SecureOn password is in the change set")
+	}
+	if d := get(t, te, WakeDevice, pc); d.Status.LastWokenAt.IsZero() || d.Status.Sent != wakeCount {
+		t.Errorf("the status: %+v", d.Status)
+	}
+	if got := te.eventsOf(t, "home.wake_device.woken"); len(got) != 1 {
+		t.Errorf("woken: %v", got)
+	}
+}
+
+// A name in a zone this server serves follows the public address through
+// the DNS module, says what to do without it, and one at an outside
+// provider is kept there.
+func TestDynamicDNSFlow(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	home := store.NewID(DynamicDNS.Info().Prefix)
+	te.apply(t, "Keep home.example.com current", create(t, DynamicDNS.Name(), home, DynamicDNSSpec{Name: "Home.Example.com.", Addresses: "both"}, nil))
+	// A new name is checked at once, by the background work.
+	eventually(t, "the first check", func() bool { return len(te.eventsOf(t, EventAddressChanged)) == 1 })
+	n := get(t, te, DynamicDNS, home)
+	if n.Spec.Name != "home.example.com" || n.Status.IPv4 != "203.0.113.10" || n.Status.IPv6 != "2001:db8::10" || n.Status.Zone != "example.com" || n.Status.Phase != store.PhaseReady {
+		t.Fatalf("the name: %+v %+v", n.Spec, n.Status)
+	}
+	owned := te.dns.Owned(home)
+	if len(owned) != 2 || !slices.ContainsFunc(owned, func(r capabilities.DNSRecord) bool { return r.Type == capabilities.DNSA && r.Value == "203.0.113.10" }) {
+		t.Errorf("the records: %+v", owned)
+	}
+	if got := te.eventsOf(t, EventAddressChanged); len(got) != 1 {
+		t.Errorf("address changes: %v", got)
+	}
+
+	// The address changes; the next check follows it.
+	te.Machine.SetDownload(addressServices[4][0], []byte("198.51.100.77\n"))
+	cs := te.apply(t, "Check now", action(DynamicDNS.Name(), home, "check", nil))
+	var out CheckOutput
+	_ = json.Unmarshal(cs.Changes[0].Output, &out)
+	if !out.Changed || out.IPv4 != "198.51.100.77" {
+		t.Errorf("the check: %+v", out)
+	}
+	if owned := te.dns.Owned(home); !slices.ContainsFunc(owned, func(r capabilities.DNSRecord) bool { return r.Value == "198.51.100.77" }) {
+		t.Errorf("the records after the change: %+v", owned)
+	}
+
+	// A name in no zone here waits, with the records to make by hand.
+	other := store.NewID(DynamicDNS.Info().Prefix)
+	te.apply(t, "Keep home.example.org current", create(t, DynamicDNS.Name(), other, DynamicDNSSpec{Name: "home.example.org"}, nil))
+	_, err := te.m.checkName(ctx, other)
+	if !ErrNotServedHere.Is(err) {
+		t.Errorf("a name in no zone here: %v", err)
+	}
+	n = get(t, te, DynamicDNS, other)
+	if n.Status.Phase != store.PhaseDegraded || len(n.Status.Manual) != 1 || n.Status.Manual[0].Value != "198.51.100.77" {
+		t.Errorf("the name waits as %+v", n.Status)
+	}
+	items, _ := te.m.inboxItems(ctx, te.Services)
+	if !slices.ContainsFunc(items, func(i inbox.Item) bool { return i.Code == "name_stale" && i.Subject == other }) {
+		t.Errorf("the inbox: %+v", items)
+	}
+
+	// Without the DNS module, names wait for it.
+	te.SetAvailable(t, "dns", false)
+	if _, err := te.m.checkName(ctx, home); err != nil && !ErrNoDNS.Is(err) {
+		t.Fatal(err)
+	}
+	te.Machine.SetDownload(addressServices[4][0], []byte("198.51.100.78\n"))
+	if _, err := te.m.checkName(ctx, home); !ErrNoDNS.Is(err) {
+		t.Errorf("without the DNS module: %v", err)
+	}
+	if n := get(t, te, DynamicDNS, home); n.Status.Phase != store.PhaseDegraded || n.Status.Code != "home.no_dns" {
+		t.Errorf("the name without DNS: %+v", n.Status)
+	}
+	te.SetAvailable(t, "dns", true)
+
+	// Behind the carrier's NAT nothing can help, which the inbox says.
+	te.Machine.SetDownload(addressServices[4][0], []byte("100.90.1.2\n"))
+	if _, err := te.m.checkName(ctx, home); !ErrCarrierNAT.Is(err) {
+		t.Errorf("behind the carrier's NAT: %v", err)
+	}
+	if n := get(t, te, DynamicDNS, home); !n.Status.CarrierNAT {
+		t.Errorf("the status: %+v", n.Status)
+	}
+	if got := te.eventsOf(t, EventCarrierNAT); len(got) != 1 {
+		t.Errorf("carrier NAT: %v", got)
+	}
+	te.Machine.SetDownload(addressServices[4][0], []byte("198.51.100.77\n"))
+
+	// An outside provider an add-on brings keeps the name there.
+	cloud := capabilitiestest.NewDNSProvider("example.net")
+	if err := te.Hooks.Registry.Register(hooks.Registration{
+		Point: hooks.ProvideDNS, Kind: hooks.Provide, Owner: "addon:cloud-dns",
+		Provider: &hooks.Provider{Name: "cloud", Title: "Cloud DNS", Open: func(ctx context.Context, settings json.RawMessage) (any, error) {
+			var s map[string]any
+			_ = json.Unmarshal(settings, &s)
+			if s["secret"] != "api-token" || s["account"] != "home" {
+				return nil, i18n.ErrBadRequest.New("reason", "wrong settings")
+			}
+			return cloud, nil
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var providers struct {
+		Providers []DNSProvider `json:"providers"`
+	}
+	te.getJSON(t, "/api/v1/home/dns-providers", &providers)
+	if len(providers.Providers) != 1 || providers.Providers[0].Name != "cloud" {
+		t.Errorf("providers: %+v", providers)
+	}
+	if _, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{create(t, DynamicDNS.Name(), "", DynamicDNSSpec{Name: "x.example.net", Provider: "nobody"}, nil)}}); !ErrUnknownProvider.Is(err) {
+		t.Errorf("an unknown provider: %v", err)
+	}
+	away := store.NewID(DynamicDNS.Info().Prefix)
+	te.apply(t, "Keep vpn.example.net current at the cloud", create(t, DynamicDNS.Name(), away,
+		DynamicDNSSpec{Name: "vpn.example.net", Provider: "cloud", Settings: map[string]any{"account": "home"}}, map[string]string{"secret": "api-token"}))
+	if _, err := te.m.checkName(ctx, away); err != nil {
+		t.Fatal(err)
+	}
+	if recs, _ := cloud.Records(ctx, "example.net"); len(recs) != 1 || recs[0].Name != "vpn.example.net" || recs[0].Value != "198.51.100.77" {
+		t.Errorf("the provider's records: %+v", recs)
+	}
+	if n := get(t, te, DynamicDNS, away); n.Status.Zone != "example.net" || n.Status.Phase != store.PhaseReady {
+		t.Errorf("the name at the provider: %+v", n.Status)
+	}
+	te.apply(t, "Stop keeping it", remove(DynamicDNS.Name(), away))
+	if recs, _ := cloud.Records(ctx, "example.net"); len(recs) != 0 {
+		t.Errorf("the provider kept %+v", recs)
+	}
+	// Deleting a name in a zone here releases its records.
+	te.apply(t, "Stop keeping home.example.com", remove(DynamicDNS.Name(), home))
+	if owned := te.dns.Owned(home); len(owned) != 0 {
+		t.Errorf("the records stayed: %+v", owned)
+	}
+}
+
+// The sensors are set up from the panel, which installs lm-sensors; a
+// reading past a limit raises an alert, and clears it once it is back.
+func TestSensorsFlow(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	var view SensorsView
+	te.getJSON(t, "/api/v1/home/sensor-readings", &view)
+	if view.SetUp || view.Installed || len(view.Readings) != 0 {
+		t.Errorf("before the sensors are set up: %+v", view)
+	}
+	settings := store.NewID(Sensors.Info().Prefix)
+	above := 40.0
+	te.apply(t, "Set the sensors up", create(t, Sensors.Name(), settings, SensorsSpec{Alerts: []SensorAlert{{Chip: "coretemp-isa-0000", Label: "Package id 0", Above: &above}}}, nil))
+	if installed, _ := te.Machine.Backend().Packages.Installed(ctx, "lm-sensors"); len(installed) != 1 {
+		t.Fatal("lm-sensors isn't installed")
+	}
+	te.getJSON(t, "/api/v1/home/sensor-readings", &view)
+	if !view.SetUp || !view.Installed || len(view.Readings) < 5 || len(view.Alerting) != 1 {
+		t.Errorf("the sensors: %+v", view)
+	}
+	if err := te.m.watchSensors(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := te.eventsOf(t, EventSensorAlert); len(got) != 1 || !strings.Contains(got[0], "Package id 0") {
+		t.Errorf("alerts: %v", got)
+	}
+	s := get(t, te, Sensors, settings)
+	if len(s.Status.Alerting) != 1 || s.Status.Alerting[0].Limit != 40 || s.Status.Sensors < 5 {
+		t.Errorf("the status: %+v", s.Status)
+	}
+	samples, err := (&monitoring{m: te.m}).Collect(ctx)
+	if err != nil || !slices.ContainsFunc(samples, func(m capabilities.MetricSample) bool {
+		return m.Name == "racksail_home_sensor_temperature_celsius" && m.Labels["label"] == "Package id 0" && m.Value == 48
+	}) {
+		t.Errorf("metrics: %+v, %v", samples, err)
+	}
+	// Watching again keeps when it went past.
+	since := s.Status.Alerting[0].Since
+	if err := te.m.watchSensors(ctx, time.Now().Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if s := get(t, te, Sensors, settings); !s.Status.Alerting[0].Since.Equal(since) || len(te.eventsOf(t, EventSensorAlert)) != 1 {
+		t.Errorf("the alert moved: %+v", s.Status.Alerting)
+	}
+	higher := 90.0
+	spec := s.Spec
+	spec.Alerts[0].Above = &higher
+	te.apply(t, "Raise the limit", changeset.Change{Op: changeset.OpUpdate, Kind: Sensors.Name(), ID: settings, Spec: mustJSON(spec)})
+	if err := te.m.watchSensors(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := te.eventsOf(t, EventSensorCleared); len(got) != 1 {
+		t.Errorf("cleared: %v", got)
+	}
+}
+
+// An app behind sign-in is published through the edge with the panel's
+// sign-in in front, and its public paths without.
+func TestSSOAppFlow(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	app := store.NewID(SSOApp.Info().Prefix)
+	te.apply(t, "Put Home Assistant behind sign-in", create(t, SSOApp.Name(), app,
+		SSOAppSpec{Name: "Home Assistant", Host: "ha.example.com", Upstream: "https://192.168.1.20:8123", PublicPaths: []string{"/api"}}, nil))
+	pubs, err := te.edge.Publications(ctx, te.Store, app)
+	if err != nil || len(pubs) != 2 {
+		t.Fatalf("the publications: %+v, %v", pubs, err)
+	}
+	main := pubs[slices.IndexFunc(pubs, func(p capabilities.EdgePublication) bool { return p.Name == appPublication })]
+	if main.Access != capabilities.EdgePanel || main.Permission != string(PermUseApp) || main.Upstream.Address != "192.168.1.20:8123" || !main.Upstream.TLS {
+		t.Errorf("the app's publication: %+v", main)
+	}
+	public := pubs[slices.IndexFunc(pubs, func(p capabilities.EdgePublication) bool { return p.Path == "/api" })]
+	if public.Access != capabilities.EdgePublic || public.Host != "ha.example.com" {
+		t.Errorf("the public path: %+v", public)
+	}
+	if a := get(t, te, SSOApp, app); a.Status.URL != "https://ha.example.com/" {
+		t.Errorf("the status: %+v", a.Status)
+	}
+	for name, spec := range map[string]SSOAppSpec{
+		"no port":     {Name: "x", Upstream: "192.168.1.20"},
+		"path":        {Name: "x", Upstream: "http://192.168.1.20:80/admin"},
+		"whole app":   {Name: "x", Upstream: "192.168.1.20:80", PublicPaths: []string{"/"}},
+		"bad host":    {Name: "x", Upstream: "192.168.1.20:80", Host: "Not a host"},
+		"wildcard ip": {Name: "x", Upstream: "0.0.0.0:80"},
+	} {
+		if _, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{create(t, SSOApp.Name(), "", spec, nil)}}); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	te.apply(t, "Take it off", remove(SSOApp.Name(), app))
+	if pubs, _ := te.edge.Publications(ctx, te.Store, app); len(pubs) != 0 {
+		t.Errorf("the app stayed published: %+v", pubs)
+	}
+}
+
+// The people who may use an app are listed with how: through their role on
+// the whole server, because it was given to them, or not at all.
+func TestAccess(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	app := store.NewID(SSOApp.Info().Prefix)
+	te.apply(t, "Put the wiki behind sign-in", create(t, SSOApp.Name(), app, SSOAppSpec{Name: "Wiki", Host: "wiki.example.com", Upstream: "192.168.1.30:8080"}, nil))
+	people := []identity.UserSpec{
+		{Username: "root", Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}},
+		{Username: "ann", Name: "Ann", Grants: []auth.Grant{{Role: auth.RoleCollaborator, Scope: store.ServerScope(), Object: app, Permissions: []auth.Permission{PermUseApp}}}},
+		{Username: "bob", Disabled: true},
+	}
+	err := te.Store.Write(ctx, store.WriteMeta{Actor: "test"}, func(tx store.Tx) error {
+		for _, p := range people {
+			r := &store.Resource{Meta: store.Meta{ID: store.NewID(identity.UserKind.Info().Prefix), Kind: identity.UserKind.Name(), Scope: store.ServerScope()}, Spec: mustJSON(p)}
+			if err := tx.Create(ctx, r); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Permission string   `json:"permission"`
+		People     []Person `json:"people"`
+	}
+	te.getJSON(t, "/api/v1/home/access?resource="+string(app), &out)
+	got := map[string]string{}
+	for _, p := range out.People {
+		got[p.Username] = p.Access
+	}
+	if out.Permission != string(PermUseApp) || len(got) != 3 || got["root"] != "admin" || got["ann"] != "granted" || got["bob"] != "none" {
+		t.Errorf("access: %+v", out)
+	}
+	if resp := te.api.GetCtx(te.ctx(), "/api/v1/home/access?resource="+string(te.Admin.ID)); resp.Code != 404 {
+		t.Errorf("access to what isn't an app: %d", resp.Code)
+	}
+}
+
+// home.sso makes clients for other modules' apps, with a secret it keeps,
+// and releases them with their owner.
+func TestSignOnCapability(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	te.Services.Config.Panel.Hostname = "panel.example.com"
+	sso := &singleSignOn{m: te.m}
+	owner := capabilities.Owner{ID: store.NewID("tapp"), Kind: "containers.app", Scope: store.ServerScope()}
+	plan, err := sso.Ensure(ctx, te.Store, capabilities.SignOnRequest{Owner: owner, Name: "Wiki", RedirectURIs: []string{"https://wiki.example.com/oauth"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Issuer != "https://panel.example.com/api/v1/home/oidc" || !strings.HasPrefix(plan.ClientID, "wiki-") || len(plan.Changes) != 1 {
+		t.Fatalf("the plan: %+v", plan)
+	}
+	if secret, err := te.Services.Secrets.Get(ctx, secrets.Ref(plan.Secret)); err != nil || len(secret) < 32 {
+		t.Errorf("the client's secret: %v", err)
+	}
+	if err := capabilitiesContribute(t, te, plan.Changes); err != nil {
+		t.Fatal(err)
+	}
+	clients, _ := listAll(ctx, te.Store, OIDCClient, nil)
+	if len(clients) != 1 || clients[0].Labels[capabilities.OwnerLabel] != string(owner.ID) || clients[0].Spec.Secret != plan.Secret {
+		t.Fatalf("the client: %+v", clients)
+	}
+	again, err := sso.Ensure(ctx, te.Store, capabilities.SignOnRequest{Owner: owner, Name: "Wiki", RedirectURIs: []string{"https://wiki.example.com/oauth2"}})
+	if err != nil || again.ClientID != plan.ClientID || again.Changes[0].Op != changeset.OpUpdate {
+		t.Errorf("asking again: %+v, %v", again, err)
+	}
+	release, err := sso.Release(ctx, te.Store, owner.ID)
+	if err != nil || len(release) != 1 || release[0].Op != changeset.OpDelete {
+		t.Errorf("releasing: %+v, %v", release, err)
+	}
+}
+
+// capabilitiesContribute applies what a capability answered with as the
+// owner's change set would.
+func capabilitiesContribute(t *testing.T, te *testEnv, changes []changeset.Change) error {
+	t.Helper()
+	_, err := te.Submit(t, changeset.Request{Title: "Owner's change", Changes: changes})
+	te.Settle(t)
+	return err
+}
+
+// Everything the module runs is a monitoring target with checks, its
+// metrics are valid, and its health checks pass while it works.
+func TestMonitoringAndHealth(t *testing.T) {
+	te := newEnv(t)
+	ctx := context.Background()
+	vpn := store.NewID(VPN.Info().Prefix)
+	te.apply(t, "Set things up",
+		create(t, UPS.Name(), "", UPSSpec{Name: "rack", Connection: "usb"}, nil),
+		create(t, VPN.Name(), vpn, VPNSpec{Interface: "wg0"}, nil),
+		create(t, Mesh.Name(), "", MeshSpec{Host: "mesh.example.com"}, nil),
+	)
+	if err := te.m.watchUPS(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	targets, err := (&monitoring{m: te.m}).Targets(ctx, te.Store)
+	if err != nil || len(targets) != 3 {
+		t.Fatalf("targets: %+v, %v", targets, err)
+	}
+	for _, tg := range targets {
+		if len(tg.Units) == 0 || len(tg.Checks) == 0 {
+			t.Errorf("%s has no units or checks", tg.Name)
+		}
+	}
+	samples, err := (&monitoring{m: te.m}).Collect(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(samples, func(m capabilities.MetricSample) bool {
+		return m.Name == "racksail_home_ups_battery_charge_percent" && m.Value == 100
+	}) {
+		t.Errorf("samples: %+v", samples)
+	}
+	for _, hc := range te.m.HealthChecks() {
+		if err := hc.Check(ctx, te.Services); err != nil {
+			t.Errorf("health check %s: %v", hc.Name, err)
+		}
+	}
+	// A stopped Headscale fails its check.
+	if err := te.Machine.Backend().Units.Stop(ctx, headscaleUnit); err != nil {
+		t.Fatal(err)
+	}
+	for _, hc := range te.m.HealthChecks() {
+		if hc.Name == "headscale" && hc.Check(ctx, te.Services) == nil {
+			t.Error("a stopped Headscale passed its check")
+		}
+	}
+}
+
+// The module's events, hints and backups name what is there.
+func TestModuleDeclarations(t *testing.T) {
+	m := New()
+	seen := map[string]bool{}
+	for _, e := range m.Events() {
+		if seen[e.Name] || !strings.HasPrefix(e.Name, "home.") || e.Description == "" || e.Severity == "" {
+			t.Errorf("event %+v", e)
+		}
+		seen[e.Name] = true
+	}
+	for _, typ := range upsEventTypes {
+		if !seen[typ] {
+			t.Errorf("%s isn't declared", typ)
+		}
+	}
+	names := map[string]store.Kind{}
+	for _, k := range kinds {
+		names[k.Info().Name] = k
+	}
+	for _, h := range m.Hints() {
+		k, ok := names[h.Kind]
+		if !ok || h.Description == "" || len(h.Examples) == 0 {
+			t.Errorf("hint %+v", h)
+			continue
+		}
+		if h.Action != "" {
+			if _, ok := k.Info().Action(h.Action); !ok {
+				t.Errorf("hint for %s.%s, which isn't an action", h.Kind, h.Action)
+			}
+		}
+	}
+	for _, b := range m.Backups() {
+		if _, ok := names[b.Kind]; !ok || b.Paths == nil {
+			t.Errorf("backup %+v", b.Kind)
+		}
+	}
+	for _, p := range m.Manifest().Permissions {
+		if !slices.Contains([]string{string(PermUseApp), string(PermSignIn), string(PermMeshKeys), string(PermPeerKeys)}, p.Name) {
+			t.Errorf("the manifest lists %s", p.Name)
+		}
+	}
+}

@@ -1,92 +1,181 @@
 package home
 
 import (
-	"bytes"
-	"fmt"
 	"net/netip"
-	"sort"
+	"strings"
 	"testing"
+
+	"github.com/vilanobeachflorida/racksail/internal/events"
 )
 
-func joinedFiles(files map[string][]byte) []byte {
-	names := make([]string, 0, len(files))
-	for n := range files {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	var b bytes.Buffer
-	for _, n := range names {
-		fmt.Fprintf(&b, "### %s\n%s\n", n, files[n])
-	}
-	return b.Bytes()
-}
+func eventsQuery(typ string) events.Query { return events.Query{Types: []string{typ}, Limit: 100} }
 
+// rackUPS is a USB UPS that powers the server and shuts it down five
+// minutes into a power cut.
 func rackUPS() NUTConfig {
 	return NUTConfig{
-		Mode: NUTStandalone,
 		UPS: []UPSDevice{{
-			Name: "rack", Driver: "usbhid-ups", Description: `Rack "UPS" 1500`,
-			VendorID: "051D", ProductID: "0002", Serial: "AS1234",
+			Name: "rack", Driver: "usbhid-ups", Port: "auto", Description: `Rack "UPS" 1500`,
+			VendorID: "051D", ProductID: "0002", Serial: "AS1234", Powers: true, ShutdownAfter: 300,
 		}},
-		User:            "racksail",
-		Password:        `s3cret\pw`,
-		ShutdownAfter:   300,
-		ShutdownCommand: []string{"/usr/bin/systemctl", "poweroff"},
-		EventCommand:    []string{"/usr/bin/racksail", "ups-event"},
+		Password: `s3cret\pw`,
 	}
 }
 
 func TestNUTGolden(t *testing.T) {
-	files, err := rackUPS().Render()
+	c := rackUPS()
+	if c.Mode() != NUTStandalone {
+		t.Errorf("mode = %s", c.Mode())
+	}
+	files, err := c.Render()
 	if err != nil {
 		t.Fatal(err)
 	}
 	golden(t, "nut-standalone.golden", joinedFiles(files))
 
+	// Shared with the network, with a second UPS that only powers the
+	// switch, and another machine's UPS watched over IPv6.
 	server := rackUPS()
-	server.Mode = NUTNetServer
-	server.ShutdownAfter = 0
-	server.Listen = []netip.Addr{netip.MustParseAddr("192.168.1.2")}
+	server.UPS[0].SharePassword = "watch-me"
+	server.UPS = append(server.UPS, UPSDevice{Name: "switch", Driver: "blazer_ser", Port: "/dev/ttyS0"})
+	server.Remote = []RemoteUPS{{Name: "nas", RemoteName: "ups", Host: "fd00::10", User: "monuser", Password: "secret"}}
+	server.Listen = []netip.Addr{netip.IPv4Unspecified(), netip.IPv6Unspecified(), netip.MustParseAddr("127.0.0.1")}
+	if server.Mode() != NUTNetServer {
+		t.Errorf("mode = %s", server.Mode())
+	}
 	files, err = server.Render()
 	if err != nil {
 		t.Fatal(err)
 	}
 	golden(t, "nut-netserver.golden", joinedFiles(files))
 
+	// Only another machine's UPS, which powers this server.
 	client := NUTConfig{
-		Mode: NUTNetClient, RemoteHost: "192.168.1.10", RemoteUPS: "ups",
-		User: "monuser", Password: "secret",
-		ShutdownCommand: []string{"/usr/bin/systemctl", "poweroff"},
-		EventCommand:    []string{"/usr/bin/racksail", "ups-event"},
+		Remote:   []RemoteUPS{{Name: "synology", RemoteName: "ups", Host: "192.168.1.10", Port: 3493, User: "monuser", Password: "secret", Powers: true, ShutdownAfter: 120}},
+		Password: "local",
+	}
+	if client.Mode() != NUTNetClient {
+		t.Errorf("mode = %s", client.Mode())
 	}
 	files, err = client.Render()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := files["/etc/nut/ups.conf"]; ok {
+	if _, ok := files[upsConf]; ok {
 		t.Error("a netclient renders a driver configuration")
 	}
 	golden(t, "nut-netclient.golden", joinedFiles(files))
+
+	files, err = NUTConfig{}.Render()
+	if err != nil || string(files[nutConf]) != nutHeader+"MODE=none\n" || len(files) != 1 {
+		t.Errorf("no UPS renders %v, %v", files, err)
+	}
+}
+
+// Only the UPSes that power the server count towards its supplies, and a
+// server whose UPSes all power other things never shuts down for them.
+func TestNUTPowerValues(t *testing.T) {
+	c := rackUPS()
+	c.UPS = append(c.UPS, UPSDevice{Name: "lab", Driver: "usbhid-ups", Port: "auto"})
+	files, err := c.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mon := string(files[upsmonConf])
+	for _, want := range []string{"MONITOR rack@localhost 1 racksail", "MONITOR lab@localhost 0 racksail", "MINSUPPLIES 1\n"} {
+		if !strings.Contains(mon, want) {
+			t.Errorf("upsmon.conf lacks %q:\n%s", want, mon)
+		}
+	}
+	c.UPS[0].Powers = false
+	files, _ = c.Render()
+	if mon := string(files[upsmonConf]); !strings.Contains(mon, "MINSUPPLIES 0\n") || strings.Contains(mon, "START-TIMER") {
+		t.Errorf("a server no UPS powers:\n%s", mon)
+	}
+	if sched := string(files[upsschedConf]); strings.Contains(sched, "START-TIMER") {
+		t.Errorf("a UPS that doesn't power the server shuts it down:\n%s", sched)
+	}
+}
+
+// Every address NUT writes is one upscli_splitaddr reads back: IPv6 in
+// brackets with its port, others with a port only when it isn't 3493.
+func TestNUTHostPort(t *testing.T) {
+	for _, tc := range []struct {
+		host string
+		port int
+		want string
+	}{
+		{"192.168.1.10", 0, "192.168.1.10"},
+		{"192.168.1.10", 3493, "192.168.1.10"},
+		{"nas.home.arpa", 3494, "nas.home.arpa:3494"},
+		{"fd00::10", 0, "[fd00::10]:3493"},
+		{"fd00::10", 3500, "[fd00::10]:3500"},
+	} {
+		if got := nutHostPort(tc.host, tc.port); got != tc.want {
+			t.Errorf("nutHostPort(%s, %d) = %s, want %s", tc.host, tc.port, got, tc.want)
+		}
+	}
+}
+
+// Other machines sign in as a user of their own, which can't raise the
+// UPS's shutdown.
+func TestNUTShareUsers(t *testing.T) {
+	c := rackUPS()
+	c.UPS[0].SharePassword = "for-the-nas"
+	files, err := c.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	users := string(files[upsdUsers])
+	if !strings.Contains(users, "[rack-monitor]\n\tpassword = \"for-the-nas\"\n\tupsmon secondary\n") || strings.Count(users, "upsmon primary") != 1 {
+		t.Errorf("upsd.users:\n%s", users)
+	}
+}
+
+// upsd listens on loopback, and on the wildcards alone when sharing, so it
+// never binds an address twice.
+func TestNUTListen(t *testing.T) {
+	c := rackUPS()
+	c.Listen = []netip.Addr{netip.MustParseAddr("192.168.1.2"), netip.MustParseAddr("::1"), netip.MustParseAddr("192.168.1.2")}
+	files, err := c.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(files[upsdConf]); got != nutHeader+"LISTEN 127.0.0.1 3493\nLISTEN ::1 3493\nLISTEN 192.168.1.2 3493\n" {
+		t.Errorf("upsd.conf:\n%s", got)
+	}
+	c.Listen = []netip.Addr{netip.IPv4Unspecified(), netip.MustParseAddr("192.168.1.2")}
+	files, _ = c.Render()
+	if got := string(files[upsdConf]); got != nutHeader+"LISTEN ::1 3493\nLISTEN 0.0.0.0 3493\n" {
+		t.Errorf("upsd.conf with the IPv4 wildcard:\n%s", got)
+	}
 }
 
 func TestNUTRejects(t *testing.T) {
 	for name, change := range map[string]func(*NUTConfig){
-		"no mode":          func(c *NUTConfig) { c.Mode = "" },
-		"no UPS":           func(c *NUTConfig) { c.UPS = nil },
 		"bad name":         func(c *NUTConfig) { c.UPS[0].Name = "Rack UPS" },
 		"duplicate":        func(c *NUTConfig) { c.UPS = append(c.UPS, c.UPS[0]) },
 		"bad driver":       func(c *NUTConfig) { c.UPS[0].Driver = "../x" },
 		"bad vendor":       func(c *NUTConfig) { c.UPS[0].VendorID = "51d" },
+		"bad port":         func(c *NUTConfig) { c.UPS[0].Port = "/etc/shadow" },
 		"newline in desc":  func(c *NUTConfig) { c.UPS[0].Description = "a\nMONITOR x" },
 		"no password":      func(c *NUTConfig) { c.Password = "" },
 		"newline password": func(c *NUTConfig) { c.Password = "a\nb" },
-		"bad user":         func(c *NUTConfig) { c.User = "a b" },
-		"long timer":       func(c *NUTConfig) { c.ShutdownAfter = 100000 },
-		"relative command": func(c *NUTConfig) { c.ShutdownCommand = []string{"poweroff"} },
-		"shell in command": func(c *NUTConfig) { c.EventCommand = []string{"/usr/bin/racksail", "a;b"} },
-		"no remote host": func(c *NUTConfig) {
-			c.Mode = NUTNetClient
-			c.RemoteUPS = "ups"
+		"long timer":       func(c *NUTConfig) { c.UPS[0].ShutdownAfter = 100000 },
+		"invalid listen":   func(c *NUTConfig) { c.Listen = []netip.Addr{{}} },
+		"multicast listen": func(c *NUTConfig) { c.Listen = []netip.Addr{netip.MustParseAddr("224.0.0.1")} },
+		"bad remote host": func(c *NUTConfig) {
+			c.Remote = []RemoteUPS{{Name: "nas", RemoteName: "ups", Host: "a b", User: "u", Password: "p"}}
+		},
+		"zoned remote host": func(c *NUTConfig) {
+			c.Remote = []RemoteUPS{{Name: "nas", RemoteName: "ups", Host: "fe80::1%eth0", User: "u", Password: "p"}}
+		},
+		"bad remote user": func(c *NUTConfig) {
+			c.Remote = []RemoteUPS{{Name: "nas", RemoteName: "ups", Host: "nas", User: "a b", Password: "p"}}
+		},
+		"remote, no pw": func(c *NUTConfig) { c.Remote = []RemoteUPS{{Name: "nas", RemoteName: "ups", Host: "nas", User: "u"}} },
+		"remote same name": func(c *NUTConfig) {
+			c.Remote = []RemoteUPS{{Name: "rack", RemoteName: "ups", Host: "nas", User: "u", Password: "p"}}
 		},
 	} {
 		c := rackUPS()
@@ -106,6 +195,20 @@ func TestNUTQuote(t *testing.T) {
 	} {
 		if got := nutQuote(in); got != want {
 			t.Errorf("nutQuote(%q) = %s, want %s", in, got, want)
+		}
+	}
+}
+
+// upssched hands racksail ups-event the UPS's name and the event, which
+// reads them back.
+func TestEventArg(t *testing.T) {
+	ev, ok := eventFromArg(EventArg("rack", "onbatt"))
+	if !ok || ev.UPS != "rack" || ev.Event != "onbatt" {
+		t.Errorf("eventFromArg = %+v, %v", ev, ok)
+	}
+	for _, bad := range []string{"", "rack", "rack.", ".onbatt", "Rack UPS.onbatt", "rack.on-batt", "rack.onbatt;reboot"} {
+		if _, ok := eventFromArg(bad); ok {
+			t.Errorf("eventFromArg(%q) passed", bad)
 		}
 	}
 }

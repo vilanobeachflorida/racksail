@@ -4,100 +4,173 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 // NUTMode is how Network UPS Tools runs on this server.
 type NUTMode string
 
 const (
-	// NUTStandalone talks to a UPS plugged into this server and serves
+	// NUTNone runs nothing: no UPS is set up.
+	NUTNone NUTMode = "none"
+	// NUTStandalone talks to UPSes plugged into this server and serves
 	// only this server.
 	NUTStandalone NUTMode = "standalone"
-	// NUTNetServer also lets other machines on the network watch the UPS.
+	// NUTNetServer also lets other machines on the network watch them.
 	NUTNetServer NUTMode = "netserver"
-	// NUTNetClient watches a UPS another machine's NUT server talks to.
+	// NUTNetClient only watches UPSes other machines' NUT servers talk to.
 	NUTNetClient NUTMode = "netclient"
 )
 
-// UPSDevice is a UPS the NUT driver talks to.
+// UPSDevice is a UPS plugged into this server, which a NUT driver talks to.
 type UPSDevice struct {
 	// Name is the UPS's name in NUT, such as rack.
-	Name string
-	// Driver is the NUT driver, usbhid-ups for most USB units.
-	Driver string
+	Name   string `json:"name" doc:"The UPS's name in NUT"`
+	Driver string `json:"driver" doc:"The NUT driver"`
 	// Port is where the driver finds the UPS; auto for USB.
-	Port        string
-	Description string
+	Port        string `json:"port,omitempty" doc:"Where the driver finds the UPS; auto for USB"`
+	Description string `json:"description,omitempty" doc:"What the UPS is"`
 	// VendorID, ProductID and Serial pick one of several USB units.
-	VendorID  string
-	ProductID string
-	Serial    string
+	VendorID  string `json:"vendorId,omitempty" doc:"The USB vendor ID"`
+	ProductID string `json:"productId,omitempty" doc:"The USB product ID"`
+	Serial    string `json:"serial,omitempty" doc:"The UPS's serial number"`
+	// Powers says the UPS powers this server, so upsmon shuts it down when
+	// the UPS runs out; otherwise it is watched alone.
+	Powers bool `json:"powers,omitempty" doc:"Whether the UPS powers this server"`
+	// ShutdownAfter shuts the server down that many seconds after the
+	// power goes out, instead of waiting for a low battery.
+	ShutdownAfter int `json:"shutdownAfter,omitempty" doc:"Seconds on battery before the server shuts down; 0 waits for the low battery"`
+	// SharePassword lets other machines watch the UPS, signing in as
+	// <name>-monitor with it; empty keeps it to this server.
+	SharePassword string `json:"sharePassword,omitempty" doc:"The password other machines watch the UPS with; not shared when empty"`
+}
+
+// RemoteUPS is a UPS another machine's NUT server talks to, which this
+// server watches.
+type RemoteUPS struct {
+	// Name is the UPS's name in Racksail, which its events carry.
+	Name string `json:"name" doc:"The UPS's name in Racksail"`
+	// RemoteName is its name on the server it is plugged into.
+	RemoteName string `json:"remoteName" doc:"The UPS's name on the NUT server it is plugged into"`
+	Host       string `json:"host" doc:"The NUT server's host name or address"`
+	Port       int    `json:"port,omitempty" doc:"The NUT server's port; 3493 when left out"`
+	User       string `json:"user" doc:"Who to sign in to the NUT server as"`
+	Password   string `json:"password" doc:"The password to sign in with"`
+	// Powers and ShutdownAfter are as for a UPSDevice.
+	Powers        bool `json:"powers,omitempty" doc:"Whether the UPS powers this server"`
+	ShutdownAfter int  `json:"shutdownAfter,omitempty" doc:"Seconds on battery before the server shuts down; 0 waits for the low battery"`
 }
 
 // NUTConfig is everything NUT needs on this server. Rendering it is pure;
 // the agent writes the files and restarts the services.
 type NUTConfig struct {
-	Mode NUTMode
-	UPS  []UPSDevice
-	// Listen are extra addresses upsd listens on in netserver mode, besides
-	// the loopback addresses.
-	Listen []netip.Addr
-	// User and Password are what upsmon signs in to upsd with. The
-	// password is the resolved secret, never a reference.
-	User     string
-	Password string
-	// RemoteHost and RemoteUPS name the UPS to watch in netclient mode.
-	RemoteHost string
-	RemoteUPS  string
-	// ShutdownAfter, when above zero, shuts the server down that many
-	// seconds after the power goes out instead of waiting for a low battery.
-	ShutdownAfter int
-	// ShutdownCommand is what upsmon runs to power the server off.
-	ShutdownCommand []string
-	// EventCommand receives every UPS event and timer, with the event as
-	// its last argument, so the panel can raise alerts.
-	EventCommand []string
+	UPS    []UPSDevice `json:"ups,omitempty" doc:"The UPSes plugged into this server"`
+	Remote []RemoteUPS `json:"remote,omitempty" doc:"The UPSes of other machines' NUT servers this server watches"`
+	// Listen are the addresses upsd listens on besides the loopback ones,
+	// for the other machines watching shared UPSes. An unspecified address,
+	// 0.0.0.0 or ::, listens on every address of its family.
+	Listen []netip.Addr `json:"listen,omitempty" doc:"The addresses upsd listens on besides the loopback ones, when a UPS is shared"`
+	// Password is what upsmon signs in to upsd on this server with, as the
+	// user racksail: the resolved secret, never a reference.
+	Password string `json:"password" doc:"The password upsmon signs in to upsd on this server with"`
 }
+
+// Fixed parts of the configuration. They run as root or as NUT's user, so
+// they never come from a request.
+var (
+	// nutShutdownCommand is what upsmon runs to power the server off.
+	nutShutdownCommand = []string{"/sbin/shutdown", "-h", "+0"}
+	// nutEventCommand receives every UPS event and timer, with the UPS's
+	// name and the event as its argument, so the panel can raise alerts.
+	nutEventCommand = []string{"/usr/bin/racksail", "ups-event"}
+)
+
+// nutUser is who upsmon signs in to upsd on this server as.
+const nutUser = "racksail"
+
+// nutSpoolDir is where racksail ups-event leaves events for the panel. NUT's
+// user writes there and the agent reads and removes what it finds.
+const nutSpoolDir = "/var/lib/racksail-nut/events"
 
 var (
 	nutName   = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
+	nutRemote = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
 	nutDriver = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 	nutHex    = regexp.MustCompile(`^[0-9a-fA-F]{4}$`)
-	nutHost   = regexp.MustCompile(`^[A-Za-z0-9.:-]{1,253}$`)
+	nutLogin  = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,32}$`)
 )
 
-// nutEvents are the upsmon notifications Racksail forwards.
+// nutEvents are the upsmon notifications Racksail hears about.
 var nutEvents = []string{"ONLINE", "ONBATT", "LOWBATT", "FSD", "COMMOK", "COMMBAD", "SHUTDOWN", "REPLBATT", "NOCOMM"}
 
-// ShutdownTimer is the upssched timer that shuts the server down after the
-// power has been out for ShutdownAfter seconds.
-const ShutdownTimer = "onbatt-shutdown"
+// shutdownTimer is the upssched timer of a UPS whose server shuts down a
+// while after the power goes out; racksail ups-event raises the shutdown
+// when it runs out.
+const shutdownTimer = "deadline"
 
-// Render returns the NUT configuration files by their path.
+// Mode is how NUT runs for the configuration.
+func (c NUTConfig) Mode() NUTMode {
+	switch {
+	case len(c.UPS) == 0 && len(c.Remote) == 0:
+		return NUTNone
+	case len(c.UPS) == 0:
+		return NUTNetClient
+	}
+	for _, u := range c.UPS {
+		if u.SharePassword != "" {
+			return NUTNetServer
+		}
+	}
+	return NUTStandalone
+}
+
+// NUT's configuration files Racksail writes, by name under /etc/nut.
+const (
+	nutConf      = "nut.conf"
+	upsConf      = "ups.conf"
+	upsdConf     = "upsd.conf"
+	upsdUsers    = "upsd.users"
+	upsmonConf   = "upsmon.conf"
+	upsschedConf = "upssched.conf"
+)
+
+// nutFiles are every file Racksail writes, in the order they are written.
+var nutFiles = []string{nutConf, upsConf, upsdConf, upsdUsers, upsmonConf, upsschedConf}
+
+// Render returns NUT's configuration files by their name under /etc/nut.
+// Files a mode doesn't use are left out.
 func (c NUTConfig) Render() (map[string][]byte, error) {
 	if err := c.check(); err != nil {
 		return nil, err
 	}
-	files := map[string][]byte{
-		"/etc/nut/nut.conf":      []byte(fmt.Sprintf("MODE=%s\n", c.Mode)),
-		"/etc/nut/upsmon.conf":   c.upsmon(),
-		"/etc/nut/upssched.conf": c.upssched(),
+	mode := c.Mode()
+	files := map[string][]byte{nutConf: []byte(nutHeader + fmt.Sprintf("MODE=%s\n", mode))}
+	if mode == NUTNone {
+		return files, nil
 	}
-	if c.Mode != NUTNetClient {
-		files["/etc/nut/ups.conf"] = c.upsConf()
-		files["/etc/nut/upsd.conf"] = c.upsdConf()
-		files["/etc/nut/upsd.users"] = c.upsdUsers()
+	files[upsmonConf] = c.upsmon()
+	files[upsschedConf] = c.upssched()
+	if mode != NUTNetClient {
+		files[upsConf] = c.upsConf()
+		files[upsdConf] = c.upsdConf()
+		files[upsdUsers] = c.upsdUsers()
 	}
 	return files, nil
 }
 
+// nutHeader starts every file, so nobody edits them by hand.
+const nutHeader = system.GeneratedHeader + "\n"
+
 func (c NUTConfig) upsConf() []byte {
 	var b bytes.Buffer
+	b.WriteString(nutHeader)
 	b.WriteString("maxretry = 3\n")
 	for _, u := range c.UPS {
 		fmt.Fprintf(&b, "\n[%s]\n", u.Name)
@@ -123,34 +196,108 @@ func (c NUTConfig) upsConf() []byte {
 	return b.Bytes()
 }
 
+// listenAddresses are what upsd listens on: the loopback addresses, and
+// those for other machines. A wildcard of a family covers its loopback
+// address, which upsd would otherwise fail to bind a second time.
+func (c NUTConfig) listenAddresses() []netip.Addr {
+	loop4, loop6 := netip.MustParseAddr("127.0.0.1"), netip.IPv6Loopback()
+	var out []netip.Addr
+	wild4 := slices.Contains(c.Listen, netip.IPv4Unspecified())
+	wild6 := slices.Contains(c.Listen, netip.IPv6Unspecified())
+	if !wild4 {
+		out = append(out, loop4)
+	}
+	if !wild6 {
+		out = append(out, loop6)
+	}
+	for _, a := range c.Listen {
+		a = a.Unmap()
+		if a.IsLoopback() || slices.Contains(out, a) || (wild4 && a.Is4() && !a.IsUnspecified()) || (wild6 && a.Is6() && !a.IsUnspecified()) {
+			continue
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
 func (c NUTConfig) upsdConf() []byte {
 	var b bytes.Buffer
-	b.WriteString("LISTEN 127.0.0.1 3493\nLISTEN ::1 3493\n")
-	if c.Mode == NUTNetServer {
-		for _, a := range c.Listen {
-			fmt.Fprintf(&b, "LISTEN %s 3493\n", a)
-		}
+	b.WriteString(nutHeader)
+	for _, a := range c.listenAddresses() {
+		fmt.Fprintf(&b, "LISTEN %s %d\n", a, defaultNUTPort)
 	}
 	return b.Bytes()
 }
 
 func (c NUTConfig) upsdUsers() []byte {
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "[%s]\n\tpassword = %s\n\tupsmon primary\n", c.User, nutQuote(c.Password))
+	b.WriteString(nutHeader)
+	fmt.Fprintf(&b, "[%s]\n\tpassword = %s\n\tupsmon primary\n", nutUser, nutQuote(c.Password))
+	// Other machines get users of their own, which may watch the UPS and
+	// shut down with it but never raise its shutdown themselves.
+	for _, u := range c.UPS {
+		if u.SharePassword != "" {
+			fmt.Fprintf(&b, "\n[%s]\n\tpassword = %s\n\tupsmon secondary\n", ShareUser(u.Name), nutQuote(u.SharePassword))
+		}
+	}
 	return b.Bytes()
+}
+
+// ShareUser is who other machines sign in as to watch a shared UPS.
+func ShareUser(ups string) string { return ups + "-monitor" }
+
+// monitored are the UPSes upsmon watches, as its MONITOR lines and
+// upssched's AT lines name them, with the Racksail name of each.
+type monitored struct {
+	name, system, user, password, role string
+	powers                             bool
+	shutdownAfter                      int
+}
+
+func (c NUTConfig) monitored() []monitored {
+	var out []monitored
+	for _, u := range c.UPS {
+		out = append(out, monitored{name: u.Name, system: u.Name + "@localhost", user: nutUser, password: c.Password, role: "primary", powers: u.Powers, shutdownAfter: u.ShutdownAfter})
+	}
+	for _, r := range c.Remote {
+		out = append(out, monitored{name: r.Name, system: r.RemoteName + "@" + nutHostPort(r.Host, r.Port), user: r.User, password: r.Password, role: "secondary", powers: r.Powers, shutdownAfter: r.ShutdownAfter})
+	}
+	return out
+}
+
+// nutHostPort writes a host as NUT's upscli_splitaddr reads it: IPv6
+// addresses in brackets, since a colon would otherwise end the host, and
+// the port only when it isn't the usual one.
+func nutHostPort(host string, port int) string {
+	if a, err := netip.ParseAddr(host); err == nil && a.Is6() && !a.Is4In6() {
+		host = "[" + a.String() + "]"
+		if port == 0 {
+			port = defaultNUTPort
+		}
+	}
+	if port != 0 && port != defaultNUTPort || strings.HasPrefix(host, "[") {
+		return host + ":" + strconv.Itoa(port)
+	}
+	return host
 }
 
 func (c NUTConfig) upsmon() []byte {
 	var b bytes.Buffer
-	if c.Mode == NUTNetClient {
-		fmt.Fprintf(&b, "MONITOR %s@%s 1 %s %s secondary\n", c.RemoteUPS, c.RemoteHost, c.User, nutQuote(c.Password))
-	} else {
-		for _, u := range c.UPS {
-			fmt.Fprintf(&b, "MONITOR %s@localhost 1 %s %s primary\n", u.Name, c.User, nutQuote(c.Password))
+	b.WriteString(nutHeader)
+	supplies := 0
+	for _, m := range c.monitored() {
+		power := 0
+		if m.powers {
+			power, supplies = 1, 1
 		}
+		fmt.Fprintf(&b, "MONITOR %s %d %s %s %s\n", m.system, power, m.user, nutQuote(m.password), m.role)
 	}
-	b.WriteString("MINSUPPLIES 1\n")
-	fmt.Fprintf(&b, "SHUTDOWNCMD %s\n", nutQuote(nutCommand(c.ShutdownCommand)))
+	// One UPS powering the server is enough to keep it running, so a
+	// server with two power supplies on two UPSes shuts down only once
+	// both run out; a server watching UPSes that don't power it never
+	// shuts down for them.
+	fmt.Fprintf(&b, "MINSUPPLIES %d\n", supplies)
+	fmt.Fprintf(&b, "SHUTDOWNCMD %s\n", nutQuote(strings.Join(nutShutdownCommand, " ")))
 	fmt.Fprintf(&b, "NOTIFYCMD %s\n", nutQuote("/usr/sbin/upssched"))
 	b.WriteString("POLLFREQ 5\nPOLLFREQALERT 5\nHOSTSYNC 15\nDEADTIME 15\nPOWERDOWNFLAG /etc/killpower\nRBWARNTIME 43200\nNOCOMMWARNTIME 300\nFINALDELAY 5\n")
 	for _, ev := range nutEvents {
@@ -161,21 +308,26 @@ func (c NUTConfig) upsmon() []byte {
 
 func (c NUTConfig) upssched() []byte {
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "CMDSCRIPT %s\n", nutQuote(nutCommand(c.EventCommand)))
+	b.WriteString(nutHeader)
+	fmt.Fprintf(&b, "CMDSCRIPT %s\n", nutQuote(strings.Join(nutEventCommand, " ")))
 	b.WriteString("PIPEFN /run/nut/upssched.pipe\nLOCKFN /run/nut/upssched.lock\n")
-	for _, ev := range nutEvents {
-		fmt.Fprintf(&b, "AT %s * EXECUTE %s\n", ev, strings.ToLower(ev))
-	}
-	if c.ShutdownAfter > 0 {
-		fmt.Fprintf(&b, "AT ONBATT * START-TIMER %s %d\n", ShutdownTimer, c.ShutdownAfter)
-		fmt.Fprintf(&b, "AT ONLINE * CANCEL-TIMER %s\n", ShutdownTimer)
+	for _, m := range c.monitored() {
+		b.WriteString("\n")
+		for _, ev := range nutEvents {
+			fmt.Fprintf(&b, "AT %s %s EXECUTE %s\n", ev, m.system, EventArg(m.name, strings.ToLower(ev)))
+		}
+		if m.powers && m.shutdownAfter > 0 {
+			fmt.Fprintf(&b, "AT ONBATT %s START-TIMER %s %d\n", m.system, EventArg(m.name, shutdownTimer), m.shutdownAfter)
+			fmt.Fprintf(&b, "AT ONLINE %s CANCEL-TIMER %s\n", m.system, EventArg(m.name, shutdownTimer))
+		}
 	}
 	return b.Bytes()
 }
 
-// nutCommand joins an argument vector for the NUT settings that take a
-// command line. check refuses arguments that would need shell quoting.
-func nutCommand(argv []string) string { return strings.Join(argv, " ") }
+// EventArg is what upssched hands racksail ups-event for an event of a UPS:
+// its Racksail name and the event, such as rack.onbatt. Both are made of
+// letters, digits, - and _, so upssched's shell passes it as it is.
+func EventArg(ups, event string) string { return ups + "." + event }
 
 // nutQuote writes a value the way NUT's parser reads it back: in double
 // quotes, with backslashes and quotes escaped.
@@ -184,73 +336,90 @@ func nutQuote(s string) string {
 	return `"` + r.Replace(s) + `"`
 }
 
-var nutArg = regexp.MustCompile(`^[A-Za-z0-9/._=+:@-]+$`)
-
 func (c NUTConfig) check() error {
 	var errs []error
-	switch c.Mode {
-	case NUTStandalone, NUTNetServer:
-		if len(c.UPS) == 0 {
-			errs = append(errs, errors.New("no UPS is set up"))
+	names := map[string]bool{}
+	name := func(n string) {
+		if !nutName.MatchString(n) {
+			errs = append(errs, fmt.Errorf("UPS name %q must be lowercase letters, digits, - or _", n))
 		}
-		names := make([]string, 0, len(c.UPS))
-		for _, u := range c.UPS {
-			if !nutName.MatchString(u.Name) {
-				errs = append(errs, fmt.Errorf("UPS name %q must be lowercase letters, digits, - or _", u.Name))
-			}
-			if slices.Contains(names, u.Name) {
-				errs = append(errs, fmt.Errorf("two UPSes are named %q", u.Name))
-			}
-			names = append(names, u.Name)
-			if !nutDriver.MatchString(u.Driver) {
-				errs = append(errs, fmt.Errorf("UPS %q has no usable driver", u.Name))
-			}
-			for _, id := range []string{u.VendorID, u.ProductID} {
-				if id != "" && !nutHex.MatchString(id) {
-					errs = append(errs, fmt.Errorf("USB id %q of UPS %q is not four hex digits", id, u.Name))
-				}
-			}
+		if names[n] {
+			errs = append(errs, fmt.Errorf("two UPSes are named %q", n))
 		}
-	case NUTNetClient:
-		if !nutHost.MatchString(c.RemoteHost) {
-			errs = append(errs, fmt.Errorf("remote NUT server %q is not a host name or address", c.RemoteHost))
-		}
-		if !nutName.MatchString(c.RemoteUPS) {
-			errs = append(errs, fmt.Errorf("remote UPS name %q is not valid", c.RemoteUPS))
-		}
-	default:
-		errs = append(errs, fmt.Errorf("NUT mode %q is not standalone, netserver or netclient", c.Mode))
+		names[n] = true
 	}
-	if !nutName.MatchString(c.User) {
-		errs = append(errs, fmt.Errorf("NUT user %q is not valid", c.User))
-	}
-	if c.Password == "" {
-		errs = append(errs, errors.New("the NUT password is empty"))
-	}
-	if c.ShutdownAfter < 0 || c.ShutdownAfter > 86400 {
-		errs = append(errs, fmt.Errorf("shutting down %s seconds after a power cut is out of range", strconv.Itoa(c.ShutdownAfter)))
-	}
-	for name, argv := range map[string][]string{"shutdown": c.ShutdownCommand, "event": c.EventCommand} {
-		if len(argv) == 0 || !strings.HasPrefix(argv[0], "/") {
-			errs = append(errs, fmt.Errorf("the %s command must start with an absolute path", name))
-		}
-		for _, a := range argv {
-			if !nutArg.MatchString(a) {
-				errs = append(errs, fmt.Errorf("the %s command has an argument NUT can't pass safely: %q", name, a))
+	lineBreak := func(what string, values ...string) {
+		for _, s := range values {
+			if strings.ContainsAny(s, "\r\n\x00") {
+				errs = append(errs, fmt.Errorf("%s contains a line break", what))
 			}
 		}
 	}
-	for _, s := range []string{c.Password, c.RemoteHost} {
-		if strings.ContainsAny(s, "\r\n\x00") {
-			errs = append(errs, errors.New("a NUT setting contains a line break"))
+	shutdown := func(n string, after int) {
+		if after < 0 || after > 86400 {
+			errs = append(errs, fmt.Errorf("shutting %s's server down %d seconds after a power cut is out of range", n, after))
 		}
 	}
 	for _, u := range c.UPS {
-		for _, s := range []string{u.Port, u.Description, u.Serial} {
-			if strings.ContainsAny(s, "\r\n\x00") {
-				errs = append(errs, fmt.Errorf("a setting of UPS %q contains a line break", u.Name))
+		name(u.Name)
+		if !nutDriver.MatchString(u.Driver) {
+			errs = append(errs, fmt.Errorf("UPS %q has no usable driver", u.Name))
+		}
+		for _, id := range []string{u.VendorID, u.ProductID} {
+			if id != "" && !nutHex.MatchString(id) {
+				errs = append(errs, fmt.Errorf("USB id %q of UPS %q is not four hex digits", id, u.Name))
 			}
 		}
+		if u.Port != "" && u.Port != "auto" && !serialPortPattern.MatchString(u.Port) {
+			errs = append(errs, fmt.Errorf("UPS %q is plugged into %q, which isn't a serial port", u.Name, u.Port))
+		}
+		lineBreak(fmt.Sprintf("a setting of UPS %q", u.Name), u.Description, u.Serial, u.SharePassword)
+		shutdown(u.Name, u.ShutdownAfter)
+	}
+	for _, r := range c.Remote {
+		name(r.Name)
+		if !nutRemote.MatchString(r.RemoteName) {
+			errs = append(errs, fmt.Errorf("the name of UPS %q on its server, %q, is not valid", r.Name, r.RemoteName))
+		}
+		if !validHost(r.Host) {
+			errs = append(errs, fmt.Errorf("NUT server %q of UPS %q is not a host name or address", r.Host, r.Name))
+		}
+		if r.Port < 0 || r.Port > 65535 {
+			errs = append(errs, fmt.Errorf("NUT server port %d of UPS %q is out of range", r.Port, r.Name))
+		}
+		if !nutLogin.MatchString(r.User) {
+			errs = append(errs, fmt.Errorf("NUT user %q of UPS %q is not valid", r.User, r.Name))
+		}
+		if r.Password == "" {
+			errs = append(errs, fmt.Errorf("UPS %q has no password to sign in with", r.Name))
+		}
+		lineBreak(fmt.Sprintf("the password of UPS %q", r.Name), r.Password)
+		shutdown(r.Name, r.ShutdownAfter)
+	}
+	for _, a := range c.Listen {
+		if !a.IsValid() || a.Zone() != "" || a.IsMulticast() {
+			errs = append(errs, fmt.Errorf("upsd can't listen on %v", a))
+		}
+	}
+	if len(c.UPS)+len(c.Remote) > 0 {
+		if c.Password == "" {
+			errs = append(errs, errors.New("upsmon has no password to sign in to upsd with"))
+		}
+		lineBreak("the NUT password", c.Password)
 	}
 	return errors.Join(errs...)
+}
+
+// splitHostPort reads an address people give for a NUT server, with or
+// without a port.
+func splitHostPort(s string) (string, int, error) {
+	host, port, err := net.SplitHostPort(s)
+	if err != nil {
+		return s, 0, nil
+	}
+	n, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || n == 0 {
+		return "", 0, fmt.Errorf("%q has no usable port", s)
+	}
+	return host, int(n), nil
 }

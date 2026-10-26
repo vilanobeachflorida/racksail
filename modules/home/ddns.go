@@ -8,16 +8,49 @@ import (
 	"slices"
 )
 
-// ErrCarrierNAT means the address the internet sees is in the shared range
+// errCarrierNAT means the address the internet sees is in the shared range
 // carriers use for their own NAT, so nothing outside can reach the home
 // network through it and dynamic DNS can't help.
-var ErrCarrierNAT = errors.New("the internet connection is behind carrier-grade NAT")
+var errCarrierNAT = errors.New("the internet connection is behind carrier-grade NAT")
 
 var carrierNAT = netip.MustParsePrefix("100.64.0.0/10")
 
+// unreachable are the special-purpose ranges whose addresses the internet
+// can't reach, from IANA's registries, beyond those netip already knows as
+// private, loopback, link-local or multicast. A name pointing at one would
+// lead nowhere.
+var unreachable = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("192.0.0.0/24"),
+	netip.MustParsePrefix("192.88.99.0/24"),
+	netip.MustParsePrefix("198.18.0.0/15"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("64:ff9b::/96"),
+	netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("100::/64"),
+	netip.MustParsePrefix("2001::/23"),
+	netip.MustParsePrefix("2002::/16"),
+}
+
+// documentation are the ranges set aside for examples. The simulated server
+// is reached at them, so only its answers may carry them.
+var documentation = []netip.Prefix{
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("2001:db8::/32"),
+}
+
+func inAny(prefixes []netip.Prefix, a netip.Addr) bool {
+	return slices.ContainsFunc(prefixes, func(p netip.Prefix) bool { return p.Contains(a) })
+}
+
 // ParsePublicIP reads the answer of an address echo service: one address
-// and nothing else. want is 4 or 6, the family that was asked for.
-func ParsePublicIP(body []byte, want int) (netip.Addr, error) {
+// and nothing else. want is 4 or 6, the family that was asked for. An
+// address the internet can't reach is refused, and one in carriers' own NAT
+// range comes back with errCarrierNAT. Documentation addresses pass only
+// with examples, as the simulated server answers with them.
+func ParsePublicIP(body []byte, want int, examples bool) (netip.Addr, error) {
 	body = bytes.TrimSpace(body)
 	if len(body) == 0 || len(body) > 64 {
 		return netip.Addr{}, errors.New("the address service gave no usable answer")
@@ -34,28 +67,11 @@ func ParsePublicIP(body []byte, want int) (netip.Addr, error) {
 	case want == 4 && !addr.Is4(), want == 6 && !addr.Is6():
 		return netip.Addr{}, fmt.Errorf("asked for an IPv%d address, got %s", want, addr)
 	case carrierNAT.Contains(addr):
-		return addr, ErrCarrierNAT
-	case !addr.IsGlobalUnicast() || addr.IsPrivate():
-		return netip.Addr{}, fmt.Errorf("%s is not a public address", addr)
+		return addr, errCarrierNAT
+	case !addr.IsGlobalUnicast() || addr.IsPrivate() || inAny(unreachable, addr):
+		return netip.Addr{}, fmt.Errorf("%s is not an address the internet reaches", addr)
+	case !examples && inAny(documentation, addr):
+		return netip.Addr{}, fmt.Errorf("%s is an address for examples, which the internet doesn't reach", addr)
 	}
 	return addr, nil
-}
-
-// DDNSChanges compares the addresses a name points at with those seen now
-// and says which to add and which to remove. Families that weren't seen
-// are left alone, so an IPv6 outage doesn't delete the AAAA record.
-func DDNSChanges(current, seen []netip.Addr) (add, remove []netip.Addr) {
-	seenFamily := map[bool]bool{}
-	for _, a := range seen {
-		seenFamily[a.Is4()] = true
-		if !slices.Contains(current, a) {
-			add = append(add, a)
-		}
-	}
-	for _, a := range current {
-		if seenFamily[a.Is4()] && !slices.Contains(seen, a) {
-			remove = append(remove, a)
-		}
-	}
-	return add, remove
 }

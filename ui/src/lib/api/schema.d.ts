@@ -3536,6 +3536,1090 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/home/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List who may use an app
+         * @description Lists the server's people and whether each may use an app behind sign-in or an OpenID Connect app: through a role on the whole server, because the app was given to them as a grant on it, or not. Giving or taking an app away is a change of the person's user.
+         */
+        get: operations["getHomeAccess"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/dns-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the outside DNS providers
+         * @description Lists the outside DNS services that installed add-ons bring, which a dynamic DNS name can be kept at besides the zones this server serves.
+         */
+        get: operations["listHomeDnsProviders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/dynamic-dns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List dynamic dns
+         * @description A name, such as home.example.com, kept pointing at the address the internet sees this server at, for an internet connection whose address changes. Its records are kept in a zone this server serves, or at an outside DNS service an add-on connects. Lists the dynamic dns you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listHomeDynamicDns"];
+        put?: never;
+        /**
+         * Create a dynamic DNS name
+         * @description A name, such as home.example.com, kept pointing at the address the internet sees this server at, for an internet connection whose address changes. Its records are kept in a zone this server serves, or at an outside DNS service an add-on connects. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createHomeDynamicDns"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/dynamic-dns/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a dynamic DNS name
+         * @description Returns one dynamic DNS name: its settings (spec), and what Racksail last saw of it (status). A name, such as home.example.com, kept pointing at the address the internet sees this server at, for an internet connection whose address changes. Its records are kept in a zone this server serves, or at an outside DNS service an add-on connects.
+         */
+        get: operations["getHomeDynamicDns"];
+        /**
+         * Change a dynamic DNS name
+         * @description Replaces the dynamic DNS name's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateHomeDynamicDns"];
+        post?: never;
+        /**
+         * Delete a dynamic DNS name
+         * @description Deletes the dynamic DNS name and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteHomeDynamicDns"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/dynamic-dns/{id}/actions/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the public address now
+         * @description Asks what address the internet sees this server at and updates the name's records when it changed, without waiting for the next check. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["checkHomeDynamicDns"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/dynamic-dns/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a dynamic DNS name's history
+         * @description Returns every recorded version of the dynamic DNS name's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getHomeDynamicDnsHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/mesh-users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List mesh users
+         * @description A user of the mesh network. Their devices join with pre-auth keys made for them, and deleting the user takes their devices off the network. Lists the mesh users you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listHomeMeshUsers"];
+        put?: never;
+        /**
+         * Create a mesh user
+         * @description A user of the mesh network. Their devices join with pre-auth keys made for them, and deleting the user takes their devices off the network. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createHomeMeshUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/mesh-users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a mesh user
+         * @description Returns one mesh user: its settings (spec), and what Racksail last saw of it (status). A user of the mesh network. Their devices join with pre-auth keys made for them, and deleting the user takes their devices off the network.
+         */
+        get: operations["getHomeMeshUser"];
+        /**
+         * Change a mesh user
+         * @description Replaces the mesh user's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateHomeMeshUser"];
+        post?: never;
+        /**
+         * Delete a mesh user
+         * @description Deletes the mesh user and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteHomeMeshUser"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/mesh-users/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a mesh user's history
+         * @description Returns every recorded version of the mesh user's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getHomeMeshUserHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/mesh-users/{id}/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a mesh user's pre-auth keys
+         * @description Lists the pre-auth keys of a mesh user by their first characters, whether a device used them and when they expire; never the keys themselves.
+         */
+        get: operations["listHomeMeshUserKeys"];
+        put?: never;
+        /**
+         * Make a pre-auth key for a mesh user
+         * @description Asks Headscale for a pre-auth key of a mesh user, which a device joins the mesh network with: tailscale up --login-server with the network's URL and --auth-key with the key. The key is shown once. A dry run checks the request and makes nothing. Keys are Headscale's own, so this is recorded in the audit log rather than as a change set.
+         */
+        post: operations["createHomeMeshUserKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/mesh-users/{id}/keys/{key}/expire": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Expire a mesh user's pre-auth key
+         * @description Makes one of a mesh user's pre-auth keys stop working now. Devices that joined with it stay on the network.
+         */
+        post: operations["expireHomeMeshUserKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/mesh/nodes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the mesh network's devices
+         * @description Asks Headscale for the devices that joined the mesh network: their names, users, addresses, whether they are online and the networks they offer to route.
+         */
+        get: operations["listHomeMeshNodes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/mesh/nodes/{node}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a device from the mesh network
+         * @description Removes a device from Headscale, so it leaves the mesh network until it joins again with a new key. Devices are Headscale's own, so this is recorded in the audit log rather than as a change set.
+         */
+        delete: operations["removeHomeMeshNode"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/mesh/nodes/{node}/routes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Approve the networks a device routes
+         * @description Lets a device of the mesh network route networks for the others, such as the home network a device at home offers with tailscale up --advertise-routes. The routes given replace those approved before; none takes them all back.
+         */
+        put: operations["approveHomeMeshRoutes"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/meshes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List meshes
+         * @description Headscale, a self-hosted coordination server for Tailscale: phones, laptops and servers running Tailscale join it with a key from one of its users, and reach each other directly wherever they are. Headscale is downloaded from its project's releases, checked against the checksum Racksail pins, and served through the edge with HTTPS. Lists the meshes you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listHomeMeshes"];
+        put?: never;
+        /**
+         * Create a mesh network
+         * @description Headscale, a self-hosted coordination server for Tailscale: phones, laptops and servers running Tailscale join it with a key from one of its users, and reach each other directly wherever they are. Headscale is downloaded from its project's releases, checked against the checksum Racksail pins, and served through the edge with HTTPS. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createHomeMesh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/meshes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a mesh network
+         * @description Returns one mesh network: its settings (spec), and what Racksail last saw of it (status). Headscale, a self-hosted coordination server for Tailscale: phones, laptops and servers running Tailscale join it with a key from one of its users, and reach each other directly wherever they are. Headscale is downloaded from its project's releases, checked against the checksum Racksail pins, and served through the edge with HTTPS.
+         */
+        get: operations["getHomeMesh"];
+        /**
+         * Change a mesh network
+         * @description Replaces the mesh network's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateHomeMesh"];
+        post?: never;
+        /**
+         * Delete a mesh network
+         * @description Deletes the mesh network and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteHomeMesh"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/meshes/{id}/actions/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restart Headscale
+         * @description Stops and starts Headscale. Devices stay connected to each other while it restarts and catch up once it is back. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["restartHomeMesh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/meshes/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a mesh network's history
+         * @description Returns every recorded version of the mesh network's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getHomeMeshHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/oidc-clients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List oidc clients
+         * @description An app that signs people in with their Racksail account through OpenID Connect, such as Nextcloud, Immich or Grafana. Only people allowed to use it sign in, and the app gets their username, name, email address and roles. Lists the oidc clients you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listHomeOidcClients"];
+        put?: never;
+        /**
+         * Create an openID Connect app
+         * @description An app that signs people in with their Racksail account through OpenID Connect, such as Nextcloud, Immich or Grafana. Only people allowed to use it sign in, and the app gets their username, name, email address and roles. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createHomeOidcClient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/oidc-clients/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an openID Connect app
+         * @description Returns one openID Connect app: its settings (spec), and what Racksail last saw of it (status). An app that signs people in with their Racksail account through OpenID Connect, such as Nextcloud, Immich or Grafana. Only people allowed to use it sign in, and the app gets their username, name, email address and roles.
+         */
+        get: operations["getHomeOidcClient"];
+        /**
+         * Change an openID Connect app
+         * @description Replaces the openID Connect app's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateHomeOidcClient"];
+        post?: never;
+        /**
+         * Delete an openID Connect app
+         * @description Deletes the openID Connect app and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteHomeOidcClient"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/oidc-clients/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an openID Connect app's history
+         * @description Returns every recorded version of the openID Connect app's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getHomeOidcClientHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/oidc-provider": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show how apps sign in with Racksail
+         * @description Answers with the OpenID Connect provider's issuer and endpoints, which apps are set up with, and the scopes they may ask for.
+         */
+        get: operations["getHomeOidcProvider"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/public-address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find the address the internet sees this server at
+         * @description Asks an address echo service which IPv4 and IPv6 addresses the internet sees this server at, as dynamic DNS does, and says when the connection is behind the carrier's own NAT.
+         */
+        get: operations["getHomePublicAddress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/sensor-readings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the hardware sensors now
+         * @description Reads the server's temperature, fan, voltage, current, power and energy sensors now with lm-sensors, with the limits the chips report and the sensors past a limit. Before the sensors are set up, which installs lm-sensors, it says so.
+         */
+        get: operations["readHomeSensors"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/sensors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List sensors
+         * @description Reading the server's temperature, fan, voltage and power sensors with lm-sensors, which setting them up installs, and alerts when a reading goes past a limit the chip reports or one of yours. Lists the sensors you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listHomeSensors"];
+        put?: never;
+        /**
+         * Create a sensor settings
+         * @description Reading the server's temperature, fan, voltage and power sensors with lm-sensors, which setting them up installs, and alerts when a reading goes past a limit the chip reports or one of yours. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createHomeSensors"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/sensors/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a sensor settings
+         * @description Returns one sensor settings: its settings (spec), and what Racksail last saw of it (status). Reading the server's temperature, fan, voltage and power sensors with lm-sensors, which setting them up installs, and alerts when a reading goes past a limit the chip reports or one of yours.
+         */
+        get: operations["getHomeSensors"];
+        /**
+         * Change a sensor settings
+         * @description Replaces the sensor settings's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateHomeSensors"];
+        post?: never;
+        /**
+         * Delete a sensor settings
+         * @description Deletes the sensor settings and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteHomeSensors"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/sensors/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a sensor settings's history
+         * @description Returns every recorded version of the sensor settings's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getHomeSensorsHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/sso-apps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List sso apps
+         * @description An app on this server or your network served through the edge with HTTPS and the panel's sign-in in front (forward authentication): only people allowed to use it get through, and the app learns who they are from the Remote-User, Remote-Email, Remote-Name and Remote-Groups headers, so apps that trust them sign the person in. Lists the sso apps you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listHomeSsoApps"];
+        put?: never;
+        /**
+         * Create an app behind sign-in
+         * @description An app on this server or your network served through the edge with HTTPS and the panel's sign-in in front (forward authentication): only people allowed to use it get through, and the app learns who they are from the Remote-User, Remote-Email, Remote-Name and Remote-Groups headers, so apps that trust them sign the person in. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createHomeSsoApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/sso-apps/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an app behind sign-in
+         * @description Returns one app behind sign-in: its settings (spec), and what Racksail last saw of it (status). An app on this server or your network served through the edge with HTTPS and the panel's sign-in in front (forward authentication): only people allowed to use it get through, and the app learns who they are from the Remote-User, Remote-Email, Remote-Name and Remote-Groups headers, so apps that trust them sign the person in.
+         */
+        get: operations["getHomeSsoApp"];
+        /**
+         * Change an app behind sign-in
+         * @description Replaces the app behind sign-in's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateHomeSsoApp"];
+        post?: never;
+        /**
+         * Delete an app behind sign-in
+         * @description Deletes the app behind sign-in and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteHomeSsoApp"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/sso-apps/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an app behind sign-in's history
+         * @description Returns every recorded version of the app behind sign-in's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getHomeSsoAppHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/ups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List ups
+         * @description A UPS that Network UPS Tools watches, plugged into this server by USB or a serial cable or reached through another machine's NUT server. Racksail alerts you when the power goes out, and shuts the server down before the battery runs out, or a while after the power goes, as you choose. NUT is installed the first time a UPS is set up. Lists the ups you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listHomeUps"];
+        put?: never;
+        /**
+         * Create a UPS
+         * @description A UPS that Network UPS Tools watches, plugged into this server by USB or a serial cable or reached through another machine's NUT server. Racksail alerts you when the power goes out, and shuts the server down before the battery runs out, or a while after the power goes, as you choose. NUT is installed the first time a UPS is set up. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createHomeUps"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/ups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a UPS
+         * @description Returns one UPS: its settings (spec), and what Racksail last saw of it (status). A UPS that Network UPS Tools watches, plugged into this server by USB or a serial cable or reached through another machine's NUT server. Racksail alerts you when the power goes out, and shuts the server down before the battery runs out, or a while after the power goes, as you choose. NUT is installed the first time a UPS is set up.
+         */
+        get: operations["getHomeUps"];
+        /**
+         * Change a UPS
+         * @description Replaces the UPS's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateHomeUps"];
+        post?: never;
+        /**
+         * Delete a UPS
+         * @description Deletes the UPS and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteHomeUps"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/ups/{id}/actions/shutdown_server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Shut the server down as if the UPS's battery ran low
+         * @description Starts the shutdown a low battery would: machines watching the UPS through this server shut down, then this server, and the UPS turns its outlets off a little later. Use it before a long power cut. The server stays off until the power comes back. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["shutdownServerHomeUps"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/ups/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a UPS's history
+         * @description Returns every recorded version of the UPS's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getHomeUpsHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/ups/{id}/readings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a UPS now
+         * @description Asks Network UPS Tools for a UPS's status now: whether it runs on battery, the battery's charge and runtime, the load and the voltages.
+         */
+        get: operations["getHomeUpsReadings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/vpn-peers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List vpn peers
+         * @description A phone, laptop or other machine that connects to a WireGuard VPN, with a tunnel address of its own. Adding one through the panel makes its keys and shows its configuration once, as text and a QR code; its private key is kept nowhere. Lists the vpn peers you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listHomeVpnPeers"];
+        put?: never;
+        /**
+         * Create a VPN peer
+         * @description A phone, laptop or other machine that connects to a WireGuard VPN, with a tunnel address of its own. Adding one through the panel makes its keys and shows its configuration once, as text and a QR code; its private key is kept nowhere. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createHomeVpnPeer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/vpn-peers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a VPN peer
+         * @description Returns one VPN peer: its settings (spec), and what Racksail last saw of it (status). A phone, laptop or other machine that connects to a WireGuard VPN, with a tunnel address of its own. Adding one through the panel makes its keys and shows its configuration once, as text and a QR code; its private key is kept nowhere.
+         */
+        get: operations["getHomeVpnPeer"];
+        /**
+         * Change a VPN peer
+         * @description Replaces the VPN peer's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateHomeVpnPeer"];
+        post?: never;
+        /**
+         * Delete a VPN peer
+         * @description Deletes the VPN peer and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteHomeVpnPeer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/vpn-peers/{id}/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a VPN peer's configuration without its private key
+         * @description Answers with a peer's configuration with a line where its private key goes, which only the peer has: for a device that made its own keys, or to see how a peer is set up.
+         */
+        get: operations["getHomeVpnPeerConfig"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/vpn-peers/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a VPN peer's history
+         * @description Returns every recorded version of the VPN peer's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getHomeVpnPeerHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/vpn-peers/{id}/rekey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a VPN peer new keys
+         * @description Makes a new key pair and preshared key for a peer, as when its phone was lost or its configuration wasn't kept, as a change you can preview and undo. Its old keys stop working once the change set is applied, and the answer holds its new configuration and QR code, shown this once.
+         */
+        post: operations["rekeyHomeVpnPeer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/vpns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List vpns
+         * @description A WireGuard VPN that phones, laptops and other machines connect to from anywhere, set up through systemd-networkd with the server's key kept on the server. Peers send everything through it or only what is for the home network, and get their configuration as a QR code to scan. Lists the vpns you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listHomeVpns"];
+        put?: never;
+        /**
+         * Create a VPN
+         * @description A WireGuard VPN that phones, laptops and other machines connect to from anywhere, set up through systemd-networkd with the server's key kept on the server. Peers send everything through it or only what is for the home network, and get their configuration as a QR code to scan. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createHomeVpn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/vpns/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a VPN
+         * @description Returns one VPN: its settings (spec), and what Racksail last saw of it (status). A WireGuard VPN that phones, laptops and other machines connect to from anywhere, set up through systemd-networkd with the server's key kept on the server. Peers send everything through it or only what is for the home network, and get their configuration as a QR code to scan.
+         */
+        get: operations["getHomeVpn"];
+        /**
+         * Change a VPN
+         * @description Replaces the VPN's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateHomeVpn"];
+        post?: never;
+        /**
+         * Delete a VPN
+         * @description Deletes the VPN and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteHomeVpn"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/vpns/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a VPN's history
+         * @description Returns every recorded version of the VPN's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getHomeVpnHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/vpns/{id}/peers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a peer to a VPN with new keys
+         * @description Makes a key pair and a preshared key for a new peer, such as a phone, and adds it to the VPN with the next free address, as a change you can preview and undo. Once the change set is applied, the answer holds the peer's configuration with its private key, as text and as a QR code the WireGuard apps scan. The private key is kept nowhere, so the configuration is shown this once; give the peer new keys if it is lost.
+         */
+        post: operations["addHomeVpnPeer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/wake-devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List wake devices
+         * @description A machine on your network that Racksail can switch on by sending it a Wake-on-LAN magic packet, from the panel, an automation or the command line. Its network card and firmware must have Wake-on-LAN turned on. Lists the wake devices you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listHomeWakeDevices"];
+        put?: never;
+        /**
+         * Create a wake-on-LAN device
+         * @description A machine on your network that Racksail can switch on by sending it a Wake-on-LAN magic packet, from the panel, an automation or the command line. Its network card and firmware must have Wake-on-LAN turned on. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createHomeWakeDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/wake-devices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a wake-on-LAN device
+         * @description Returns one wake-on-LAN device: its settings (spec), and what Racksail last saw of it (status). A machine on your network that Racksail can switch on by sending it a Wake-on-LAN magic packet, from the panel, an automation or the command line. Its network card and firmware must have Wake-on-LAN turned on.
+         */
+        get: operations["getHomeWakeDevice"];
+        /**
+         * Change a wake-on-LAN device
+         * @description Replaces the wake-on-LAN device's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateHomeWakeDevice"];
+        post?: never;
+        /**
+         * Delete a wake-on-LAN device
+         * @description Deletes the wake-on-LAN device and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteHomeWakeDevice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/wake-devices/{id}/actions/wake": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Wake the machine up
+         * @description Sends the machine's Wake-on-LAN magic packet as a broadcast on its network, three times a moment apart, as network cards can miss one. It changes no settings. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["wakeHomeWakeDevice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/wake-devices/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a wake-on-LAN device's history
+         * @description Returns every recorded version of the wake-on-LAN device's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getHomeWakeDeviceHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/hooks": {
         parameters: {
             query?: never;
@@ -5869,6 +6953,12 @@ export interface components {
             userAgent?: string;
             /** @description What the firewall did: detected or blocked */
             waf?: string;
+        };
+        AccessOutputBody: {
+            /** @description The server's people and whether each may use the app */
+            people: components["schemas"]["HomePerson"][] | null;
+            /** @description The permission a grant on the app gives */
+            permission: string;
         };
         AccountLimits: {
             /**
@@ -8977,6 +10067,30 @@ export interface components {
             /** @description The user the token acts as */
             user: string;
         };
+        DNSRecord: {
+            /**
+             * @description The record's fully qualified name, without the final dot
+             * @example www.example.com
+             */
+            name: string;
+            /** @description The resource the record is kept for; left out for records people added */
+            owner?: string;
+            /**
+             * Format: int32
+             * @description How long resolvers may keep the record, in seconds; the zone's default when left out
+             */
+            ttl?: number;
+            /**
+             * @description The record type
+             * @enum {string}
+             */
+            type: "A" | "AAAA" | "CNAME" | "ALIAS" | "MX" | "TXT" | "SRV" | "CAA" | "NS" | "PTR" | "TLSA" | "HTTPS" | "SVCB" | "DS";
+            /**
+             * @description The record's data as a zone file writes it, names without the final dot and TXT text without quotes
+             * @example 203.0.113.10
+             */
+            value: string;
+        };
         DataScope: {
             /** @description For changing: the actions of the kind the add-on may run, such as purge */
             actions?: string[] | null;
@@ -10052,6 +11166,10 @@ export interface components {
              */
             until?: string;
         };
+        DoneOutputBody: {
+            /** @description Whether it was done; false for a dry run */
+            done: boolean;
+        };
         EdgeUpstream: {
             /**
              * @description host:port for tcp, the socket's path for unix
@@ -10413,6 +11531,1844 @@ export interface components {
         HistoryBody: {
             /** @description Every recorded version of the settings, oldest first */
             versions: components["schemas"]["Version"][] | null;
+        };
+        HomeCheckOutput: {
+            /** @description Whether the name got a new address */
+            changed: boolean;
+            /** @description The IPv4 address the internet sees */
+            ipv4?: string;
+            /** @description The IPv6 address the internet sees */
+            ipv6?: string;
+        };
+        HomeDNSProvider: {
+            /** @description What it is */
+            description?: string;
+            /**
+             * @description The provider's name, which a name's provider field takes
+             * @example cloudflare
+             */
+            name: string;
+            /** @description The add-on or module that brings it */
+            owner: string;
+            /** @description What it is called */
+            title: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        HomeDynamicDNSSpec: {
+            /**
+             * @description Which addresses the name gets: IPv4 (A records), IPv6 (AAAA records) or both; IPv4 when left out
+             * @enum {string}
+             */
+            addresses?: "ipv4" | "ipv6" | "both";
+            /**
+             * Format: int64
+             * @description How often the address is checked, in minutes; every 5 when left out
+             */
+            interval?: number;
+            /**
+             * @description The name kept current, such as home.example.com
+             * @example home.example.com
+             */
+            name: string;
+            /** @description Where the name's zone is hosted: racksail for a zone this server serves, or an outside DNS provider an add-on brings, such as cloudflare; racksail when left out */
+            provider?: string;
+            /** @description A reference to the outside provider's API token or key, which it gets as settings.secret */
+            secret?: string;
+            /** @description The outside provider's settings, as its form asks for them */
+            settings?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Format: int64
+             * @description How long resolvers may keep the records, in seconds; 300 when left out
+             */
+            ttl?: number;
+            /** @description The zone at the outside provider the name is in; the longest of its zones the name is in when left out */
+            zone?: string;
+        };
+        HomeDynamicDNSStatus: {
+            /** @description Whether the connection is behind the carrier's own NAT, so the internet can't reach this server at its address whatever the name says */
+            carrierNat?: boolean;
+            /**
+             * Format: date-time
+             * @description When the name last got a new address
+             */
+            changedAt?: string;
+            /**
+             * Format: date-time
+             * @description When the address was last checked
+             */
+            checkedAt?: string;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The IPv4 address the name points at */
+            ipv4?: string;
+            /** @description The IPv6 address the name points at */
+            ipv6?: string;
+            /** @description Records to make where the name's zone is hosted, when this server serves none for it */
+            manual?: components["schemas"]["DNSRecord"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The zone the name's records are in */
+            zone?: string;
+        };
+        /** @description Dynamic DNS name: A name, such as home.example.com, kept pointing at the address the internet sees this server at, for an internet connection whose address changes. Its records are kept in a zone this server serves, or at an outside DNS service an add-on connects. */
+        HomeDynamicDns: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the dynamic DNS name should be: its settings */
+            spec: components["schemas"]["HomeDynamicDNSSpec"];
+            /** @description What Racksail last saw of the dynamic DNS name, as its reconciler reports */
+            status?: components["schemas"]["HomeDynamicDNSStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new dynamic dns name. */
+        HomeDynamicDnsCreateRequest: {
+            /** @description An ID chosen up front, starting with ddns_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: secret */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new dynamic DNS name's settings */
+            spec: components["schemas"]["HomeDynamicDNSSpec"];
+        };
+        /** @description One page of dynamic dns. */
+        HomeDynamicDnsList: {
+            /** @description The dynamic dns on this page */
+            items: components["schemas"]["HomeDynamicDns"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description New settings for a dynamic dns name. */
+        HomeDynamicDnsUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: secret */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The dynamic DNS name's new settings, which replace the old ones whole */
+            spec: components["schemas"]["HomeDynamicDNSSpec"];
+        };
+        /** @description Mesh network: Headscale, a self-hosted coordination server for Tailscale: phones, laptops and servers running Tailscale join it with a key from one of its users, and reach each other directly wherever they are. Headscale is downloaded from its project's releases, checked against the checksum Racksail pins, and served through the edge with HTTPS. */
+        HomeMesh: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the mesh network should be: its settings */
+            spec: components["schemas"]["HomeMeshSpec"];
+            /** @description What Racksail last saw of the mesh network, as its reconciler reports */
+            status?: components["schemas"]["HomeMeshStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new mesh network. */
+        HomeMeshCreateRequest: {
+            /** @description An ID chosen up front, starting with mesh_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new mesh network's settings */
+            spec: components["schemas"]["HomeMeshSpec"];
+        };
+        HomeMeshKey: {
+            /**
+             * Format: date-time
+             * @description When it was made
+             */
+            created?: string;
+            /** @description Whether its devices leave once offline */
+            ephemeral?: boolean;
+            /**
+             * Format: date-time
+             * @description When it stops working
+             */
+            expires?: string;
+            /**
+             * Format: int64
+             * @description The key's ID in Headscale
+             */
+            id: number;
+            /** @description The key's first characters, which tell it apart */
+            prefix: string;
+            /** @description Whether it signs in several devices */
+            reusable?: boolean;
+            /** @description The tags its devices get */
+            tags?: string[] | null;
+            /** @description Whether a device signed in with it */
+            used?: boolean;
+        };
+        HomeMeshKeys: {
+            /** @description The keys, newest first */
+            keys: components["schemas"]["HomeMeshKey"][] | null;
+        };
+        /** @description One page of meshes. */
+        HomeMeshList: {
+            /** @description The meshes on this page */
+            items: components["schemas"]["HomeMesh"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        HomeMeshNode: {
+            /** @description Its addresses on the network */
+            addresses?: string[] | null;
+            /** @description The networks it may route for others */
+            approvedRoutes?: string[] | null;
+            /** @description The networks it offers to route */
+            availableRoutes?: string[] | null;
+            /**
+             * Format: date-time
+             * @description When it joined
+             */
+            created?: string;
+            /**
+             * Format: date-time
+             * @description When it has to sign in again
+             */
+            expires?: string;
+            /** @description The name the device gave itself */
+            hostname?: string;
+            /**
+             * Format: int64
+             * @description The device's ID in Headscale
+             */
+            id: number;
+            /**
+             * Format: date-time
+             * @description When it was last seen
+             */
+            lastSeen?: string;
+            /** @description The device's name on the network */
+            name: string;
+            /** @description Whether it is online */
+            online: boolean;
+            /** @description Its tags */
+            tags?: string[] | null;
+            /** @description The user it belongs to */
+            user?: string;
+        };
+        HomeMeshNodes: {
+            /** @description The devices, by name */
+            nodes: components["schemas"]["HomeMeshNode"][] | null;
+            /** @description Whether Headscale answered */
+            up: boolean;
+            /** @description Headscale's users */
+            users: string[] | null;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        HomeMeshSpec: {
+            /** @description The domain devices get names under, such as laptop.mesh.home.arpa; mesh.home.arpa when left out */
+            baseDomain?: string;
+            /**
+             * Format: int64
+             * @description Sign devices out after this many days, so they sign in again; never when left out
+             */
+            expiryDays?: number;
+            /**
+             * @description The host name devices reach Headscale at, through the edge with HTTPS, such as mesh.example.com
+             * @example mesh.example.com
+             */
+            host: string;
+            /**
+             * @description Whether devices find each other by name; on when left out
+             * @enum {string}
+             */
+            magicDns?: "on" | "off";
+            /** @description The resolvers devices use while connected; their own when left out */
+            nameservers?: string[] | null;
+            /** @description The IPv4 addresses devices get, inside 100.64.0.0/10; all of it when left out */
+            prefix4?: string;
+            /** @description The IPv6 addresses devices get, inside fd7a:115c:a1e0::/48; all of it when left out */
+            prefix6?: string;
+            /**
+             * @description The relays devices use when they can't connect directly: Tailscale's public DERP servers, or one Headscale runs here, which opens UDP port 3478
+             * @enum {string}
+             */
+            relay?: "tailscale" | "embedded";
+        };
+        HomeMeshStatus: {
+            /**
+             * Format: date-time
+             * @description When the devices were last counted
+             */
+            checkedAt?: string;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description DNS records to make where the host's zone is hosted, when this server serves none for it */
+            manual?: components["schemas"]["DNSRecord"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description How many devices have joined
+             */
+            nodes?: number;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * Format: int64
+             * @description How many devices were online when last checked
+             */
+            online?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Where devices reach it, which Tailscale's --login-server takes */
+            url?: string;
+            /**
+             * Format: int64
+             * @description How many users it has
+             */
+            users?: number;
+            /** @description The Headscale version it runs */
+            version?: string;
+        };
+        /** @description New settings for a mesh network. */
+        HomeMeshUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The mesh network's new settings, which replace the old ones whole */
+            spec: components["schemas"]["HomeMeshSpec"];
+        };
+        /** @description Mesh user: A user of the mesh network. Their devices join with pre-auth keys made for them, and deleting the user takes their devices off the network. */
+        HomeMeshUser: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the mesh user should be: its settings */
+            spec: components["schemas"]["HomeMeshUserSpec"];
+            /** @description What Racksail last saw of the mesh user, as its reconciler reports */
+            status?: components["schemas"]["HomeMeshUserStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new mesh user. */
+        HomeMeshUserCreateRequest: {
+            /** @description An ID chosen up front, starting with meshuser_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new mesh user's settings */
+            spec: components["schemas"]["HomeMeshUserSpec"];
+        };
+        /** @description One page of mesh users. */
+        HomeMeshUserList: {
+            /** @description The mesh users on this page */
+            items: components["schemas"]["HomeMeshUser"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        HomeMeshUserSpec: {
+            /** @description The name devices show for the user */
+            displayName?: string;
+            /** @description The user's email address */
+            email?: string;
+            /**
+             * @description The user's name in Headscale: lowercase letters, digits, dots, - and _
+             * @example ann
+             */
+            name: string;
+        };
+        HomeMeshUserStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: int64
+             * @description The user's ID in Headscale
+             */
+            headscaleId?: number;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description How many of the user's devices have joined
+             */
+            nodes?: number;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a mesh user. */
+        HomeMeshUserUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The mesh user's new settings, which replace the old ones whole */
+            spec: components["schemas"]["HomeMeshUserSpec"];
+        };
+        HomeNewMeshKey: {
+            /**
+             * Format: date-time
+             * @description When it was made
+             */
+            created?: string;
+            /** @description Whether its devices leave once offline */
+            ephemeral?: boolean;
+            /**
+             * Format: date-time
+             * @description When it stops working
+             */
+            expires?: string;
+            /**
+             * Format: int64
+             * @description The key's ID in Headscale
+             */
+            id: number;
+            /** @description The key, which a device signs in with and which isn't shown again */
+            key: string;
+            /** @description The key's first characters, which tell it apart */
+            prefix: string;
+            /** @description Whether it signs in several devices */
+            reusable?: boolean;
+            /** @description The tags its devices get */
+            tags?: string[] | null;
+            /** @description Whether a device signed in with it */
+            used?: boolean;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        HomeOIDCClientSpec: {
+            /**
+             * @description The client ID the app is set up with; made from its name when left out
+             * @example nextcloud
+             */
+            clientId?: string;
+            /** @description Where the app may send people once they signed out */
+            logoutUris?: string[] | null;
+            /**
+             * @description What the app is called
+             * @example Nextcloud
+             */
+            name: string;
+            /** @description Whether the app runs where it can't keep a secret, such as a phone app or one in the browser, and proves itself with PKCE instead */
+            public?: boolean;
+            /**
+             * @description Where the app takes people back to once they signed in, as the app's documentation gives it
+             * @example [
+             *       "https://cloud.example.com/apps/user_oidc/code"
+             *     ]
+             */
+            redirectUris: string[] | null;
+            /** @description A reference to the client secret the app signs in with, which apps that aren't public need */
+            secret?: string;
+        };
+        HomeOIDCClientStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Where the app finds the rest: the issuer's OpenID Connect discovery document */
+            discovery?: string;
+            /** @description The issuer the app is set up with */
+            issuer?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        HomeOIDCInfo: {
+            /** @description The authorization endpoint */
+            authorization: string;
+            /** @description The discovery document */
+            discovery: string;
+            /** @description Where apps send people to sign out */
+            endSession: string;
+            /** @description The issuer, which most apps find the rest from */
+            issuer: string;
+            /** @description The JSON Web Key Set apps check tokens with */
+            keys: string;
+            /** @description The scopes apps may ask for */
+            scopes: string[] | null;
+            /** @description The token endpoint */
+            token: string;
+            /** @description The userinfo endpoint */
+            userinfo: string;
+        };
+        /** @description OpenID Connect app: An app that signs people in with their Racksail account through OpenID Connect, such as Nextcloud, Immich or Grafana. Only people allowed to use it sign in, and the app gets their username, name, email address and roles. */
+        HomeOidcClient: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the openID Connect app should be: its settings */
+            spec: components["schemas"]["HomeOIDCClientSpec"];
+            /** @description What Racksail last saw of the openID Connect app, as its reconciler reports */
+            status?: components["schemas"]["HomeOIDCClientStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new openid connect app. */
+        HomeOidcClientCreateRequest: {
+            /** @description An ID chosen up front, starting with oidc_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: secret */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new openID Connect app's settings */
+            spec: components["schemas"]["HomeOIDCClientSpec"];
+        };
+        /** @description One page of oidc clients. */
+        HomeOidcClientList: {
+            /** @description The oidc clients on this page */
+            items: components["schemas"]["HomeOidcClient"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description New settings for a openid connect app. */
+        HomeOidcClientUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: secret */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The openID Connect app's new settings, which replace the old ones whole */
+            spec: components["schemas"]["HomeOIDCClientSpec"];
+        };
+        HomePeerBody: {
+            /** @description The peer's address inside the tunnel; the next free one when left out */
+            address?: string;
+            /** @description The resolvers the peer uses while connected; the VPN's when left out */
+            dns?: string[] | null;
+            /**
+             * @description What the peer is, such as Ann's phone
+             * @example Ann's phone
+             */
+            name: string;
+            /** @description The networks a split tunnel reaches; the VPN's when left out */
+            routes?: string[] | null;
+            /**
+             * @description What the peer sends through the tunnel; the VPN's choice when left out
+             * @enum {string}
+             */
+            tunnel?: "full" | "split";
+        };
+        HomePeerKeys: {
+            /** @description The change set that adds the peer or gives it its new public key */
+            changeSet: components["schemas"]["ChangeSet"];
+            /** @description The peer's configuration with its private key, which isn't kept anywhere and isn't shown again; empty for a dry run */
+            config?: string;
+            /** @description A name for the configuration's file, such as anns-phone.conf */
+            fileName?: string;
+            /** @description The peer's ID */
+            peer?: string;
+            /** @description The configuration as a QR code the WireGuard apps scan, a PNG image as a data: URL */
+            qr?: string;
+        };
+        HomePerson: {
+            /**
+             * @description Whether they may use the app: through their role on the whole server (admin), because it was given to them (granted), or not (none)
+             * @enum {string}
+             */
+            access: "admin" | "granted" | "none";
+            /** @description Whether the user is turned off */
+            disabled?: boolean;
+            /** @description Their email address */
+            email?: string;
+            /** @description Their name */
+            name?: string;
+            /** @description The user's ID */
+            user: string;
+            /** @description Their username */
+            username: string;
+        };
+        HomePublicAddress: {
+            /** @description The address, when one was found */
+            address?: string;
+            /** @description Whether the address is in the range carriers use for their own NAT */
+            carrierNat?: boolean;
+            /** @description Why no address was found, such as a connection without IPv6 */
+            error?: string;
+            /** @description The service that answered */
+            source?: string;
+        };
+        HomePublicAddresses: {
+            /** @description The IPv4 address */
+            ipv4: components["schemas"]["HomePublicAddress"];
+            /** @description The IPv6 address */
+            ipv6: components["schemas"]["HomePublicAddress"];
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        HomeSSOAppSpec: {
+            /**
+             * @description The host name the app is served at, such as ha.example.com; a name under the server's own when left out
+             * @example ha.example.com
+             */
+            host?: string;
+            /**
+             * @description What the app is called
+             * @example Home Assistant
+             */
+            name: string;
+            /** @description Paths that skip the sign-in, such as /api for an app whose phone app signs in with tokens of its own */
+            publicPaths?: string[] | null;
+            /**
+             * @description Where the app listens, on this server or your network: an address and port such as 192.168.1.20:8123, with https:// in front for an app that only speaks HTTPS
+             * @example 192.168.1.20:8123
+             */
+            upstream: string;
+        };
+        HomeSSOAppStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The host name the app got */
+            host?: string;
+            /** @description DNS records to make where the host's zone is hosted, when this server serves none for it */
+            manual?: components["schemas"]["DNSRecord"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Where people reach the app */
+            url?: string;
+        };
+        HomeSensorAlert: {
+            /**
+             * Format: double
+             * @description Raise an alert above this value
+             */
+            above?: number;
+            /**
+             * Format: double
+             * @description Raise an alert below this value, as for a fan that stops
+             */
+            below?: number;
+            /**
+             * @description The sensor's chip, as the sensors list shows it, such as coretemp-isa-0000
+             * @example coretemp-isa-0000
+             */
+            chip: string;
+            /**
+             * @description The sensor's name on its chip, such as Package id 0
+             * @example Package id 0
+             */
+            label: string;
+        };
+        HomeSensorState: {
+            /** @description The sensor's chip */
+            chip: string;
+            /** @description The sensor's name on its chip */
+            label: string;
+            /**
+             * Format: double
+             * @description The limit it went past
+             */
+            limit: number;
+            /**
+             * Format: date-time
+             * @description When it went past it
+             */
+            since: string;
+            /** @description What the sensor measures */
+            type: string;
+            /**
+             * Format: double
+             * @description Its reading
+             */
+            value: number;
+        };
+        /** @description Sensor settings: Reading the server's temperature, fan, voltage and power sensors with lm-sensors, which setting them up installs, and alerts when a reading goes past a limit the chip reports or one of yours. */
+        HomeSensors: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the sensor settings should be: its settings */
+            spec: components["schemas"]["HomeSensorsSpec"];
+            /** @description What Racksail last saw of the sensor settings, as its reconciler reports */
+            status?: components["schemas"]["HomeSensorsStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new sensor settings. */
+        HomeSensorsCreateRequest: {
+            /** @description An ID chosen up front, starting with sensors_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new sensor settings's settings */
+            spec: components["schemas"]["HomeSensorsSpec"];
+        };
+        /** @description One page of sensors. */
+        HomeSensorsList: {
+            /** @description The sensors on this page */
+            items: components["schemas"]["HomeSensors"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        HomeSensorsSpec: {
+            /** @description Readings that raise an alert when they go past a limit of yours, besides the limits the chips report themselves */
+            alerts?: components["schemas"]["HomeSensorAlert"][] | null;
+            /**
+             * Format: int64
+             * @description How often the sensors are read, in seconds; every 60 when left out
+             */
+            interval?: number;
+        };
+        HomeSensorsStatus: {
+            /** @description The sensors past a limit now */
+            alerting?: components["schemas"]["HomeSensorState"][] | null;
+            /**
+             * Format: date-time
+             * @description When the sensors were last read
+             */
+            checkedAt?: string;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Whether lm-sensors is installed */
+            installed?: boolean;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description How many sensors the server has
+             */
+            sensors?: number;
+        };
+        /** @description New settings for a sensor settings. */
+        HomeSensorsUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The sensor settings's new settings, which replace the old ones whole */
+            spec: components["schemas"]["HomeSensorsSpec"];
+        };
+        HomeSensorsView: {
+            /** @description The sensors past a limit */
+            alerting: components["schemas"]["HomeSensorState"][] | null;
+            /** @description Whether lm-sensors is installed */
+            installed: boolean;
+            /** @description Every sensor's reading */
+            readings: components["schemas"]["SensorReading"][] | null;
+            /** @description Whether the sensors are set up, which installs lm-sensors */
+            setUp: boolean;
+        };
+        /** @description App behind sign-in: An app on this server or your network served through the edge with HTTPS and the panel's sign-in in front (forward authentication): only people allowed to use it get through, and the app learns who they are from the Remote-User, Remote-Email, Remote-Name and Remote-Groups headers, so apps that trust them sign the person in. */
+        HomeSsoApp: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the app behind sign-in should be: its settings */
+            spec: components["schemas"]["HomeSSOAppSpec"];
+            /** @description What Racksail last saw of the app behind sign-in, as its reconciler reports */
+            status?: components["schemas"]["HomeSSOAppStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new app behind sign-in. */
+        HomeSsoAppCreateRequest: {
+            /** @description An ID chosen up front, starting with ssoapp_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new app behind sign-in's settings */
+            spec: components["schemas"]["HomeSSOAppSpec"];
+        };
+        /** @description One page of sso apps. */
+        HomeSsoAppList: {
+            /** @description The sso apps on this page */
+            items: components["schemas"]["HomeSsoApp"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description New settings for a app behind sign-in. */
+        HomeSsoAppUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The app behind sign-in's new settings, which replace the old ones whole */
+            spec: components["schemas"]["HomeSSOAppSpec"];
+        };
+        HomeUPSReading: {
+            /** @description Why it didn't answer */
+            error?: string;
+            /** @description Whether the UPS answered */
+            reachable: boolean;
+            /** @description What it reported */
+            status?: components["schemas"]["UPSStatus"];
+        };
+        HomeUPSShare: {
+            /** @description Whether other machines may watch the UPS */
+            enabled?: boolean;
+            /** @description The networks other machines watch from, such as 192.168.1.0/24; the private networks when left out */
+            from?: string[] | null;
+            /** @description A reference to the password other machines sign in with, as the user named after the UPS with -monitor, such as rack-monitor */
+            password?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        HomeUPSSpec: {
+            /**
+             * @description How the UPS is reached: plugged into this server by USB or a serial cable, or through another machine's NUT server on the network
+             * @enum {string}
+             */
+            connection: "usb" | "serial" | "network";
+            /** @description What the UPS is, such as the one under the desk */
+            description?: string;
+            /**
+             * @description The NUT driver; usbhid-ups for a USB UPS when left out, and needed for a serial one, such as apcsmart or blazer_ser
+             * @example usbhid-ups
+             */
+            driver?: string;
+            /**
+             * @description For a UPS on the network, the host name or address of the NUT server it is plugged into
+             * @example nas.home.arpa
+             */
+            host?: string;
+            /**
+             * Format: int64
+             * @description The port of that NUT server; 3493 when left out
+             */
+            hostPort?: number;
+            /**
+             * @description What the UPS powers: this server, which shuts down before the battery runs out, or only other equipment, which Racksail watches without shutting down for it
+             * @enum {string}
+             */
+            load?: "server" | "other";
+            /**
+             * @description The UPS's name in Network UPS Tools: lowercase letters, digits, - and _
+             * @example rack
+             */
+            name: string;
+            /** @description A reference to the password Racksail signs in to that server with */
+            password?: string;
+            /** @description Where a serial UPS is plugged in, such as /dev/ttyS0 or a link under /dev/serial/by-id; USB UPSes are found by themselves */
+            port?: string;
+            /**
+             * @description The USB product ID that picks this UPS out of several plugged in, four hex digits
+             * @example 0002
+             */
+            productId?: string;
+            /** @description The UPS's name on that server, such as ups for a Synology; the same as name when left out */
+            remoteName?: string;
+            /** @description The UPS's serial number, which picks it out of several of one model */
+            serial?: string;
+            /** @description Lets other machines on the network watch this UPS through this server, so they shut down too */
+            share?: components["schemas"]["HomeUPSShare"];
+            /**
+             * Format: int64
+             * @description Shut the server down this many seconds after the power goes out instead of waiting for the battery to run low; 0 waits for the low battery
+             */
+            shutdownAfter?: number;
+            /**
+             * @description Who Racksail signs in to that server as, such as monuser on a Synology or QNAP
+             * @example monuser
+             */
+            username?: string;
+            /**
+             * @description The USB vendor ID that picks this UPS out of several plugged in, four hex digits
+             * @example 051d
+             */
+            vendorId?: string;
+        };
+        HomeUPSStatus: {
+            /**
+             * Format: double
+             * @description The battery's charge, in percent
+             */
+            charge?: number;
+            /**
+             * Format: date-time
+             * @description When the UPS was last read
+             */
+            checkedAt?: string;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description What the UPS says of itself, as NUT's status words: OL on line power, OB on battery, LB low battery, CHRG charging, RB replace the battery */
+            flags?: string[] | null;
+            /**
+             * Format: double
+             * @description The voltage coming in, in volts
+             */
+            inputVoltage?: number;
+            /** @description What NUT last said about the UPS, such as onbatt or online */
+            lastEvent?: string;
+            /**
+             * Format: date-time
+             * @description When NUT last said something about the UPS
+             */
+            lastEventAt?: string;
+            /**
+             * Format: double
+             * @description How much of its capacity the UPS gives, in percent
+             */
+            loadPercent?: number;
+            /** @description Whether the battery is low */
+            lowBattery?: boolean;
+            /** @description Who made the UPS */
+            manufacturer?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /** @description The UPS's model */
+            model?: string;
+            /**
+             * Format: double
+             * @description The UPS's rated real power, in watts
+             */
+            nominalPower?: number;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description Whether the UPS runs on its battery */
+            onBattery?: boolean;
+            /**
+             * Format: double
+             * @description The voltage going out, in volts
+             */
+            outputVoltage?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: date-time
+             * @description When the UPS went on battery, while it runs on it
+             */
+            powerLostAt?: string;
+            /** @description Whether the UPS answered the last time it was read */
+            reachable?: boolean;
+            /** @description Whether the UPS asks for its battery to be replaced */
+            replaceBattery?: boolean;
+            /**
+             * Format: int64
+             * @description How long the battery would last at the present load, in seconds
+             */
+            runtime?: number;
+            /** @description The UPS's serial number */
+            serialNumber?: string;
+            /**
+             * Format: date-time
+             * @description When the server shuts down if the power doesn't come back, for a UPS that shuts it down after a while
+             */
+            shutdownAt?: string;
+        };
+        /** @description UPS: A UPS that Network UPS Tools watches, plugged into this server by USB or a serial cable or reached through another machine's NUT server. Racksail alerts you when the power goes out, and shuts the server down before the battery runs out, or a while after the power goes, as you choose. NUT is installed the first time a UPS is set up. */
+        HomeUps: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the UPS should be: its settings */
+            spec: components["schemas"]["HomeUPSSpec"];
+            /** @description What Racksail last saw of the UPS, as its reconciler reports */
+            status?: components["schemas"]["HomeUPSStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new ups. */
+        HomeUpsCreateRequest: {
+            /** @description An ID chosen up front, starting with ups_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password, share.password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new UPS's settings */
+            spec: components["schemas"]["HomeUPSSpec"];
+        };
+        /** @description One page of ups. */
+        HomeUpsList: {
+            /** @description The ups on this page */
+            items: components["schemas"]["HomeUps"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description New settings for a ups. */
+        HomeUpsUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password, share.password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The UPS's new settings, which replace the old ones whole */
+            spec: components["schemas"]["HomeUPSSpec"];
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        HomeVPNPeerSpec: {
+            /**
+             * @description The peer's address inside the tunnel; the next free one when left out
+             * @example 10.8.0.2
+             */
+            address?: string;
+            /** @description Turn the peer off without removing it */
+            disabled?: boolean;
+            /** @description The resolvers the peer uses while connected; the VPN's when left out */
+            dns?: string[] | null;
+            /**
+             * @description What the peer is, such as Ann's phone
+             * @example Ann's phone
+             */
+            name: string;
+            /** @description A reference to the key the peer and the server share on top of their key pairs */
+            presharedKey?: string;
+            /** @description The peer's public key; its private key stays on the peer */
+            publicKey: string;
+            /** @description The networks a split tunnel reaches; the VPN's when left out */
+            routes?: string[] | null;
+            /**
+             * @description What the peer sends through the tunnel; the VPN's choice when left out
+             * @enum {string}
+             */
+            tunnel?: "full" | "split";
+            /** @description The VPN the peer connects to */
+            vpn: string;
+        };
+        HomeVPNPeerStatus: {
+            /** @description The peer's address inside the tunnel */
+            address?: string;
+            /** @description The peer's IPv6 address inside the tunnel */
+            address6?: string;
+            /**
+             * Format: date-time
+             * @description When the peer was last checked
+             */
+            checkedAt?: string;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Whether the peer completed a handshake in the last three minutes */
+            connected?: boolean;
+            /** @description Where the peer last connected from */
+            endpoint?: string;
+            /**
+             * Format: date-time
+             * @description When the peer last completed a handshake with the server
+             */
+            lastHandshake?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description How much the server received from the peer, in bytes
+             */
+            receivedBytes?: number;
+            /**
+             * Format: int64
+             * @description How much the server sent the peer, in bytes
+             */
+            sentBytes?: number;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        HomeVPNSpec: {
+            /** @description The resolvers peers use while connected, such as your router or the server's tunnel address; each peer keeps its own when left out */
+            dns?: string[] | null;
+            /** @description The host name or address peers connect to, such as home.example.com, which dynamic DNS keeps current; the server's host name when left out */
+            endpoint?: string;
+            /** @description The networks peers may connect from; anywhere when left out */
+            from?: string[] | null;
+            /**
+             * @description The WireGuard interface's name, wg0 to wg999
+             * @example wg0
+             */
+            interface: string;
+            /**
+             * Format: int64
+             * @description How often peers send a keepalive, in seconds, which keeps them reachable behind NAT; 25 when left out
+             */
+            keepalive?: number;
+            /**
+             * Format: int64
+             * @description The tunnel's MTU; WireGuard's own choice when left out
+             */
+            mtu?: number;
+            /**
+             * @description The IPv4 network inside the tunnel: the server takes its first address and peers the rest; 10.8.0.0/24 when left out
+             * @example 10.8.0.0/24
+             */
+            network?: string;
+            /** @description An IPv6 network inside the tunnel as well, such as fd42:8::/64; IPv4 alone when left out */
+            network6?: string;
+            /**
+             * Format: int64
+             * @description The UDP port peers connect to; 51820 when left out
+             */
+            port?: number;
+            /**
+             * @description What peers reach: this server and everything it reaches, the home network and the internet included (network), or this server alone (server)
+             * @enum {string}
+             */
+            reach?: "network" | "server";
+            /** @description The networks a split tunnel reaches, such as your home network 192.168.1.0/24 */
+            routes?: string[] | null;
+            /**
+             * @description What peers send through the tunnel unless they say otherwise: everything (full), or only the networks below (split)
+             * @enum {string}
+             */
+            tunnel?: "full" | "split";
+        };
+        HomeVPNStatus: {
+            /** @description The server's address inside the tunnel */
+            address?: string;
+            /** @description The server's IPv6 address inside the tunnel */
+            address6?: string;
+            /**
+             * Format: date-time
+             * @description When the interface was last checked
+             */
+            checkedAt?: string;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: int64
+             * @description How many peers were connected when last checked
+             */
+            connected?: number;
+            /** @description Where peers connect to, host and port */
+            endpoint?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * Format: int64
+             * @description How many peers it has
+             */
+            peers?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The server's public key, which every peer's configuration carries */
+            publicKey?: string;
+            /** @description Whether the interface was up when last checked */
+            up?: boolean;
+        };
+        /** @description VPN: A WireGuard VPN that phones, laptops and other machines connect to from anywhere, set up through systemd-networkd with the server's key kept on the server. Peers send everything through it or only what is for the home network, and get their configuration as a QR code to scan. */
+        HomeVpn: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the VPN should be: its settings */
+            spec: components["schemas"]["HomeVPNSpec"];
+            /** @description What Racksail last saw of the VPN, as its reconciler reports */
+            status?: components["schemas"]["HomeVPNStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new vpn. */
+        HomeVpnCreateRequest: {
+            /** @description An ID chosen up front, starting with vpn_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new VPN's settings */
+            spec: components["schemas"]["HomeVPNSpec"];
+        };
+        /** @description One page of vpns. */
+        HomeVpnList: {
+            /** @description The vpns on this page */
+            items: components["schemas"]["HomeVpn"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description VPN peer: A phone, laptop or other machine that connects to a WireGuard VPN, with a tunnel address of its own. Adding one through the panel makes its keys and shows its configuration once, as text and a QR code; its private key is kept nowhere. */
+        HomeVpnPeer: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the VPN peer should be: its settings */
+            spec: components["schemas"]["HomeVPNPeerSpec"];
+            /** @description What Racksail last saw of the VPN peer, as its reconciler reports */
+            status?: components["schemas"]["HomeVPNPeerStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new vpn peer. */
+        HomeVpnPeerCreateRequest: {
+            /** @description An ID chosen up front, starting with vpnpeer_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: presharedKey */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new VPN peer's settings */
+            spec: components["schemas"]["HomeVPNPeerSpec"];
+        };
+        /** @description One page of vpn peers. */
+        HomeVpnPeerList: {
+            /** @description The vpn peers on this page */
+            items: components["schemas"]["HomeVpnPeer"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description New settings for a vpn peer. */
+        HomeVpnPeerUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: presharedKey */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The VPN peer's new settings, which replace the old ones whole */
+            spec: components["schemas"]["HomeVPNPeerSpec"];
+        };
+        /** @description New settings for a vpn. */
+        HomeVpnUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The VPN's new settings, which replace the old ones whole */
+            spec: components["schemas"]["HomeVPNSpec"];
+        };
+        /** @description Wake-on-LAN device: A machine on your network that Racksail can switch on by sending it a Wake-on-LAN magic packet, from the panel, an automation or the command line. Its network card and firmware must have Wake-on-LAN turned on. */
+        HomeWakeDevice: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the wake-on-LAN device should be: its settings */
+            spec: components["schemas"]["HomeWakeDeviceSpec"];
+            /** @description What Racksail last saw of the wake-on-LAN device, as its reconciler reports */
+            status?: components["schemas"]["HomeWakeDeviceStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new wake-on-lan device. */
+        HomeWakeDeviceCreateRequest: {
+            /** @description An ID chosen up front, starting with wake_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: secureOn */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new wake-on-LAN device's settings */
+            spec: components["schemas"]["HomeWakeDeviceSpec"];
+        };
+        /** @description One page of wake devices. */
+        HomeWakeDeviceList: {
+            /** @description The wake devices on this page */
+            items: components["schemas"]["HomeWakeDevice"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        HomeWakeDeviceSpec: {
+            /** @description Where the packet goes: the network's broadcast address, such as 192.168.1.255, or 255.255.255.255 when left out */
+            broadcast?: string;
+            /** @description The server's network interface on the machine's network, such as enp1s0; the one the broadcast address routes through when left out */
+            interface?: string;
+            /**
+             * @description The hardware address of the machine's network card, such as 52:54:00:12:34:56
+             * @example 52:54:00:12:34:56
+             */
+            mac: string;
+            /**
+             * @description What the machine is, such as the desktop upstairs
+             * @example Desktop
+             */
+            name: string;
+            /**
+             * Format: int64
+             * @description The UDP port the packet goes to; 9 when left out
+             */
+            port?: number;
+            /** @description A reference to the SecureOn password the machine's network card wants, written like a hardware address */
+            secureOn?: string;
+        };
+        HomeWakeDeviceStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: date-time
+             * @description When the machine was last sent a wake-up packet
+             */
+            lastWokenAt?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description How many wake-up packets it was sent
+             */
+            sent?: number;
+        };
+        /** @description New settings for a wake-on-lan device. */
+        HomeWakeDeviceUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: secureOn */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The wake-on-LAN device's new settings, which replace the old ones whole */
+            spec: components["schemas"]["HomeWakeDeviceSpec"];
+        };
+        HomeWakeOutput: {
+            /** @description Where they went */
+            address: string;
+            /**
+             * Format: int64
+             * @description How many packets were sent
+             */
+            sent: number;
         };
         HookInfo: {
             /**
@@ -11159,6 +14115,25 @@ export interface components {
             /** @description What the person signs in with */
             username: string;
         };
+        MeshKeyInputBody: {
+            /** @description Whether devices it signs in leave the network once they go offline */
+            ephemeral?: boolean;
+            /**
+             * Format: int64
+             * @description How many hours the key works for; 24 when left out
+             */
+            hours?: number;
+            /** @description Whether the key signs in several devices, rather than one */
+            reusable?: boolean;
+            /** @description Tags devices signed in with it get, such as tag:server */
+            tags?: string[] | null;
+        };
+        MeshKeyOutputBody: {
+            /** @description The command that joins a device with the key */
+            command?: string;
+            /** @description The key, shown once; empty for a dry run */
+            key?: components["schemas"]["HomeNewMeshKey"];
+        };
         Message: {
             /** @description What the link back to the panel says, such as Look at the backup */
             actionLabel?: string;
@@ -11638,6 +14613,12 @@ export interface components {
              */
             password?: string;
         };
+        PeerConfigOutputBody: {
+            /** @description The peer's configuration with a line for its private key, which only the peer has */
+            config: string;
+            /** @description A name for the configuration's file */
+            fileName: string;
+        };
         Permission: {
             /** @description What the permission allows */
             description: string;
@@ -11945,6 +14926,10 @@ export interface components {
              * @enum {string}
              */
             phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        ProvidersOutputBody: {
+            /** @description The outside DNS services add-ons bring */
+            providers: components["schemas"]["HomeDNSProvider"][] | null;
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         PublicationSpec: {
@@ -12310,6 +15295,10 @@ export interface components {
             /** @description The new password, at least 12 characters; a strong one is made when left out */
             password?: string;
         };
+        RoutesInputBody: {
+            /** @description The networks the device may route for the others; none takes them all back */
+            routes: string[] | null;
+        };
         RuntimeOffer: {
             /** @description php, node, python or ruby */
             runtime: string;
@@ -12489,6 +15478,51 @@ export interface components {
             required: boolean;
             /** @description Whether an authenticator app is set up */
             totp: boolean;
+        };
+        SensorReading: {
+            /**
+             * @description The bus the chip sits on
+             * @example ISA adapter
+             */
+            adapter?: string;
+            /** @description Whether the chip itself flags the reading */
+            alarm?: boolean;
+            /**
+             * @description The chip the sensor belongs to, as lm-sensors names it
+             * @example coretemp-isa-0000
+             */
+            chip: string;
+            /**
+             * Format: double
+             * @description The reading at which the chip considers the hardware in danger, when it reports one
+             */
+            critical?: number;
+            /**
+             * @description The sensor's name on its chip
+             * @example Package id 0
+             */
+            label: string;
+            /**
+             * Format: double
+             * @description The highest reading the chip considers normal, when it reports one
+             */
+            max?: number;
+            /**
+             * Format: double
+             * @description The lowest reading the chip considers normal, when it reports one
+             */
+            min?: number;
+            /**
+             * @description What the sensor measures
+             * @enum {string}
+             */
+            type: "temperature" | "fan" | "voltage" | "power" | "current" | "energy" | "humidity";
+            /**
+             * Format: double
+             * @description The reading, in degrees Celsius, RPM, volts, watts, amperes, joules or percent by its type
+             * @example 48
+             */
+            value: number;
         };
         Service: {
             /** @description What the service does */
@@ -13221,6 +16255,67 @@ export interface components {
             subtitleField?: string;
             /** @description The spec field that names a resource in lists and headings */
             titleField?: string;
+        };
+        UPSStatus: {
+            /**
+             * Format: double
+             * @description The battery's charge, in percent
+             * @example 100
+             */
+            batteryCharge?: number;
+            /**
+             * Format: int64
+             * @description How long the battery would last at the present load, in seconds
+             * @example 2460
+             */
+            batteryRuntime?: number;
+            /**
+             * @description The words of ups.status, such as OL on line power, OB on battery, LB low battery and CHRG charging
+             * @example [
+             *       "OL"
+             *     ]
+             */
+            flags?: string[] | null;
+            /**
+             * Format: double
+             * @description The voltage coming in from the wall, in volts
+             * @example 230
+             */
+            inputVoltage?: number;
+            /**
+             * Format: double
+             * @description The load, in percent of what the UPS can power
+             * @example 18
+             */
+            load?: number;
+            /**
+             * @description Who made the UPS
+             * @example American Power Conversion
+             */
+            manufacturer?: string;
+            /**
+             * @description The UPS's model
+             * @example Back-UPS RS 1500G
+             */
+            model?: string;
+            /**
+             * Format: double
+             * @description The real power the UPS is rated for, in watts
+             * @example 865
+             */
+            nominalPower?: number;
+            /**
+             * Format: double
+             * @description The voltage the UPS gives the machines it powers, in volts
+             * @example 230
+             */
+            outputVoltage?: number;
+            /** @description The UPS's serial number */
+            serial?: string;
+            /** @description Every variable upsc printed, by name, such as battery.voltage */
+            variables?: {
+                [key: string]: string;
+            };
         };
         UninstallInput: {
             /** @description Keep what holds data, such as databases and site files; the recipe decides when left out */
@@ -25841,6 +28936,3390 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HealthReport"];
+                };
+            };
+        };
+    };
+    getHomeAccess: {
+        parameters: {
+            query: {
+                /** @description The app behind sign-in or the OpenID Connect app */
+                resource: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHomeDnsProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProvidersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHomeDynamicDns: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value, in any case */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of dynamic dns */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDynamicDnsList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHomeDynamicDns: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeDynamicDnsCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeDynamicDns: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The dynamic DNS name's ID, which starts with ddns_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The dynamic DNS name */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeDynamicDns"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateHomeDynamicDns: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The dynamic DNS name's ID, which starts with ddns_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeDynamicDnsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteHomeDynamicDns: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the dynamic DNS name since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The dynamic DNS name's ID, which starts with ddns_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the dynamic DNS name from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkHomeDynamicDns: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The dynamic DNS name's ID, which starts with ddns_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeDynamicDnsHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The dynamic DNS name's ID, which starts with ddns_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHomeMeshUsers: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of mesh users */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeMeshUserList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHomeMeshUser: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeMeshUserCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeMeshUser: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The mesh user's ID, which starts with meshuser_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The mesh user */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeMeshUser"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateHomeMeshUser: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mesh user's ID, which starts with meshuser_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeMeshUserUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteHomeMeshUser: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the mesh user since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mesh user's ID, which starts with meshuser_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the mesh user from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeMeshUserHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The mesh user's ID, which starts with meshuser_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHomeMeshUserKeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The resource's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeMeshKeys"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHomeMeshUserKey: {
+        parameters: {
+            query?: {
+                /** @description Check the request without making a key */
+                dryRun?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The mesh user's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeshKeyInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeshKeyOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    expireHomeMeshUserKey: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mesh user's ID */
+                id: string;
+                /** @description The key's ID in Headscale */
+                key: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DoneOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHomeMeshNodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeMeshNodes"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    removeHomeMeshNode: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The device's ID in Headscale */
+                node: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DoneOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    approveHomeMeshRoutes: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The device's ID in Headscale */
+                node: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoutesInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DoneOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHomeMeshes: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of meshes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeMeshList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHomeMesh: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeMeshCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeMesh: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The mesh network's ID, which starts with mesh_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The mesh network */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeMesh"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateHomeMesh: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mesh network's ID, which starts with mesh_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeMeshUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteHomeMesh: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the mesh network since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mesh network's ID, which starts with mesh_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the mesh network from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restartHomeMesh: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The mesh network's ID, which starts with mesh_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeMeshHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The mesh network's ID, which starts with mesh_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHomeOidcClients: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, clientId, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose clientId is this value */
+                clientId?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of oidc clients */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeOidcClientList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHomeOidcClient: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeOidcClientCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeOidcClient: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The openID Connect app's ID, which starts with oidc_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The openID Connect app */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeOidcClient"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateHomeOidcClient: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The openID Connect app's ID, which starts with oidc_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeOidcClientUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteHomeOidcClient: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the openID Connect app since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The openID Connect app's ID, which starts with oidc_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the openID Connect app from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeOidcClientHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The openID Connect app's ID, which starts with oidc_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeOidcProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeOIDCInfo"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomePublicAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomePublicAddresses"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    readHomeSensors: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeSensorsView"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHomeSensors: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of sensors */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeSensorsList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHomeSensors: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeSensorsCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeSensors: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The sensor settings's ID, which starts with sensors_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sensor settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeSensors"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateHomeSensors: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The sensor settings's ID, which starts with sensors_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeSensorsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteHomeSensors: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the sensor settings since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The sensor settings's ID, which starts with sensors_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the sensor settings from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeSensorsHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The sensor settings's ID, which starts with sensors_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHomeSsoApps: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, host, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose host is this value */
+                host?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of sso apps */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeSsoAppList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHomeSsoApp: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeSsoAppCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeSsoApp: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The app behind sign-in's ID, which starts with ssoapp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The app behind sign-in */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeSsoApp"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateHomeSsoApp: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The app behind sign-in's ID, which starts with ssoapp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeSsoAppUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteHomeSsoApp: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the app behind sign-in since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The app behind sign-in's ID, which starts with ssoapp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the app behind sign-in from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeSsoAppHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The app behind sign-in's ID, which starts with ssoapp_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHomeUps: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of ups */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeUpsList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHomeUps: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeUpsCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeUps: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The UPS's ID, which starts with ups_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The UPS */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeUps"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateHomeUps: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The UPS's ID, which starts with ups_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeUpsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteHomeUps: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the UPS since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The UPS's ID, which starts with ups_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the UPS from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    shutdownServerHomeUps: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The UPS's ID, which starts with ups_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeUpsHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The UPS's ID, which starts with ups_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeUpsReadings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The resource's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeUPSReading"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHomeVpnPeers: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, vpn, publicKey, address, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose vpn is this value */
+                vpn?: string;
+                /** @description Only those whose publicKey is this value */
+                publicKey?: string;
+                /** @description Only those whose address is this value */
+                address?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of vpn peers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeVpnPeerList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHomeVpnPeer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeVpnPeerCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeVpnPeer: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The VPN peer's ID, which starts with vpnpeer_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The VPN peer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeVpnPeer"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateHomeVpnPeer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The VPN peer's ID, which starts with vpnpeer_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeVpnPeerUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteHomeVpnPeer: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the VPN peer since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The VPN peer's ID, which starts with vpnpeer_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the VPN peer from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeVpnPeerConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The resource's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeerConfigOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeVpnPeerHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The VPN peer's ID, which starts with vpnpeer_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rekeyHomeVpnPeer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it or making keys */
+                dryRun?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The peer's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it or making keys, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomePeerKeys"];
+                };
+            };
+            /** @description The change set, applied to the settings, with the peer's new configuration shown once */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomePeerKeys"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHomeVpns: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, interface, port, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose interface is this value */
+                interface?: string;
+                /** @description Only those whose port is this value */
+                port?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of vpns */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeVpnList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHomeVpn: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeVpnCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeVpn: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The VPN's ID, which starts with vpn_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The VPN */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeVpn"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateHomeVpn: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The VPN's ID, which starts with vpn_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeVpnUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteHomeVpn: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the VPN since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The VPN's ID, which starts with vpn_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the VPN from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeVpnHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The VPN's ID, which starts with vpn_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    addHomeVpnPeer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it or making keys */
+                dryRun?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The VPN's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomePeerBody"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it or making keys, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomePeerKeys"];
+                };
+            };
+            /** @description The change set, applied to the settings, with the peer's configuration shown once */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomePeerKeys"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHomeWakeDevices: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, mac, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose mac is this value */
+                mac?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of wake devices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeWakeDeviceList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHomeWakeDevice: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeWakeDeviceCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeWakeDevice: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The wake-on-LAN device's ID, which starts with wake_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The wake-on-LAN device */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeWakeDevice"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateHomeWakeDevice: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The wake-on-LAN device's ID, which starts with wake_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomeWakeDeviceUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteHomeWakeDevice: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the wake-on-LAN device since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The wake-on-LAN device's ID, which starts with wake_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the wake-on-LAN device from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    wakeHomeWakeDevice: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The wake-on-LAN device's ID, which starts with wake_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHomeWakeDeviceHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The wake-on-LAN device's ID, which starts with wake_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };

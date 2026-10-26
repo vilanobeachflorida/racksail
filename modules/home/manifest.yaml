@@ -9,19 +9,33 @@ license: AGPL-3.0-or-later
 category: home
 dependencies:
   requires: [network]
+  uses: [dns]
+  note: >-
+    Headscale and the apps behind sign-in are served through the edge, which the panel provides
+    itself. Dynamic DNS keeps names in the zones the DNS module serves when it is on, or at an
+    outside DNS provider an add-on brings.
 profiles: [home-server]
 hardware:
   arch: [amd64, arm64]
+  notes: >-
+    A UPS needs a USB or serial cable to this server, or a NUT server on another machine; sensors
+    need chips with Linux drivers, which most physical servers have and virtual machines don't.
 cost:
   idleMemoryMB: 5
-  activeMemoryMB: 40
-  diskMB: 60
-  notes: Each feature installs its software only when you set it up.
+  activeMemoryMB: 75
+  diskMB: 75
+  notes: >-
+    Each feature installs its software only when you set it up: NUT takes about 8 MB of memory,
+    Headscale about 50 MB and its release 50 MB of disk, and the WireGuard VPN runs in the kernel.
 ports:
-  - {port: 51820, protocol: udp, description: WireGuard}
+  - {port: 51820, protocol: udp, description: "WireGuard, on each VPN's own port, 51820 unless set, from the networks its peers may connect from"}
+  - {port: 3493, protocol: tcp, description: "Network UPS Tools, only while a UPS is shared, from the networks of the machines watching it"}
+  - {port: 3478, protocol: udp, description: "STUN for the mesh network's own relay, only while Headscale runs one"}
 services:
-  - {unit: nut-server.service, description: Talks to the UPS.}
-  - {unit: nut-monitor.service, description: Shuts the server down when the UPS runs low.}
+  - {unit: nut-driver@*.service, description: "Talk to the UPSes plugged into this server, a driver for each."}
+  - {unit: nut-server.service, description: "Serve the UPSes' status to upsmon and to the machines a UPS is shared with."}
+  - {unit: nut-monitor.service, description: Shut the server down before a UPS's battery runs out.}
+  - {unit: racksail-headscale.service, description: "Run Headscale, the mesh network's coordination server, once it is set up."}
 upstream:
   - id: nut
     name: Network UPS Tools
@@ -30,7 +44,7 @@ upstream:
     source:
       type: debian
       packages: [nut]
-    install: When a UPS is set up.
+    install: When the first UPS is set up.
   - id: wireguard-tools
     name: WireGuard tools
     license: GPL-2.0-only
@@ -38,16 +52,25 @@ upstream:
     source:
       type: debian
       packages: [wireguard-tools]
-    install: When the first WireGuard peer is added.
+    install: >-
+      When the first VPN is set up, to read its peers; the interface itself is systemd-networkd's
+      and WireGuard is part of Debian's kernel.
   - id: headscale
     name: Headscale
     license: BSD-3-Clause
     homepage: https://headscale.net/
     source:
       type: vendor-archive
-      url: https://github.com/juanfont/headscale/releases
-      verification: SHA-256 checksums published with each release.
-    install: When Headscale is turned on.
+      url: https://github.com/juanfont/headscale/releases/tag/v0.29.5
+      verification: >-
+        The SHA-256 of release 0.29.5's program for each architecture, pinned in Racksail as the
+        project published it in the release's checksums.txt (e979d27f… for amd64, 3afddd20… for
+        arm64); nothing fetched beside the program decides what is trusted.
+    install: >-
+      When the mesh network is set up, into a directory of its release under
+      /opt/racksail/runtimes/headscale; it runs as a user of its own.
+    downloadMB: 51
+    diskMB: 51
   - id: lm-sensors
     name: lm-sensors
     license: GPL-2.0-or-later
@@ -55,7 +78,23 @@ upstream:
     source:
       type: debian
       packages: [lm-sensors]
-    install: The first time hardware sensors are read.
+    install: When the hardware sensors are set up, the first time someone reads them in the panel.
 capabilities:
   provides: [home.vpn, home.ups, home.sso, monitoring.targets]
-  needs: [network.firewall]
+  needs: [network.firewall, edge.routes]
+permissions:
+  - name: home.sso_app.use
+    description: Get through the panel's sign-in in front of an app served with single sign-on.
+  - name: home.oidc_client.use
+    description: Sign in to an app with Racksail through OpenID Connect.
+  - name: home.mesh_user.keys
+    description: Make and expire the pre-auth keys devices join the mesh network with, and remove devices from it.
+  - name: home.vpn_peer.keys
+    description: Make a VPN peer's keys and see its configuration, private key included, once.
+hooks:
+  - point: home.ups.event
+    description: "Observe hooks hear every event NUT reports of a UPS, such as onbatt, online or lowbatt, with the UPS's name and its battery then."
+  - point: home.dynamic_dns.address_changed
+    description: Observe hooks hear when the address the internet sees this server at changed and a dynamic DNS name followed it.
+  - point: home.oidc.sign_in
+    description: "Validate hooks decide whether someone may sign in to an app through OpenID Connect, beyond the permission to use it, and may refuse with a reason."
