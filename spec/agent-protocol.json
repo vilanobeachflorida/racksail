@@ -37490,7 +37490,7 @@
     },
     "/v1/ops/shares.AdoptShareFiles": {
       "post": {
-        "description": "When a share's directory doesn't belong to the group every share's files do, as after a restore, a migration or a share kept while the module was removed, gives every file and folder in it to that group, readable and writable by it and nobody else, never following a link. Nothing happens when the directory belongs to the group already, or isn't there.",
+        "description": "Gives every file and folder in a share's directory, as a migration takes it in place, to the group every share's files belong to, readable and writable by it and nobody else, never following a link. Files that are so already are left as they are, and nothing happens when the directory isn't there.",
         "operationId": "shares.AdoptShareFiles",
         "parameters": [
           {
