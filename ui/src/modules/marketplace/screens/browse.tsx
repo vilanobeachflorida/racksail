@@ -123,12 +123,21 @@ function Browse() {
   const intl = useIntl();
   const allowed = usePermission();
   const search = useSearch({ strict: false }) as Partial<Filters>;
-  const [filters, setFilters] = useState<Filters>({
+  const asked: Filters = {
     q: search.q ?? "",
     kind: search.kind ?? "",
     category: search.category ?? "",
     catalog: search.catalog ?? "",
-  });
+  };
+  const [filters, setFilters] = useState<Filters>(asked);
+  // A link or command that names other filters, followed while the screen
+  // is open, starts from those.
+  const askedKey = JSON.stringify(asked);
+  const [seen, setSeen] = useState(askedKey);
+  if (seen !== askedKey) {
+    setSeen(askedKey);
+    setFilters(asked);
+  }
   const [hidden, setHidden] = useState(false);
   const items = useItems(hidden);
   const searchId = useId();
