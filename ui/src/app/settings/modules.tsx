@@ -277,7 +277,12 @@ function ModuleCard({
       (info.state === "off" &&
         (resources > 0 || (!info.removed && (info.installed ?? []).length > 0))));
   const mb = (n: number) => f.bytes(n * 1024 * 1024, { binary: true });
-  const installs = (man.upstream ?? []).filter((u) => !bundled.has(u.source.type));
+  // Software for other architectures, such as their firmware, isn't
+  // installed on this server.
+  const installs = (man.upstream ?? []).filter(
+    (u) =>
+      !bundled.has(u.source.type) && (!u.arch?.length || !info.arch || u.arch.includes(info.arch)),
+  );
   return (
     <Card aria-labelledby={`${id}-name`} data-module={man.id}>
       <CardHeader className="gap-2">

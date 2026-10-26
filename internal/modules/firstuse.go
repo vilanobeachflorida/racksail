@@ -434,6 +434,9 @@ type ModuleInfo struct {
 	Exportable bool `json:"exportable,omitempty" doc:"Whether the module has resources to export before it is removed with its data"`
 	// Removed says the module was removed and its software uninstalled.
 	Removed bool `json:"removed,omitempty" doc:"Whether the module was removed, its software uninstalled until something needs it again"`
+	// Arch is the server's processor architecture: of its upstream
+	// software, only what names it, or no architecture, is installed here.
+	Arch string `json:"arch,omitempty" doc:"The server's processor architecture; software of the module's that names other architectures isn't installed here"`
 }
 
 // Info describes one module.
@@ -466,6 +469,7 @@ func (m *Manager) Info(ctx context.Context, id string) (*ModuleInfo, error) {
 			return nil, err
 		}
 		info.HardwareProblems = HardwareProblems(man, facts)
+		info.Arch = facts.Arch
 	}
 	for _, dep := range man.Dependencies.Requires {
 		if !m.Enabled(dep) {

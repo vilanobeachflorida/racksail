@@ -11874,6 +11874,8 @@ export interface components {
             method: string;
         };
         ModuleInfo: {
+            /** @description The server's processor architecture; software of the module's that names other architectures isn't installed here */
+            arch?: string;
             /** @description Modules that are on and need it */
             dependents?: string[] | null;
             /** @description Whether the module is meant to be on */

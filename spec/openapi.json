@@ -11613,6 +11613,10 @@
       "ModuleInfo": {
         "additionalProperties": false,
         "properties": {
+          "arch": {
+            "description": "The server's processor architecture; software of the module's that names other architectures isn't installed here",
+            "type": "string"
+          },
           "dependents": {
             "description": "Modules that are on and need it",
             "items": {

@@ -142,6 +142,15 @@ describe("the modules page", () => {
                     source: { type: "debian", packages: ["notesd"] },
                     install: "With the first note.",
                   },
+                  // Never installed on this amd64 server, so not listed.
+                  {
+                    id: "notesd-arm",
+                    name: "Notesd for Arm",
+                    license: "MIT",
+                    source: { type: "debian", packages: ["notesd-arm"] },
+                    install: "With the first note.",
+                    arch: ["arm64"],
+                  },
                 ],
               }),
               enabled: false,
@@ -150,6 +159,7 @@ describe("the modules page", () => {
               installed: ["notesd"],
               resource: "mod_notes",
               exportable: true,
+              arch: "amd64",
             },
           ],
         }),
