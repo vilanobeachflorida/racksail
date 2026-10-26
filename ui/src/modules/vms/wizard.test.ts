@@ -260,7 +260,10 @@ describe("the hardware step", () => {
     const account = { level: "account" as const, id: "acct_1" };
     expect(hardwareProblems(intl, draft(nat), taken, "")).toEqual({});
     expect(hardwareProblems(intl, { ...draft(nat), owner: account }, taken, "")).toEqual({});
-    const bad = { name: "fine", networks: [{ name: "eth0", mode: "nat" as const, address: "10.64.4" }] };
+    const bad = {
+      name: "fine",
+      networks: [{ name: "eth0", mode: "nat" as const, address: "10.64.4" }],
+    };
     expect(hardwareProblems(intl, { ...draft(bad), owner: account }, taken, "")["networks.0"]).toBe(
       "Give an IPv4 address with its prefix, such as 10.64.0.20/24.",
     );

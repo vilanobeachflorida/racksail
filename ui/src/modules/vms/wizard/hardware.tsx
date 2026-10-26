@@ -487,7 +487,9 @@ function NicRows({
             </Button>
           </div>
           <p className="text-muted-foreground text-xs">
-            {intl.formatMessage(m(account ? "vms.network.accountHelp" : `vms.network.${n.mode}Help`))}
+            {intl.formatMessage(
+              m(account ? "vms.network.accountHelp" : `vms.network.${n.mode}Help`),
+            )}
           </p>
         </div>
       ))}
