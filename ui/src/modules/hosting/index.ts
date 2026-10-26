@@ -109,6 +109,30 @@ export default defineModule({
       permission: "core.account.create",
       run: ({ navigate }) => navigate("/hosting/open"),
     },
+    {
+      id: "new-plan",
+      label: m("hosting.commands.newPlan"),
+      icon: Plus,
+      keywords: ["package"],
+      permission: "hosting.plan.create",
+      run: ({ navigate }) => navigate("/hosting/plans/new"),
+    },
+    {
+      id: "usage",
+      label: m("hosting.commands.usage"),
+      icon: Gauge,
+      keywords: ["limits", "bandwidth", "quota"],
+      permission: "hosting.customer.read",
+      run: ({ navigate }) => navigate("/hosting/usage"),
+    },
+    {
+      id: "suspensions",
+      label: m("hosting.commands.suspensions"),
+      icon: OctagonAlert,
+      keywords: ["suspended", "terminated"],
+      permission: "hosting.customer.read",
+      run: ({ navigate }) => navigate("/hosting/suspensions"),
+    },
   ],
   tabs: [
     {

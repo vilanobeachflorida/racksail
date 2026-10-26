@@ -1,6 +1,9 @@
 {
   "hosting.cards.title": "Hosting business",
+  "hosting.commands.newPlan": "New hosting plan",
   "hosting.commands.open": "Open a hosting account",
+  "hosting.commands.suspensions": "Show suspended accounts",
+  "hosting.commands.usage": "Show hosting usage",
   "hosting.description": "Plans and usage, suspensions, resellers and their brands, customer emails and billing.",
   "hosting.hints.business": "Customers, plans, usage, suspensions and resellers.",
   "hosting.hints.businessClose": "Which accounts are close to a limit?",
