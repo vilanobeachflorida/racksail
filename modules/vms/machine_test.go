@@ -580,6 +580,38 @@ func TestForwards(t *testing.T) {
 	}
 }
 
+// An account's machine forwards only on the addresses its account still
+// has: once the account loses its dedicated address, which may then be
+// another's, the forwards on it go.
+func TestForwardsFollowTheAccountsAddress(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	acct := te.Account(t)
+	if _, err := te.addresses.Assign(ctx, nil, capabilities.AddressRequest{Owner: capabilities.Owner{ID: acct.ID, Kind: "core.account", Scope: acct}, Address: dedicatedAddress}); err != nil {
+		t.Fatal(err)
+	}
+	s := debian("shop")
+	s.Networks = []NIC{{Name: "eth0", Mode: "nat", Forwards: []Forward{{Protocol: "tcp", Port: 2222, ToPort: 22}}}}
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: acct, Spec: spec(t, s)}}})
+	shop := accountMachine(t, te, acct, "shop")
+	if openings, _ := te.firewall.Openings(ctx, nil, shop.ID); len(openings) != 1 {
+		t.Fatalf("openings = %+v", openings)
+	}
+	if _, err := te.addresses.Release(ctx, nil, acct.ID); err != nil {
+		t.Fatal(err)
+	}
+	obj, err := account.Kind.Get(ctx, te.Store, acct.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	noted := obj.Spec
+	noted.Note = "Gave its address back"
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: account.Kind.Name(), ID: acct.ID, Spec: spec(t, noted)}}})
+	eventually(t, "the forwards on the address the account lost going", func() bool {
+		openings, _ := te.firewall.Openings(ctx, nil, shop.ID)
+		return len(openings) == 0
+	})
+}
+
 // accountMachine is an account's machine of that name, as it is stored.
 func accountMachine(t *testing.T, te *testEnv, acct store.Scope, name string) *store.Object[MachineSpec, MachineStatus] {
 	t.Helper()

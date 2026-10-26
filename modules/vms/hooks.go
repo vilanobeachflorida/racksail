@@ -81,7 +81,7 @@ func (m *Module) Hooks(svc *modules.Services) []hooks.Registration {
 		},
 		{
 			Point: hooks.Point("*.*.*.applied"), Kind: hooks.Observe, Owner: owner, Deadline: 10 * time.Second,
-			OnObserve: m.startWaiting,
+			OnObserve: m.applied,
 		},
 	}
 }
@@ -891,6 +891,93 @@ func (a *attempts) due(id store.ID, now time.Time) bool {
 		a.last = map[store.ID]time.Time{}
 	}
 	a.last[id] = now
+	return true
+}
+
+// applied follows what other changes leave machines with: the bridges
+// machines waited for, and the addresses accounts' machines forward on.
+func (m *Module) applied(ctx context.Context, c *hooks.Context) {
+	m.startWaiting(ctx, c)
+	m.refreshForwards(ctx, c)
+}
+
+// refreshForwards keeps the forwards of accounts' machines on the
+// addresses their accounts still have. An account's machine forwards ports
+// only on addresses dedicated to its account, so once the account loses
+// one, which may then be another's, the forwards on it go; once it has
+// none, they all do, until the machine's forwards are changed.
+func (m *Module) refreshForwards(ctx context.Context, c *hooks.Context) {
+	svc := m.services()
+	if svc == nil || svc.Pipeline == nil || c.ChangeSet == nil {
+		return
+	}
+	// Only a change to something other than machines and images can take
+	// an address away from an account.
+	if !slices.ContainsFunc(c.ChangeSet.Changes, func(ch changeset.ResourceChange) bool { return !strings.HasPrefix(ch.Kind, "vms.") }) {
+		return
+	}
+	caps := capsOf(svc)
+	fw, err := capabilities.Firewall.Get(caps)
+	if err != nil {
+		return
+	}
+	machines, err := listMachines(ctx, svc.Store, nil)
+	if err != nil {
+		return
+	}
+	for _, mc := range machines {
+		if mc.Deleted() || mc.Scope.Level == store.ScopeServer || !slices.ContainsFunc(mc.Spec.Networks, func(n NIC) bool { return len(n.Forwards) > 0 }) {
+			continue
+		}
+		o := capabilities.Owner{ID: mc.ID, Kind: Machine.Name(), Scope: mc.Scope}
+		var want []capabilities.FirewallOpening
+		if to, err := forwardAddresses(ctx, caps, svc.Store, o, mc.Spec); err == nil {
+			want = forwardsOf(mc.Spec, to)
+		}
+		have, err := fw.Openings(ctx, svc.Store, mc.ID)
+		if err != nil || sameOpenings(have, want) {
+			continue
+		}
+		changes, err := fw.Open(ctx, svc.Store, capabilities.OpeningsRequest{Owner: o, Openings: want})
+		if err == nil && len(changes) > 0 {
+			_, err = svc.Pipeline.Submit(ctx, changeset.Request{
+				Actor: auth.System("vms"), Title: "Keep the forwards of " + mc.Spec.Name + " on the addresses its account has",
+				Changes: changes,
+			})
+		}
+		if err != nil && svc.Log != nil {
+			svc.Log.Warn("moving an account's machine's forwards off an address it lost", "machine", mc.Spec.Name, "error", err)
+		}
+	}
+}
+
+// sameOpenings reports whether two lists of openings let the same traffic
+// in to the same places.
+func sameOpenings(a, b []capabilities.FirewallOpening) bool {
+	key := func(o capabilities.FirewallOpening) string {
+		to := slices.Clone(o.To)
+		slices.SortFunc(to, func(x, y netip.Addr) int { return x.Compare(y) })
+		from := slices.Clone(o.From)
+		slices.SortFunc(from, func(x, y netip.Prefix) int { return strings.Compare(x.String(), y.String()) })
+		fwd := ""
+		if o.Forward != nil {
+			fwd = o.Forward.Address.String() + ":" + strconv.Itoa(int(o.Forward.Port))
+		}
+		return fmt.Sprint(o.Name, o.Protocol, o.Port, o.ToPort, to, from, fwd)
+	}
+	if len(a) != len(b) {
+		return false
+	}
+	keys := map[string]int{}
+	for _, o := range a {
+		keys[key(o)]++
+	}
+	for _, o := range b {
+		if keys[key(o)] == 0 {
+			return false
+		}
+		keys[key(o)]--
+	}
 	return true
 }
 
