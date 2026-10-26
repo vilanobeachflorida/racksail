@@ -80,6 +80,8 @@ type Machine struct {
 	// store keeps the machine on disk when it was opened from a
 	// directory; nil for machines that live in memory only.
 	store *store
+	// packets are the datagrams operations sent, latest last.
+	packets []system.UDPPacket
 }
 
 // Call records one adapter call, for test assertions.
@@ -269,6 +271,7 @@ func (m *Machine) seed(opts Options) {
 		{Name: "sudo", GID: 27, System: true},
 		{Name: "users", GID: 100, System: true},
 		{Name: "systemd-journal", GID: 999, System: true},
+		{Name: "systemd-network", GID: 998, System: true},
 		{Name: "racksail", GID: 990, System: true},
 		{Name: "racksail-edge", GID: 989, System: true},
 		{Name: "nogroup", GID: 65534, System: true},
@@ -278,6 +281,7 @@ func (m *Machine) seed(opts Options) {
 	}
 	for _, u := range []system.User{
 		{Name: "root", UID: 0, GID: 0, Home: "/root", Shell: "/bin/bash", System: true},
+		{Name: "systemd-network", UID: 998, GID: 998, Home: "/", Shell: "/usr/sbin/nologin", Comment: "systemd Network Management", System: true, Locked: true},
 		{Name: "racksail", UID: 990, GID: 990, Home: system.StateDir, Shell: "/usr/sbin/nologin", Comment: "Racksail panel", System: true, Locked: true},
 		{Name: "racksail-edge", UID: 989, GID: 989, Home: "/nonexistent", Shell: "/usr/sbin/nologin", Comment: "Racksail edge", System: true, Locked: true},
 		{Name: "nobody", UID: 65534, GID: 65534, Home: "/nonexistent", Shell: "/usr/sbin/nologin", System: true, Locked: true},

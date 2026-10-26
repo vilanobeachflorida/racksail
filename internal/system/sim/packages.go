@@ -31,6 +31,9 @@ type PackageInfo struct {
 	Units []string
 	// Depends lists packages installed along with it.
 	Depends []string
+	// Users are the system users the package's scripts make, each with a
+	// group of its name, such as nut; purging the package removes them.
+	Users []string
 }
 
 type catalogItem struct {
@@ -40,6 +43,7 @@ type catalogItem struct {
 	installed int64
 	units     []string
 	depends   []string
+	users     []string
 }
 
 func (c catalogItem) pkg(name, arch string) system.Package {
@@ -127,6 +131,7 @@ func RegisterPackage(name string, info PackageInfo) {
 	catalog[name] = catalogItem{
 		version: info.Version, origin: info.Origin, download: info.DownloadBytes,
 		installed: info.InstalledBytes, units: slices.Clone(info.Units), depends: slices.Clone(info.Depends),
+		users: slices.Clone(info.Users),
 	}
 }
 
@@ -276,6 +281,7 @@ func (p simPackages) Install(ctx context.Context, pkgs ...system.PackageRequest)
 	for _, pkg := range add {
 		pkg.Version = m.newestVersion(pkg.Name)
 		m.packages[pkg.Name] = pkg
+		m.addPackageUsers(catalogEntry(pkg.Name).users)
 		// Debian starts and enables the services a package ships.
 		for _, u := range catalogEntry(pkg.Name).units {
 			if strings.Contains(u, "@.") {
@@ -310,6 +316,9 @@ func (p simPackages) Remove(ctx context.Context, purge bool, names ...string) er
 			m.stopUnit(u)
 			delete(m.units, u)
 			delete(m.enabled, u)
+		}
+		if purge {
+			m.removePackageUsers(catalogEntry(n).users)
 		}
 		delete(m.packages, n)
 	}
@@ -758,4 +767,39 @@ func (p simPackages) InstallArchive(ctx context.Context, a system.Archive) error
 	}
 	m.archives[a.Dest] = a
 	return nil
+}
+
+// addPackageUsers makes the system users a package's scripts make, with
+// their groups, as adduser --system does. The caller holds m.mu.
+func (m *Machine) addPackageUsers(names []string) {
+	for _, name := range names {
+		if _, ok := m.users[name]; ok {
+			continue
+		}
+		g, ok := m.groups[name]
+		if !ok {
+			g = &system.Group{Name: name, GID: m.freeID(true), System: true}
+			m.groups[name] = g
+		}
+		uid := g.GID
+		for _, u := range m.users {
+			if u.UID == uid {
+				uid = m.freeID(true)
+				break
+			}
+		}
+		m.users[name] = &system.User{Name: name, UID: uid, GID: g.GID, Home: "/nonexistent", Shell: "/usr/sbin/nologin", System: true, Locked: true}
+	}
+}
+
+// removePackageUsers removes them again when the package is purged. The
+// caller holds m.mu.
+func (m *Machine) removePackageUsers(names []string) {
+	for _, name := range names {
+		delete(m.users, name)
+		delete(m.groups, name)
+		for _, g := range m.groups {
+			g.Members = slices.DeleteFunc(g.Members, func(member string) bool { return member == name })
+		}
+	}
 }

@@ -13,23 +13,17 @@ import (
 
 // UPSStatus is what NUT's upsc reports about a UPS.
 type UPSStatus struct {
-	// Flags are the words of ups.status, such as OL, OB, LB and CHRG.
-	Flags        []string `json:"flags,omitempty"`
-	Manufacturer string   `json:"manufacturer,omitempty"`
-	Model        string   `json:"model,omitempty"`
-	Serial       string   `json:"serial,omitempty"`
-	// BatteryCharge is in percent.
-	BatteryCharge *float64 `json:"batteryCharge,omitempty"`
-	// BatteryRuntime is the estimated runtime on battery, in seconds.
-	BatteryRuntime *int `json:"batteryRuntime,omitempty"`
-	// Load is in percent of the UPS's capacity.
-	Load          *float64 `json:"load,omitempty"`
-	InputVoltage  *float64 `json:"inputVoltage,omitempty"`
-	OutputVoltage *float64 `json:"outputVoltage,omitempty"`
-	// NominalPower is the UPS's rated real power, in watts.
-	NominalPower *float64 `json:"nominalPower,omitempty"`
-	// Variables holds every variable upsc printed, by name.
-	Variables map[string]string `json:"variables,omitempty"`
+	Flags          []string          `json:"flags,omitempty" doc:"The words of ups.status, such as OL on line power, OB on battery, LB low battery and CHRG charging" example:"[\"OL\"]"`
+	Manufacturer   string            `json:"manufacturer,omitempty" doc:"Who made the UPS" example:"American Power Conversion"`
+	Model          string            `json:"model,omitempty" doc:"The UPS's model" example:"Back-UPS RS 1500G"`
+	Serial         string            `json:"serial,omitempty" doc:"The UPS's serial number"`
+	BatteryCharge  *float64          `json:"batteryCharge,omitempty" doc:"The battery's charge, in percent" example:"100"`
+	BatteryRuntime *int              `json:"batteryRuntime,omitempty" doc:"How long the battery would last at the present load, in seconds" example:"2460"`
+	Load           *float64          `json:"load,omitempty" doc:"The load, in percent of what the UPS can power" example:"18"`
+	InputVoltage   *float64          `json:"inputVoltage,omitempty" doc:"The voltage coming in from the wall, in volts" example:"230"`
+	OutputVoltage  *float64          `json:"outputVoltage,omitempty" doc:"The voltage the UPS gives the machines it powers, in volts" example:"230"`
+	NominalPower   *float64          `json:"nominalPower,omitempty" doc:"The real power the UPS is rated for, in watts" example:"865"`
+	Variables      map[string]string `json:"variables,omitempty" doc:"Every variable upsc printed, by name, such as battery.voltage"`
 }
 
 // Has reports whether ups.status carries a flag.

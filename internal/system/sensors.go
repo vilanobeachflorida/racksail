@@ -25,20 +25,15 @@ const (
 // SensorReading is one reading of a hardware sensor. Units are degrees
 // Celsius, RPM, volts, watts, amperes, joules and percent.
 type SensorReading struct {
-	// Chip is the chip the sensor belongs to, such as coretemp-isa-0000.
-	Chip string `json:"chip"`
-	// Adapter is the bus the chip sits on, such as ISA adapter.
-	Adapter string `json:"adapter,omitempty"`
-	// Label is the sensor's name on its chip, such as Package id 0.
-	Label string     `json:"label"`
-	Type  SensorType `json:"type"`
-	Value float64    `json:"value"`
-	// Min, Max and Critical are the limits the chip reports, when it does.
-	Min      *float64 `json:"min,omitempty"`
-	Max      *float64 `json:"max,omitempty"`
-	Critical *float64 `json:"critical,omitempty"`
-	// Alarm says the chip itself flags the reading.
-	Alarm bool `json:"alarm,omitempty"`
+	Chip     string     `json:"chip" doc:"The chip the sensor belongs to, as lm-sensors names it" example:"coretemp-isa-0000"`
+	Adapter  string     `json:"adapter,omitempty" doc:"The bus the chip sits on" example:"ISA adapter"`
+	Label    string     `json:"label" doc:"The sensor's name on its chip" example:"Package id 0"`
+	Type     SensorType `json:"type" enum:"temperature,fan,voltage,power,current,energy,humidity" doc:"What the sensor measures"`
+	Value    float64    `json:"value" doc:"The reading, in degrees Celsius, RPM, volts, watts, amperes, joules or percent by its type" example:"48"`
+	Min      *float64   `json:"min,omitempty" doc:"The lowest reading the chip considers normal, when it reports one"`
+	Max      *float64   `json:"max,omitempty" doc:"The highest reading the chip considers normal, when it reports one"`
+	Critical *float64   `json:"critical,omitempty" doc:"The reading at which the chip considers the hardware in danger, when it reports one"`
+	Alarm    bool       `json:"alarm,omitempty" doc:"Whether the chip itself flags the reading"`
 }
 
 // sensorPrefixes map lm-sensors' subfeature prefixes to types. Longer
