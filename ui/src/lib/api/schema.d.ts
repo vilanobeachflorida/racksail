@@ -5004,6 +5004,282 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shares/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List groups
+         * @description Share users given access to shares together, such as a family or a team. A share's access can name a group instead of each of its members. Lists the groups you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listSharesGroups"];
+        put?: never;
+        /**
+         * Create a share group
+         * @description Share users given access to shares together, such as a family or a team. A share's access can name a group instead of each of its members. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createSharesGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/groups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a share group
+         * @description Returns one share group: its settings (spec), and what Racksail last saw of it (status). Share users given access to shares together, such as a family or a team. A share's access can name a group instead of each of its members.
+         */
+        get: operations["getSharesGroup"];
+        /**
+         * Change a share group
+         * @description Replaces the share group's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateSharesGroup"];
+        post?: never;
+        /**
+         * Delete a share group
+         * @description Deletes the share group and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteSharesGroup"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/groups/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a share group's history
+         * @description Returns every recorded version of the share group's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getSharesGroupHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/pools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the pools new shares can go in
+         * @description Lists the storage pools a new share can keep its data in, the default one first, with the space left in each and whether shares in it can have quotas and snapshots. Anyone who may make shares for the account or the server may list them.
+         */
+        get: operations["listSharesPools"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List shares
+         * @description A folder shared over the network: over SMB for Windows, macOS, Linux and phones, over NFS for Unix machines, and over WebDAV through the edge with HTTPS. Its data is a volume in a storage pool with its own quota. Share users and groups are given read or write access; guests can be let in; a share can be a Time Machine destination, keep deleted files in a recycle bin and take snapshots that Windows shows as previous versions. Lists the shares you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listSharesShares"];
+        put?: never;
+        /**
+         * Create a share
+         * @description A folder shared over the network: over SMB for Windows, macOS, Linux and phones, over NFS for Unix machines, and over WebDAV through the edge with HTTPS. Its data is a volume in a storage pool with its own quota. Share users and groups are given read or write access; guests can be let in; a share can be a Time Machine destination, keep deleted files in a recycle bin and take snapshots that Windows shows as previous versions. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createSharesShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/shares/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a share
+         * @description Returns one share: its settings (spec), and what Racksail last saw of it (status). A folder shared over the network: over SMB for Windows, macOS, Linux and phones, over NFS for Unix machines, and over WebDAV through the edge with HTTPS. Its data is a volume in a storage pool with its own quota. Share users and groups are given read or write access; guests can be let in; a share can be a Time Machine destination, keep deleted files in a recycle bin and take snapshots that Windows shows as previous versions.
+         */
+        get: operations["getSharesShare"];
+        /**
+         * Change a share
+         * @description Replaces the share's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateSharesShare"];
+        post?: never;
+        /**
+         * Delete a share
+         * @description Deletes the share and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteSharesShare"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/shares/{id}/actions/empty_recycle_bin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove the files in the share's recycle bin
+         * @description Removes the files deleted over SMB that the share's recycle bin keeps, all of them or those deleted a while ago. They can't be brought back. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["emptyRecycleBinSharesShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/shares/{id}/actions/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take a snapshot of the share now
+         * @description Takes a read-only snapshot of the share's data now, as its schedule would, and removes the oldest past how many the share keeps. Windows lists it among the previous versions of the share's files and folders. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["snapshotSharesShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/shares/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a share's history
+         * @description Returns every recorded version of the share's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getSharesShareHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List users
+         * @description Someone who signs in to shares over SMB and WebDAV with a name and password of their own. Share users aren't people who sign in to the panel; each is a Linux user without a shell or home, so they can't sign in to the server any other way. Lists the users you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listSharesUsers"];
+        put?: never;
+        /**
+         * Create a share user
+         * @description Someone who signs in to shares over SMB and WebDAV with a name and password of their own. Share users aren't people who sign in to the panel; each is a Linux user without a shell or home, so they can't sign in to the server any other way. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createSharesUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/users/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a share user
+         * @description Returns one share user: its settings (spec), and what Racksail last saw of it (status). Someone who signs in to shares over SMB and WebDAV with a name and password of their own. Share users aren't people who sign in to the panel; each is a Linux user without a shell or home, so they can't sign in to the server any other way.
+         */
+        get: operations["getSharesUser"];
+        /**
+         * Change a share user
+         * @description Replaces the share user's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateSharesUser"];
+        post?: never;
+        /**
+         * Delete a share user
+         * @description Deletes the share user and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteSharesUser"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/shares/users/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a share user's history
+         * @description Returns every recorded version of the share user's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getSharesUserHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/themes/packages": {
         parameters: {
             query?: never;
@@ -12742,6 +13018,596 @@ export interface components {
         SetupStatusOutputBody: {
             /** @description Whether the panel still waits for its first admin */
             required: boolean;
+        };
+        SharePoolsOutputBody: {
+            /** @description Whether the storage module offers pools at all */
+            available: boolean;
+            /** @description The pools, the default first */
+            pools: components["schemas"]["SharesPool"][] | null;
+        };
+        SharesEmptyRecycleInput: {
+            /**
+             * Format: int64
+             * @description Remove only files deleted at least this many days ago; everything when left out
+             */
+            olderThanDays?: number;
+        };
+        SharesGrant: {
+            /**
+             * @description Whether they may only read files or also change them
+             * @enum {string}
+             */
+            access: "read" | "write";
+            /** @description A share group, whose members all get the access */
+            group?: string;
+            /** @description A share user */
+            user?: string;
+        };
+        /** @description Share group: Share users given access to shares together, such as a family or a team. A share's access can name a group instead of each of its members. */
+        SharesGroup: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the share group should be: its settings */
+            spec: components["schemas"]["SharesGroupSpec"];
+            /** @description What Racksail last saw of the share group, as its reconciler reports */
+            status?: components["schemas"]["SharesGroupStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new share group. */
+        SharesGroupCreateRequest: {
+            /** @description An ID chosen up front, starting with shgroup_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the account; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new share group's settings */
+            spec: components["schemas"]["SharesGroupSpec"];
+        };
+        /** @description One page of groups. */
+        SharesGroupList: {
+            /** @description The groups on this page */
+            items: components["schemas"]["SharesGroup"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        SharesGroupSpec: {
+            /** @description Who the group is for */
+            description?: string;
+            /**
+             * @description The group's name
+             * @example family
+             */
+            name: string;
+        };
+        SharesGroupStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: int64
+             * @description Its group ID
+             */
+            gid?: number;
+            /**
+             * Format: int64
+             * @description How many share users are in it
+             */
+            members?: number;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The Linux group of the share group */
+            unixGroup?: string;
+        };
+        /** @description New settings for a share group. */
+        SharesGroupUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The share group's new settings, which replace the old ones whole */
+            spec: components["schemas"]["SharesGroupSpec"];
+        };
+        SharesNFSClient: {
+            /**
+             * @description An address or network allowed to mount the share
+             * @example 192.168.1.0/24
+             */
+            network: string;
+            /** @description Let these clients only read */
+            readOnly?: boolean;
+            /**
+             * @description Whose users act as the shares' anonymous user: everyone's (the default), only root's, or no one's
+             * @enum {string}
+             */
+            squash?: "root" | "all" | "none";
+        };
+        SharesNFSSettings: {
+            /** @description Who may mount the share over NFS */
+            clients?: components["schemas"]["SharesNFSClient"][] | null;
+        };
+        SharesPool: {
+            /** @description Whether shares go in it when they name no pool */
+            default?: boolean;
+            /**
+             * Format: int64
+             * @description The space left in it, in bytes
+             */
+            freeBytes: number;
+            /** @description Whether the pool and its disks are healthy */
+            healthy: boolean;
+            /** @description The pool's ID */
+            id: string;
+            /**
+             * @description The pool's name
+             * @example tank
+             */
+            name: string;
+            /** @description Whether shares in it can have a quota */
+            quotas: boolean;
+            /** @description Whether the pool is read-only, so no share can be made in it */
+            readOnly?: boolean;
+            /**
+             * Format: int64
+             * @description The pool's usable size, in bytes
+             */
+            sizeBytes: number;
+            /** @description Whether shares in it can take snapshots, which Windows shows as previous versions */
+            snapshots: boolean;
+            /**
+             * @description How the pool keeps its data
+             * @enum {string}
+             */
+            type: "btrfs" | "zfs" | "mdadm" | "parity";
+        };
+        SharesProtocols: {
+            /** @description Share it over NFS, for Linux and other Unix machines on the network */
+            nfs?: boolean;
+            /** @description Share it over SMB, for Windows, macOS, Linux and phones */
+            smb?: boolean;
+            /** @description Share it over WebDAV through the edge, with HTTPS and a share user's sign-in */
+            webdav?: boolean;
+        };
+        SharesRecycleBin: {
+            /** @description Move files deleted over SMB to the share's recycle bin instead of deleting them */
+            enabled?: boolean;
+            /**
+             * Format: int64
+             * @description How many days deleted files are kept; until the bin is emptied when 0
+             */
+            keepDays?: number;
+        };
+        /** @description Share: A folder shared over the network: over SMB for Windows, macOS, Linux and phones, over NFS for Unix machines, and over WebDAV through the edge with HTTPS. Its data is a volume in a storage pool with its own quota. Share users and groups are given read or write access; guests can be let in; a share can be a Time Machine destination, keep deleted files in a recycle bin and take snapshots that Windows shows as previous versions. */
+        SharesShare: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the share should be: its settings */
+            spec: components["schemas"]["SharesShareSpec"];
+            /** @description What Racksail last saw of the share, as its reconciler reports */
+            status?: components["schemas"]["SharesShareStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new share. */
+        SharesShareCreateRequest: {
+            /** @description An ID chosen up front, starting with share_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the account; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new share's settings */
+            spec: components["schemas"]["SharesShareSpec"];
+        };
+        /** @description One page of shares. */
+        SharesShareList: {
+            /** @description The shares on this page */
+            items: components["schemas"]["SharesShare"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        SharesShareSpec: {
+            /** @description Which share users and groups may read or change the share */
+            access?: components["schemas"]["SharesGrant"][] | null;
+            /** @description What the share holds, shown next to its name */
+            description?: string;
+            /**
+             * @description What people without a share user may do: nothing (the default), read, or read and write
+             * @enum {string}
+             */
+            guest?: "off" | "read" | "write";
+            /** @description Leave the share out of the list computers browse; it can still be opened by name */
+            hidden?: boolean;
+            /**
+             * @description The share's name, as computers on the network see it
+             * @example Media
+             */
+            name: string;
+            /** @description Who may mount the share over NFS */
+            nfs?: components["schemas"]["SharesNFSSettings"];
+            /** @description The storage pool the share's data is kept in; the default pool when left out */
+            pool?: string;
+            /** @description How the share is reached */
+            protocols: components["schemas"]["SharesProtocols"];
+            /**
+             * Format: int64
+             * @description The most the share may hold, in bytes; no limit when left out
+             */
+            quotaBytes?: number;
+            /** @description Let nobody change the share's files over the network, whatever their access */
+            readOnly?: boolean;
+            /** @description Keeping files deleted over SMB for a while */
+            recycleBin?: components["schemas"]["SharesRecycleBin"];
+            /** @description Snapshots of the share, shown in Windows as previous versions */
+            snapshots?: components["schemas"]["SharesSnapshots"];
+            /** @description Time Machine backups of Macs into the share */
+            timeMachine?: components["schemas"]["SharesTimeMachine"];
+        };
+        SharesShareStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: date-time
+             * @description When what the share takes was last measured
+             */
+            measuredAt?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * @description What NFS clients mount
+             * @example nas:/mnt/racksail/tank/shares/share_01k7/data
+             */
+            nfs?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description Where the share's data is on the server */
+            path?: string;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Whether the share takes most of its quota */
+            quotaWarned?: boolean;
+            /**
+             * Format: int64
+             * @description What the recycle bin holds, in bytes
+             */
+            recycleBytes?: number;
+            /**
+             * Format: date-time
+             * @description When the recycle bin was last rid of what it had kept long enough
+             */
+            recycleCleanedAt?: string;
+            /**
+             * Format: int64
+             * @description How many files the recycle bin holds
+             */
+            recycleFiles?: number;
+            /**
+             * @description The share's SMB address
+             * @example \\nas\Media
+             */
+            smb?: string;
+            /** @description Why the last scheduled snapshot couldn't be taken */
+            snapshotError?: string;
+            /**
+             * Format: date-time
+             * @description When a scheduled snapshot was last tried
+             */
+            snapshotTriedAt?: string;
+            /** @description The share's snapshots, newest first */
+            snapshots?: components["schemas"]["SharesSnapshotInfo"][] | null;
+            /**
+             * Format: int64
+             * @description What the share's data takes, in bytes, as the storage module last measured it
+             */
+            usedBytes?: number;
+            /** @description The storage volume that holds the share's data */
+            volume?: string;
+            /**
+             * @description The share's WebDAV address
+             * @example https://webdav-0a1b2c3d.nas.example.com/Media/
+             */
+            webdav?: string;
+        };
+        /** @description New settings for a share. */
+        SharesShareUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The share's new settings, which replace the old ones whole */
+            spec: components["schemas"]["SharesShareSpec"];
+        };
+        SharesSnapshotInfo: {
+            /** @description The snapshot's name, as Windows' previous versions list it */
+            name: string;
+            /**
+             * Format: date-time
+             * @description When it was taken
+             */
+            taken: string;
+        };
+        SharesSnapshotOutput: {
+            /**
+             * @description The snapshot, named by when it was taken
+             * @example @GMT-2026.10.20-05.30.00
+             */
+            name: string;
+        };
+        SharesSnapshots: {
+            /** @description Take snapshots of the share on a schedule, shown in Windows as previous versions */
+            enabled?: boolean;
+            /**
+             * Format: int64
+             * @description How many snapshots are kept, newest first; 14 when 0
+             */
+            keep?: number;
+            /**
+             * @description How often a snapshot is taken; daily when left out
+             * @enum {string}
+             */
+            schedule?: "hourly" | "daily" | "weekly";
+        };
+        SharesTimeMachine: {
+            /** @description Offer the share to Macs as a Time Machine destination */
+            enabled?: boolean;
+            /**
+             * Format: int64
+             * @description The most the backups may take, in bytes; the share's quota when left out
+             */
+            maxBytes?: number;
+        };
+        /** @description Share user: Someone who signs in to shares over SMB and WebDAV with a name and password of their own. Share users aren't people who sign in to the panel; each is a Linux user without a shell or home, so they can't sign in to the server any other way. */
+        SharesUser: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the share user should be: its settings */
+            spec: components["schemas"]["SharesUserSpec"];
+            /** @description What Racksail last saw of the share user, as its reconciler reports */
+            status?: components["schemas"]["SharesUserStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new share user. */
+        SharesUserCreateRequest: {
+            /** @description An ID chosen up front, starting with shuser_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the account; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new share user's settings */
+            spec: components["schemas"]["SharesUserSpec"];
+        };
+        /** @description One page of users. */
+        SharesUserList: {
+            /** @description The users on this page */
+            items: components["schemas"]["SharesUser"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        SharesUserSpec: {
+            /** @description Keep the user from signing in, without removing them */
+            disabled?: boolean;
+            /** @description The person's name, for lists */
+            fullName?: string;
+            /** @description The share groups the user is a member of */
+            groups?: string[] | null;
+            /**
+             * @description The name the user signs in to shares with
+             * @example alice
+             */
+            name: string;
+            /** @description The password the user signs in to shares with */
+            password?: string;
+        };
+        SharesUserStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description The version of the password Samba and the WebDAV server have */
+            passwordApplied?: string;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description Its user ID
+             */
+            uid?: number;
+            /** @description The Linux user the share user signs in to Samba as */
+            unixUser?: string;
+        };
+        /** @description New settings for a share user. */
+        SharesUserUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The share user's new settings, which replace the old ones whole */
+            spec: components["schemas"]["SharesUserSpec"];
         };
         SignInAnswer: {
             /** @description Send it back with the second step */
@@ -29025,6 +29891,945 @@ export interface operations {
                 };
             };
             /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSharesGroups: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of groups */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharesGroupList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createSharesGroup: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharesGroupCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSharesGroup: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The share group's ID, which starts with shgroup_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The share group */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharesGroup"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateSharesGroup: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The share group's ID, which starts with shgroup_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharesGroupUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteSharesGroup: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the share group since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The share group's ID, which starts with shgroup_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the share group from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSharesGroupHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The share group's ID, which starts with shgroup_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSharesPools: {
+        parameters: {
+            query?: {
+                /** @description The account the share is for; the server's own shares when left out */
+                account?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharePoolsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSharesShares: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, user, group, pool, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value, in any case */
+                name?: string;
+                /** @description Only those whose access.user is this value */
+                user?: string;
+                /** @description Only those whose access.group is this value */
+                group?: string;
+                /** @description Only those whose pool is this value */
+                pool?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of shares */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharesShareList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createSharesShare: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharesShareCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSharesShare: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The share's ID, which starts with share_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The share */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharesShare"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateSharesShare: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The share's ID, which starts with share_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharesShareUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteSharesShare: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the share since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The share's ID, which starts with share_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the share from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    emptyRecycleBinSharesShare: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The share's ID, which starts with share_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharesEmptyRecycleInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    snapshotSharesShare: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The share's ID, which starts with share_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSharesShareHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The share's ID, which starts with share_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listSharesUsers: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, group, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Only those whose groups is this value */
+                group?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of users */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharesUserList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createSharesUser: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharesUserCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSharesUser: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The share user's ID, which starts with shuser_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The share user */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharesUser"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateSharesUser: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The share user's ID, which starts with shuser_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharesUserUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteSharesUser: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the share user since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The share user's ID, which starts with shuser_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the share user from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getSharesUserHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The share user's ID, which starts with shuser_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;

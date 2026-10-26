@@ -1,0 +1,12 @@
+{
+  "error.shares.name_taken": "There is already a share called {value}.",
+  "error.shares.user_taken": "There is already a share user called {value}.",
+  "error.shares.group_taken": "There is already a share group called {value}.",
+  "error.shares.no_snapshots": "{share}'s pool can't take snapshots, so the share has none. Snapshots need a Btrfs pool.",
+  "error.shares.no_quotas": "The pool {pool} can't give a share a quota. Leave the quota out, or choose a pool that keeps quotas.",
+  "error.shares.no_pool": "There is no storage pool to keep shares in yet. Make one on the storage screen first.",
+  "error.shares.pool_read_only": "The pool {pool} is read-only until someone makes it writable, so shares can't be made in it.",
+  "error.shares.no_volume": "{share} has no volume yet. Wait until the storage module made it, and try again.",
+  "error.shares.foreign_member": "{name} belongs to someone else, so it can't be given access here. Choose share users and groups of the share's own owner.",
+  "error.shares.nfs_account": "NFS trusts whole machines rather than people, so only the server's own shares are reached over it. Use SMB or WebDAV for an account's shares."
+}

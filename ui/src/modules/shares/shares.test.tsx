@@ -1,0 +1,544 @@
+import { parse } from "@formatjs/icu-messageformat-parser";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { MessageDescriptor } from "react-intl";
+import { describe, expect, it } from "vitest";
+import type { Kind } from "@/app/screens/resources/kinds";
+import { shellMessages } from "@/lib/i18n";
+import { fakeApi, json, renderShell, renderWithProviders } from "@/test/render";
+import { changeSet } from "@/test/resources";
+import { macAddress, protocolsOf, quotaShare, type Share } from "./api";
+import shares from "./index";
+import messages from "./messages/en.json";
+import errorMessages from "./messages/errors/en.json";
+import { asGigabytes, gigabytes } from "./parts";
+import SharesCard from "./screens/card";
+import screenMessages from "./screens/messages/en.json";
+
+type Route = (request: Request) => Response | Promise<Response>;
+
+const GiB = 1024 ** 3;
+
+function kind(name: string, title: string, plural: string, prefix: string): Kind {
+  return {
+    name,
+    module: "shares",
+    title,
+    plural,
+    prefix,
+    scope: "server",
+    path: `/api/v1/shares/${plural}`,
+    description: "For tests.",
+    risks: { create: "low", update: "medium", delete: "high" },
+    actions: [],
+    indexes: [],
+    events: [],
+    backup: { covered: true },
+    ui: { titleField: "name" },
+    spec: { type: "object", properties: { name: { type: "string" } } },
+    status: { type: "object", properties: { phase: { type: "string" } } },
+    inputs: {},
+    outputs: {},
+  } as unknown as Kind;
+}
+
+const shareKind = {
+  ...kind("shares.share", "Share", "shares", "share"),
+  actions: [
+    { name: "snapshot", title: "Take a snapshot", summary: "Take a snapshot now", risk: "low" },
+    {
+      name: "empty_recycle_bin",
+      title: "Empty the recycle bin",
+      summary: "Remove the files in the recycle bin",
+      risk: "high",
+      destructive: true,
+      hasInput: true,
+    },
+  ],
+} as unknown as Kind;
+const userKind = kind("shares.user", "Share user", "users", "shuser");
+const groupKind = kind("shares.group", "Share group", "groups", "shgroup");
+
+const family = {
+  id: "shgroup_01k70000000000000000000001",
+  kind: "shares.group",
+  scope: { level: "server" },
+  generation: 1,
+  revision: 1,
+  createdAt: "2026-10-01T10:00:00Z",
+  updatedAt: "2026-10-01T10:00:00Z",
+  spec: { name: "family" },
+  status: { phase: "ready", unixGroup: "racksail-group-family", gid: 2001 },
+};
+
+const alice = {
+  id: "shuser_01k70000000000000000000001",
+  kind: "shares.user",
+  scope: { level: "server" },
+  generation: 1,
+  revision: 2,
+  createdAt: "2026-10-01T10:00:00Z",
+  updatedAt: "2026-10-01T10:00:00Z",
+  spec: {
+    name: "alice",
+    fullName: "Alice Liddell",
+    password: "shuser_01k70000000000000000000001/password",
+    groups: [family.id],
+  },
+  status: { phase: "ready", unixUser: "racksail-share-alice" },
+};
+
+const bob = {
+  ...alice,
+  id: "shuser_01k70000000000000000000002",
+  spec: {
+    name: "bob",
+    password: "shuser_01k70000000000000000000002/password",
+    disabled: true,
+  },
+  status: { phase: "ready", unixUser: "racksail-share-bob" },
+};
+
+const volumePath = "/mnt/racksail/tank/shares/share_01k70000000000000000000001/data";
+
+const media = {
+  id: "share_01k70000000000000000000001",
+  kind: "shares.share",
+  scope: { level: "server" },
+  generation: 2,
+  revision: 4,
+  createdAt: "2026-10-01T10:00:00Z",
+  updatedAt: "2026-10-20T10:00:00Z",
+  spec: {
+    name: "Media",
+    description: "Films and music",
+    quotaBytes: 100 * GiB,
+    protocols: { smb: true, nfs: true },
+    access: [
+      { group: family.id, access: "write" },
+      { user: bob.id, access: "read" },
+    ],
+    guest: "off",
+    recycleBin: { enabled: true, keepDays: 30 },
+    snapshots: { enabled: true, schedule: "daily", keep: 14 },
+    nfs: { clients: [{ network: "192.168.1.0/24", squash: "all" }] },
+  },
+  status: {
+    phase: "ready",
+    observedGeneration: 2,
+    path: volumePath,
+    usedBytes: 92 * GiB,
+    quotaWarned: true,
+    smb: "\\\\nas\\Media",
+    nfs: `nas:${volumePath}`,
+    snapshots: [{ name: "@GMT-2026.10.25-03.00.00", taken: "2026-10-25T03:00:00Z" }],
+    recycleFiles: 3,
+    recycleBytes: 5 * 1024 ** 2,
+  },
+};
+
+const backups = {
+  ...media,
+  id: "share_01k70000000000000000000002",
+  revision: 1,
+  spec: {
+    name: "Backups",
+    protocols: { smb: true },
+    access: [{ user: alice.id, access: "write" }],
+    timeMachine: { enabled: true },
+    recycleBin: { enabled: false },
+    snapshots: { enabled: false },
+  },
+  status: {
+    phase: "pending",
+    message: "The share waits for its volume, which the storage module makes.",
+  },
+};
+
+const tank = {
+  id: "pool_01k70000000000000000000001",
+  name: "tank",
+  type: "btrfs",
+  sizeBytes: 4000 * GiB,
+  freeBytes: 1500 * GiB,
+  healthy: true,
+  quotas: true,
+  snapshots: true,
+  default: true,
+};
+
+function panel(routes: Record<string, Route> = {}) {
+  const sent: { method: string; path: string; search: string; body: unknown }[] = [];
+  const all: Record<string, Route> = {
+    "GET /api/v1/kinds": () => json({ kinds: [shareKind, userKind, groupKind] }),
+    "GET /api/v1/kinds/shares.share": () => json(shareKind),
+    "GET /api/v1/shares/shares": () => json({ items: [media, backups] }),
+    [`GET /api/v1/shares/shares/${media.id}`]: () => json(media),
+    [`GET /api/v1/shares/shares/${backups.id}`]: () => json(backups),
+    "GET /api/v1/shares/users": () => json({ items: [bob, alice] }),
+    "GET /api/v1/shares/groups": () => json({ items: [family] }),
+    "GET /api/v1/shares/pools": () => json({ available: true, pools: [tank] }),
+    ...routes,
+  };
+  const recorded: Record<string, Route> = {};
+  for (const [key, route] of Object.entries(all)) {
+    recorded[key] = async (request) => {
+      const url = new URL(request.url);
+      const text = request.method === "GET" ? "" : await request.clone().text();
+      sent.push({
+        method: request.method,
+        path: url.pathname,
+        search: url.search,
+        body: text ? JSON.parse(text) : undefined,
+      });
+      return route(request);
+    };
+  }
+  return { api: fakeApi(recorded), sent };
+}
+
+function show(path: string, routes: Record<string, Route> = {}) {
+  const p = panel(routes);
+  renderShell({ modules: [shares], messages: { ...shellMessages, ...messages }, path, api: p.api });
+  return p;
+}
+
+/** The first request sent to a path with a method, once it has been sent. */
+async function request(
+  sent: ReturnType<typeof panel>["sent"],
+  method: string,
+  path: string,
+): Promise<ReturnType<typeof panel>["sent"][number]> {
+  return await waitFor(() => {
+    const found = sent.find((r) => r.method === method && r.path === path);
+    expect(found, `${method} ${path}`).toBeDefined();
+    return found as ReturnType<typeof panel>["sent"][number];
+  });
+}
+
+/** Every message the module's entry names, wherever the shell shows it. */
+function descriptors(): MessageDescriptor[] {
+  const out: MessageDescriptor[] = [shares.name, shares.description];
+  for (const n of shares.nav ?? []) out.push(n.label);
+  for (const r of shares.routes ?? []) out.push(r.title);
+  for (const c of shares.homeCards ?? []) out.push(c.title);
+  for (const s of shares.settings ?? []) {
+    out.push(s.title);
+    if (s.description) out.push(s.description);
+  }
+  for (const c of shares.commands ?? []) out.push(c.label);
+  for (const c of shares.resourceCommands ?? []) out.push(c.label);
+  for (const h of shares.assistantHints ?? []) out.push(h.description, ...(h.examples ?? []));
+  return out;
+}
+
+describe("the shares module", () => {
+  it("has every message its entry names in the catalog the shell loads", () => {
+    const missing = descriptors()
+      .map((d) => String(d.id))
+      .filter((id) => !Object.hasOwn(messages, id));
+    expect(missing).toEqual([]);
+  });
+
+  it("has valid catalogs under its own id, each message in one of them", () => {
+    const broken: string[] = [];
+    for (const [id, text] of Object.entries({ ...messages, ...screenMessages, ...errorMessages })) {
+      try {
+        parse(text, { requiresOtherClause: true });
+      } catch (e) {
+        broken.push(`${id}: ${(e as Error).message}`);
+      }
+    }
+    expect(broken).toEqual([]);
+    for (const id of [...Object.keys(messages), ...Object.keys(screenMessages)]) {
+      expect(id.startsWith("shares."), id).toBe(true);
+    }
+    for (const id of Object.keys(errorMessages)) {
+      expect(id.startsWith("error.shares."), id).toBe(true);
+    }
+    expect(Object.keys(screenMessages).filter((id) => Object.hasOwn(messages, id))).toEqual([]);
+  });
+
+  it("gives the addresses a Mac opens and reads sizes people type", () => {
+    expect(macAddress("\\\\nas\\Media")).toBe("smb://nas/Media");
+    expect(macAddress("\\\\nas\\Films and music")).toBe("smb://nas/Films%20and%20music");
+    expect(gigabytes("1.5")).toBe(Math.round(1.5 * GiB));
+    expect(gigabytes("2,5")).toBe(Math.round(2.5 * GiB));
+    expect(gigabytes("")).toBeUndefined();
+    expect(gigabytes("0")).toBeUndefined();
+    expect(gigabytes("lots")).toBeUndefined();
+    expect(asGigabytes(100 * GiB)).toBe("100");
+    expect(asGigabytes(undefined)).toBe("");
+    expect(protocolsOf(media.spec as Share["spec"])).toEqual(["smb", "nfs"]);
+    expect(quotaShare(media as unknown as Share)).toBeCloseTo(0.92);
+    expect(quotaShare(backups as unknown as Share)).toBeUndefined();
+  });
+});
+
+describe("the shares list", () => {
+  it("shows each share with how it is reached and how full it is", async () => {
+    show("/shares");
+    const link = await screen.findByRole("link", { name: /Media/ });
+    expect(link).toHaveAttribute("href", `/shares/shares/${media.id}`);
+    expect(within(link).getByText("Films and music")).toBeInTheDocument();
+    expect(within(link).getByText("SMB")).toBeInTheDocument();
+    expect(within(link).getByText("NFS")).toBeInTheDocument();
+    expect(within(link).getByText("92 GiB of 100 GiB")).toBeInTheDocument();
+    const other = screen.getByRole("link", { name: /Backups/ });
+    expect(within(other).getByText("Time Machine")).toBeInTheDocument();
+    expect(within(other).getByText("Waiting")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Add a share/ })).toHaveAttribute(
+      "href",
+      "/shares/shares/new",
+    );
+    expect(
+      within(screen.getByRole("main")).getByRole("link", { name: /Share users/ }),
+    ).toHaveAttribute("href", "/shares/users");
+  });
+
+  it("says what shares are for when there are none", async () => {
+    show("/shares", { "GET /api/v1/shares/shares": () => json({ items: [] }) });
+    expect(await screen.findByText("No shares yet")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Add a share/ })).toBeInTheDocument();
+  });
+});
+
+describe("a share's screen", () => {
+  it("says how to connect, who may use it, and what it keeps", async () => {
+    show(`/shares/shares/${media.id}`);
+    expect(await screen.findByRole("heading", { name: "Media" })).toBeInTheDocument();
+    expect(screen.getByText("\\\\nas\\Media")).toBeInTheDocument();
+    expect(screen.getByText("smb://nas/Media")).toBeInTheDocument();
+    expect(screen.getByText(`mount -t nfs4 nas:${volumePath} /mnt/Media`)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Copy the address for Windows" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("Everyone in family")).toBeInTheDocument();
+    expect(screen.getByText("bob")).toBeInTheDocument();
+    expect(screen.getByText("Taken every day, keeping the newest 14.")).toBeInTheDocument();
+    expect(screen.getByText("@GMT-2026.10.25-03.00.00")).toBeInTheDocument();
+    expect(screen.getByText("Files deleted over SMB stay 30 days.")).toBeInTheDocument();
+    expect(screen.getByText("It holds 3 files, 5 MiB.")).toBeInTheDocument();
+    expect(screen.getByText(volumePath)).toBeInTheDocument();
+  });
+
+  it("takes a snapshot through the preview", async () => {
+    const { sent } = show(`/shares/shares/${media.id}`, {
+      [`POST /api/v1/shares/shares/${media.id}/actions/snapshot`]: () =>
+        json(changeSet({ id: "chg_snapshot", title: "Take a snapshot of Media" })),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Take a snapshot" }));
+    const sentRequest = await request(
+      sent,
+      "POST",
+      `/api/v1/shares/shares/${media.id}/actions/snapshot`,
+    );
+    expect(sentRequest.search).toContain("dryRun=true");
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("says what a share waits for, and offers its settings when it takes no snapshots", async () => {
+    show(`/shares/shares/${backups.id}`);
+    expect(
+      await screen.findByText("The share waits for its volume, which the storage module makes."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("The addresses show once the share is ready.")).toBeInTheDocument();
+    expect(screen.getByText(/connect to the share once in Finder/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Take a snapshot" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Change settings" })).toHaveAttribute(
+      "href",
+      `/shares/shares/${backups.id}/edit`,
+    );
+  });
+});
+
+describe("adding a share", () => {
+  it("previews the share the form describes", async () => {
+    const { sent } = show("/shares/shares/new", {
+      "POST /api/v1/shares/shares": () => json(changeSet({ id: "chg_new", title: "Share Media" })),
+    });
+    const name = await screen.findByRole("textbox", { name: "Name" });
+    await userEvent.type(name, "Media");
+    expect(await screen.findByRole("combobox", { name: "Pool" })).toHaveTextContent("tank");
+    await userEvent.type(screen.getByRole("textbox", { name: "Quota, in GB" }), "100");
+    await userEvent.click(screen.getByRole("checkbox", { name: "NFS" }));
+    const review = screen.getByRole("button", { name: "Review the share" });
+    // NFS trusts machines by address, so one has to be named first.
+    expect(
+      screen.getByText("Name at least one address or network that may mount the share."),
+    ).toBeInTheDocument();
+    expect(review).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Add a client" }));
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Address or network of client 1" }),
+      "192.168.1.0/24",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Give someone access" }));
+    await userEvent.click(screen.getByRole("combobox", { name: "Share user or group 1" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Group family" }));
+    await userEvent.click(
+      screen.getByRole("combobox", { name: "What share user or group 1 may do" }),
+    );
+    await userEvent.click(await screen.findByRole("option", { name: "May read and change" }));
+    await userEvent.click(screen.getByRole("button", { name: "Give someone access" }));
+    await userEvent.click(screen.getByRole("combobox", { name: "Share user or group 2" }));
+    // Who another row names isn't offered again.
+    expect(screen.queryByRole("option", { name: "Group family" })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("option", { name: "Alice Liddell" }));
+    expect(review).toBeEnabled();
+    await userEvent.click(review);
+    const sentRequest = await request(sent, "POST", "/api/v1/shares/shares");
+    expect(sentRequest.search).toContain("dryRun=true");
+    expect(sentRequest.body).toMatchObject({
+      id: expect.stringMatching(/^share_/),
+      spec: {
+        name: "Media",
+        quotaBytes: 100 * GiB,
+        protocols: { smb: true, nfs: true, webdav: false },
+        guest: "off",
+        access: [
+          { group: family.id, access: "write" },
+          { user: alice.id, access: "read" },
+        ],
+        recycleBin: { enabled: true, keepDays: 30 },
+        snapshots: { enabled: false },
+        nfs: { clients: [{ network: "192.168.1.0/24", squash: "all" }] },
+      },
+    });
+    expect(sentRequest.body).not.toHaveProperty("scope");
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("stops Time Machine from backing up where guests come in", async () => {
+    show("/shares/shares/new");
+    await userEvent.type(await screen.findByRole("textbox", { name: "Name" }), "Backups");
+    await userEvent.click(screen.getByRole("switch", { name: "Time Machine" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Guests may read" }));
+    expect(
+      screen.getByText(
+        "Time Machine needs SMB and a share user's sign-in, so the share can't be read-only or open to guests.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review the share" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("radio", { name: "Nobody without a share user" }));
+    expect(screen.getByRole("button", { name: "Review the share" })).toBeEnabled();
+  });
+
+  it("refuses a name SMB keeps for itself", async () => {
+    show("/shares/shares/new");
+    await userEvent.type(await screen.findByRole("textbox", { name: "Name" }), "homes");
+    expect(await screen.findByText(/not a name SMB keeps for itself/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review the share" })).toBeDisabled();
+  });
+
+  it("says to make a pool first when there is none", async () => {
+    show("/shares/shares/new", {
+      "GET /api/v1/shares/pools": () => json({ available: true, pools: [] }),
+    });
+    expect(await screen.findByText("No storage pool yet")).toBeInTheDocument();
+  });
+
+  it("changes a share from its settings, against the revision it read", async () => {
+    const { sent } = show(`/shares/shares/${media.id}/edit`, {
+      [`PUT /api/v1/shares/shares/${media.id}`]: () =>
+        json(changeSet({ id: "chg_edit", title: "Change Media" })),
+    });
+    expect(await screen.findByRole("heading", { name: "Settings of Media" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Media");
+    expect(screen.getByRole("textbox", { name: "Address or network of client 1" })).toHaveValue(
+      "192.168.1.0/24",
+    );
+    await userEvent.click(screen.getByRole("switch", { name: "Read-only" }));
+    await userEvent.click(screen.getByRole("button", { name: "Review the change" }));
+    const sentRequest = await request(sent, "PUT", `/api/v1/shares/shares/${media.id}`);
+    expect(sentRequest.search).toContain("dryRun=true");
+    expect(sentRequest.body).toMatchObject({
+      revision: media.revision,
+      spec: { name: "Media", readOnly: true, quotaBytes: 100 * GiB },
+    });
+  });
+});
+
+describe("the share users", () => {
+  it("lists the people and groups that sign in to shares", async () => {
+    show("/shares/users");
+    expect(await screen.findByText("alice")).toBeInTheDocument();
+    expect(screen.getByText("Alice Liddell")).toBeInTheDocument();
+    expect(screen.getByText("bob")).toBeInTheDocument();
+    expect(screen.getByText("Turned off")).toBeInTheDocument();
+    expect(await screen.findByText("1 member")).toBeInTheDocument();
+  });
+
+  it("adds a share user with a password, which only the request carries", async () => {
+    const { sent } = show("/shares/users", {
+      "POST /api/v1/shares/users": () =>
+        json(changeSet({ id: "chg_user", title: "Add the share user carol" })),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Add a share user" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "Carol");
+    await userEvent.type(within(dialog).getByLabelText("Password"), "short");
+    expect(within(dialog).getByText("Use at least 8 characters.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Review" })).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText("Password"), " but long");
+    await userEvent.type(within(dialog).getByLabelText("Repeat the password"), "short but long");
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: "family" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Review" }));
+    const sentRequest = await request(sent, "POST", "/api/v1/shares/users");
+    expect(sentRequest.search).toContain("dryRun=true");
+    expect(sentRequest.body).toEqual({
+      spec: { name: "carol", groups: [family.id] },
+      secrets: { password: "short but long" },
+    });
+  });
+
+  it("sets a new password from a user's menu", async () => {
+    const { sent } = show("/shares/users", {
+      [`PUT /api/v1/shares/users/${alice.id}`]: () =>
+        json(changeSet({ id: "chg_password", title: "Set a new password for alice" })),
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "More for alice" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Set a password" }));
+    const dialog = await screen.findByRole("dialog", { name: "A new password for alice" });
+    await userEvent.type(within(dialog).getByLabelText("Password"), "battery staple");
+    await userEvent.type(within(dialog).getByLabelText("Repeat the password"), "battery stable");
+    expect(within(dialog).getByText("The passwords don't match.")).toBeInTheDocument();
+    await userEvent.clear(within(dialog).getByLabelText("Repeat the password"));
+    await userEvent.type(within(dialog).getByLabelText("Repeat the password"), "battery staple");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Review" }));
+    const sentRequest = await request(sent, "PUT", `/api/v1/shares/users/${alice.id}`);
+    expect(sentRequest.search).toContain("dryRun=true");
+    expect(sentRequest.body).toEqual({
+      spec: alice.spec,
+      secrets: { password: "battery staple" },
+      revision: alice.revision,
+    });
+  });
+});
+
+describe("the shares home card", () => {
+  it("sums the shares up with those that need attention first", async () => {
+    const { api } = panel();
+    const root = createRootRoute({ component: SharesCard });
+    const router = createRouter({
+      routeTree: root,
+      history: createMemoryHistory({ initialEntries: ["/"] }),
+    });
+    renderWithProviders(<RouterProvider router={router} />, {
+      api,
+      messages: { ...shellMessages, ...messages },
+    });
+    expect(
+      await screen.findByText("2 shares holding 92 GiB, 1 needs attention"),
+    ).toBeInTheDocument();
+    const links = screen.getAllByRole("link");
+    expect(links[0]).toHaveAttribute("href", `/shares/shares/${media.id}`);
+    expect(screen.getByRole("link", { name: "All shares" })).toHaveAttribute("href", "/shares");
+  });
+});
