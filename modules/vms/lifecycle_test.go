@@ -1,6 +1,7 @@
 package vms
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
@@ -72,6 +73,37 @@ func TestTurnOnPreviewIsTheServersArchitecture(t *testing.T) {
 	for _, other := range []string{"qemu-system-arm", "qemu-efi-aarch64"} {
 		if packages[other] {
 			t.Errorf("the preview lists %s, for another architecture", other)
+		}
+	}
+}
+
+// Turned on with no machine, the module idles within what its manifest
+// says: Incus isn't installed until the first machine, so nothing runs on
+// the server for it, and the panel holds for it the goroutine that removes
+// uploads nobody finished, and next to no memory.
+func TestIdleMemory(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	budget := int64(te.mod.Manifest().Cost.IdleMemoryMB) << 20
+	for range 3 {
+		te.TurnOff(t, "vms")
+		runtime.GC()
+		var before runtime.MemStats
+		runtime.ReadMemStats(&before)
+		goroutines := runtime.NumGoroutine()
+		te.TurnOn(t, "vms")
+		runtime.GC()
+		var after runtime.MemStats
+		runtime.ReadMemStats(&after)
+		if grew := int64(after.HeapInuse) - int64(before.HeapInuse); grew > budget {
+			t.Errorf("turned on, the panel holds %d bytes more, over the manifest's %d", grew, budget)
+		}
+		if more := runtime.NumGoroutine() - goroutines; more > 1 {
+			t.Errorf("turned on, the panel runs %d more goroutines", more)
+		}
+	}
+	for _, u := range incusUnits {
+		if st, err := te.Machine.Backend().Units.Status(ctx, u); err != nil || st.Active() || st.LoadState != "not-found" {
+			t.Errorf("%s = %+v, %v", u, st, err)
 		}
 	}
 }

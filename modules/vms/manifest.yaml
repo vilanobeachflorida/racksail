@@ -28,8 +28,9 @@ cost:
   activeMemoryMB: 150
   diskMB: 600
   notes: >-
-    Incus and QEMU themselves; machines use the memory and disks you give them, and each image a
-    machine is made from is kept once.
+    Idle, with no machine, Incus isn't installed and the panel holds next to nothing for the module,
+    as its tests measure. Once machines run, Incus and QEMU themselves take the rest; machines use the
+    memory and disks you give them, and each image a machine is made from is kept once.
 services:
   - {unit: incus.service, description: Runs the virtual machines and system containers.}
 upstream:
