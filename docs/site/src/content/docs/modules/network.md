@@ -25,7 +25,7 @@ A change to interfaces, addresses, routes or bridges can cut the server off, so 
 - **Go back now** puts the configuration from before back at once.
 - If the panel stops answering, wait. When the time runs out, the server goes back by itself, and the panel answers again.
 
-A change that wasn't kept in time, or that you went back from, shows on the attention inbox and in **Settings → Network**, with **Apply again** to try it once more. Until you undo the change or apply it again, the panel leaves the network as it is rather than apply the same configuration again, so it can't cut the server off twice; the interfaces, addresses, routes and bridges it touched wait rather than fail, and those it didn't touch carry on. Once the change is undone, the inbox item goes. Network changes made while one waits to be kept wait for it, saying so on their resources: once it is kept or goes back, they are applied with a countdown of their own. Keeping a change keeps only what it applied, never what was made after it.
+A change that wasn't kept in time, or that you went back from, shows on the attention inbox and in **Settings → Network**, with **Apply again** to try it once more. Until you undo the change or apply it again, the panel leaves the network as it is rather than apply the same configuration again, so it can't cut the server off twice; the interfaces, addresses, routes and bridges it touched wait rather than fail, and those it didn't touch carry on. Once the change is undone, the inbox item goes. Network changes made while one waits to be kept wait for it, saying so on their resources: once it is kept or goes back, they are applied with a countdown of their own. A NAT or isolated bridge that comes with such a change doesn't wait: it is applied at once, so the VM or container that needs it starts. Keeping a change keeps only what it applied, never what was made after it.
 
 The countdown is also in the API, for scripts and other clients. Keeping and undoing take an `Idempotency-Key` header, so a retry answers as the first request did, and `?dryRun=true` checks that the change waits without keeping or undoing it:
 
@@ -56,7 +56,7 @@ VMs and containers attach to bridges, which are made for them when they need one
 
 Bridges are named `rsbr0`, `rsbr1` and so on. One made for a VM or a container gets the first free network from `10.64.0.0/24` on that none of the server's own networks overlaps and, when it asks for IPv6, a `/64` of the server's own unique local prefix; one you add names an IPv4 network, an IPv6 `/64` or both, from the private ranges, and may not overlap a network the server is on. A NAT bridge turns on IP forwarding, which stays on; with IPv6, interfaces that take router advertisements are told to go on taking them, so the server keeps the routes they give.
 
-Guests on a bridge reach each other. Guests on an isolated bridge reach nothing of the server's but its DHCP. The bridges that container engines and hypervisors running beside Racksail make, such as `docker0`, `br-*`, `podman*`, `incusbr*` and `virbr*`, may send traffic out, which those engines filter further themselves.
+Guests on a bridge reach each other, so a NAT or isolated bridge made for an account's VMs and containers is that account's alone: another account's get a bridge of their own, and the server's own VMs never share one with an account's. A bridge on the local network is shared by whatever attaches to it, as the network it bridges is. Guests on an isolated bridge reach nothing of the server's but its DHCP. The bridges that container engines and hypervisors running beside Racksail make, such as `docker0`, `br-*`, `podman*`, `incusbr*` and `virbr*`, may send traffic out, which those engines filter further themselves.
 
 ## IP addresses
 
@@ -75,7 +75,8 @@ Guests on a bridge reach each other. Guests on an isolated bridge reach nothing 
 - **Reverse DNS** is the name the address should have. With the DNS module on, the module keeps the address's PTR record, and a name server address's A and AAAA records, in the zones the DNS module hosts. The screen shows the names the address has and says when they aren't the one it should have.
 - **Blocklists**: each address is checked against the DNS blocklists in **Settings → Network** every day, through the server's own resolver, and **Check now** checks it at once. A listed address shows on the attention inbox. A private address is checked by its public address, and one without a public address isn't checked.
 - **Move here** asks a failover address's provider to route it to this server.
-- **Dedicating** an address to an account, a reseller or a site, or freeing it, is recorded as `network.address.assigned`, with whom it went to and whom it left, and what both of them run is applied again, so what they make of where they are reached, such as a site's temporary name, follows it.
+- **Dedicating** an address to an account, a reseller or a site, or freeing it, is recorded as `network.address.assigned`, with whom it went to and whom it left, and what both of them run is applied again, so what they make of where they are reached follows it: web hosting points the names of the sites concerned, those of the site itself or of the account or reseller it belongs to, at the address, and back at the shared one once it is freed, and their temporary names follow too.
+- The addresses dedicated to an account, or to one of its sites, apps or VMs, count as the account's **dedicated IP addresses** in its plan's usage.
 
 An address marked as configured elsewhere is only recorded: something else, such as the installer's file, puts it on the server. Unmark it to have Racksail configure it on its interface.
 
@@ -93,7 +94,7 @@ The firewall is nftables, in a table of its own, `inet racksail`. It drops incom
 
 - the panel itself: SSH and the panel's port;
 - the modules that are active, by the ports their manifests name, such as 80 and 443 while the web module is active; they close when the module is no longer active;
-- what resources asked for, such as an app's or a VM's ports, which close when the resource goes;
+- what resources asked for, such as an app's or a VM's ports, which close when the resource goes. What an account's resource opens to every address is open on the addresses the account is reached at: its own dedicated addresses when it has some, and the shared ones otherwise, never another account's;
 - your own rules and port forwards.
 
 **Change the firewall** edits the rest:
@@ -133,7 +134,7 @@ Addresses that keep failing to sign in are banned for a while. Watchers read wha
 
 Each watcher can be turned off or given other numbers in the firewall's settings. With escalation, which is on unless turned off, an address banned again is banned for twice as long each time, up to a week. Addresses on the allow list and on the ban settings' ignore list are never banned. An IPv6 address counts, and is banned, with the `/64` it is in, since one customer is given a whole network to pick addresses from; the ban settings can name another size, from `/48` to `/128`.
 
-**Bans** lists who is banned, why and until when. **Ban an address** bans an address or network by hand, for a day unless you say, and **Lift the ban** lets one in again. Bans live in nftables sets with timeouts, so they end by themselves, even while the panel isn't running.
+**Bans** lists who is banned, why and until when, by address, IPv4 first. **Ban an address** bans an address or network by hand, for a day unless you say, and **Lift the ban** lets one in again. Bans live in nftables sets with timeouts, so they end by themselves, even while the panel isn't running.
 
 ## Settings
 
@@ -166,7 +167,7 @@ Other modules ask the network module for what they need, through the panel's cap
 - `network.bridges`, which gives a VM or a container a bridge of the kind it asks for;
 - `network.firewall`, which opens ports for a resource, and closes them when the resource goes.
 
-What these make for something an account owns, such as an app's openings, a VM's bridge or a site's dedicated address, is made with the request of whoever may change that resource, account owners and resellers included, though only a server admin changes the server's network otherwise. What an owner's request opens stays the owner's: a port forward only on addresses dedicated to the account, and only to a bridge its resource is attached to, and an opening on the server's shared addresses only on a port that SSH, the panel, an active module or another account's opening doesn't use. Anything more takes a server admin. The network module also tells the monitoring module what it runs: the firewall and the brute-force watchers.
+What these make for something an account or a reseller owns, such as an app's openings, a VM's bridge or a site's dedicated address, is made with the request of whoever changes that resource, account owners and resellers included, though only a server admin changes the server's network otherwise. It is made only for what the same request changes, so nobody can have anything made for another account's resources or the server's own. What an owner's request makes stays the owner's: an opening only on the addresses the account is reached at, its own or the shared ones, and on the shared ones only on a port that SSH, the panel, an active module or another account's opening doesn't use, though what the edge publishes for different accounts shares its HTTP and HTTPS ports, which it answers on for all of them; a port forward only on addresses dedicated to the account, and only to a bridge its resource is attached to; a seat only on a NAT or isolated bridge of the account's own; and an address only if it is free. Anything more takes a server admin. When the resource goes, what was made for it goes too: its openings close, its addresses are free again and it leaves its bridges, a bridge made for it going with the last that used it. The module that asked takes them back with the resource, and the network module releases whatever is left once the removal is applied, and every day what went another way. The network module also tells the monitoring module what it runs: the firewall and the brute-force watchers.
 
 ## Health, metrics and events
 

@@ -4773,7 +4773,7 @@ export interface paths {
         };
         /**
          * List the banned addresses
-         * @description Lists the addresses the firewall bans now, by what banned them: SSH, SFTP, the panel, mail or WordPress sign-ins that kept failing, or a ban made by hand, with how long each lasts and why, when the panel knows. The list comes in pages, those whose ban ends last first; pass a page's next as cursor for the one after it.
+         * @description Lists the addresses the firewall bans now, by what banned them: SSH, SFTP, the panel, mail or WordPress sign-ins that kept failing, or a ban made by hand, with how long each lasts and why, when the panel knows. The list comes in pages, by address, IPv4 first; pass a page's next as cursor for the one after it.
          */
         get: operations["listNetworkBans"];
         put?: never;
@@ -11178,7 +11178,7 @@ export interface components {
              * @enum {string}
              */
             protocol: "tcp" | "udp";
-            /** @description The server's addresses it applies to; all of them when left out */
+            /** @description The server's addresses it applies to; when left out, all of them, or for an account's or a reseller's resource the addresses it is reached at */
             to?: string[] | null;
             /**
              * Format: int32
