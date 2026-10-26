@@ -100,12 +100,15 @@ func RspamdDoc(s Server) Patched {
 		"options.inc": Patched{"local_addrs": []any{"127.0.0.0/8", "::1"}},
 		"redis.conf":  Patched{"servers": s.Valkey, "timeout": "5s"},
 		"worker-proxy.inc": Patched{
-			"bind_socket": strings.TrimPrefix(RspamdMilter, "inet:"), "milter": true, "timeout": "120s", "count": 2,
+			"bind_socket": milterBind, "milter": true, "timeout": "120s", "count": 2,
 			"discard_on_reject": false, "quarantine_on_reject": false, "reject_message": "Spam message rejected",
 			"upstream": Patched{"local": Patched{"default": true, "self_scan": true}},
 		},
 		"worker-controller.inc": Patched{"bind_socket": RspamdController + " mode=0600 owner=_rspamd"},
-		"actions.conf":          actions,
+		// The milter scans for itself; the normal worker would answer
+		// anyone on the server, signatures included.
+		"worker-normal.inc": Patched{"enabled": false},
+		"actions.conf":      actions,
 		"milter_headers.conf": Patched{
 			"use":                   []any{"x-spamd-bar", "x-spam-level", "x-spam-status", "authentication-results"},
 			"extended_spam_headers": false, "skip_local": false, "skip_authenticated": true,
@@ -123,6 +126,9 @@ func RspamdDoc(s Server) Patched {
 		}}},
 	}
 }
+
+// milterBind is where Rspamd's milter listens: Postfix's alone.
+const milterBind = RspamdMilterSocket + " mode=0660 owner=_rspamd group=postfix"
 
 var (
 	rspamdFilePattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,60}\.(conf|inc)$`)
@@ -149,8 +155,11 @@ func CheckRspamd(doc Patched) error {
 			errs = append(errs, err)
 		}
 	}
-	if p, ok := doc["worker-proxy.inc"].(map[string]any); !ok || scalar(p["bind_socket"]) != strings.TrimPrefix(RspamdMilter, "inet:") {
-		errs = append(errs, errors.New("the milter has to listen where Postfix asks it"))
+	if p, ok := doc["worker-proxy.inc"].(map[string]any); !ok || scalar(p["bind_socket"]) != milterBind {
+		errs = append(errs, errors.New("the milter has to listen where Postfix asks it, for Postfix alone"))
+	}
+	if n, ok := doc["worker-normal.inc"].(map[string]any); !ok || scalar(n["enabled"]) != "no" {
+		errs = append(errs, errors.New("rspamd's normal worker stays off: it would check and sign messages for anyone on the server"))
 	}
 	// Who may sign as a domain isn't a setting to patch: a hook could let
 	// one account sign as another's domain.

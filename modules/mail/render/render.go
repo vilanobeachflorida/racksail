@@ -52,8 +52,12 @@ const (
 	// RspamdController is where Rspamd's controller listens for learning,
 	// for root and Rspamd alone.
 	RspamdController = "/run/rspamd/racksail-controller.sock"
-	// RspamdMilter is where Postfix asks Rspamd about each message.
-	RspamdMilter = "inet:127.0.0.1:11332"
+	// RspamdMilterSocket is where Postfix asks Rspamd about each message:
+	// a socket for Postfix alone, since whoever reaches the milter could
+	// have Rspamd sign what it says a mailbox sent.
+	RspamdMilterSocket = "/run/rspamd/racksail-milter.sock"
+	// RspamdMilter is RspamdMilterSocket as Postfix names a milter.
+	RspamdMilter = "unix:" + RspamdMilterSocket
 )
 
 // Relay is a provider outgoing mail goes through.

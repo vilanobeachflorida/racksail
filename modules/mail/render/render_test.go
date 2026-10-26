@@ -261,6 +261,28 @@ func TestRspamdGolden(t *testing.T) {
 	if CheckRspamd(without) == nil {
 		t.Error("a hook took DKIM signing's settings away")
 	}
+	// Nothing but Postfix reaches Rspamd, which would sign whatever it
+	// was told a mailbox sent.
+	if got := scalar(doc["worker-proxy.inc"].(Patched)["bind_socket"]); got != RspamdMilterSocket+" mode=0660 owner=_rspamd group=postfix" {
+		t.Errorf("the milter listens on %q", got)
+	}
+	if RspamdMilter != "unix:"+RspamdMilterSocket {
+		t.Errorf("Postfix asks the milter at %s", RspamdMilter)
+	}
+	normal := maps.Clone(doc)
+	normal["worker-normal.inc"] = Patched{"enabled": true, "bind_socket": "localhost:11333"}
+	if CheckRspamd(normal) == nil {
+		t.Error("a hook turned the normal worker on")
+	}
+	for _, bind := range []string{"127.0.0.1:11332", RspamdMilterSocket + " mode=0666 owner=_rspamd"} {
+		moved := maps.Clone(doc)
+		proxy := maps.Clone(doc["worker-proxy.inc"].(Patched))
+		proxy["bind_socket"] = bind
+		moved["worker-proxy.inc"] = proxy
+		if CheckRspamd(moved) == nil {
+			t.Errorf("the milter moved to %s", bind)
+		}
+	}
 	doc["worker-proxy.inc"] = Patched{"bind_socket": "0.0.0.0:11332"}
 	if CheckRspamd(doc) == nil {
 		t.Error("moving the milter passed")

@@ -22,7 +22,7 @@ mydestination = localhost
 myhostname = mail.example.net
 mynetworks = 127.0.0.0/8 [::1]/128
 myorigin = $myhostname
-non_smtpd_milters = { inet:127.0.0.1:11332, default_action=tempfail }
+non_smtpd_milters = { unix:/run/rspamd/racksail-milter.sock, default_action=tempfail }
 readme_directory = no
 recipient_canonical_classes = envelope_recipient, header_recipient
 recipient_canonical_maps = socketmap:unix:/run/racksail-mail/postfix-map.sock:srs_reverse
@@ -46,7 +46,7 @@ smtpd_data_restrictions = reject_unauth_pipelining
 smtpd_end_of_data_restrictions = check_policy_service unix:/run/racksail-mail/postfix-policy.sock
 smtpd_helo_required = yes
 smtpd_helo_restrictions = reject_invalid_helo_hostname
-smtpd_milters = inet:127.0.0.1:11332
+smtpd_milters = unix:/run/rspamd/racksail-milter.sock
 smtpd_recipient_restrictions = reject_unauth_pipelining, reject_non_fqdn_recipient, reject_unknown_recipient_domain
 smtpd_relay_restrictions = permit_sasl_authenticated, reject_unauth_destination
 smtpd_sasl_auth_enable = no
