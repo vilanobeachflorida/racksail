@@ -1,11 +1,10 @@
 import { Flag } from "lucide-react";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useIntl } from "react-intl";
 import type uPlot from "uplot";
 import { useOptionalTheme } from "@/design/theme/provider";
 import { useFormat } from "@/lib/format";
 import { cn, withKeys } from "@/lib/utils";
-import { designMessages as m } from "../../messages";
+import { words as m, useDesignIntl } from "../../words";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../ui/display";
 import { Tooltip } from "../ui/overlay";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
@@ -79,7 +78,7 @@ export function TimeSeries({
   area = series.length === 1,
   className,
 }: TimeSeriesProps) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const titleId = useId();
   const f = useFormat();
   const container = useRef<HTMLDivElement>(null);

@@ -1,14 +1,13 @@
 import { Link, useParams } from "@tanstack/react-router";
 import { RotateCcw, Square } from "lucide-react";
 import type { ReactNode } from "react";
-import { useIntl } from "react-intl";
 import { usePageTitle } from "@/app/page-title";
 import { JobLog, stepValues } from "@/design/components/jobs-drawer";
 import { Button } from "@/design/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
 import { Alert, Progress } from "@/design/components/ui/display";
 import { ErrorState } from "@/design/components/ui/states";
-import { designMessages } from "@/design/messages";
+import { words as designWords, useDesignIntl } from "@/design/words";
 import { jobDone } from "@/lib/changes";
 import { ScreenSkeleton } from "../catalog";
 import { jobMessages as m } from "../messages";
@@ -24,7 +23,7 @@ import { JobStateDot, jobDuration, useJobActions } from "./list";
  * failed, what it returned, and its whole log, live while it runs.
  */
 export default function JobScreen() {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const { jobId } = useParams({ strict: false }) as { jobId: string };
   const followed = useFollowJob(jobId);
   const kinds = useKinds().data ?? [];
@@ -69,7 +68,7 @@ export default function JobScreen() {
               onClick={() => void act(job, "cancel")}
             >
               <Square aria-hidden="true" />
-              {intl.formatMessage(designMessages.jobsCancel)}
+              {intl.formatMessage(designWords.jobsCancel)}
             </Button>
           ) : null}
           {job.state === "failed" || job.state === "canceled" ? (
@@ -79,7 +78,7 @@ export default function JobScreen() {
               onClick={() => void act(job, "retry")}
             >
               <RotateCcw aria-hidden="true" />
-              {intl.formatMessage(designMessages.jobsRetry)}
+              {intl.formatMessage(designWords.jobsRetry)}
             </Button>
           ) : null}
         </div>
@@ -90,11 +89,11 @@ export default function JobScreen() {
             value={
               job.progress.total > 0 ? (job.progress.done / job.progress.total) * 100 : undefined
             }
-            aria-label={intl.formatMessage(designMessages.jobsProgress, { title: job.title })}
+            aria-label={intl.formatMessage(designWords.jobsProgress, { title: job.title })}
           />
           <p className="text-muted-foreground text-sm">
             {job.progress.total > 0 || job.progress.message
-              ? intl.formatMessage(designMessages.jobsSteps, stepValues(job))
+              ? intl.formatMessage(designWords.jobsSteps, stepValues(job))
               : null}
           </p>
         </div>
@@ -175,7 +174,7 @@ export default function JobScreen() {
       ) : null}
       <Card aria-labelledby="job-log">
         <CardHeader>
-          <CardTitle id="job-log">{intl.formatMessage(designMessages.jobsLog)}</CardTitle>
+          <CardTitle id="job-log">{intl.formatMessage(designWords.jobsLog)}</CardTitle>
         </CardHeader>
         <CardContent>
           <JobLog lines={followed.lines} loading={followed.loading} label={job.title} />
