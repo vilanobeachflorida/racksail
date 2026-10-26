@@ -302,10 +302,10 @@ func TestAddressesAndBridgesAndFirewall(t *testing.T) {
 	own1, _ := b.Ensure(ctx, nil, capabilities.BridgeRequest{Owner: a1, Mode: capabilities.BridgeNAT, Separate: true})
 	own2, _ := b.Ensure(ctx, nil, capabilities.BridgeRequest{Owner: a2, Mode: capabilities.BridgeNAT, Separate: true})
 	theirs, _ := b.Ensure(ctx, nil, capabilities.BridgeRequest{Owner: b1, Mode: capabilities.BridgeNAT, Separate: true})
-	if own1.Bridge.ID != own2.Bridge.ID || own1.Bridge.Scope != acme || theirs.Bridge.ID == own1.Bridge.ID || theirs.Bridge.Scope != other {
+	if own1.Bridge.ID != own2.Bridge.ID || theirs.Bridge.ID == own1.Bridge.ID {
 		t.Errorf("separate bridges = %+v, %+v, %+v", own1.Bridge, own2.Bridge, theirs.Bridge)
 	}
-	if own1.Bridge.ID == again.Bridge.ID || again.Bridge.Scope != (store.Scope{}) {
+	if own1.Bridge.ID == again.Bridge.ID {
 		t.Errorf("an account's machine shares %+v with the server's", own1.Bridge)
 	}
 	if _, err := b.Ensure(ctx, nil, capabilities.BridgeRequest{Owner: a1, Mode: capabilities.BridgeLAN, Separate: true}); err == nil {

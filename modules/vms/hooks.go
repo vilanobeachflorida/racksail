@@ -162,11 +162,14 @@ func (m *Module) contribute(ctx context.Context, c *hooks.Context, op string) er
 				if err != nil {
 					return err
 				}
-				if err := keptApart(o, plan.Bridge); err != nil {
+				if err := keptApart(ctx, rd, o, plan.Bridge); err != nil {
 					return err
 				}
 				changes = append(changes, plan.Changes...)
 				planned[key] = plan.Bridge
+			}
+			if err := onTheirNetworks(s, planned); err != nil {
+				return err
 			}
 			if o.Scope.Level != store.ScopeServer {
 				after, err := assignAddresses(ctx, rd, ch, s, planned)
@@ -455,7 +458,7 @@ func (m *Module) validateMachine(ctx context.Context, c *hooks.Context) error {
 			return ErrNoBridges.New("reason", reasonOf(err))
 		}
 	}
-	if err := checkAddresses(ctx, caps, rd, ch, s); err != nil {
+	if err := checkAddresses(ctx, rd, ch, s); err != nil {
 		return err
 	}
 	if err := checkAccountLimits(ctx, rd, ch, s); err != nil {
@@ -506,20 +509,15 @@ func checkAccountLimits(ctx context.Context, rd store.Reader, ch *changeset.Reso
 	return nil
 }
 
-// checkAddresses refuses a card's fixed address outside its bridge's
-// networks, and one another machine's card on the same bridge has, which
-// would take that machine's traffic. The bridge of an account's machine is
-// the account's own; until the change set makes it, the plan checks its
-// cards' addresses against the network it gets.
-func checkAddresses(ctx context.Context, caps *capabilities.Registry, rd store.Reader, ch *changeset.ResourceChange, s MachineSpec) error {
+// checkAddresses refuses a card's fixed address that is no host's on its
+// own prefix, and one another machine's card on the same kind of bridge of
+// the same scope has, which would take that machine's traffic. Bridges of
+// nat and isolated cards are each scope's own, so machines of other scopes
+// are on other networks. Whether the address is in its bridge's network
+// is checked by the plan, which knows the bridge (onTheirNetworks).
+func checkAddresses(ctx context.Context, rd store.Reader, ch *changeset.ResourceChange, s MachineSpec) error {
 	if !slices.ContainsFunc(s.Networks, func(n NIC) bool { return n.Address != "" }) {
 		return nil
-	}
-	var bridges []capabilities.NetworkBridge
-	if b, err := capabilities.Bridges.Get(caps); err == nil {
-		if bridges, err = b.Bridges(ctx, rd); err != nil {
-			return err
-		}
 	}
 	others, err := listMachines(ctx, rd, nil)
 	if err != nil {
@@ -536,18 +534,6 @@ func checkAddresses(ctx context.Context, caps *capabilities.Registry, rd store.R
 		if why := reservedOn(pfx, pfx.Addr()); why != "" {
 			return refuse(why)
 		}
-		for _, b := range bridges {
-			if string(b.Mode) != n.Mode || len(b.Subnets) == 0 || b.Scope != bridgeScope(ch.Scope) {
-				continue
-			}
-			i := slices.IndexFunc(b.Subnets, func(sub netip.Prefix) bool { return sub.Contains(pfx.Addr()) })
-			if i < 0 {
-				return refuse(fmt.Sprintf("the %s network is %s", n.Mode, b.Subnets[0]))
-			}
-			if why := reservedOn(b.Subnets[i], pfx.Addr()); why != "" {
-				return refuse(why)
-			}
-		}
 		for _, o := range others {
 			if o.ID == ch.ID || o.Deleted() || o.Server != ch.Server || bridgeScope(o.Scope) != bridgeScope(ch.Scope) {
 				continue
@@ -562,9 +548,8 @@ func checkAddresses(ctx context.Context, caps *capabilities.Registry, rd store.R
 	return nil
 }
 
-// bridgeScope is the scope whose bridges a machine of scope is on: its
-// own account's or reseller's, or for the server's machines the shared
-// ones, which have none.
+// bridgeScope is the scope whose nat and isolated bridges a machine of
+// scope is on: its own account's or reseller's, or the server's.
 func bridgeScope(scope store.Scope) store.Scope {
 	if scope.Level == store.ScopeServer {
 		return store.Scope{}
@@ -708,13 +693,56 @@ func bridgeRequest(o capabilities.Owner, n NIC) capabilities.BridgeRequest {
 	return capabilities.BridgeRequest{Owner: o, Mode: capabilities.BridgeMode(n.Mode), Uplink: n.Uplink, Separate: o.Scope.Level != store.ScopeServer}
 }
 
-// keptApart refuses the bridge of an account's machine that the network
-// module didn't keep apart for the account.
-func keptApart(o capabilities.Owner, b capabilities.NetworkBridge) error {
-	if o.Scope.Level == store.ScopeServer || b.Scope == o.Scope {
+// keptApart refuses a nat or isolated bridge that something of another
+// scope is on: a guest on such a bridge reaches whatever else is on it, and
+// could answer for an address its DHCP server gave another machine, so
+// accounts' machines and the server's own never share one. A bridge on
+// the local network bridges the server's own, which only the server's
+// machines are on.
+func keptApart(ctx context.Context, rd store.Reader, o capabilities.Owner, b capabilities.NetworkBridge) error {
+	if b.Mode == capabilities.BridgeLAN {
 		return nil
 	}
-	return ErrNoBridges.New("reason", "it doesn't keep a network apart for each account's machines, and an account's machine shares one with nothing else")
+	for _, u := range b.Users {
+		if u == o.ID {
+			continue
+		}
+		r, err := rd.Get(ctx, u)
+		if store.ErrNotFound.Is(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if !r.Deleted() && bridgeScope(r.Scope) != bridgeScope(o.Scope) {
+			return ErrNoBridges.New("reason", "the bridge it gave "+b.Name+" is another account's or the server's too, and machines of different owners never share one")
+		}
+	}
+	return nil
+}
+
+// onTheirNetworks refuses a card's fixed address outside the networks of
+// the bridge it is on, or that is the network's own, its gateway's or its
+// broadcast address.
+func onTheirNetworks(s MachineSpec, bridges map[string]capabilities.NetworkBridge) error {
+	for _, n := range s.Networks {
+		pfx, err := netip.ParsePrefix(n.Address)
+		b, ok := bridges[bridgeKey(n)]
+		if err != nil || !ok || len(b.Subnets) == 0 {
+			continue
+		}
+		refuse := func(why string) error {
+			return ErrAddressTaken.New("address", pfx.Addr().String(), "card", n.Name, "reason", why)
+		}
+		i := slices.IndexFunc(b.Subnets, func(sub netip.Prefix) bool { return sub.Contains(pfx.Addr()) })
+		if i < 0 || b.Subnets[i].Bits() != pfx.Bits() {
+			return refuse(fmt.Sprintf("the %s network it is on is %s", n.Mode, b.Subnets[0].Masked()))
+		}
+		if why := reservedOn(b.Subnets[i], pfx.Addr()); why != "" {
+			return refuse(why)
+		}
+	}
+	return nil
 }
 
 // leaveBridges takes a machine off the bridges its cards are no longer on:
@@ -802,11 +830,8 @@ func assignAddresses(ctx context.Context, rd store.Reader, ch changeset.Resource
 			return nil, ErrNoBridges.New("reason", "the account's network has no IPv4 addresses")
 		}
 		sub := b.Subnets[i4].Masked()
+		// One given is checked against the network (onTheirNetworks).
 		if n.Address != "" {
-			p, err := netip.ParsePrefix(n.Address)
-			if err != nil || p.Bits() != sub.Bits() || !sub.Contains(p.Addr()) {
-				return nil, ErrAddressTaken.New("address", n.Address, "card", n.Name, "reason", "the account's network is "+sub.String())
-			}
 			continue
 		}
 		addr, ok := previousAddress(before, n.Name, sub, taken)

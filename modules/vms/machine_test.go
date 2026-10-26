@@ -645,27 +645,36 @@ func (b sharedBridges) Release(ctx context.Context, rd store.Reader, owner store
 	return b.fake.Release(ctx, rd, owner)
 }
 
-// An account's machine gets no network card from a network module that
-// would put it on the bridges everyone's machines share.
-func TestAccountCardsNeedBridgesApart(t *testing.T) {
+// A machine is never put on a nat bridge another owner's machines are on,
+// whatever the network module answers: with one that doesn't keep bridges
+// apart, the first owner's machines have the bridge, and other owners'
+// cards are refused.
+func TestBridgesAreNeverShared(t *testing.T) {
 	bridges := capabilitiestest.NewBridges()
 	te := modulestest.New(t, modulestest.Options{},
 		modulestest.StandIn("network", capabilities.Bridges.Provide(sharedBridges{bridges}), capabilities.Firewall.Provide(capabilitiestest.NewFirewall())),
 		modulestest.StandIn("storage", capabilities.Storage.Provide(capabilitiestest.NewStorage())),
 		modulestest.StandIn("cluster"), New())
 	te.TurnOn(t, "vms")
-	acct := te.Account(t)
-	s := debian("shop")
-	s.Networks = []NIC{{Name: "eth0", Mode: "nat"}}
-	_, err := te.Submit(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: acct, Spec: spec(t, s)}}})
-	if !ErrNoBridges.Is(err) {
-		t.Errorf("an account's card on a shared bridge: %v", err)
+	nat := func(name string) MachineSpec {
+		s := debian(name)
+		s.Networks = []NIC{{Name: "eth0", Mode: "nat"}}
+		return s
 	}
-	// The server's own machines share it as before.
-	server := debian("web1")
-	server.Networks = []NIC{{Name: "eth0", Mode: "nat"}}
-	if _, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: store.ServerScope(), Spec: spec(t, server)}}}); err != nil {
-		t.Errorf("the server's machine: %v", err)
+	submit := func(scope store.Scope, s MachineSpec) error {
+		_, err := te.Submit(t, changeset.Request{DryRun: true, Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: scope, Spec: spec(t, s)}}})
+		return err
+	}
+	acct := te.Account(t)
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpCreate, Kind: Machine.Name(), Scope: acct, Spec: spec(t, nat("shop"))}}})
+	if err := submit(acct, nat("db")); err != nil {
+		t.Errorf("another of the account's machines: %v", err)
+	}
+	if err := submit(store.ServerScope(), nat("web1")); !ErrNoBridges.Is(err) {
+		t.Errorf("the server's machine on the account's bridge: %v", err)
+	}
+	if err := submit(te.Account(t), nat("other")); !ErrNoBridges.Is(err) {
+		t.Errorf("another account's machine on its bridge: %v", err)
 	}
 }
 

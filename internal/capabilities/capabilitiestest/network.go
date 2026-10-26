@@ -150,6 +150,8 @@ type Bridges struct {
 
 	mu      sync.Mutex
 	bridges []capabilities.NetworkBridge
+	// apart is the scope a separate bridge is kept for, by its ID.
+	apart map[store.ID]store.Scope
 	// next numbers the next bridge, never one a bridge had before, so a
 	// bridge made after another went never takes a name or subnet still
 	// in use.
@@ -198,7 +200,7 @@ func (b *Bridges) Ensure(ctx context.Context, rd store.Reader, req capabilities.
 		scope = req.Owner.Scope
 	}
 	for i, br := range b.bridges {
-		if br.Mode == req.Mode && br.Uplink == uplink && br.Scope == scope {
+		if br.Mode == req.Mode && br.Uplink == uplink && b.apart[br.ID] == scope {
 			if !slices.Contains(br.Users, req.Owner.ID) {
 				br.Users = append(br.Users, req.Owner.ID)
 				b.bridges[i] = br
@@ -218,7 +220,13 @@ func (b *Bridges) Ensure(ctx context.Context, rd store.Reader, req capabilities.
 	n := b.next
 	b.next++
 	br := capabilities.NetworkBridge{
-		ID: store.NewID("br"), Name: fmt.Sprintf("rsbr%d", n), Mode: req.Mode, Uplink: uplink, Users: []store.ID{req.Owner.ID}, Scope: scope,
+		ID: store.NewID("br"), Name: fmt.Sprintf("rsbr%d", n), Mode: req.Mode, Uplink: uplink, Users: []store.ID{req.Owner.ID},
+	}
+	if scope != (store.Scope{}) {
+		if b.apart == nil {
+			b.apart = map[store.ID]store.Scope{}
+		}
+		b.apart[br.ID] = scope
 	}
 	switch req.Mode {
 	case capabilities.BridgeNAT, capabilities.BridgeIsolated:

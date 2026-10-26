@@ -199,10 +199,6 @@ type NetworkBridge struct {
 	Subnets []netip.Prefix `json:"subnets,omitempty" doc:"The networks a NAT or isolated bridge hands out addresses in"`
 	// Users are the resources attached to it.
 	Users []store.ID `json:"users,omitempty" doc:"The resources attached to it"`
-	// Scope is the account or reseller a separate bridge is kept for, as
-	// BridgeRequest.Separate asked: only its resources attach to it. It is
-	// the zero scope for a bridge every owner shares.
-	Scope store.Scope `json:"scope,omitzero" doc:"The account or reseller a separate bridge is kept for, whose resources alone attach to it; left out for a bridge everyone's resources share"`
 }
 
 // BridgeRequest asks for a bridge.
@@ -216,10 +212,11 @@ type BridgeRequest struct {
 	// addresses.
 	IPv6 bool
 	// Separate asks for a nat or isolated bridge that only resources of the
-	// owner's account or reseller attach to, apart from those the server's
-	// own resources and other accounts' are on, so none of them shares a
-	// network with another tenant's: the answer's Scope says it is. The
-	// owner of the server's scope gets a shared bridge either way.
+	// owner's scope attach to, apart from those of the server's own and of
+	// other accounts, so none of them shares a network with another
+	// tenant's. The network module keeps every scope's nat and isolated
+	// bridges apart whether asked or not; consumers that rely on it check
+	// that the answer's other users are of the owner's scope.
 	Separate bool
 }
 

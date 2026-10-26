@@ -101,7 +101,7 @@ func (r machineReconciler) render(ctx context.Context, obj *store.Object[Machine
 			if err != nil {
 				return p, err
 			}
-			if err := keptApart(owner(obj), plan.Bridge); err != nil {
+			if err := keptApart(ctx, rd, owner(obj), plan.Bridge); err != nil {
 				return p, err
 			}
 			bridges[n.Name] = plan.Bridge.Name
