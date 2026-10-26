@@ -1,0 +1,679 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ComponentType } from "react";
+import type { MessageDescriptor } from "react-intl";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import screensCatalog from "@/app/screens/messages/en.json";
+import type { Kind, Resource } from "@/app/screens/resources/kinds";
+import type { ApiClient } from "@/lib/api/client";
+import { shellMessages } from "@/lib/i18n";
+import type { InboxItemView, ResourceContext } from "@/modules/types";
+import { fakeApi, fakeLive, json, renderWithProviders } from "@/test/render";
+import { changeSet } from "@/test/resources";
+import Access from "./access";
+import Address from "./address";
+import HomeCard from "./home-card";
+import home from "./index";
+import MeshDevices from "./mesh-devices";
+import MeshKeys from "./mesh-keys";
+import catalog from "./messages/en.json";
+import errors from "./messages/errors/en.json";
+import screensOwn from "./messages/screens/en.json";
+import Overview from "./overview";
+import Peer from "./peer";
+import Sensors from "./sensors";
+import UPS from "./ups";
+import Peers from "./vpn-peers";
+
+const messages = { ...shellMessages, ...screensCatalog, ...catalog, ...screensOwn };
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+/** A kind of the module, as the panel describes it, with what the screens read. */
+function kind(name: string, plural: string, prefix: string): Kind {
+  return {
+    name,
+    module: "home",
+    title: name,
+    plural,
+    prefix,
+    path: `/api/v1/home/${plural}`,
+    description: "For tests.",
+    scope: "server",
+    risks: { create: "low", update: "low", delete: "medium" },
+    actions: name === "home.wake_device" ? [{ name: "wake", title: "Wake", risk: "low" }] : [],
+    indexes: [],
+    events: [],
+    backup: { covered: true },
+    ui: { titleField: "name" },
+    spec: { type: "object", properties: {} },
+    status: { type: "object", properties: {} },
+    inputs: {},
+    outputs: {},
+  } as unknown as Kind;
+}
+
+const kinds = [
+  kind("home.ups", "ups", "ups"),
+  kind("home.vpn", "vpns", "vpn"),
+  kind("home.vpn_peer", "vpn-peers", "vpnpeer"),
+  kind("home.mesh", "meshes", "mesh"),
+  kind("home.mesh_user", "mesh-users", "meshuser"),
+  kind("home.wake_device", "wake-devices", "wake"),
+  kind("home.dynamic_dns", "dynamic-dns", "ddns"),
+  kind("home.sensors", "sensors", "sensors"),
+  kind("home.sso_app", "sso-apps", "ssoapp"),
+  kind("home.oidc_client", "oidc-clients", "oidc"),
+];
+
+function resource(id: string, kindName: string, spec: unknown, status: unknown): Resource {
+  return {
+    id,
+    kind: kindName,
+    scope: { level: "server" },
+    generation: 1,
+    revision: 2,
+    createdAt: "2026-10-01T10:00:00Z",
+    updatedAt: "2026-10-20T09:30:00Z",
+    labels: {},
+    spec,
+    status,
+  } as unknown as Resource;
+}
+
+const vpn = resource(
+  "vpn_01",
+  "home.vpn",
+  {
+    interface: "wg0",
+    port: 51820,
+    network: "10.8.0.0/24",
+    tunnel: "full",
+    endpoint: "home.example.com",
+  },
+  {
+    phase: "ready",
+    publicKey: "6PDme8Eet3ltRywvEFY4HVeqZiv2B6Fk+yQOPqNSJz0=",
+    endpoint: "home.example.com:51820",
+    up: true,
+  },
+);
+
+const phone = resource(
+  "vpnpeer_01",
+  "home.vpn_peer",
+  {
+    vpn: "vpn_01",
+    name: "Ann's phone",
+    address: "10.8.0.2",
+    publicKey: "aGXPwfoWp0lCNzMS3MPHWxkxwfPSDW0DsGOslmtIkS0=",
+  },
+  {
+    phase: "ready",
+    address: "10.8.0.2",
+    connected: true,
+    endpoint: "198.51.100.20:51000",
+    sentBytes: 8192,
+    receivedBytes: 4096,
+    lastHandshake: "2026-10-20T09:29:00Z",
+  },
+);
+
+const config =
+  "[Interface]\nPrivateKey = SDH527PvAlsKYv49dzYcto/C8CPr0sq43NESsOY59GA=\nAddress = 10.8.0.3/24\n\n[Peer]\nPublicKey = 6PDme8Eet3ltRywvEFY4HVeqZiv2B6Fk+yQOPqNSJz0=\nEndpoint = home.example.com:51820\n";
+
+/** Renders a part of the module where its links work, against a fake API. */
+function renderPart<P extends object>(
+  Part: ComponentType<P>,
+  props: P,
+  api: ApiClient = fakeApi(),
+  live = fakeLive().live,
+) {
+  const root = createRootRoute({ component: () => <Part {...props} /> });
+  const router = createRouter({
+    routeTree: root,
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  return renderWithProviders(<RouterProvider router={router} />, { api, messages, live });
+}
+
+/** An inbox item of the module's, as the panel answers with it. */
+function item(code: string): InboxItemView {
+  return {
+    id: `home.${code}.ups_01`,
+    code,
+    source: "home",
+    subject: "ups_01",
+    category: "resource",
+    severity: "critical",
+    scope: { level: "server" },
+    time: "2026-10-20T09:00:00Z",
+    title: "The power is out",
+    version: "1",
+    actions: [],
+  } as InboxItemView;
+}
+
+/** Every message the module's entry names, wherever it shows. */
+function descriptors(): MessageDescriptor[] {
+  const out: MessageDescriptor[] = [home.name, home.description];
+  for (const n of home.nav ?? []) out.push(n.label);
+  for (const r of home.routes ?? []) out.push(r.title);
+  for (const c of home.homeCards ?? []) out.push(c.title);
+  for (const c of home.commands ?? []) out.push(c.label);
+  for (const t of home.tabs ?? []) out.push(t.title);
+  for (const c of home.resourceCommands ?? []) out.push(c.label);
+  for (const h of home.assistantHints ?? []) out.push(h.description, ...(h.examples ?? []));
+  for (const p of home.inbox ?? []) {
+    for (const code of p.codes) {
+      for (const a of p.actions(item(code))) out.push(a.label);
+    }
+  }
+  return out;
+}
+
+describe("the home extras module", () => {
+  it("has every message its entry names", () => {
+    const missing = descriptors()
+      .map((d) => String(d.id))
+      .filter((id) => !Object.hasOwn(catalog, id));
+    expect(missing).toEqual([]);
+  });
+
+  it("keeps its messages under its own id, each in one catalog", () => {
+    for (const id of [...Object.keys(catalog), ...Object.keys(screensOwn)]) {
+      expect(id.startsWith("home."), id).toBe(true);
+    }
+    for (const id of Object.keys(errors)) {
+      expect(id.startsWith("error.home."), id).toBe(true);
+    }
+    expect(Object.keys(screensOwn).filter((id) => Object.hasOwn(catalog, id))).toEqual([]);
+  });
+
+  it("has the inbox's words for every item it finds", () => {
+    for (const code of [
+      "on_battery",
+      "replace_battery",
+      "sensor_alert",
+      "carrier_nat",
+      "name_stale",
+    ]) {
+      expect(Object.hasOwn(catalog, `home.inbox.${code}`), code).toBe(true);
+      expect(Object.hasOwn(catalog, `home.inbox.${code}.message`), code).toBe(true);
+    }
+  });
+
+  it("names every kind in the person's words", () => {
+    for (const k of kinds) {
+      const name = k.name.slice("home.".length);
+      for (const part of ["title", "plural", "noun", "nouns"]) {
+        expect(Object.hasOwn(catalog, `home.kinds.${name}.${part}`), `${name}.${part}`).toBe(true);
+      }
+    }
+  });
+
+  it("opens what an inbox item is about", async () => {
+    const navigate = vi.fn();
+    const battery = home.inbox?.find((p) => p.codes.includes("on_battery"));
+    const actions = battery?.actions(item("on_battery")) ?? [];
+    expect(actions).toHaveLength(1);
+    await actions[0]?.run({ navigate, item: item("on_battery") });
+    expect(navigate).toHaveBeenCalledWith("/home/ups/ups_01");
+  });
+});
+
+describe("a VPN's peers", () => {
+  it("lists them and shows a new peer's configuration once, after its preview", async () => {
+    const sent: string[] = [];
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds }),
+      "GET /api/v1/home/vpn-peers": (request) => {
+        expect(new URL(request.url).searchParams.get("vpn")).toBe("vpn_01");
+        return json({ items: [phone] });
+      },
+      "POST /api/v1/home/vpns/vpn_01/peers": async (request) => {
+        const dry = new URL(request.url).searchParams.get("dryRun") === "true";
+        sent.push(`${dry ? "preview" : "apply"} ${JSON.stringify(await request.json())}`);
+        const cs = changeSet({
+          title: "Add Laptop to wg0",
+          dryRun: dry,
+          state: dry ? "planned" : "applying",
+        });
+        return dry
+          ? json({ changeSet: cs, peer: "vpnpeer_02" })
+          : json(
+              {
+                changeSet: cs,
+                peer: "vpnpeer_02",
+                config,
+                qr: "data:image/png;base64,iVBORw0KGgo=",
+                fileName: "laptop.conf",
+              },
+              202,
+            );
+      },
+    });
+    renderPart(Peers, { kind: "home.vpn", resource: vpn } as ResourceContext, api);
+    expect(await screen.findByText("Ann's phone")).toBeInTheDocument();
+    expect(screen.getByText("Connected from 198.51.100.20:51000")).toBeInTheDocument();
+    expect(screen.getByText(/Peers connect to home.example.com:51820/)).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText("What is it?"), "Laptop");
+    await userEvent.click(screen.getByRole("button", { name: "Add the peer" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(sent).toEqual(['preview {"name":"Laptop"}']));
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Apply" }));
+    // The keys are made again when the change applies, so it's sent again.
+    await waitFor(() =>
+      expect(sent).toEqual(['preview {"name":"Laptop"}', 'apply {"name":"Laptop"}']),
+    );
+    expect(await screen.findByText("Laptop was added")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /QR code/ })).toHaveAttribute(
+      "src",
+      "data:image/png;base64,iVBORw0KGgo=",
+    );
+    expect(screen.getByText(/PrivateKey = SDH527/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "This is shown once. Racksail keeps no copy, so save it or set the device up now.",
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByText(/PrivateKey = SDH527/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("What is it?")).toHaveValue("");
+  });
+
+  it("sends a split tunnel's networks", async () => {
+    const bodies: unknown[] = [];
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds }),
+      "GET /api/v1/home/vpn-peers": () => json({ items: [] }),
+      "POST /api/v1/home/vpns/vpn_01/peers": async (request) => {
+        bodies.push(await request.json());
+        return json({ changeSet: changeSet(), peer: "vpnpeer_03" });
+      },
+    });
+    renderPart(Peers, { kind: "home.vpn", resource: vpn } as ResourceContext, api);
+    expect(await screen.findByText("No peer yet")).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("What is it?"), "Tablet");
+    await userEvent.click(screen.getByRole("combobox", { name: "What goes through the VPN" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Only the home network" }));
+    await userEvent.type(
+      screen.getByLabelText("Networks it reaches"),
+      "192.168.1.0/24, 192.168.2.0/24",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Add the peer" }));
+    await waitFor(() =>
+      expect(bodies).toEqual([
+        { name: "Tablet", tunnel: "split", routes: ["192.168.1.0/24", "192.168.2.0/24"] },
+      ]),
+    );
+  });
+
+  it("waits for the VPN's key before adding peers", async () => {
+    const pending = resource("vpn_02", "home.vpn", { interface: "wg1" }, { phase: "applying" });
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds }),
+      "GET /api/v1/home/vpn-peers": () => json({ items: [] }),
+    });
+    renderPart(Peers, { kind: "home.vpn", resource: pending } as ResourceContext, api);
+    expect(await screen.findByText(/still being set up/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("What is it?"), "Phone");
+    expect(screen.getByRole("button", { name: "Add the peer" })).toBeDisabled();
+  });
+});
+
+describe("a peer's configuration", () => {
+  it("shows it without the private key and gives the peer new keys", async () => {
+    let rekeyed = 0;
+    const api = fakeApi({
+      "GET /api/v1/home/vpn-peers/vpnpeer_01/config": () =>
+        json({
+          config: "[Interface]\nPrivateKey = <the device's private key>\n",
+          fileName: "ann-s-phone.conf",
+        }),
+      "POST /api/v1/home/vpn-peers/vpnpeer_01/rekey": (request) => {
+        const dry = new URL(request.url).searchParams.get("dryRun") === "true";
+        if (!dry) {
+          rekeyed++;
+        }
+        const cs = changeSet({ title: "Give Ann's phone new keys", dryRun: dry });
+        return dry
+          ? json({ changeSet: cs, peer: "vpnpeer_01" })
+          : json({ changeSet: cs, peer: "vpnpeer_01", config, fileName: "ann-s-phone.conf" }, 202);
+      },
+    });
+    renderPart(Peer, { kind: "home.vpn_peer", resource: phone } as ResourceContext, api);
+    expect(await screen.findByText(/the device's private key/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Make new keys" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Apply" }));
+    expect(await screen.findByText("Ann's phone has new keys")).toBeInTheDocument();
+    expect(rekeyed).toBe(1);
+    expect(screen.getByText(/PrivateKey = SDH527/)).toBeInTheDocument();
+  });
+});
+
+describe("a UPS's readings", () => {
+  it("says the power is out and when the server shuts down", async () => {
+    const ups = resource(
+      "ups_01",
+      "home.ups",
+      { name: "rack", connection: "usb", load: "server", shutdownAfter: 300 },
+      { phase: "ready", onBattery: true, shutdownAt: "2026-10-20T09:35:00Z", reachable: true },
+    );
+    const api = fakeApi({
+      "GET /api/v1/home/ups/ups_01/readings": () =>
+        json({
+          reachable: true,
+          status: {
+            flags: ["OB", "DISCHRG"],
+            model: "Back-UPS RS 1500G",
+            manufacturer: "American Power Conversion",
+            batteryCharge: 87,
+            batteryRuntime: 1500,
+            load: 18,
+            inputVoltage: 0,
+            nominalPower: 865,
+          },
+        }),
+    });
+    renderPart(UPS, { kind: "home.ups", resource: ups } as ResourceContext, api);
+    expect(await screen.findByText("The power is out")).toBeInTheDocument();
+    expect(screen.getByText(/The server shuts down at/)).toBeInTheDocument();
+    expect(screen.getByText("87%")).toBeInTheDocument();
+    expect(screen.getByText("Discharging")).toBeInTheDocument();
+    expect(screen.getByText("American Power Conversion Back-UPS RS 1500G")).toBeInTheDocument();
+  });
+
+  it("says when NUT can't reach the UPS", async () => {
+    const ups = resource(
+      "ups_02",
+      "home.ups",
+      { name: "nas", connection: "network" },
+      { phase: "ready" },
+    );
+    const api = fakeApi({
+      "GET /api/v1/home/ups/ups_02/readings": () =>
+        json({ reachable: false, error: "Connection refused" }),
+    });
+    renderPart(UPS, { kind: "home.ups", resource: ups } as ResourceContext, api);
+    expect(await screen.findByText("NUT can't reach the UPS")).toBeInTheDocument();
+    expect(screen.getByText("Connection refused")).toBeInTheDocument();
+  });
+});
+
+describe("the mesh network", () => {
+  const mesh = resource(
+    "mesh_01",
+    "home.mesh",
+    { host: "mesh.example.com" },
+    { phase: "ready", url: "https://mesh.example.com", nodes: 1, online: 1 },
+  );
+
+  it("lists the devices, approves the networks one offers and removes one", async () => {
+    const calls: string[] = [];
+    let nodes = [
+      {
+        id: 7,
+        name: "laptop",
+        user: "ann",
+        addresses: ["100.64.0.1"],
+        online: true,
+        availableRoutes: ["192.168.1.0/24"],
+        approvedRoutes: [],
+      },
+    ];
+    const api = fakeApi({
+      "GET /api/v1/home/mesh/nodes": () => json({ up: true, nodes, users: ["ann"] }),
+      "PUT /api/v1/home/mesh/nodes/7/routes": async (request) => {
+        calls.push(
+          `routes ${JSON.stringify(await request.json())} ${request.headers.has("Idempotency-Key")}`,
+        );
+        nodes = [{ ...nodes[0], approvedRoutes: ["192.168.1.0/24"] } as (typeof nodes)[number]];
+        return json({ done: true });
+      },
+      "DELETE /api/v1/home/mesh/nodes/7": () => {
+        calls.push("remove");
+        nodes = [];
+        return json({ done: true });
+      },
+    });
+    renderPart(MeshDevices, { kind: "home.mesh", resource: mesh } as ResourceContext, api);
+    expect(await screen.findByText("laptop")).toBeInTheDocument();
+    expect(
+      screen.getByText("tailscale up --login-server https://mesh.example.com"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Offers 192.168.1.0/24")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(await screen.findByText("Routes 192.168.1.0/24")).toBeInTheDocument();
+    expect(calls).toEqual(['routes {"routes":["192.168.1.0/24"]} true']);
+    await userEvent.click(screen.getByRole("button", { name: "Remove laptop" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Remove the device" }));
+    expect(await screen.findByText("No device has joined yet")).toBeInTheDocument();
+    expect(calls).toEqual(['routes {"routes":["192.168.1.0/24"]} true', "remove"]);
+  });
+
+  it("makes a mesh user's key and shows it once with the command that joins a device", async () => {
+    const ann = resource(
+      "meshuser_01",
+      "home.mesh_user",
+      { name: "ann" },
+      { phase: "ready", headscaleId: 1 },
+    );
+    const bodies: unknown[] = [];
+    let keys: unknown[] = [];
+    const api = fakeApi({
+      "GET /api/v1/home/mesh-users/meshuser_01/keys": () => json({ keys }),
+      "POST /api/v1/home/mesh-users/meshuser_01/keys": async (request) => {
+        bodies.push(await request.json());
+        keys = [{ id: 3, prefix: "hskey-auth", reusable: true, expires: "2026-10-22T09:00:00Z" }];
+        return json({
+          key: {
+            id: 3,
+            prefix: "hskey-auth",
+            key: "hskey-auth-secretvalue",
+            reusable: true,
+            expires: "2026-10-22T09:00:00Z",
+          },
+          command:
+            "tailscale up --login-server https://mesh.example.com --auth-key hskey-auth-secretvalue",
+        });
+      },
+    });
+    renderPart(MeshKeys, { kind: "home.mesh_user", resource: ann } as ResourceContext, api);
+    expect(await screen.findByText("No key yet")).toBeInTheDocument();
+    const hours = screen.getByLabelText("Works for, in hours");
+    await userEvent.clear(hours);
+    await userEvent.type(hours, "48");
+    await userEvent.click(screen.getByLabelText("Several devices may join with it"));
+    await userEvent.click(screen.getByRole("button", { name: "Make the key" }));
+    expect(await screen.findByText(/--auth-key hskey-auth-secretvalue/)).toBeInTheDocument();
+    expect(bodies).toEqual([{ hours: 48, reusable: true, ephemeral: false }]);
+    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByText(/hskey-auth-secretvalue/)).not.toBeInTheDocument();
+    expect(await screen.findByText("hskey-auth…")).toBeInTheDocument();
+  });
+});
+
+describe("the sensors", () => {
+  it("offers to set them up", async () => {
+    const api = fakeApi({
+      "GET /api/v1/home/sensor-readings": () =>
+        json({ setUp: false, installed: false, readings: [], alerting: [] }),
+    });
+    renderPart(Sensors, {}, api);
+    expect(await screen.findByText("The sensors aren't set up")).toBeInTheDocument();
+  });
+
+  it("shows the readings by chip with what is past its limit", async () => {
+    const api = fakeApi({
+      "GET /api/v1/home/sensor-readings": () =>
+        json({
+          setUp: true,
+          installed: true,
+          readings: [
+            {
+              chip: "coretemp-isa-0000",
+              adapter: "ISA adapter",
+              label: "Package id 0",
+              type: "temperature",
+              value: 48,
+              max: 80,
+              critical: 100,
+            },
+            { chip: "nct6775-isa-0290", label: "fan1", type: "fan", value: 1200 },
+          ],
+          alerting: [
+            {
+              chip: "coretemp-isa-0000",
+              label: "Package id 0",
+              type: "temperature",
+              value: 48,
+              limit: 40,
+              since: "2026-10-20T09:00:00Z",
+            },
+          ],
+        }),
+    });
+    renderPart(Sensors, {}, api);
+    expect(await screen.findByRole("table", { name: "coretemp-isa-0000" })).toBeInTheDocument();
+    expect(screen.getByText(/Package id 0 reads 48/)).toBeInTheDocument();
+    expect(screen.getByText("1,200 RPM")).toBeInTheDocument();
+    expect(screen.getByText("Past its limit")).toBeInTheDocument();
+  });
+});
+
+describe("a dynamic DNS name", () => {
+  it("shows the records to make by hand while no zone here serves it", async () => {
+    const name = resource(
+      "ddns_01",
+      "home.dynamic_dns",
+      { name: "home.example.org", addresses: "ipv4" },
+      {
+        phase: "degraded",
+        message: "This server serves no zone that home.example.org is in.",
+        ipv4: "198.51.100.77",
+        manual: [{ name: "home.example.org", type: "A", value: "198.51.100.77" }],
+      },
+    );
+    const api = fakeApi({
+      "GET /api/v1/home/public-address": () =>
+        json({
+          ipv4: { address: "198.51.100.77", source: "icanhazip.com" },
+          ipv6: { error: "no IPv6 route" },
+        }),
+      "GET /api/v1/home/dns-providers": () => json({ providers: [] }),
+    });
+    renderPart(Address, { kind: "home.dynamic_dns", resource: name } as ResourceContext, api);
+    expect(await screen.findByText("Records to make by hand")).toBeInTheDocument();
+    expect(
+      screen.getByText("This server serves no zone that home.example.org is in."),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("no IPv6 route")).toBeInTheDocument();
+  });
+});
+
+describe("who may use an app", () => {
+  it("lists the people and how they may", async () => {
+    const app = resource(
+      "ssoapp_01",
+      "home.sso_app",
+      { name: "Wiki", upstream: "192.168.1.30:8080" },
+      { phase: "ready" },
+    );
+    const api = fakeApi({
+      "GET /api/v1/home/access": () =>
+        json({
+          permission: "home.sso_app.use",
+          people: [
+            { user: "user_01", username: "ann", name: "Ann", access: "granted" },
+            { user: "user_02", username: "bob", access: "none" },
+            { user: "user_03", username: "root", access: "admin" },
+          ],
+        }),
+    });
+    renderPart(Access, { kind: "home.sso_app", resource: app } as ResourceContext, api);
+    expect(await screen.findByText("Given to them")).toBeInTheDocument();
+    expect(screen.getByText("No access")).toBeInTheDocument();
+    expect(screen.getByText("Through their role")).toBeInTheDocument();
+    expect(screen.getByText(/home.sso_app.use/)).toBeInTheDocument();
+  });
+});
+
+describe("the module's first screen", () => {
+  it("shows each feature with what to set up next", async () => {
+    const api = fakeApi({
+      "GET /api/v1/kinds": () => json({ kinds }),
+      "GET /api/v1/home/ups": () =>
+        json({
+          items: [
+            resource(
+              "ups_01",
+              "home.ups",
+              { name: "rack" },
+              { phase: "ready", checkedAt: "2026-10-20T09:00:00Z", reachable: true, charge: 100 },
+            ),
+          ],
+        }),
+      "GET /api/v1/home/vpns": () => json({ items: [vpn] }),
+      "GET /api/v1/home/vpn-peers": () => json({ items: [phone] }),
+      "GET /api/v1/home/meshes": () => json({ items: [] }),
+      "GET /api/v1/home/dynamic-dns": () => json({ items: [] }),
+      "GET /api/v1/home/wake-devices": () =>
+        json({
+          items: [
+            resource(
+              "wake_01",
+              "home.wake_device",
+              { name: "Desktop", mac: "52:54:00:aa:bb:cc" },
+              { phase: "ready" },
+            ),
+          ],
+        }),
+      "GET /api/v1/home/sso-apps": () => json({ items: [] }),
+      "GET /api/v1/home/oidc-clients": () => json({ items: [] }),
+      "GET /api/v1/home/sensor-readings": () =>
+        json({ setUp: false, installed: false, readings: [], alerting: [] }),
+      "GET /api/v1/home/public-address": () =>
+        json({ ipv4: { address: "203.0.113.10" }, ipv6: {} }),
+    });
+    renderPart(Overview, {}, api);
+    expect(await screen.findByText("rack")).toBeInTheDocument();
+    expect(await screen.findByText("On line power, battery at 100%")).toBeInTheDocument();
+    expect(screen.getByText("1 of 1 peer connected")).toBeInTheDocument();
+    expect(screen.getByText("Desktop")).toBeInTheDocument();
+    expect(
+      await screen.findByText("The internet sees this server at 203.0.113.10."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("No name is kept current yet.")).toBeInTheDocument();
+  });
+});
+
+describe("the module's home card", () => {
+  it("says when the power is out", async () => {
+    const api = fakeApi({
+      "GET /api/v1/home/ups": () =>
+        json({
+          items: [
+            resource("ups_01", "home.ups", { name: "rack" }, { onBattery: true, charge: 87.4 }),
+          ],
+        }),
+      "GET /api/v1/home/vpn-peers": () => json({ items: [phone] }),
+      "GET /api/v1/home/dynamic-dns": () => json({ items: [] }),
+    });
+    renderPart(HomeCard, {}, api);
+    expect(
+      await screen.findByText("The power is out: rack runs on its battery, at 87%."),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("1 of 1 VPN peer is connected.")).toBeInTheDocument();
+  });
+});
