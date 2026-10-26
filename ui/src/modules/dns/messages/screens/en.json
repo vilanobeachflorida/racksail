@@ -390,6 +390,8 @@
   "dns.zones.import": "Import a zone",
   "dns.zones.phase": "{phase, select, pending {Waiting} applying {Publishing} ready {Ready} degraded {Partly working} failed {Failed} deleting {Removing} other {{phase}}}",
   "dns.zones.reverse": "Reverse",
+  "dns.zones.reverseAdmins": "Reverse zones are added by the server's administrators",
+  "dns.zones.reverseAdminsHelp": "A reverse zone names the addresses of a block the server owns. Ask an administrator to add the one of a block routed to your account; they can make it yours.",
   "dns.zones.settings": "DNS settings",
   "dns.zones.title": "DNS zones",
   "dns.card.allWell": "Every zone is working",

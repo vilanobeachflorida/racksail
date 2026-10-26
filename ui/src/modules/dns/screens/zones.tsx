@@ -19,7 +19,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/design/components/ui/dialog";
-import { Badge } from "@/design/components/ui/display";
+import { Alert, Badge } from "@/design/components/ui/display";
 import { Field, Label } from "@/design/components/ui/field";
 import { Input } from "@/design/components/ui/input";
 import {
@@ -470,6 +470,11 @@ function Zones({ start }: { start?: "new" | "reverse" }) {
           ) : null}
         </div>
       </header>
+      {start === "reverse" && !mayReverse ? (
+        <Alert tone="info" title={intl.formatMessage(m("dns.zones.reverseAdmins"))}>
+          {intl.formatMessage(m("dns.zones.reverseAdminsHelp"))}
+        </Alert>
+      ) : null}
       {zones.isError ? (
         <ErrorState
           title={intl.formatMessage(m("dns.zones.failed"))}

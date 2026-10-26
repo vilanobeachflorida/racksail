@@ -99,6 +99,14 @@ export default defineModule({
       permission: "dns.zone.create",
       run: ({ navigate }) => navigate("/dns/import"),
     },
+    {
+      // Only the server's administrators add reverse zones, which a
+      // permission can't tell; the screen says so to anyone else.
+      id: "reverse-zone",
+      label: m("dns.command.reverse"),
+      permission: "dns.zone.create",
+      run: ({ navigate }) => navigate("/dns/zones/reverse"),
+    },
   ],
   tabs: [
     {

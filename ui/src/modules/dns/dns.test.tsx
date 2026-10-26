@@ -689,10 +689,25 @@ describe("reverse zones", () => {
     expect(screen.getByRole("button", { name: "Add a zone" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add a reverse zone" })).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
+    // The command bar's command, which a permission can't keep from them,
+    // brings them here: the screen says who adds reverse zones.
+    expect(
+      screen.getByText("Reverse zones are added by the server's administrators"),
+    ).toBeInTheDocument();
     owner.unmount();
 
     shown(who({ level: "server" }), "/dns/zones");
     expect(await screen.findByRole("button", { name: "Add a reverse zone" })).toBeInTheDocument();
+    expect(screen.queryByText("Reverse zones are added by the server's administrators")).toBeNull();
+  });
+
+  it("are in the command bar, which opens their dialog", () => {
+    const command = dns.commands?.find((c) => c.id === "reverse-zone");
+    expect(command?.permission).toBe("dns.zone.create");
+    expect(command?.label.id).toBe("dns.command.reverse");
+    const went: string[] = [];
+    void command?.run({ navigate: (to) => went.push(to) });
+    expect(went).toEqual(["/dns/zones/reverse"]);
   });
 
   it("take a block smaller than a /24 with the name its provider gives", {

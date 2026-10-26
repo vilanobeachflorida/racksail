@@ -153,7 +153,7 @@ A single zone can also have secondaries of its own, in its **Secondaries** tab. 
 
 ## Reverse zones
 
-A reverse zone says which names the addresses of a block you own have, such as `113.0.203.in-addr.arpa` for `203.0.113.0/24`, which mail servers check before they accept mail. Address blocks belong to whoever runs the server, so administrators add reverse zones, for the server or for an account that was given a block. **Add a reverse zone** takes the block, an IPv4 `/8`, `/16` or `/24`, an IPv6 prefix of whole nibbles or a smaller IPv4 block, and can add PTR records for this server's addresses in it. The block's provider then delegates the reverse zone to this server's name servers.
+A reverse zone says which names the addresses of a block you own have, such as `113.0.203.in-addr.arpa` for `203.0.113.0/24`, which mail servers check before they accept mail. Address blocks belong to whoever runs the server, so administrators add reverse zones, for the server or for an account that was given a block. **Add a reverse zone**, on the zones screen or as **Add a reverse DNS zone** in the command bar, takes the block, an IPv4 `/8`, `/16` or `/24`, an IPv6 prefix of whole nibbles or a smaller IPv4 block, and can add PTR records for this server's addresses in it. The block's provider then delegates the reverse zone to this server's name servers.
 
 ```sh
 racksail dns zone reverse --block 203.0.113.0/24 --addresses --scope server
