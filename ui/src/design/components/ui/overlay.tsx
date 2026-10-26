@@ -1,38 +1,21 @@
-import { Check, ChevronRight, Circle } from "lucide-react";
+import { type DropdownMenu as MenuPrimitive, Slot, Tooltip as TooltipPrimitive } from "radix-ui";
 import {
-  DropdownMenu as MenuPrimitive,
-  Popover as PopoverPrimitive,
-  Tooltip as TooltipPrimitive,
-} from "radix-ui";
-import type { ComponentProps, ReactNode } from "react";
+  type ComponentProps,
+  createContext,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { cn } from "@/lib/utils";
-
-const floatingClasses =
-  "z-50 rounded-md border border-border bg-popover text-popover-foreground shadow-md data-[state=closed]:animate-out data-[state=open]:animate-in data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 duration-(--rs-motion-fast)";
-
-export const Popover = PopoverPrimitive.Root;
-export const PopoverTrigger = PopoverPrimitive.Trigger;
-export const PopoverAnchor = PopoverPrimitive.Anchor;
-export const PopoverClose = PopoverPrimitive.Close;
-
-export function PopoverContent({
-  className,
-  align = "center",
-  sideOffset = 6,
-  ...props
-}: ComponentProps<typeof PopoverPrimitive.Content>) {
-  return (
-    <PopoverPrimitive.Portal>
-      <PopoverPrimitive.Content
-        data-slot="popover-content"
-        align={align}
-        sideOffset={sideOffset}
-        className={cn(floatingClasses, "w-72 p-4 outline-none", className)}
-        {...props}
-      />
-    </PopoverPrimitive.Portal>
-  );
-}
+import { floatingClasses } from "./floating";
 
 export const TooltipProvider = TooltipPrimitive.Provider;
 
@@ -71,103 +54,273 @@ export function Tooltip({
   );
 }
 
-export const DropdownMenu = MenuPrimitive.Root;
-export const DropdownMenuTrigger = MenuPrimitive.Trigger;
-export const DropdownMenuGroup = MenuPrimitive.Group;
-export const DropdownMenuSub = MenuPrimitive.Sub;
-export const DropdownMenuRadioGroup = MenuPrimitive.RadioGroup;
+// Menus load their code the first time one is about to open, or once the
+// browser is idle after the first screen has shown, whichever comes first:
+// no screen needs them to appear, and they and what positions them are much
+// of what the first screen would download otherwise. Until then a menu's
+// trigger is the same button, which asks for the menu to open as soon as
+// its code is there.
 
-export function DropdownMenuContent({
-  className,
-  sideOffset = 6,
+type Menus = typeof import("./menu");
+
+let menus: Menus | null = null;
+let loading: Promise<Menus> | null = null;
+
+/** Loads the menus' code, once; a load that failed is tried again. */
+export function loadMenus(): Promise<Menus> {
+  loading ??= import("./menu").then(
+    (loaded) => {
+      menus = loaded;
+      return loaded;
+    },
+    (error: unknown) => {
+      loading = null;
+      throw error;
+    },
+  );
+  return loading;
+}
+
+/** Runs load when the browser has nothing else to do; returns what cancels it. */
+function whenIdle(load: () => void): () => void {
+  if (typeof window.requestIdleCallback === "function") {
+    const id = window.requestIdleCallback(load, { timeout: 2000 });
+    return () => window.cancelIdleCallback(id);
+  }
+  const id = window.setTimeout(load, 200);
+  return () => window.clearTimeout(id);
+}
+
+interface MenuState {
+  menus: Menus | null;
+  /** Opens the menu once its code is there. */
+  ask: () => void;
+  /** Starts loading its code, as the pointer or focus comes to the trigger. */
+  prefetch: () => void;
+  /** The trigger shown until then, and whether it had the focus. */
+  pending: RefObject<HTMLButtonElement | null>;
+  refocus: RefObject<boolean>;
+}
+
+/** Sets both refs to the same element. */
+function useRefs<T>(a: Ref<T> | undefined, b: Ref<T> | undefined): (node: T | null) => void {
+  return useCallback(
+    (node: T | null) => {
+      for (const ref of [a, b]) {
+        if (typeof ref === "function") {
+          ref(node);
+        } else if (ref) {
+          ref.current = node;
+        }
+      }
+    },
+    [a, b],
+  );
+}
+
+const MenuContext = createContext<MenuState | null>(null);
+
+function useMenus(part: string): Menus {
+  const loaded = useContext(MenuContext)?.menus ?? menus;
+  if (!loaded) {
+    throw new Error(`${part} is only shown inside an open DropdownMenu`);
+  }
+  return loaded;
+}
+
+export function DropdownMenu({
+  open,
+  defaultOpen,
+  onOpenChange,
   ...props
-}: ComponentProps<typeof MenuPrimitive.Content>) {
+}: ComponentProps<typeof MenuPrimitive.Root>) {
+  const [loaded, setLoaded] = useState<Menus | null>(menus);
+  const [asked, setAsked] = useState(false);
+  const pending = useRef<HTMLButtonElement | null>(null);
+  const refocus = useRef(false);
+  const load = useCallback(() => {
+    void loadMenus().then(
+      (code) => {
+        // The menu's own trigger takes the place of the one shown until
+        // now, and the focus stays where it was.
+        refocus.current = pending.current !== null && pending.current === document.activeElement;
+        setLoaded(code);
+      },
+      () => {
+        // The trigger stays as it is, and asks again when it is used.
+      },
+    );
+  }, []);
+  // A menu someone opens from outside loads at once; the others wait for
+  // the browser to be idle.
+  const now = Boolean(open || defaultOpen || asked);
+  useEffect(() => {
+    if (loaded) {
+      return;
+    }
+    if (now) {
+      load();
+      return;
+    }
+    return whenIdle(load);
+  }, [loaded, now, load]);
+  const ask = useCallback(() => {
+    if (open === undefined) {
+      setAsked(true);
+    } else {
+      onOpenChange?.(true);
+    }
+    load();
+  }, [open, onOpenChange, load]);
+  const state = useMemo<MenuState>(
+    () => ({ menus: loaded, ask, prefetch: load, pending, refocus }),
+    [loaded, ask, load],
+  );
+  if (!loaded) {
+    return <MenuContext.Provider value={state}>{props.children}</MenuContext.Provider>;
+  }
+  const { Root } = loaded;
   return (
-    <MenuPrimitive.Portal>
-      <MenuPrimitive.Content
-        data-slot="dropdown-menu-content"
-        sideOffset={sideOffset}
-        className={cn(
-          floatingClasses,
-          "max-h-(--radix-dropdown-menu-content-available-height) min-w-44 overflow-y-auto p-1",
-          className,
-        )}
+    <MenuContext.Provider value={state}>
+      <Root
         {...props}
+        {...(open === undefined ? {} : { open })}
+        {...(defaultOpen || asked ? { defaultOpen: true } : {})}
+        {...(onOpenChange ? { onOpenChange } : {})}
       />
-    </MenuPrimitive.Portal>
+    </MenuContext.Provider>
   );
 }
 
-const itemClasses =
-  "relative flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent focus:text-accent-foreground focus-visible:focus-ring-inset data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0";
-
-export function DropdownMenuItem({
-  className,
-  destructive,
+/** What a trigger does before its menu's code is there: ask for it to open. */
+function PendingTrigger({
+  state,
+  asChild,
+  onPointerDown,
+  onPointerEnter,
+  onKeyDown,
+  onFocus,
+  disabled,
+  ref,
   ...props
-}: ComponentProps<typeof MenuPrimitive.Item> & { destructive?: boolean }) {
+}: ComponentProps<typeof MenuPrimitive.Trigger> & { state: MenuState }) {
+  const Comp = asChild ? Slot.Root : "button";
+  const refs = useRefs<HTMLButtonElement>(ref, state.pending);
   return (
-    <MenuPrimitive.Item
-      data-slot="dropdown-menu-item"
-      className={cn(itemClasses, destructive && "text-danger focus:text-danger", className)}
+    <Comp
+      {...(asChild ? {} : { type: "button" as const })}
+      aria-haspopup="menu"
+      aria-expanded={false}
+      data-state="closed"
+      {...(disabled ? { disabled: true, "data-disabled": "" } : {})}
       {...props}
+      ref={refs}
+      onPointerEnter={(event: PointerEvent<HTMLButtonElement>) => {
+        onPointerEnter?.(event);
+        state.prefetch();
+      }}
+      onFocus={(event) => {
+        onFocus?.(event);
+        state.prefetch();
+      }}
+      onPointerDown={(event: PointerEvent<HTMLButtonElement>) => {
+        onPointerDown?.(event);
+        // As the menu's own trigger does: the main button opens it.
+        if (!event.defaultPrevented && !disabled && event.button === 0 && !event.ctrlKey) {
+          event.preventDefault();
+          state.ask();
+        }
+      }}
+      onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
+        onKeyDown?.(event);
+        if (
+          !event.defaultPrevented &&
+          !disabled &&
+          ["Enter", " ", "ArrowDown"].includes(event.key)
+        ) {
+          event.preventDefault();
+          state.ask();
+        }
+      }}
     />
   );
 }
 
-export function DropdownMenuCheckboxItem({
-  className,
-  children,
+export function DropdownMenuTrigger({
+  ref,
   ...props
-}: ComponentProps<typeof MenuPrimitive.CheckboxItem>) {
-  return (
-    <MenuPrimitive.CheckboxItem className={cn(itemClasses, "ps-8", className)} {...props}>
-      <span className="absolute start-2 flex size-3.5 items-center justify-center">
-        <MenuPrimitive.ItemIndicator>
-          <Check aria-hidden="true" />
-        </MenuPrimitive.ItemIndicator>
-      </span>
-      {children}
-    </MenuPrimitive.CheckboxItem>
+}: ComponentProps<typeof MenuPrimitive.Trigger>) {
+  const state = useContext(MenuContext);
+  const loaded = state?.menus ?? menus;
+  const refocus = state?.refocus;
+  const focus = useCallback(
+    (node: HTMLButtonElement | null) => {
+      if (node && refocus?.current) {
+        refocus.current = false;
+        node.focus();
+      }
+    },
+    [refocus],
   );
+  const refs = useRefs<HTMLButtonElement>(ref, focus);
+  if (!loaded) {
+    if (!state) {
+      throw new Error("DropdownMenuTrigger is shown inside a DropdownMenu");
+    }
+    return <PendingTrigger state={state} ref={ref} {...props} />;
+  }
+  return <loaded.Trigger {...props} ref={refs} />;
 }
 
-export function DropdownMenuRadioItem({
-  className,
-  children,
-  ...props
-}: ComponentProps<typeof MenuPrimitive.RadioItem>) {
-  return (
-    <MenuPrimitive.RadioItem className={cn(itemClasses, "ps-8", className)} {...props}>
-      <span className="absolute start-2 flex size-3.5 items-center justify-center">
-        <MenuPrimitive.ItemIndicator>
-          <Circle className="size-2 fill-current" aria-hidden="true" />
-        </MenuPrimitive.ItemIndicator>
-      </span>
-      {children}
-    </MenuPrimitive.RadioItem>
-  );
+export function DropdownMenuContent(props: ComponentProps<typeof MenuPrimitive.Content>) {
+  const loaded = useContext(MenuContext)?.menus ?? menus;
+  // A menu is closed until its code is there.
+  if (!loaded) {
+    return null;
+  }
+  return <loaded.Content {...props} />;
 }
 
-export function DropdownMenuLabel({
-  className,
-  ...props
-}: ComponentProps<typeof MenuPrimitive.Label>) {
-  return (
-    <MenuPrimitive.Label
-      className={cn("px-2 py-1.5 font-medium text-muted-foreground text-xs", className)}
-      {...props}
-    />
-  );
+export function DropdownMenuGroup(props: ComponentProps<typeof MenuPrimitive.Group>) {
+  const { Group } = useMenus("DropdownMenuGroup");
+  return <Group {...props} />;
 }
 
-export function DropdownMenuSeparator({
-  className,
-  ...props
-}: ComponentProps<typeof MenuPrimitive.Separator>) {
-  return (
-    <MenuPrimitive.Separator className={cn("-mx-1 my-1 h-px bg-border", className)} {...props} />
-  );
+export function DropdownMenuSub(props: ComponentProps<typeof MenuPrimitive.Sub>) {
+  const { Sub } = useMenus("DropdownMenuSub");
+  return <Sub {...props} />;
+}
+
+export function DropdownMenuRadioGroup(props: ComponentProps<typeof MenuPrimitive.RadioGroup>) {
+  const { RadioGroup } = useMenus("DropdownMenuRadioGroup");
+  return <RadioGroup {...props} />;
+}
+
+export function DropdownMenuItem(
+  props: ComponentProps<typeof MenuPrimitive.Item> & { destructive?: boolean },
+) {
+  const { Item } = useMenus("DropdownMenuItem");
+  return <Item {...props} />;
+}
+
+export function DropdownMenuCheckboxItem(props: ComponentProps<typeof MenuPrimitive.CheckboxItem>) {
+  const { CheckboxItem } = useMenus("DropdownMenuCheckboxItem");
+  return <CheckboxItem {...props} />;
+}
+
+export function DropdownMenuRadioItem(props: ComponentProps<typeof MenuPrimitive.RadioItem>) {
+  const { RadioItem } = useMenus("DropdownMenuRadioItem");
+  return <RadioItem {...props} />;
+}
+
+export function DropdownMenuLabel(props: ComponentProps<typeof MenuPrimitive.Label>) {
+  const { Label } = useMenus("DropdownMenuLabel");
+  return <Label {...props} />;
+}
+
+export function DropdownMenuSeparator(props: ComponentProps<typeof MenuPrimitive.Separator>) {
+  const { Separator } = useMenus("DropdownMenuSeparator");
+  return <Separator {...props} />;
 }
 
 export function DropdownMenuShortcut({ className, ...props }: ComponentProps<"span">) {
@@ -179,32 +332,12 @@ export function DropdownMenuShortcut({ className, ...props }: ComponentProps<"sp
   );
 }
 
-export function DropdownMenuSubTrigger({
-  className,
-  children,
-  ...props
-}: ComponentProps<typeof MenuPrimitive.SubTrigger>) {
-  return (
-    <MenuPrimitive.SubTrigger
-      className={cn(itemClasses, "data-[state=open]:bg-accent", className)}
-      {...props}
-    >
-      {children}
-      <ChevronRight className="ms-auto rtl:rotate-180" aria-hidden="true" />
-    </MenuPrimitive.SubTrigger>
-  );
+export function DropdownMenuSubTrigger(props: ComponentProps<typeof MenuPrimitive.SubTrigger>) {
+  const { SubTrigger } = useMenus("DropdownMenuSubTrigger");
+  return <SubTrigger {...props} />;
 }
 
-export function DropdownMenuSubContent({
-  className,
-  ...props
-}: ComponentProps<typeof MenuPrimitive.SubContent>) {
-  return (
-    <MenuPrimitive.Portal>
-      <MenuPrimitive.SubContent
-        className={cn(floatingClasses, "min-w-40 p-1", className)}
-        {...props}
-      />
-    </MenuPrimitive.Portal>
-  );
+export function DropdownMenuSubContent(props: ComponentProps<typeof MenuPrimitive.SubContent>) {
+  const { SubContent } = useMenus("DropdownMenuSubContent");
+  return <SubContent {...props} />;
 }
