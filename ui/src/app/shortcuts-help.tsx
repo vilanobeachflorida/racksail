@@ -9,18 +9,19 @@ import {
 import { useGeneralPreferences } from "./general";
 import { messages } from "./messages";
 import { moduleCommands, useActiveModules, usePermission } from "./modules";
+import { panelMessages } from "./screens/messages";
 import { useShell } from "./shell-state";
 import { letterShortcut, ShortcutKeys } from "./shortcuts";
 
 /** The shell's own shortcuts, shown in the help and bound in the shell. */
 export const shellShortcuts = [
-  { keys: "mod+k", label: messages.shortcutCommandBar },
-  { keys: "mod+j", label: messages.shortcutJobs },
-  { keys: "mod+.", label: messages.shortcutAssistant },
-  { keys: "shift+?", label: messages.shortcutHelp },
-  { keys: "g h", label: messages.shortcutHome },
-  { keys: "g s", label: messages.shortcutSettings },
-  { keys: "escape", label: messages.shortcutEscape },
+  { keys: "mod+k", label: panelMessages.shortcutCommandBar },
+  { keys: "mod+j", label: panelMessages.shortcutJobs },
+  { keys: "mod+.", label: panelMessages.shortcutAssistant },
+  { keys: "shift+?", label: panelMessages.shortcutHelp },
+  { keys: "g h", label: panelMessages.shortcutHome },
+  { keys: "g s", label: panelMessages.shortcutSettings },
+  { keys: "escape", label: panelMessages.shortcutEscape },
 ] as const;
 
 /** Lists every keyboard shortcut: the shell's and those modules give their commands. */
@@ -39,11 +40,13 @@ export default function ShortcutsHelp() {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{intl.formatMessage(messages.shortcutsTitle)}</DialogTitle>
-          <DialogDescription>{intl.formatMessage(messages.shortcutsDescription)}</DialogDescription>
+          <DialogDescription>
+            {intl.formatMessage(panelMessages.shortcutsDescription)}
+          </DialogDescription>
         </DialogHeader>
         {preferences.letterShortcuts ? null : (
           <p className="text-muted-foreground text-sm">
-            {intl.formatMessage(messages.shortcutsLettersOff)}
+            {intl.formatMessage(panelMessages.shortcutsLettersOff)}
           </p>
         )}
         <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-2 text-sm">

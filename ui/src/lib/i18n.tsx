@@ -30,6 +30,12 @@ const moduleCatalogs = import.meta.glob<Messages>("../modules/*/messages/*.json"
 const moduleErrorCatalogs = import.meta.glob<Messages>("../modules/*/messages/errors/*.json", {
   import: "default",
 });
+// The design system's parts that show only on screens, such as change
+// previews, forms and tables, bring their words in English themselves
+// (design/words.tsx); other languages load their translations here.
+const designCatalogs = import.meta.glob<Messages>("../design/messages/*.json", {
+  import: "default",
+});
 // The shell's screens, such as the lists and details of resources, the
 // jobs and the timeline, have a catalog of their own that loads with the
 // first of them, so the shell shows without it. The attention inbox, the
@@ -141,15 +147,19 @@ export async function loadMessages(
   moduleIds: readonly string[],
 ): Promise<Messages> {
   if (isPseudoLocale(locale)) {
-    const [{ pseudoMessages }, english, errors, ...moduleErrors] = await Promise.all([
+    const [{ pseudoMessages }, english, errors, design, ...moduleErrors] = await Promise.all([
       import("./pseudo"),
       loadMessages(defaultLocale, moduleIds),
       load(errorCatalogs, `../app/messages/errors/${defaultLocale}.json`),
+      load(designCatalogs, `../design/messages/${defaultLocale}.json`),
       ...moduleIds.map((id) =>
         load(moduleErrorCatalogs, `../modules/${id}/messages/errors/${defaultLocale}.json`),
       ),
     ]);
-    return pseudoMessages(Object.assign({ ...english, ...errors }, ...moduleErrors), locale);
+    return pseudoMessages(
+      Object.assign({ ...english, ...errors, ...design }, ...moduleErrors),
+      locale,
+    );
   }
   const layers = locale === defaultLocale ? [defaultLocale] : [defaultLocale, locale];
   const loads: Promise<Messages>[] = [];
@@ -160,6 +170,7 @@ export async function loadMessages(
       loads.push(
         load(appCatalogs, `../app/messages/${layer}.json`),
         load(errorCatalogs, `../app/messages/errors/${layer}.json`),
+        load(designCatalogs, `../design/messages/${layer}.json`),
       );
     }
     for (const id of moduleIds) {

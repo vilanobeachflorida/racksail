@@ -16,7 +16,6 @@ import {
   User,
 } from "lucide-react";
 import { useState } from "react";
-import { useIntl } from "react-intl";
 import {
   type ChangeSet,
   confirmationTarget,
@@ -30,7 +29,7 @@ import {
 } from "@/lib/changes";
 import { useFormat } from "@/lib/format";
 import { cn, withKeys } from "@/lib/utils";
-import { designMessages as m } from "../messages";
+import { words as m, useDesignIntl } from "../words";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "./ui/card";
 import { ConfirmDialog } from "./ui/confirm-dialog";
@@ -83,7 +82,7 @@ function show(value: unknown): string {
 
 /** The risk of a change set, as a badge. */
 export function RiskBadge({ risk }: { risk: Risk }) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   return (
     <Badge variant={riskVariants[risk]}>
       {risk === "high" || risk === "critical" ? <TriangleAlert aria-hidden="true" /> : null}
@@ -94,7 +93,7 @@ export function RiskBadge({ risk }: { risk: Risk }) {
 
 /** One field a change touches, with its value before and after. */
 export function DiffRow({ diff }: { diff: FieldDiff }) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const sign = { add: "+", remove: "−", replace: "~" }[diff.op];
   return (
     <li className="grid grid-cols-[1.25rem_minmax(8rem,auto)_1fr] items-start gap-x-2 py-1 text-sm">
@@ -157,7 +156,7 @@ function ChangeItem({
   change: ResourceChange;
   kindLabel: (kind: string) => string;
 }) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const op = change.op === "action" ? (change.action ?? "action") : change.op;
   return (
     <li className="flex flex-col gap-2 rounded-md border border-border p-3">
@@ -189,7 +188,7 @@ function ChangeItem({
 }
 
 function EffectItem({ effect }: { effect: Effect }) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const f = useFormat();
   const Icon = effectIcons[effect.type] ?? Activity;
   const sizes = [
@@ -306,7 +305,7 @@ export function ChangePreview({
   applying,
   className,
 }: ChangePreviewProps) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const f = useFormat();
   const [confirming, setConfirming] = useState(false);
   const conflicts = cs.conflicts ?? [];

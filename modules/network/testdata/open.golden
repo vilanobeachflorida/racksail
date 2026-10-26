@@ -1,0 +1,10 @@
+core tcp/2222 198.51.100.0/24 ->   SSH
+core tcp/8443 198.51.100.0/24 ->   The panel
+module tcp/80  ->  web HTTP
+module tcp/443  ->  web HTTPS
+module udp/443  ->  web HTTP/3
+owner tcp/25566  ->  app_01j9x3mc Minecraft
+owner udp/9987-9990 198.51.100.0/24 -> 198.51.100.66 app_01j9x3mc Voice
+forward tcp/2200  ->  app_01j9x3mc A VM's SSH
+rule tcp/9100 198.51.100.0/24 ->   Office's "monitoring"
+forward tcp/25565  ->   Game server

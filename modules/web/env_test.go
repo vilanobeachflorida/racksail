@@ -31,6 +31,7 @@ type testEnv struct {
 	mod   *Module
 	edge  *fakeEdge
 	dns   *capabilitiestest.DNS
+	addrs *capabilitiestest.Addresses
 	scope store.Scope
 	slug  string
 	// accounts counts the accounts made, which take user IDs in turn.
@@ -58,6 +59,8 @@ type testEnvOptions struct {
 	Kinds []store.Kind
 	// Plans, when set, stand in for the hosting module's plans.
 	Plans *capabilitiestest.Plans
+	// Addresses are the server's addresses besides its shared one.
+	Addresses []capabilities.NetworkAddress
 }
 
 // newTestEnvWith builds the panel as the options say.
@@ -68,7 +71,9 @@ func newTestEnvWith(t *testing.T, opts testEnvOptions, extra ...modules.Module) 
 	mod.checker = fakeChecker{}
 	fe := newFakeEdge()
 	dns := capabilitiestest.NewDNS(zones...)
-	addrs := capabilitiestest.NewAddresses(capabilities.NetworkAddress{ID: "addr_test", IP: serverIP, Prefix: 24, Interface: "eth0", Role: capabilities.AddressShared})
+	addrs := capabilitiestest.NewAddresses(append([]capabilities.NetworkAddress{
+		{ID: "addr_test", IP: serverIP, Prefix: 24, Interface: "eth0", Role: capabilities.AddressShared},
+	}, opts.Addresses...)...)
 	mods := append([]modules.Module{
 		modulestest.StandIn("network", capabilities.Firewall.Provide(capabilitiestest.NewFirewall()), capabilities.Addresses.Provide(addrs)),
 	}, extra...)
@@ -78,7 +83,7 @@ func newTestEnvWith(t *testing.T, opts testEnvOptions, extra ...modules.Module) 
 	}
 	e := modulestest.New(t, modulestest.Options{Kinds: opts.Kinds, Capabilities: fakes}, append(mods, mod)...)
 	e.Services.Edge = fe
-	te := &testEnv{Env: e, mod: mod, edge: fe, dns: dns}
+	te := &testEnv{Env: e, mod: mod, edge: fe, dns: dns, addrs: addrs}
 	te.scope, te.slug = te.account(t)
 	e.TurnOn(t, "web")
 	return te

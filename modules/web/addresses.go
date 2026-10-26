@@ -1,0 +1,107 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/changeset"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// Sites follow the addresses they are reached at. When the network
+// dedicates an address to a site, its account or its account's reseller,
+// or frees one, whichever change did it, the site's records point its names
+// at where it is reached now, and it is reconciled again, so what it serves
+// listens there too.
+
+// followAddresses follows the network's assignments of addresses while the
+// module runs.
+func (m *Module) followAddresses(ctx context.Context) {
+	svc := m.svc()
+	if svc == nil || svc.Events == nil {
+		return
+	}
+	sub := svc.Events.Subscribe(events.Filter{Types: []string{capabilities.AddressAssigned}}, 64)
+	defer sub.Close()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case e, ok := <-sub.C:
+			if !ok {
+				return
+			}
+			var a capabilities.AddressAssignment
+			if json.Unmarshal(e.Data, &a) != nil {
+				continue
+			}
+			if err := m.addressAssigned(ctx, a); err != nil && ctx.Err() == nil {
+				m.log().Warn("pointing sites at the addresses they are reached at", "address", a.Address, "error", err)
+			}
+		}
+	}
+}
+
+// addressAssigned points the names of the sites an assignment concerns at
+// where they are reached now, in one change set, and has them reconciled
+// again.
+func (m *Module) addressAssigned(ctx context.Context, a capabilities.AddressAssignment) error {
+	svc := m.svc()
+	if svc == nil || svc.Store == nil {
+		return nil
+	}
+	resellers := map[store.ID]store.ID{}
+	resellerOf := func(acct store.ID) store.ID {
+		if r, ok := resellers[acct]; ok {
+			return r
+		}
+		var r store.ID
+		if obj, err := account.Kind.Get(ctx, svc.Store, acct); err == nil {
+			r = obj.Spec.Reseller
+		}
+		resellers[acct] = r
+		return r
+	}
+	var sites []*store.Object[SiteSpec, SiteStatus]
+	err := eachSite(ctx, svc.Store, store.Query{}, func(s *store.Object[SiteSpec, SiteStatus]) {
+		owners := []store.ID{s.ID, s.Scope.ID}
+		if s.Scope.Level == store.ScopeAccount {
+			owners = append(owners, resellerOf(s.Scope.ID))
+		}
+		if a.Concerns(owners...) {
+			sites = append(sites, s)
+		}
+	})
+	if err != nil || len(sites) == 0 {
+		return err
+	}
+	var changes []changeset.Change
+	for _, s := range sites {
+		records, err := m.siteRecords(ctx, svc.Store, changeset.ResourceChange{ID: s.ID, Kind: Site.Name(), Scope: s.Scope}, s.Spec)
+		if err != nil {
+			return err
+		}
+		changes = append(changes, records...)
+	}
+	if len(changes) > 0 && svc.Pipeline != nil {
+		actor := &auth.Actor{Type: auth.ActorSystem, Name: "web hosting", Source: auth.SourceSystem,
+			Grants: []auth.Grant{{Role: auth.RoleAdmin, Scope: store.ServerScope()}}}
+		title := "Point the sites reached at " + a.Address + " at it"
+		if a.Owner == "" {
+			title = "Point the sites that were reached at " + a.Address + " at their addresses"
+		}
+		if _, err := svc.Pipeline.Submit(ctx, changeset.Request{Actor: actor, Title: title, Changes: changes}); err != nil {
+			return err
+		}
+	}
+	if svc.Modules != nil {
+		for _, s := range sites {
+			svc.Modules.Enqueue(s.ID, "the address it is reached at changed")
+		}
+	}
+	return nil
+}

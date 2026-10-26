@@ -236,6 +236,10 @@ func (h *caddyRouter) ServeHTTP(w http.ResponseWriter, r *http.Request, next cad
 		return nil
 	}
 	e.activity.seen(route)
+	w, signIns := watchSignIns(w, r)
+	if signIns != nil {
+		defer e.logSignIns(r, signIns)
+	}
 	start := time.Now()
 	tw := &trackingWriter{ResponseWriterWrapper: &caddyhttp.ResponseWriterWrapper{ResponseWriter: w}}
 	defer func() { e.logAccess(route, r, tw, start) }()

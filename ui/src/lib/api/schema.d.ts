@@ -5388,6 +5388,842 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/network/addresses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List addresses
+         * @description One of the server's IPv4 or IPv6 addresses, with its role: shared by every site and account without one of their own, dedicated to an account, a reseller or a site, a nameserver's, an account's outgoing mail address, or reserved. It can name the public address NAT maps it to, send an account's outgoing traffic, keep its reverse DNS, and float between servers through a failover provider. Lists the addresses you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listNetworkAddresses"];
+        put?: never;
+        /**
+         * Create an IP address
+         * @description One of the server's IPv4 or IPv6 addresses, with its role: shared by every site and account without one of their own, dedicated to an account, a reseller or a site, a nameserver's, an account's outgoing mail address, or reserved. It can name the public address NAT maps it to, send an account's outgoing traffic, keep its reverse DNS, and float between servers through a failover provider. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createNetworkAddress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/addresses/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an IP address
+         * @description Returns one IP address: its settings (spec), and what Racksail last saw of it (status). One of the server's IPv4 or IPv6 addresses, with its role: shared by every site and account without one of their own, dedicated to an account, a reseller or a site, a nameserver's, an account's outgoing mail address, or reserved. It can name the public address NAT maps it to, send an account's outgoing traffic, keep its reverse DNS, and float between servers through a failover provider.
+         */
+        get: operations["getNetworkAddress"];
+        /**
+         * Change an IP address
+         * @description Replaces the IP address's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateNetworkAddress"];
+        post?: never;
+        /**
+         * Delete an IP address
+         * @description Deletes the IP address and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteNetworkAddress"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/addresses/{id}/actions/take_over": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Route a failover address to this server
+         * @description Asks the address's failover provider to route it to this server, as when the server it was on failed. The provider moves it within a few seconds to a minute. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["takeOverNetworkAddress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/addresses/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check an address's reverse DNS and blocklists
+         * @description Looks up the address's reverse DNS and asks the DNS blocklists the network settings name whether they list it, through the server's own resolver, as mail servers that receive its mail would. It checks the public address when NAT maps it, and records what it found, which the address's status and the attention inbox show. Racksail checks every address daily. A dry run answers with what the last check found, asking nothing.
+         */
+        post: operations["checkNetworkAddress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/addresses/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an IP address's history
+         * @description Returns every recorded version of the IP address's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getNetworkAddressHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/bans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the banned addresses
+         * @description Lists the addresses the firewall bans now, by what banned them: SSH, SFTP, the panel, mail or WordPress sign-ins that kept failing, or a ban made by hand, with how long each lasts and why, when the panel knows. The list comes in pages, by address, IPv4 first; pass a page's next as cursor for the one after it.
+         */
+        get: operations["listNetworkBans"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/bridges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List bridges
+         * @description A bridge VMs and containers attach to: on the local network, bridging one of the server's interfaces; behind NAT, with private addresses the server hands out by DHCP and router advertisements; or isolated, reaching nothing but what is attached. Bridges made for VMs and containers are shared, and go with the last of them. Lists the bridges you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listNetworkBridges"];
+        put?: never;
+        /**
+         * Create a bridge
+         * @description A bridge VMs and containers attach to: on the local network, bridging one of the server's interfaces; behind NAT, with private addresses the server hands out by DHCP and router advertisements; or isolated, reaching nothing but what is attached. Bridges made for VMs and containers are shared, and go with the last of them. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createNetworkBridge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/bridges/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a bridge
+         * @description Returns one bridge: its settings (spec), and what Racksail last saw of it (status). A bridge VMs and containers attach to: on the local network, bridging one of the server's interfaces; behind NAT, with private addresses the server hands out by DHCP and router advertisements; or isolated, reaching nothing but what is attached. Bridges made for VMs and containers are shared, and go with the last of them.
+         */
+        get: operations["getNetworkBridge"];
+        /**
+         * Change a bridge
+         * @description Replaces the bridge's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateNetworkBridge"];
+        post?: never;
+        /**
+         * Delete a bridge
+         * @description Deletes the bridge and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteNetworkBridge"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/bridges/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a bridge's history
+         * @description Returns every recorded version of the bridge's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getNetworkBridgeHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/changes/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the network change waiting to be kept
+         * @description A change to interfaces, addresses, routes or bridges is applied on probation: unless someone keeps it from the panel before its deadline, the server goes back to the configuration before it, so a change that cuts the panel off undoes itself. This says whether one waits, and until when.
+         */
+        get: operations["getNetworkPendingChange"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/changes/pending/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Keep a network change
+         * @description Keeps the network change waiting to be kept, so the server doesn't go back to the configuration before it. Send it from the browser that made the change: that it arrives shows the panel can still be reached. Keeping it again changes nothing; a change that was already rolled back, or one that isn't waiting, is a conflict.
+         */
+        post: operations["confirmNetworkChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/changes/pending/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo a network change now
+         * @description Puts the network configuration from before the change waiting to be kept back now, rather than when its time runs out. Undo the change itself afterwards, or apply it again, as the change set it came from offers.
+         */
+        post: operations["undoNetworkChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/failover-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List failover providers
+         * @description An account at a provider whose floating or failover addresses can be moved to this server: Hetzner Cloud floating IPs, Hetzner Robot failover IPs, DigitalOcean reserved IPs, Vultr reserved IPs or Linode IP addresses, or a provider an add-on adds. Its API token or password is kept as a secret. Lists the failover providers you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listNetworkFailoverProviders"];
+        put?: never;
+        /**
+         * Create a failover provider
+         * @description An account at a provider whose floating or failover addresses can be moved to this server: Hetzner Cloud floating IPs, Hetzner Robot failover IPs, DigitalOcean reserved IPs, Vultr reserved IPs or Linode IP addresses, or a provider an add-on adds. Its API token or password is kept as a secret. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createNetworkFailoverProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/failover-providers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a failover provider
+         * @description Returns one failover provider: its settings (spec), and what Racksail last saw of it (status). An account at a provider whose floating or failover addresses can be moved to this server: Hetzner Cloud floating IPs, Hetzner Robot failover IPs, DigitalOcean reserved IPs, Vultr reserved IPs or Linode IP addresses, or a provider an add-on adds. Its API token or password is kept as a secret.
+         */
+        get: operations["getNetworkFailoverProvider"];
+        /**
+         * Change a failover provider
+         * @description Replaces the failover provider's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateNetworkFailoverProvider"];
+        post?: never;
+        /**
+         * Delete a failover provider
+         * @description Deletes the failover provider and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteNetworkFailoverProvider"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/failover-providers/{id}/actions/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the provider where its addresses are routed
+         * @description Lists the account's floating or failover addresses at the provider, and which server each is routed to. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["refreshNetworkFailoverProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/failover-providers/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a failover provider's history
+         * @description Returns every recorded version of the failover provider's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getNetworkFailoverProviderHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/firewall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List firewall
+         * @description The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress. Lists the firewall you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listNetworkFirewall"];
+        put?: never;
+        /**
+         * Create a firewall
+         * @description The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createNetworkFirewall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/firewall/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a firewall
+         * @description Returns one firewall: its settings (spec), and what Racksail last saw of it (status). The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress.
+         */
+        get: operations["getNetworkFirewall"];
+        /**
+         * Change a firewall
+         * @description Replaces the firewall's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateNetworkFirewall"];
+        post?: never;
+        /**
+         * Delete a firewall
+         * @description Deletes the firewall and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteNetworkFirewall"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/firewall/{id}/actions/ban": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ban an address for a while
+         * @description Drops everything from an address or network for a while, a day unless said otherwise. Addresses on the allow list can't be banned. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["banNetworkFirewall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/firewall/{id}/actions/refresh_countries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Download the countries' address lists again
+         * @description Downloads the regional internet registries' lists of which addresses are whose again, and blocks the blocked countries' new ones. Racksail does this every day while countries are blocked. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["refreshCountriesNetworkFirewall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/firewall/{id}/actions/unban": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lift an address's ban
+         * @description Lets a banned address in again, whichever watcher banned it. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["unbanNetworkFirewall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/firewall/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a firewall's history
+         * @description Returns every recorded version of the firewall's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getNetworkFirewallHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/interfaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List interfaces
+         * @description A network interface Racksail configures through systemd-networkd: a network card, a bond of several cards, or a VLAN on another interface, with DHCP, IPv6 router advertisements, DNS servers and MTU. Addresses on it are network.address resources. Changes are applied on probation and rolled back unless kept from the panel within 60 seconds. Lists the interfaces you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listNetworkInterfaces"];
+        put?: never;
+        /**
+         * Create a network interface
+         * @description A network interface Racksail configures through systemd-networkd: a network card, a bond of several cards, or a VLAN on another interface, with DHCP, IPv6 router advertisements, DNS servers and MTU. Addresses on it are network.address resources. Changes are applied on probation and rolled back unless kept from the panel within 60 seconds. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createNetworkInterface"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/interfaces/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a network interface
+         * @description Returns one network interface: its settings (spec), and what Racksail last saw of it (status). A network interface Racksail configures through systemd-networkd: a network card, a bond of several cards, or a VLAN on another interface, with DHCP, IPv6 router advertisements, DNS servers and MTU. Addresses on it are network.address resources. Changes are applied on probation and rolled back unless kept from the panel within 60 seconds.
+         */
+        get: operations["getNetworkInterface"];
+        /**
+         * Change a network interface
+         * @description Replaces the network interface's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateNetworkInterface"];
+        post?: never;
+        /**
+         * Delete a network interface
+         * @description Deletes the network interface and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteNetworkInterface"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/interfaces/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a network interface's history
+         * @description Returns every recorded version of the network interface's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getNetworkInterfaceHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show the server's network as it is
+         * @description Lists the server's network interfaces with their addresses, link and speed, which Racksail configures and with what, and the routes of every routing table, as the server reports them now, with a network change waiting to be kept, if one is.
+         */
+        get: operations["getNetworkInventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/mail-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check that mail can leave the server
+         * @description Connects to the mail server the network settings name, on port 25, from the server's mail address when it has one, and reads its greeting, and records how it went, which the network settings' status and the attention inbox show. Many providers block port 25 until asked; a connection that times out is what that looks like. Racksail checks daily. A dry run answers with what the last check found, connecting nowhere.
+         */
+        post: operations["checkNetworkMail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/openings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List openings
+         * @description What a resource, such as an app or a VM, asked the firewall to let in through the network.firewall capability: ports from everyone or some networks, to some of the server's addresses, or forwarded to an address behind the server. It goes when its resource does. Lists the openings you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listNetworkOpenings"];
+        put?: never;
+        /**
+         * Create a firewall opening
+         * @description What a resource, such as an app or a VM, asked the firewall to let in through the network.firewall capability: ports from everyone or some networks, to some of the server's addresses, or forwarded to an address behind the server. It goes when its resource does. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createNetworkOpening"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/openings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a firewall opening
+         * @description Returns one firewall opening: its settings (spec), and what Racksail last saw of it (status). What a resource, such as an app or a VM, asked the firewall to let in through the network.firewall capability: ports from everyone or some networks, to some of the server's addresses, or forwarded to an address behind the server. It goes when its resource does.
+         */
+        get: operations["getNetworkOpening"];
+        /**
+         * Change a firewall opening
+         * @description Replaces the firewall opening's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateNetworkOpening"];
+        post?: never;
+        /**
+         * Delete a firewall opening
+         * @description Deletes the firewall opening and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteNetworkOpening"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/openings/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a firewall opening's history
+         * @description Returns every recorded version of the firewall opening's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getNetworkOpeningHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/routes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List routes
+         * @description A gateway or a static route. With a source network it is policy routing: traffic from those addresses leaves through this gateway, as a block of addresses with a gateway of its own needs. IPv6 link-local gateways such as fe80::1 work. Changes are applied on probation and rolled back unless kept from the panel within 60 seconds. Lists the routes you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listNetworkRoutes"];
+        put?: never;
+        /**
+         * Create a route
+         * @description A gateway or a static route. With a source network it is policy routing: traffic from those addresses leaves through this gateway, as a block of addresses with a gateway of its own needs. IPv6 link-local gateways such as fe80::1 work. Changes are applied on probation and rolled back unless kept from the panel within 60 seconds. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createNetworkRoute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/routes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a route
+         * @description Returns one route: its settings (spec), and what Racksail last saw of it (status). A gateway or a static route. With a source network it is policy routing: traffic from those addresses leaves through this gateway, as a block of addresses with a gateway of its own needs. IPv6 link-local gateways such as fe80::1 work. Changes are applied on probation and rolled back unless kept from the panel within 60 seconds.
+         */
+        get: operations["getNetworkRoute"];
+        /**
+         * Change a route
+         * @description Replaces the route's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateNetworkRoute"];
+        post?: never;
+        /**
+         * Delete a route
+         * @description Deletes the route and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteNetworkRoute"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/routes/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a route's history
+         * @description Returns every recorded version of the route's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getNetworkRouteHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List settings
+         * @description The server's host name and fully qualified name, the DNS blocklists its addresses are checked against, and the mail server the outbound mail check connects to. Changes to interfaces, addresses, routes and bridges are applied on probation: unless someone keeps them from the panel within 60 seconds, the server goes back to the configuration before. Lists the settings you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listNetworkSettings"];
+        put?: never;
+        /**
+         * Create a network settings
+         * @description The server's host name and fully qualified name, the DNS blocklists its addresses are checked against, and the mail server the outbound mail check connects to. Changes to interfaces, addresses, routes and bridges are applied on probation: unless someone keeps them from the panel within 60 seconds, the server goes back to the configuration before. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createNetworkSettings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/settings/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a network settings
+         * @description Returns one network settings: its settings (spec), and what Racksail last saw of it (status). The server's host name and fully qualified name, the DNS blocklists its addresses are checked against, and the mail server the outbound mail check connects to. Changes to interfaces, addresses, routes and bridges are applied on probation: unless someone keeps them from the panel within 60 seconds, the server goes back to the configuration before.
+         */
+        get: operations["getNetworkSettings"];
+        /**
+         * Change a network settings
+         * @description Replaces the network settings's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateNetworkSettings"];
+        post?: never;
+        /**
+         * Delete a network settings
+         * @description Deletes the network settings and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteNetworkSettings"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/settings/{id}/actions/apply_again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply the network configuration again after it was rolled back
+         * @description Applies the network configuration the interfaces, addresses, routes and bridges describe again, after a change was rolled back because nobody kept it in time. It is on probation again: keep it from the panel within 60 seconds, or it is rolled back once more. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["applyAgainNetworkSettings"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/network/settings/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a network settings's history
+         * @description Returns every recorded version of the network settings's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getNetworkSettingsHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/notifications": {
         parameters: {
             query?: never;
@@ -11052,6 +11888,40 @@ export interface components {
             /** @description The value its expression gave */
             value?: unknown;
         };
+        FirewallOpening: {
+            /**
+             * @description What the opening is for
+             * @example Mail from other servers
+             */
+            description: string;
+            /** @description Where what arrives is sent on to, when it isn't for the server itself */
+            forward?: components["schemas"]["PortForward"];
+            /** @description The networks let in; everyone when left out */
+            from?: string[] | null;
+            /**
+             * @description What the owner calls the opening
+             * @example smtp
+             */
+            name: string;
+            /**
+             * Format: int32
+             * @description The port traffic is let in to
+             * @example 25
+             */
+            port: number;
+            /**
+             * @description tcp or udp
+             * @enum {string}
+             */
+            protocol: "tcp" | "udp";
+            /** @description The server's addresses it applies to; when left out, all of them, or for an account's or a reseller's resource the addresses it is reached at */
+            to?: string[] | null;
+            /**
+             * Format: int32
+             * @description The last port of a range that starts at port
+             */
+            toPort?: number;
+        };
         FoundSoftware: {
             /**
              * Format: int64
@@ -13599,6 +14469,1589 @@ export interface components {
              */
             readonly updatedAt?: string;
         };
+        /** @description IP address: One of the server's IPv4 or IPv6 addresses, with its role: shared by every site and account without one of their own, dedicated to an account, a reseller or a site, a nameserver's, an account's outgoing mail address, or reserved. It can name the public address NAT maps it to, send an account's outgoing traffic, keep its reverse DNS, and float between servers through a failover provider. */
+        NetworkAddress: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the IP address should be: its settings */
+            spec: components["schemas"]["NetworkAddressSpec"];
+            /** @description What Racksail last saw of the IP address, as its reconciler reports */
+            status?: components["schemas"]["NetworkAddressStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        NetworkAddressCheck: {
+            /**
+             * @description The address checked: the public one the world reaches, when NAT maps it
+             * @example 203.0.113.10
+             */
+            address: string;
+            /**
+             * Format: date-time
+             * @description When it was checked
+             */
+            at: string;
+            /** @description What each DNS blocklist said */
+            blocklists?: components["schemas"]["NetworkBlocklistResult"][] | null;
+            /** @description Whether any blocklist lists it */
+            listed: boolean;
+            /** @description Whether its reverse DNS gives the name it should, when it should give one */
+            reverseMatches?: boolean;
+            /** @description The names its reverse DNS gives */
+            reverseNames?: string[] | null;
+            /** @description Why the address wasn't checked */
+            skipped?: string;
+        };
+        /** @description A new ip address. */
+        NetworkAddressCreateRequest: {
+            /** @description An ID chosen up front, starting with netip_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new IP address's settings */
+            spec: components["schemas"]["NetworkAddressSpec"];
+        };
+        /** @description One page of addresses. */
+        NetworkAddressList: {
+            /** @description The addresses on this page */
+            items: components["schemas"]["NetworkAddress"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        NetworkAddressSpec: {
+            /**
+             * @description The address
+             * @example 203.0.113.10
+             */
+            address: string;
+            /** @description Whether something other than Racksail configures the address, such as DHCP or the installer's settings; Racksail then only records it for its role */
+            external?: boolean;
+            /** @description For a floating or failover address, the provider that routes it */
+            failover?: components["schemas"]["NetworkFailoverSpec"];
+            /**
+             * @description The interface or bridge it is on
+             * @example enp1s0
+             */
+            interface: string;
+            /**
+             * @description For a nameserver address, the nameserver's name, which gets an address record
+             * @example ns1.example.com
+             */
+            nameserver?: string;
+            /** @description Notes for the people who run the server */
+            note?: string;
+            /** @description Whether everything the account it is dedicated to sends leaves from this address */
+            outbound?: boolean;
+            /** @description The account, reseller or site a dedicated address belongs to, or the account whose mail leaves from it */
+            owner?: string;
+            /**
+             * Format: int64
+             * @description The length of its network's prefix, such as 24 or 64
+             * @example 24
+             */
+            prefix: number;
+            /**
+             * @description The public address NAT maps this one to, for servers behind NAT; DNS records name it
+             * @example 198.51.100.20
+             */
+            public?: string;
+            /**
+             * @description The name the address's reverse DNS should give; Racksail keeps it where this server serves the reverse zone
+             * @example mail.example.com
+             */
+            reverseName?: string;
+            /**
+             * @description What the address is for: shared by every site without its own, dedicated to one account, reseller or site, a nameserver's, outgoing mail's, or reserved for nothing
+             * @enum {string}
+             */
+            role: "shared" | "dedicated" | "nameserver" | "mail" | "reserved";
+        };
+        NetworkAddressStatus: {
+            /** @description What the DNS blocklists said at the last check */
+            blocklists?: components["schemas"]["NetworkBlocklistResult"][] | null;
+            /**
+             * Format: date-time
+             * @description When it was last checked
+             */
+            checkedAt?: string;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Whether a blocklist listed the address at the last check */
+            listed?: boolean;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Whether the address is on the server */
+            present: boolean;
+            /** @description The names its reverse DNS gave at the last check */
+            reverseNames?: string[] | null;
+            /** @description For a failover address, whether its provider routes it to this server */
+            routedHere?: boolean;
+        };
+        /** @description New settings for a ip address. */
+        NetworkAddressUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The IP address's new settings, which replace the old ones whole */
+            spec: components["schemas"]["NetworkAddressSpec"];
+        };
+        NetworkBan: {
+            /**
+             * @description The banned address or network
+             * @example 203.0.113.66
+             */
+            address: string;
+            /**
+             * Format: date-time
+             * @description When it was banned, when the panel knows
+             */
+            bannedAt?: string;
+            /**
+             * Format: int64
+             * @description How many failures led to the ban
+             */
+            failures?: number;
+            /**
+             * @description What banned it
+             * @enum {string}
+             */
+            jail: "ssh" | "sftp" | "panel" | "mail" | "wordpress" | "manual";
+            /** @description Why it was banned, when the panel knows */
+            reason?: string;
+            /**
+             * Format: int64
+             * @description How much longer the ban lasts, in nanoseconds
+             */
+            remaining: number;
+            /**
+             * Format: date-time
+             * @description When the ban ends
+             */
+            until: string;
+        };
+        NetworkBanInput: {
+            /**
+             * @description The address or network to ban
+             * @example 203.0.113.66
+             */
+            address: string;
+            /** @description Why, for the list of bans */
+            reason?: string;
+            /**
+             * Format: int64
+             * @description How long the ban lasts, in seconds; a day when left out
+             */
+            seconds?: number;
+        };
+        NetworkBanList: {
+            /** @description The addresses banned now, those whose ban ends last first */
+            bans: components["schemas"]["NetworkBan"][] | null;
+            /** @description Pass as cursor to get the page after this one; empty on the last page */
+            next?: string;
+            /**
+             * Format: int64
+             * @description How many bans are in force, on every page
+             */
+            total: number;
+        };
+        NetworkBanSettings: {
+            /** @description Whether the brute-force watchers are off */
+            disabled?: boolean;
+            /** @description Whether an address banned again within a day is banned twice as long, up to a week; yes when left out */
+            escalate?: boolean;
+            /** @description Addresses and networks never banned, besides the allow list */
+            ignore?: string[] | null;
+            /**
+             * Format: int64
+             * @description How many leading bits of an IPv6 address make the network its failures count for and its ban covers, from 48 to 128; 64 when left out
+             */
+            ipv6Network?: number;
+            /** @description Each watcher's settings; the defaults for those left out */
+            jails?: components["schemas"]["NetworkJail"][] | null;
+        };
+        NetworkBlocklistResult: {
+            /** @description What the blocklist answered, which says why the address is listed */
+            codes?: string[] | null;
+            /** @description Why the blocklist couldn't be asked */
+            error?: string;
+            /** @description Whether it lists the address */
+            listed: boolean;
+            /**
+             * @description The blocklist
+             * @example zen.spamhaus.org
+             */
+            zone: string;
+        };
+        /** @description Bridge: A bridge VMs and containers attach to: on the local network, bridging one of the server's interfaces; behind NAT, with private addresses the server hands out by DHCP and router advertisements; or isolated, reaching nothing but what is attached. Bridges made for VMs and containers are shared, and go with the last of them. */
+        NetworkBridge: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the bridge should be: its settings */
+            spec: components["schemas"]["NetworkBridgeSpec"];
+            /** @description What Racksail last saw of the bridge, as its reconciler reports */
+            status?: components["schemas"]["NetworkBridgeStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new bridge. */
+        NetworkBridgeCreateRequest: {
+            /** @description An ID chosen up front, starting with netbridge_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new bridge's settings */
+            spec: components["schemas"]["NetworkBridgeSpec"];
+        };
+        /** @description One page of bridges. */
+        NetworkBridgeList: {
+            /** @description The bridges on this page */
+            items: components["schemas"]["NetworkBridge"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        NetworkBridgeSpec: {
+            /** @description Whether the bridge was made for what attaches to it, and goes when the last of them does */
+            auto?: boolean;
+            /**
+             * @description lan puts what attaches on the local network; nat gives it private addresses behind the server's; isolated reaches nothing else
+             * @enum {string}
+             */
+            mode: "lan" | "nat" | "isolated";
+            /**
+             * @description The bridge's interface, which VMs and containers attach to
+             * @example rsbr0
+             */
+            name: string;
+            /** @description Notes for the people who run the server */
+            note?: string;
+            /** @description Whether the bridge takes part in the spanning tree protocol */
+            stp?: boolean;
+            /**
+             * @description For a nat or isolated bridge, its networks; the server takes the first address of each and hands out the rest
+             * @example [
+             *       "10.64.0.0/24"
+             *     ]
+             */
+            subnets?: string[] | null;
+            /** @description For a lan bridge, the interface it bridges; that interface's addresses move to the bridge */
+            uplink?: string;
+            /** @description The VMs and containers attached to it */
+            users?: string[] | null;
+        };
+        NetworkBridgeStatus: {
+            /** @description Whether anything attached has a link */
+            carrier?: boolean;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Whether the bridge exists on the server */
+            present: boolean;
+        };
+        /** @description New settings for a bridge. */
+        NetworkBridgeUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The bridge's new settings, which replace the old ones whole */
+            spec: components["schemas"]["NetworkBridgeSpec"];
+        };
+        NetworkChangeOutcome: {
+            /** @description Whether this request kept or undid the change, rather than an earlier one */
+            done: boolean;
+        };
+        NetworkChangeToken: {
+            /** @description The change's token, as the pending change says it */
+            token: string;
+        };
+        NetworkCountryData: {
+            /** @description How many networks are blocked for each blocked country */
+            blocked?: {
+                [key: string]: number;
+            };
+            /** @description Why the last download failed */
+            error?: string;
+            /** @description Blocked countries the lists have no addresses for */
+            missing?: string[] | null;
+            /** @description The registries whose lists were read */
+            registries?: string[] | null;
+            /** @description How many IPv4 and IPv6 networks each country has */
+            sizes?: {
+                [key: string]: components["schemas"]["NetworkIPCount"];
+            };
+            /**
+             * Format: date-time
+             * @description When the registries' lists were last downloaded
+             */
+            updatedAt?: string;
+        };
+        NetworkFailoverAddress: {
+            /**
+             * @description The address
+             * @example 198.51.100.40
+             */
+            address: string;
+            /** @description Whether it is routed to this server */
+            here: boolean;
+            /** @description The provider's own ID of the address */
+            id?: string;
+            /** @description The provider's ID of the server it is routed to */
+            target?: string;
+        };
+        /** @description Failover provider: An account at a provider whose floating or failover addresses can be moved to this server: Hetzner Cloud floating IPs, Hetzner Robot failover IPs, DigitalOcean reserved IPs, Vultr reserved IPs or Linode IP addresses, or a provider an add-on adds. Its API token or password is kept as a secret. */
+        NetworkFailoverProvider: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the failover provider should be: its settings */
+            spec: components["schemas"]["NetworkFailoverProviderSpec"];
+            /** @description What Racksail last saw of the failover provider, as its reconciler reports */
+            status?: components["schemas"]["NetworkFailoverProviderStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new failover provider. */
+        NetworkFailoverProviderCreateRequest: {
+            /** @description An ID chosen up front, starting with netfailover_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password, token */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new failover provider's settings */
+            spec: components["schemas"]["NetworkFailoverProviderSpec"];
+        };
+        /** @description One page of failover providers. */
+        NetworkFailoverProviderList: {
+            /** @description The failover providers on this page */
+            items: components["schemas"]["NetworkFailoverProvider"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        NetworkFailoverProviderSpec: {
+            /**
+             * @description What the account is called here
+             * @example Hetzner project
+             */
+            name: string;
+            /** @description The API user's password, kept as a secret */
+            password?: string;
+            /**
+             * @description The provider, as its failover provider is named: hetzner-cloud, hetzner-robot, digitalocean, vultr, linode, or one an add-on adds
+             * @example hetzner-cloud
+             */
+            provider: string;
+            /**
+             * @description This server's ID at the provider, which addresses are moved to: a server number, droplet, instance or Linode ID, or for Hetzner's Robot its main address
+             * @example 4711
+             */
+            server: string;
+            /** @description The API token, kept as a secret */
+            token?: string;
+            /** @description The API user, for providers that use one */
+            username?: string;
+        };
+        NetworkFailoverProviderStatus: {
+            /** @description The account's movable addresses and where they're routed */
+            addresses?: components["schemas"]["NetworkFailoverAddress"][] | null;
+            /**
+             * Format: date-time
+             * @description When the provider was last asked
+             */
+            checkedAt?: string;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a failover provider. */
+        NetworkFailoverProviderUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: password, token */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The failover provider's new settings, which replace the old ones whole */
+            spec: components["schemas"]["NetworkFailoverProviderSpec"];
+        };
+        NetworkFailoverSpec: {
+            /** @description The failover provider account the address belongs to */
+            provider: string;
+        };
+        /** @description Firewall: The server's firewall, nftables, which drops incoming traffic unless something lets it in: SSH and the panel, the ports of modules while they are active, what resources ask for, and your own rules. It has allow and deny lists, blocks countries by the regional internet registries' address lists, limits how fast one address may connect, forwards ports to VMs and containers, and bans addresses that keep failing to sign in to SSH, SFTP, the panel, mail or WordPress. */
+        NetworkFirewall: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the firewall should be: its settings */
+            spec: components["schemas"]["NetworkFirewallSpec"];
+            /** @description What Racksail last saw of the firewall, as its reconciler reports */
+            status?: components["schemas"]["NetworkFirewallStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new firewall. */
+        NetworkFirewallCreateRequest: {
+            /** @description An ID chosen up front, starting with netfw_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new firewall's settings */
+            spec: components["schemas"]["NetworkFirewallSpec"];
+        };
+        /** @description One page of firewall. */
+        NetworkFirewallList: {
+            /** @description The firewall on this page */
+            items: components["schemas"]["NetworkFirewall"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        NetworkFirewallSpec: {
+            /**
+             * @description Addresses and networks that reach every port and are never banned
+             * @example [
+             *       "198.51.100.7"
+             *     ]
+             */
+            allow?: string[] | null;
+            /** @description How addresses that keep failing to sign in are banned */
+            bans: components["schemas"]["NetworkBanSettings"];
+            /**
+             * @description Countries to block, by ISO 3166 code, from the address lists the regional internet registries publish
+             * @example [
+             *       "KP"
+             *     ]
+             */
+            countries?: string[] | null;
+            /**
+             * @description Addresses and networks that reach nothing
+             * @example [
+             *       "203.0.113.0/24"
+             *     ]
+             */
+            deny?: string[] | null;
+            /** @description Ports whose traffic goes on to an address behind the server, such as a VM's */
+            forwards?: components["schemas"]["NetworkForward"][] | null;
+            /** @description Whether dropped traffic is logged, a few lines a minute */
+            logDrops?: boolean;
+            /** @description Ports where one address may open only so many new connections */
+            rateLimits?: components["schemas"]["NetworkRateLimit"][] | null;
+            /** @description Your own rules, checked after the rate limits and before the ports modules open */
+            rules?: components["schemas"]["NetworkRule"][] | null;
+            /** @description How SSH is reached, which stays open so the server can always be reached */
+            ssh: components["schemas"]["NetworkSSHAccess"];
+        };
+        NetworkFirewallStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The country address lists, as last downloaded */
+            countries?: components["schemas"]["NetworkCountryData"];
+            /** @description The brute-force watchers as they run, defaults filled in */
+            jails?: components["schemas"]["NetworkJail"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description What is open, and why */
+            open?: components["schemas"]["NetworkOpenPort"][] | null;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a firewall. */
+        NetworkFirewallUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The firewall's new settings, which replace the old ones whole */
+            spec: components["schemas"]["NetworkFirewallSpec"];
+        };
+        NetworkForward: {
+            /**
+             * @description Where the traffic goes
+             * @example 10.64.0.12
+             */
+            address: string;
+            /** @description Where the traffic may come from; anywhere when left out */
+            from?: string[] | null;
+            /**
+             * @description What the forward is for
+             * @example Game server
+             */
+            name: string;
+            /**
+             * Format: int64
+             * @description The port there; the same port when left out
+             */
+            port?: number;
+            /**
+             * @description The server's port, or a range such as 8000-8100
+             * @example 25565
+             */
+            ports: string;
+            /**
+             * @description tcp or udp
+             * @enum {string}
+             */
+            protocol: "tcp" | "udp";
+            /** @description Which of the server's addresses it arrives at; any when left out */
+            to?: string[] | null;
+        };
+        NetworkIPCount: {
+            /**
+             * Format: int64
+             * @description IPv4 networks
+             */
+            v4: number;
+            /**
+             * Format: int64
+             * @description IPv6 networks
+             */
+            v6: number;
+        };
+        /** @description Network interface: A network interface Racksail configures through systemd-networkd: a network card, a bond of several cards, or a VLAN on another interface, with DHCP, IPv6 router advertisements, DNS servers and MTU. Addresses on it are network.address resources. Changes are applied on probation and rolled back unless kept from the panel within 60 seconds. */
+        NetworkInterface: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the network interface should be: its settings */
+            spec: components["schemas"]["NetworkInterfaceSpec"];
+            /** @description What Racksail last saw of the network interface, as its reconciler reports */
+            status?: components["schemas"]["NetworkInterfaceStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new network interface. */
+        NetworkInterfaceCreateRequest: {
+            /** @description An ID chosen up front, starting with netif_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new network interface's settings */
+            spec: components["schemas"]["NetworkInterfaceSpec"];
+        };
+        /** @description One page of interfaces. */
+        NetworkInterfaceList: {
+            /** @description The interfaces on this page */
+            items: components["schemas"]["NetworkInterface"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        NetworkInterfaceSpec: {
+            /** @description Whether the interface takes IPv6 addresses and routes from router advertisements; yes when left out */
+            acceptRa?: boolean;
+            /**
+             * @description How a bond uses its cards: active-backup keeps one in reserve, 802.3ad (LACP) needs a switch that does it
+             * @enum {string}
+             */
+            bondMode?: "active-backup" | "802.3ad" | "balance-alb" | "balance-tlb" | "balance-rr" | "balance-xor" | "broadcast";
+            /**
+             * @description Which addresses the interface gets from the network's DHCP server
+             * @enum {string}
+             */
+            dhcp?: "none" | "ipv4" | "ipv6" | "both";
+            /**
+             * @description The DNS servers to use, besides any DHCP gives
+             * @example [
+             *       "9.9.9.9"
+             *     ]
+             */
+            dns?: string[] | null;
+            /** @description Domains to search names in */
+            domains?: string[] | null;
+            /**
+             * @description How an 802.3ad or balance-xor bond spreads traffic over its cards
+             * @enum {string}
+             */
+            hashPolicy?: "layer2" | "layer3+4" | "layer2+3";
+            /** @description The network card's MAC address, to find it by that rather than by its name */
+            mac?: string;
+            /** @description The network cards a bond is made of */
+            members?: string[] | null;
+            /**
+             * Format: int64
+             * @description The largest packet the interface sends, in bytes; the network's default when left out
+             */
+            mtu?: number;
+            /**
+             * @description The interface's name, such as enp1s0, bond0 or vlan100
+             * @example enp1s0
+             */
+            name: string;
+            /** @description Notes for the people who run the server */
+            note?: string;
+            /** @description Whether the server boots without waiting for this interface */
+            optional?: boolean;
+            /** @description The interface a VLAN runs on */
+            parent?: string;
+            /**
+             * @description A network card, a bond of several, or a VLAN on another interface
+             * @enum {string}
+             */
+            type: "ethernet" | "bond" | "vlan";
+            /**
+             * Format: int64
+             * @description The VLAN's tag, from 1 to 4094
+             */
+            vlan?: number;
+        };
+        NetworkInterfaceStatus: {
+            /** @description Whether it has a link */
+            carrier?: boolean;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /** @description The systemd-networkd file that configures it; when it isn't Racksail's, Racksail's settings for it don't apply */
+            networkFile?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Whether the interface exists on the server */
+            present: boolean;
+            /** @description Whether it is up */
+            up?: boolean;
+        };
+        /** @description New settings for a network interface. */
+        NetworkInterfaceUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The network interface's new settings, which replace the old ones whole */
+            spec: components["schemas"]["NetworkInterfaceSpec"];
+        };
+        NetworkInventory: {
+            /** @description Its fully qualified name, as the network settings set it */
+            fqdn?: string;
+            /** @description The server's host name */
+            hostname: string;
+            /** @description Its network interfaces, with their addresses */
+            interfaces: components["schemas"]["NetworkInventoryInterface"][] | null;
+            /** @description A network change waiting to be kept */
+            pending?: components["schemas"]["NetworkPendingChange"];
+            /** @description Its routes, of every routing table */
+            routes: components["schemas"]["Route"][] | null;
+        };
+        NetworkInventoryAddress: {
+            /**
+             * @description The address with its prefix length
+             * @example 203.0.113.10/24
+             */
+            cidr: string;
+            /** @description Whether DHCP or router advertisements gave it */
+            dynamic?: boolean;
+            /** @description The address's record in Racksail */
+            resource?: string;
+            /** @description The role its record gives it */
+            role?: string;
+            /** @description global, link or host */
+            scope?: string;
+        };
+        NetworkInventoryInterface: {
+            /** @description Its addresses */
+            addresses?: components["schemas"]["NetworkInventoryAddress"][] | null;
+            /** @description Whether it has a link */
+            carrier: boolean;
+            /** @description The driver of its network card */
+            driver?: string;
+            /**
+             * Format: int64
+             * @description The kernel's number for it
+             */
+            index: number;
+            /** @description Its MAC address */
+            mac?: string;
+            /** @description The bond or bridge it is a port of */
+            master?: string;
+            /**
+             * Format: int64
+             * @description The largest packet it sends
+             */
+            mtu: number;
+            /**
+             * @description The interface's name
+             * @example enp1s0
+             */
+            name: string;
+            /** @description The systemd-networkd file that configures it */
+            networkFile?: string;
+            /** @description The interface or bridge resource Racksail configures it with; empty when something else does */
+            resource?: string;
+            /** @description How far networkd got configuring it */
+            setupState?: string;
+            /** @description Whether a networkd file that isn't Racksail's configures it, so Racksail's settings for it don't apply */
+            shadowed?: boolean;
+            /**
+             * Format: int64
+             * @description Its link speed in Mbit/s
+             */
+            speedMbps?: number;
+            /** @description ether, loopback, bond, vlan, bridge, wireguard or other */
+            type: string;
+            /** @description Whether it is up */
+            up: boolean;
+        };
+        NetworkJail: {
+            /**
+             * Format: int64
+             * @description Seconds an address stays banned
+             */
+            banTime?: number;
+            /** @description Whether this watcher is off */
+            disabled?: boolean;
+            /**
+             * Format: int64
+             * @description Seconds within which the failures count
+             */
+            findTime?: number;
+            /**
+             * Format: int64
+             * @description Failures that ban an address
+             */
+            maxRetry?: number;
+            /**
+             * @description What the watcher watches
+             * @enum {string}
+             */
+            name: "ssh" | "sftp" | "panel" | "mail" | "wordpress";
+        };
+        NetworkMailCheck: {
+            /**
+             * Format: date-time
+             * @description When the check ran
+             */
+            at: string;
+            /** @description Whether the mail server answered, so port 25 isn't blocked */
+            open: boolean;
+            /** @description What the mail server answered, or why the connection failed */
+            result?: string;
+            /** @description The server's address the connection came from */
+            source?: string;
+            /** @description The mail server tried */
+            target: string;
+        };
+        NetworkOpenPort: {
+            /** @description What it is for */
+            description?: string;
+            /** @description Who may reach it; everyone when left out */
+            from?: string[] | null;
+            /** @description The module whose port it is */
+            module?: string;
+            /** @description The resource it is open for */
+            owner?: string;
+            /**
+             * @description The port or range
+             * @example 443
+             */
+            ports: string;
+            /** @description tcp or udp */
+            protocol: string;
+            /**
+             * @description Why it is open: the panel and SSH, a module that is active, a resource, your own rule or a forward
+             * @enum {string}
+             */
+            source: "core" | "module" | "owner" | "rule" | "forward";
+            /** @description Which of the server's addresses; all when left out */
+            to?: string[] | null;
+        };
+        /** @description Firewall opening: What a resource, such as an app or a VM, asked the firewall to let in through the network.firewall capability: ports from everyone or some networks, to some of the server's addresses, or forwarded to an address behind the server. It goes when its resource does. */
+        NetworkOpening: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the firewall opening should be: its settings */
+            spec: components["schemas"]["NetworkOpeningSpec"];
+            /** @description What Racksail last saw of the firewall opening, as its reconciler reports */
+            status?: components["schemas"]["NetworkOpeningStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new firewall opening. */
+        NetworkOpeningCreateRequest: {
+            /** @description An ID chosen up front, starting with netopen_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new firewall opening's settings */
+            spec: components["schemas"]["NetworkOpeningSpec"];
+        };
+        /** @description One page of openings. */
+        NetworkOpeningList: {
+            /** @description The openings on this page */
+            items: components["schemas"]["NetworkOpening"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        NetworkOpeningSpec: {
+            /** @description What it asked to let in */
+            openings: components["schemas"]["FirewallOpening"][] | null;
+            /** @description The resource the openings are for */
+            owner: string;
+            /** @description Its kind, such as containers.app */
+            ownerKind: string;
+        };
+        NetworkOpeningStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a firewall opening. */
+        NetworkOpeningUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The firewall opening's new settings, which replace the old ones whole */
+            spec: components["schemas"]["NetworkOpeningSpec"];
+        };
+        NetworkPendingAnswer: {
+            /** @description The change waiting to be kept; none when nothing waits */
+            pending?: components["schemas"]["NetworkPendingChange"];
+        };
+        NetworkPendingChange: {
+            /**
+             * Format: date-time
+             * @description When the server goes back to the configuration before, unless the change is kept
+             */
+            deadline: string;
+            /** @description What keeping or undoing the change names it by */
+            token: string;
+        };
+        NetworkRateLimit: {
+            /**
+             * Format: int64
+             * @description How many more it may open at once before the rate counts
+             */
+            burst?: number;
+            /**
+             * @description The period
+             * @enum {string}
+             */
+            per: "second" | "minute" | "hour";
+            /**
+             * Format: int64
+             * @description The port
+             * @example 22
+             */
+            port: number;
+            /**
+             * @description tcp or udp
+             * @enum {string}
+             */
+            protocol: "tcp" | "udp";
+            /**
+             * Format: int64
+             * @description New connections one address may open per period
+             * @example 10
+             */
+            rate: number;
+        };
+        /** @description Route: A gateway or a static route. With a source network it is policy routing: traffic from those addresses leaves through this gateway, as a block of addresses with a gateway of its own needs. IPv6 link-local gateways such as fe80::1 work. Changes are applied on probation and rolled back unless kept from the panel within 60 seconds. */
+        NetworkRoute: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the route should be: its settings */
+            spec: components["schemas"]["NetworkRouteSpec"];
+            /** @description What Racksail last saw of the route, as its reconciler reports */
+            status?: components["schemas"]["NetworkRouteStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new route. */
+        NetworkRouteCreateRequest: {
+            /** @description An ID chosen up front, starting with netroute_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new route's settings */
+            spec: components["schemas"]["NetworkRouteSpec"];
+        };
+        /** @description One page of routes. */
+        NetworkRouteList: {
+            /** @description The routes on this page */
+            items: components["schemas"]["NetworkRoute"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        NetworkRouteSpec: {
+            /**
+             * @description The network reached through the gateway; the default route when left out
+             * @example 198.51.100.0/24
+             */
+            destination?: string;
+            /**
+             * @description The gateway's address; an IPv6 link-local gateway such as fe80::1 works too
+             * @example 203.0.113.1
+             */
+            gateway: string;
+            /**
+             * @description The interface or bridge the gateway is on
+             * @example enp1s0
+             */
+            interface: string;
+            /**
+             * Format: int64
+             * @description The route's preference; lower wins
+             */
+            metric?: number;
+            /** @description Notes for the people who run the server */
+            note?: string;
+            /** @description Whether the gateway is reached directly even though it isn't in the interface's network, as some providers require */
+            onLink?: boolean;
+            /**
+             * @description Route only traffic from this network this way, for a block of addresses with a gateway of its own
+             * @example 198.51.100.64/28
+             */
+            source?: string;
+        };
+        NetworkRouteStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Whether the route is in the server's routing tables */
+            present: boolean;
+            /**
+             * Format: int64
+             * @description The routing table a source route is in
+             */
+            table?: number;
+        };
+        /** @description New settings for a route. */
+        NetworkRouteUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The route's new settings, which replace the old ones whole */
+            spec: components["schemas"]["NetworkRouteSpec"];
+        };
+        NetworkRule: {
+            /**
+             * @description Let it in, drop it, or refuse it
+             * @enum {string}
+             */
+            action: "accept" | "drop" | "reject";
+            /** @description Where the traffic comes from; anywhere when left out */
+            from?: string[] | null;
+            /**
+             * @description What the rule is called
+             * @example Office VPN
+             */
+            name: string;
+            /**
+             * @description Ports or ranges such as 8000-8100
+             * @example [
+             *       "8080"
+             *     ]
+             */
+            ports?: string[] | null;
+            /**
+             * @description tcp or udp; both when left out, without ports
+             * @enum {string}
+             */
+            protocol?: "tcp" | "udp";
+            /** @description Which of the server's addresses it is for; any when left out */
+            to?: string[] | null;
+        };
+        NetworkSSHAccess: {
+            /** @description Networks SSH is open to; everyone when left out */
+            from?: string[] | null;
+            /**
+             * Format: int64
+             * @description The port SSH listens on; 22 when left out
+             */
+            port?: number;
+            /** @description Other ports SSH listens on, which stay open the same way */
+            ports?: number[] | null;
+        };
+        /** @description Network settings: The server's host name and fully qualified name, the DNS blocklists its addresses are checked against, and the mail server the outbound mail check connects to. Changes to interfaces, addresses, routes and bridges are applied on probation: unless someone keeps them from the panel within 60 seconds, the server goes back to the configuration before. */
+        NetworkSettings: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the network settings should be: its settings */
+            spec: components["schemas"]["NetworkSettingsSpec"];
+            /** @description What Racksail last saw of the network settings, as its reconciler reports */
+            status?: components["schemas"]["NetworkSettingsStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new network settings. */
+        NetworkSettingsCreateRequest: {
+            /** @description An ID chosen up front, starting with netset_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new network settings's settings */
+            spec: components["schemas"]["NetworkSettingsSpec"];
+        };
+        /** @description One page of settings. */
+        NetworkSettingsList: {
+            /** @description The settings on this page */
+            items: components["schemas"]["NetworkSettings"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        NetworkSettingsSpec: {
+            /**
+             * @description The DNS blocklists the server's addresses are checked against, by the zone they answer in
+             * @example [
+             *       "zen.spamhaus.org"
+             *     ]
+             */
+            blocklists?: string[] | null;
+            /**
+             * @description The domain the server's name is in; with the host name it is the server's fully qualified name
+             * @example example.com
+             */
+            domain?: string;
+            /**
+             * @description The server's host name, without its domain
+             * @example server1
+             */
+            hostname: string;
+            /**
+             * @description The mail server the outbound mail check connects to, as host:port on port 25
+             * @example gmail-smtp-in.l.google.com:25
+             */
+            mailProbe?: string;
+        };
+        NetworkSettingsStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description A fingerprint of the network configuration someone last kept */
+            confirmed?: string;
+            /**
+             * Format: date-time
+             * @description When it was kept
+             */
+            confirmedAt?: string;
+            /** @description The server's fully qualified name, as it is set */
+            fqdn?: string;
+            /** @description How the last check of outgoing mail went */
+            mail?: components["schemas"]["NetworkMailCheck"];
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description A fingerprint of the network configuration that was rolled back because nobody kept it, or someone undid it */
+            rolledBack?: string;
+            /**
+             * Format: date-time
+             * @description When it was rolled back
+             */
+            rolledBackAt?: string;
+            /** @description Whether someone undid the change from the panel, rather than its time running out */
+            undone?: boolean;
+        };
+        /** @description New settings for a network settings. */
+        NetworkSettingsUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The network settings's new settings, which replace the old ones whole */
+            spec: components["schemas"]["NetworkSettingsSpec"];
+        };
+        NetworkUnbanInput: {
+            /**
+             * @description The banned address
+             * @example 203.0.113.66
+             */
+            address: string;
+        };
         Notice: {
             /** @description The change set that made the write, if one did */
             changeSet?: string;
@@ -14013,6 +16466,19 @@ export interface components {
              * @enum {string}
              */
             protocol: "tcp" | "udp";
+        };
+        PortForward: {
+            /**
+             * Format: ip
+             * @description The address traffic is sent on to
+             * @example 10.64.0.12
+             */
+            address: string;
+            /**
+             * Format: int32
+             * @description The port it is sent to; the same port when left out
+             */
+            port?: number;
         };
         Preferences: {
             /**
@@ -14589,6 +17055,24 @@ export interface components {
         RotateInputBody: {
             /** @description The new password, at least 12 characters; a strong one is made when left out */
             password?: string;
+        };
+        Route: {
+            /** @description A prefix such as 0.0.0.0/0 */
+            destination: string;
+            /** @description The gateway traffic goes through; none for a network on the link */
+            gateway?: string;
+            /** @description The interface traffic leaves through */
+            interface?: string;
+            /**
+             * Format: int64
+             * @description The route's preference; lower wins
+             */
+            metric?: number;
+            /**
+             * Format: int64
+             * @description The routing table it is in; the main table when left out
+             */
+            table?: number;
         };
         RuntimeOffer: {
             /** @description php, node, python or ruby */
@@ -32924,6 +35408,2711 @@ export interface operations {
                 };
             };
             /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listNetworkAddresses: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, address, role, owner, interface, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose address is this value, in any case */
+                address?: string;
+                /** @description Only those whose role is this value */
+                role?: string;
+                /** @description Only those whose owner is this value */
+                owner?: string;
+                /** @description Only those whose interface is this value */
+                interface?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of addresses */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkAddressList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createNetworkAddress: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkAddressCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkAddress: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The IP address's ID, which starts with netip_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The IP address */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkAddress"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateNetworkAddress: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The IP address's ID, which starts with netip_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkAddressUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteNetworkAddress: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the IP address since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The IP address's ID, which starts with netip_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the IP address from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    takeOverNetworkAddress: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The IP address's ID, which starts with netip_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkNetworkAddress: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The address's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the last check of the address found, without asking anything, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkAddressCheck"];
+                };
+            };
+            /** @description What the check found, which the address's status now says too */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkAddressCheck"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkAddressHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The IP address's ID, which starts with netip_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listNetworkBans: {
+        parameters: {
+            query?: {
+                /** @description Continues the list where the page before it ended, as its next says */
+                cursor?: string;
+                /** @description How many to return; 100 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkBanList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listNetworkBridges: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, mode, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Only those whose mode is this value */
+                mode?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of bridges */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkBridgeList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createNetworkBridge: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkBridgeCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkBridge: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The bridge's ID, which starts with netbridge_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The bridge */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkBridge"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateNetworkBridge: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The bridge's ID, which starts with netbridge_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkBridgeUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteNetworkBridge: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the bridge since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The bridge's ID, which starts with netbridge_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the bridge from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkBridgeHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The bridge's ID, which starts with netbridge_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkPendingChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkPendingAnswer"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    confirmNetworkChange: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkChangeToken"];
+            };
+        };
+        responses: {
+            /** @description Whether there is a change waiting that keeping it would keep, without keeping it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkChangeOutcome"];
+                };
+            };
+            /** @description Whether the change was kept; false when it was kept already */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkChangeOutcome"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    undoNetworkChange: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkChangeToken"];
+            };
+        };
+        responses: {
+            /** @description Whether there is a change waiting that undoing it would undo, without undoing it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkChangeOutcome"];
+                };
+            };
+            /** @description Whether the configuration from before the change was put back */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkChangeOutcome"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listNetworkFailoverProviders: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of failover providers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkFailoverProviderList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createNetworkFailoverProvider: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkFailoverProviderCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkFailoverProvider: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The failover provider's ID, which starts with netfailover_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The failover provider */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkFailoverProvider"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateNetworkFailoverProvider: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The failover provider's ID, which starts with netfailover_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkFailoverProviderUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteNetworkFailoverProvider: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the failover provider since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The failover provider's ID, which starts with netfailover_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the failover provider from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    refreshNetworkFailoverProvider: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The failover provider's ID, which starts with netfailover_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkFailoverProviderHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The failover provider's ID, which starts with netfailover_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listNetworkFirewall: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of firewall */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkFirewallList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createNetworkFirewall: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkFirewallCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkFirewall: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The firewall's ID, which starts with netfw_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The firewall */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkFirewall"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateNetworkFirewall: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The firewall's ID, which starts with netfw_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkFirewallUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteNetworkFirewall: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the firewall since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The firewall's ID, which starts with netfw_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the firewall from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    banNetworkFirewall: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The firewall's ID, which starts with netfw_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkBanInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    refreshCountriesNetworkFirewall: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The firewall's ID, which starts with netfw_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unbanNetworkFirewall: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The firewall's ID, which starts with netfw_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkUnbanInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkFirewallHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The firewall's ID, which starts with netfw_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listNetworkInterfaces: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of interfaces */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkInterfaceList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createNetworkInterface: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkInterfaceCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkInterface: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The network interface's ID, which starts with netif_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The network interface */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkInterface"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateNetworkInterface: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The network interface's ID, which starts with netif_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkInterfaceUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteNetworkInterface: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the network interface since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The network interface's ID, which starts with netif_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the network interface from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkInterfaceHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The network interface's ID, which starts with netif_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkInventory"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    checkNetworkMail: {
+        parameters: {
+            query?: {
+                /** @description Check the request, who may make it included, without changing or sending anything */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a repeat with the same key answers as the first request did, for a day */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the last check found, without connecting anywhere, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkMailCheck"];
+                };
+            };
+            /** @description What the check found, which the network settings' status now says too */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkMailCheck"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listNetworkOpenings: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, owner, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose owner is this value */
+                owner?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of openings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkOpeningList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createNetworkOpening: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkOpeningCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkOpening: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The firewall opening's ID, which starts with netopen_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The firewall opening */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkOpening"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateNetworkOpening: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The firewall opening's ID, which starts with netopen_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkOpeningUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteNetworkOpening: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the firewall opening since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The firewall opening's ID, which starts with netopen_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the firewall opening from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkOpeningHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The firewall opening's ID, which starts with netopen_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listNetworkRoutes: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of routes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkRouteList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createNetworkRoute: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkRouteCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkRoute: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The route's ID, which starts with netroute_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The route */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkRoute"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateNetworkRoute: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The route's ID, which starts with netroute_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkRouteUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteNetworkRoute: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the route since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The route's ID, which starts with netroute_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the route from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkRouteHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The route's ID, which starts with netroute_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listNetworkSettings: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkSettingsList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createNetworkSettings: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkSettingsCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkSettings: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The network settings's ID, which starts with netset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The network settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkSettings"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateNetworkSettings: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The network settings's ID, which starts with netset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NetworkSettingsUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteNetworkSettings: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the network settings since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The network settings's ID, which starts with netset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the network settings from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    applyAgainNetworkSettings: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The network settings's ID, which starts with netset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getNetworkSettingsHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The network settings's ID, which starts with netset_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;

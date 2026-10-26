@@ -33,6 +33,7 @@ const (
 	ProvideAI           Point = "provide.ai"
 	ProvideBilling      Point = "provide.billing"
 	ProvideImporter     Point = "provide.importer"
+	ProvideFailoverIP   Point = "provide.failover-ip"
 	AuthProvider        Point = "auth.provider"
 	AuthMFA             Point = "auth.mfa"
 )
@@ -47,6 +48,7 @@ var Capabilities = map[string]Point{
 	"ai":            ProvideAI,
 	"billing":       ProvideBilling,
 	"importer":      ProvideImporter,
+	"failover-ip":   ProvideFailoverIP,
 	"auth-provider": AuthProvider,
 	"mfa":           AuthMFA,
 }

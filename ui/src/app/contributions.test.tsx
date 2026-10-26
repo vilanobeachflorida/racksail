@@ -134,6 +134,11 @@ const files: ModuleUI = {
       section: flaky,
     },
   ],
+  overlays: [
+    { id: "notice", overlay: page("Shown in front of every screen") },
+    { id: "secret", overlay: page("Shown to some"), permission: "files.secret" },
+    { id: "broken", overlay: async () => ({ default: Broken }) },
+  ],
   inbox: [
     {
       source: "backups",
@@ -303,6 +308,20 @@ describe("working out what modules add", () => {
 });
 
 describe("what modules add to other screens", () => {
+  it("shows what modules put in front of every screen, those who may see it", async () => {
+    renderShell({
+      modules: [files, web],
+      messages,
+      path: "/web/sites",
+      can: (p) => p !== "files.secret",
+    });
+    expect(await screen.findByText("All sites")).toBeInTheDocument();
+    expect(await screen.findByText("Shown in front of every screen")).toBeInTheDocument();
+    expect(screen.queryByText("Shown to some")).not.toBeInTheDocument();
+    // One that fails shows nothing, rather than an error on every screen.
+    expect(screen.queryByText(/broke/)).not.toBeInTheDocument();
+  });
+
   it("adds tabs to a kind's detail screen, which load when opened", async () => {
     const user = userEvent.setup();
     renderShell({

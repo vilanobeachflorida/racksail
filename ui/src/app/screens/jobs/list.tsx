@@ -2,14 +2,13 @@ import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ListChecks, RotateCcw, Square } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
-import { useIntl } from "react-intl";
 import { DataTable } from "@/design/components/data-table/data-table";
 import type { Column } from "@/design/components/data-table/model";
 import { Button } from "@/design/components/ui/button";
 import { Progress } from "@/design/components/ui/display";
 import { EmptyState, ErrorState, type Status, StatusDot } from "@/design/components/ui/states";
 import { toast } from "@/design/components/ui/toaster";
-import { designMessages } from "@/design/messages";
+import { words as designWords, useDesignIntl } from "@/design/words";
 import { useApi } from "@/lib/api/context";
 import { cancelJob, listJobs, retryJob, streams } from "@/lib/api/operations";
 import { type Job, type JobList, type JobState, jobDone } from "@/lib/changes";
@@ -40,18 +39,18 @@ export function jobDuration(job: Job, now = Date.now()): number | undefined {
 
 /** A job's state, as a dot with its name. */
 export function JobStateDot({ state }: { state: JobState }) {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   return (
     <StatusDot
       status={jobStatus[state]}
-      label={intl.formatMessage(designMessages.jobsState, { state })}
+      label={intl.formatMessage(designWords.jobsState, { state })}
     />
   );
 }
 
 /** Cancels or retries a job, saying so when that fails. */
 export function useJobActions() {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const api = useApi();
   const queryClient = useQueryClient();
   const [pending, setPending] = useState<string | null>(null);
@@ -62,7 +61,7 @@ export function useJobActions() {
       void queryClient.invalidateQueries({ queryKey: ["jobs"] });
     } catch (error) {
       toast.error(
-        intl.formatMessage(designMessages.jobsActionFailed, {
+        intl.formatMessage(designWords.jobsActionFailed, {
           action,
           reason: errorMessage(intl, error),
         }),
@@ -104,7 +103,7 @@ function useJobUpdates() {
  * how it ended, with each job's log a click away, and cancel and retry.
  */
 export default function JobsScreen() {
-  const intl = useIntl();
+  const intl = useDesignIntl();
   const api = useApi();
   const jobs = useInfiniteQuery({
     queryKey: ["jobs", "all"],
@@ -141,7 +140,7 @@ export default function JobsScreen() {
         filter: {
           options: states.map((s) => ({
             value: s,
-            label: intl.formatMessage(designMessages.jobsState, { state: s }),
+            label: intl.formatMessage(designWords.jobsState, { state: s }),
           })),
         },
         cell: (j) =>
@@ -154,7 +153,7 @@ export default function JobsScreen() {
                 value={
                   j.progress.total > 0 ? (j.progress.done / j.progress.total) * 100 : undefined
                 }
-                aria-label={intl.formatMessage(designMessages.jobsProgress, { title: j.title })}
+                aria-label={intl.formatMessage(designWords.jobsProgress, { title: j.title })}
               />
             </div>
           ),
@@ -211,7 +210,7 @@ export default function JobsScreen() {
               onClick={() => void act(j, "cancel")}
             >
               <Square aria-hidden="true" />
-              {intl.formatMessage(designMessages.jobsCancel)}
+              {intl.formatMessage(designWords.jobsCancel)}
             </Button>
           ) : j.state === "failed" || j.state === "canceled" ? (
             <Button
@@ -221,7 +220,7 @@ export default function JobsScreen() {
               onClick={() => void act(j, "retry")}
             >
               <RotateCcw aria-hidden="true" />
-              {intl.formatMessage(designMessages.jobsRetry)}
+              {intl.formatMessage(designWords.jobsRetry)}
             </Button>
           ) : null,
       },
@@ -251,8 +250,8 @@ export default function JobsScreen() {
           empty={
             <EmptyState
               icon={ListChecks}
-              title={intl.formatMessage(designMessages.jobsEmpty)}
-              description={intl.formatMessage(designMessages.jobsEmptyBody)}
+              title={intl.formatMessage(designWords.jobsEmpty)}
+              description={intl.formatMessage(designWords.jobsEmptyBody)}
             />
           }
         />

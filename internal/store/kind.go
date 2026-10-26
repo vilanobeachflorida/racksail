@@ -333,6 +333,17 @@ type SchemaKind interface {
 	InputSchema(action string) json.RawMessage
 }
 
+// OwnersKind is a kind whose resources keep on the server what
+// capabilities make for resources of other kinds, such as the firewall
+// openings of an app, which grants elsewhere don't reach.
+type OwnersKind interface {
+	// ChangeOwners returns the resources a change of one of its resources
+	// is for, from old, nil when it is created, to r, deleted when it is
+	// deleted, and false when the change does more than keep what they
+	// asked for.
+	ChangeOwners(r, old *Resource) ([]ID, bool)
+}
+
 // KindOf is a kind with spec type S and status type T. T must embed Status.
 type KindOf[S, T any] struct {
 	info      KindInfo
@@ -340,6 +351,7 @@ type KindOf[S, T any] struct {
 	spec      *huma.Schema
 	defaults  func(ctx context.Context, obj *Object[S, T]) error
 	validator func(ctx context.Context, obj, old *Object[S, T]) error
+	owners    func(obj, old *Object[S, T]) ([]ID, bool)
 }
 
 // Define describes a kind. It is meant for package-level variables in a
@@ -398,6 +410,38 @@ func (k *KindOf[S, T]) WithDefaults(fn func(ctx context.Context, obj *Object[S, 
 func (k *KindOf[S, T]) WithValidator(fn func(ctx context.Context, obj, old *Object[S, T]) error) *KindOf[S, T] {
 	k.validator = fn
 	return k
+}
+
+// WithOwners says which resources a change of one of the kind's resources
+// is for, for a server kind that keeps what capabilities make for others,
+// as OwnersKind describes. old is nil on create, and obj is deleted on
+// delete. The change pipeline then lets a module's hook add such a change
+// to the request of someone who changes those resources, accounts' or
+// resellers' own, with their own grants, though not the kind itself
+// (decision D8). The kind's module keeps what it makes for an owner from
+// reaching anything of another's, and removes it when the owner goes.
+func (k *KindOf[S, T]) WithOwners(fn func(obj, old *Object[S, T]) ([]ID, bool)) *KindOf[S, T] {
+	k.owners = fn
+	return k
+}
+
+// ChangeOwners implements OwnersKind, answering false for a kind that
+// didn't say whom its resources are for.
+func (k *KindOf[S, T]) ChangeOwners(r, old *Resource) ([]ID, bool) {
+	if k.owners == nil || r == nil {
+		return nil, false
+	}
+	obj, err := k.Decode(r)
+	if err != nil {
+		return nil, false
+	}
+	var prev *Object[S, T]
+	if old != nil {
+		if prev, err = k.Decode(old); err != nil {
+			return nil, false
+		}
+	}
+	return k.owners(obj, prev)
 }
 
 // Info returns the kind's description.

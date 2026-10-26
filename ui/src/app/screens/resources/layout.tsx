@@ -8,9 +8,8 @@ import { docsURL } from "@/app/topbar";
 import { Button } from "@/design/components/ui/button";
 import { EmptyState, ErrorState } from "@/design/components/ui/states";
 import { isModuleId } from "@/modules/registry";
-import { messages as shellMessages } from "../../messages";
 import { ScreenSkeleton } from "../catalog";
-import { resourceMessages as m } from "../messages";
+import { resourceMessages as m, panelMessages } from "../messages";
 import {
   type Kind,
   kindAt,
@@ -63,7 +62,7 @@ export function ModuleOff({ module }: { module: string }) {
       <EmptyState
         icon={PowerOff}
         title={intl.formatMessage(m.moduleOff, {
-          module: moduleName(intl, modules, module, shellMessages.resourcesPanel),
+          module: moduleName(intl, modules, module, panelMessages.resourcesPanel),
         })}
         description={ui ? intl.formatMessage(ui.description) : undefined}
         action={
@@ -88,7 +87,7 @@ export default function ModuleLayout() {
   const modules = useModules();
   const { module, kinds, pending, error } = useRouteKind();
   const known = !pending && knownModule(module, kinds);
-  usePageTitle(known ? moduleName(intl, modules, module, shellMessages.resourcesPanel) : undefined);
+  usePageTitle(known ? moduleName(intl, modules, module, panelMessages.resourcesPanel) : undefined);
   if (pending) {
     return <ScreenSkeleton />;
   }

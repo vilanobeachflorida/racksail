@@ -21,13 +21,14 @@ Racksail runs as root on machines connected to the internet and is trusted with 
 2. No shell. External programs run with argument vectors only. The one exception is the builder's build script: a build root runs the `/bin/sh` script `builder.Build` writes there, as compiling software takes. The script is rendered in Go from the builder's compiled-in tables and validated recipes alone (names, versions and options the tables list, and ini values the recipe check limits to plain characters, written into a quoted here-document), never from text a request passes through, and it runs as the unprivileged build user without network, privileges or capabilities, chrooted into the build root, or for a runtime whose own build is only unpacked, as Node.js, with nothing but an empty `/build` and its sources added to a read-only system.
 3. Every API operation checks permissions through the central authorizer. A test enumerates every operation and fails if one isn't covered.
 4. Every mutation goes through the change pipeline, so it is validated, hooked, previewed (when interactive) and audited.
-5. Secrets are encrypted at rest, redacted in logs, API responses and assistant context, and only decrypted where they're used.
-6. Uploaded and imported files are size-limited, checked for path traversal, and parsed by fuzzed parsers.
-7. Templates (emails, error pages, generated configs) escape by default.
-8. Sessions: HTTP-only, Secure, SameSite=Strict cookies; rotation on login and privilege change; idle and absolute timeouts.
-9. Rate limits and lockouts on every authentication endpoint, including SFTP, SSH and mail authentication (through nftables bans).
-10. Default-deny firewall. Each module opens only the ports it needs, and only while it's active.
-11. New dependencies are reviewed for license and maintenance.
+5. What a module makes on the server for an account's or a reseller's resource, such as an app's firewall openings, a site's dedicated address or a VM's bridge, stands without grants on the server only as made for that resource (decision D8): the kind must say whom its resources are for, a module's hook must have added the change, or an undo put back what one had added, the person must change the resource itself in the same change set with their own grants, and validation, the validate hooks and plans' limits still apply. The module that keeps the kind refuses what would reach another owner's addresses, ports or bridges, or the server's own, and releases what was made when its owner goes.
+6. Secrets are encrypted at rest, redacted in logs, API responses and assistant context, and only decrypted where they're used.
+7. Uploaded and imported files are size-limited, checked for path traversal, and parsed by fuzzed parsers.
+8. Templates (emails, error pages, generated configs) escape by default.
+9. Sessions: HTTP-only, Secure, SameSite=Strict cookies; rotation on login and privilege change; idle and absolute timeouts.
+10. Rate limits and lockouts on every authentication endpoint, including SFTP, SSH and mail authentication (through nftables bans).
+11. Default-deny firewall. Each module opens only the ports it needs, and only while it's active.
+12. New dependencies are reviewed for license and maintenance.
 
 ## Sandboxing
 

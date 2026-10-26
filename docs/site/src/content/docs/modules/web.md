@@ -87,7 +87,7 @@ A site serves a domain once it is verified, so nobody can take another person's 
 
 A domain that only points to the server isn't verified when another account's site has a domain above it, such as `example.com` above `shop.example.com`: that account's DNS may send every name below its domain here. The TXT record or the file verify such a domain. Under a domain that isn't verified, **How to verify it** shows the record to make and the address of the file, and **Check again** looks at once rather than at the next check.
 
-When the DNS module hosts the zone, the site's records are made there. Otherwise the **Domains** tab lists the records to make where the domain's DNS is hosted, and **Look them up** says which are in place. The first domain is the main one; a domain's menu makes it the main one, or sends its visitors to the main one rather than serving the site there. The www address can redirect to the bare domain, the other way round, answer as well, or not exist.
+When the DNS module hosts the zone, the site's records are made there, pointing at the address the site is reached at: its own dedicated address, its account's or its reseller's, or the server's shared one. When an address is dedicated to the site, its account or its reseller, or freed, the records follow by themselves. Otherwise the **Domains** tab lists the records to make where the domain's DNS is hosted, and **Look them up** says which are in place. The first domain is the main one; a domain's menu makes it the main one, or sends its visitors to the main one rather than serving the site there. The www address can redirect to the bare domain, the other way round, answer as well, or not exist.
 
 ## How a site is doing
 
