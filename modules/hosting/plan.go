@@ -30,7 +30,7 @@ type PlanSpec struct {
 	Limits    map[string]int64 `json:"limits,omitempty" doc:"Limits by the name of the meter each caps, such as hosting.disk in bytes, web.sites or mail.sent per hour; a meter left out has no limit, and 0 allows none"`
 	Backups   PlanBackups      `json:"backups,omitzero" doc:"How the accounts on the plan are backed up"`
 	Shell     bool             `json:"shell,omitempty" doc:"Whether accounts on the plan get a shell in their sandbox, over SSH and in the web terminal"`
-	Isolation Isolation        `json:"isolation,omitempty" enum:"sandbox,container,vm" doc:"How strongly the accounts' sites are kept apart: sandboxed services, a container per account, or a system container or VM; sandbox when left out"`
+	Isolation Isolation        `json:"isolation,omitempty" enum:"sandbox,container,vm" doc:"How strongly what the accounts run is kept apart: sandboxed services, containers, or a system container or VM, and nothing of theirs on the server itself; sandbox when left out"`
 	// DedicatedIP gives every account on the plan an IPv4 address of its
 	// own, through the network module.
 	DedicatedIP bool `json:"dedicatedIp,omitempty" doc:"Whether every account on the plan gets an IPv4 address of its own"`

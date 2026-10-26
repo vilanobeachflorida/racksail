@@ -165,7 +165,7 @@
   "hosting.plan.inUse": "Accounts are on this plan. Move them to another plan before deleting it.",
   "hosting.plan.isolation": "Isolation",
   "hosting.plan.isolationHelp": "With containers, or a system container or VM, the accounts' sites run container images or Incus instances, or serve static files, and nothing of theirs runs on the server itself.",
-  "hosting.plan.isolationValue": "{isolation, select, sandbox {Sandboxed services} container {A container per account} vm {A system container or VM per account} other {{isolation}}}",
+  "hosting.plan.isolationValue": "{isolation, select, sandbox {Sandboxed services} container {Containers} vm {A system container or VM} other {{isolation}}}",
   "hosting.plan.keepDaily": "Daily backups kept",
   "hosting.plan.keepHourly": "Hourly backups kept",
   "hosting.plan.keepMonthly": "Monthly backups kept",

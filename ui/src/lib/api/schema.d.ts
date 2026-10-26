@@ -12255,7 +12255,7 @@ export interface components {
             /** @description What the plan turns on, such as always-on sites, Git deploys or staging copies */
             features?: string[] | null;
             /**
-             * @description How strongly the accounts' sites are kept apart: sandboxed services, a container per account, or a system container or VM; sandbox when left out
+             * @description How strongly what the accounts run is kept apart: sandboxed services, containers, or a system container or VM, and nothing of theirs on the server itself; sandbox when left out
              * @enum {string}
              */
             isolation?: "sandbox" | "container" | "vm";
