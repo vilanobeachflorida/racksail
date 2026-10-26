@@ -204,24 +204,33 @@ func accountUsers(ctx context.Context, rd store.Reader) (map[store.ID]accountUse
 // waiting for someone rather than failing, since nothing went wrong. So
 // does one made while another change waits to be kept: once that one is
 // kept or goes back, every resource of the configuration is reconciled
-// again, and this change is applied with a countdown of its own.
-// It reports whether the configuration was applied, which neither of those
-// is.
+// again, and this change is applied with a countdown of its own. Its
+// bridges that nothing is bridged into don't wait, since they can't cut the
+// server off: they are applied at once, for the VMs and containers that
+// need them. It reports whether the configuration was applied, which
+// neither of those is.
 func (m *Module) applyNetworkd(ctx context.Context, plan reconcile.Plan, ex reconcile.Executor, generation int64, status *store.Status) (*agent.NetworkState, bool, error) {
 	results, err := ex.Run(ctx, plan.Steps)
 	now := time.Now()
 	status.ObservedGeneration = generation
-	if err != nil && agent.ErrConflict.Is(err) && strings.Contains(err.Error(), "waiting to be confirmed") {
-		e := ErrChangeWaits.New()
-		status.Phase, status.Message, status.Code = store.PhasePending, e.Message, e.Code
-		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ChangeWaiting", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, now)
-		return nil, false, nil
+	waits := err != nil && agent.ErrConflict.Is(err) && strings.Contains(err.Error(), "waiting to be confirmed")
+	if waits {
+		err = nil
+		if steps := standaloneSteps(plan); len(steps) > 0 {
+			_, err = ex.Run(ctx, steps)
+		}
 	}
 	if err != nil {
 		e := i18n.From(err)
 		status.Phase, status.Message, status.Code = store.PhaseFailed, e.Message, e.Code
 		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ApplyFailed", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, now)
 		return nil, false, e
+	}
+	if waits {
+		e := ErrChangeWaits.New()
+		status.Phase, status.Message, status.Code = store.PhasePending, e.Message, e.Code
+		status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionFalse, Reason: "ChangeWaiting", Message: e.Message, Code: e.Code, ObservedGeneration: generation}, now)
+		return nil, false, nil
 	}
 	if held(plan) {
 		e := ErrRolledBack.New()
@@ -256,6 +265,40 @@ func (m *Module) applyNetworkd(ctx context.Context, plan reconcile.Plan, ex reco
 	status.Phase, status.Message, status.Code = store.PhaseReady, "", ""
 	status.SetCondition(store.Condition{Type: reconcile.ConditionReady, Status: store.ConditionTrue, Reason: "Applied", ObservedGeneration: generation}, now)
 	return state, true, nil
+}
+
+// standaloneSteps are the steps of a networkd plan that apply only its
+// bridges nothing is bridged into, and let the server forward for those
+// behind NAT, for when the rest of the plan has to wait; none when the plan
+// has no such bridges.
+func standaloneSteps(plan reconcile.Plan) []agent.Step {
+	var out []agent.Step
+	for _, s := range plan.Steps {
+		switch s.Op {
+		case agent.ApplyNetworkConfig.Name():
+			raw, err := json.Marshal(s.Input)
+			if err != nil {
+				return nil
+			}
+			var in agent.NetworkConfigInput
+			if json.Unmarshal(raw, &in) != nil || len(in.Standalone) == 0 || in.StandaloneOnly {
+				return nil
+			}
+			only := agent.NetworkConfigInput{Files: map[string]string{}, Standalone: in.Standalone, StandaloneOnly: true}
+			for _, name := range in.Standalone {
+				if data, ok := in.Files[name]; ok {
+					only.Files[name] = data
+				}
+			}
+			out = append(out, agent.ApplyNetworkConfig.Titled("Apply the bridges VMs and containers use", only))
+		case EnableForwarding.Name():
+			out = append(out, s)
+		}
+	}
+	if len(out) == 0 || out[0].Op != agent.ApplyNetworkConfig.Name() {
+		return nil
+	}
+	return out
 }
 
 // movedOn forgets a configuration that was rolled back once the resources

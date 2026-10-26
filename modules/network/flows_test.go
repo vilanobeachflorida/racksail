@@ -3,6 +3,7 @@ package network
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -243,6 +244,47 @@ func TestAChangeMadeWhileAnotherWaitsGetsACountdownOfItsOwn(t *testing.T) {
 		st := route().Status
 		return st.Phase == store.PhasePending && st.Code == ErrRolledBack.Code
 	})
+}
+
+// A bridge nothing is bridged into doesn't wait for another change to be
+// kept, even when it comes with a change that does, so the VMs and
+// containers that need it have it at once.
+func TestBridgesDontWaitForAnotherChange(t *testing.T) {
+	e, _ := started(t, modulestest.Options{})
+	ctx := context.Background()
+	takeOver(t, e)
+	first := pending(t, e)
+	if first == nil {
+		t.Fatal("nothing waits to be kept")
+	}
+	e.MustApply(t, changeset.Request{Title: "A route and a bridge", Changes: []changeset.Change{
+		{Op: changeset.OpCreate, Kind: Route.Name(), Scope: store.ServerScope(),
+			Spec: spec(t, RouteSpec{Destination: "198.51.100.0/24", Gateway: "203.0.113.254", Interface: "enp1s0"})},
+		{Op: changeset.OpCreate, Kind: Bridge.Name(), Scope: store.ServerScope(),
+			Spec: spec(t, BridgeSpec{Name: "rsbr4", Mode: capabilities.BridgeNAT, Subnets: []string{"10.64.4.0/24"}})},
+	}})
+	e.Settle(t)
+	cfg, err := e.Machine.Backend().Network.Config(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cfg["50-racksail-rsbr4.netdev"]; !ok {
+		t.Errorf("the bridge waited for the other change: %v", slices.Sorted(maps.Keys(cfg)))
+	}
+	for name, data := range cfg {
+		if strings.Contains(string(data), "198.51.100.0/24") {
+			t.Errorf("the route was applied while another change waited, in %s", name)
+		}
+	}
+	if p := pending(t, e); p == nil || p.Token != first.Token {
+		t.Errorf("pending = %+v, want the first change still waiting", p)
+	}
+	list, _ := listAll(ctx, e.Store, Route)
+	for _, r := range list {
+		if r.Spec.Destination == "198.51.100.0/24" && r.Status.Code != ErrChangeWaits.Code {
+			t.Errorf("the route = %+v", r.Status)
+		}
+	}
 }
 
 func TestARolledBackChangeIsntTriedAgainUntilAskedFor(t *testing.T) {
