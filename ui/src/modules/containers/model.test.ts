@@ -4,6 +4,7 @@ import { selectKey } from "./messages";
 import {
   type AppSpec,
   appRisks,
+  type ComposeSummary,
   checkDraft,
   composeRisks,
   draftFromSpec,
@@ -139,7 +140,7 @@ describe("display", () => {
 });
 
 describe("compose summaries", () => {
-  const summary = {
+  const summary: ComposeSummary = {
     services: [
       {
         name: "app",
@@ -173,7 +174,7 @@ describe("compose summaries", () => {
   });
 
   it("write ports as compose does", () => {
-    expect(summary.services[1]?.ports.map(portLabel)).toEqual([
+    expect(summary.services?.[1]?.ports?.map(portLabel)).toEqual([
       "3478:3478/udp",
       "127.0.0.1:9000:9000/tcp",
       "[::1]:9001:9001/tcp",
