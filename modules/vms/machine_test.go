@@ -704,3 +704,38 @@ func TestAccountLimits(t *testing.T) {
 	// The server's own machines aren't the account's.
 	te.create(t, big)
 }
+
+// A machine that drops one of its network cards leaves that card's bridge
+// and stays on the others; one that drops them all leaves every bridge.
+func TestDroppedCardsLeaveTheirBridges(t *testing.T) {
+	te := newEnv(t, modulestest.Options{})
+	s := debian("two")
+	s.Networks = []NIC{{Name: "eth0", Mode: "nat"}, {Name: "eth1", Mode: "isolated"}}
+	obj := te.create(t, s)
+	on := func() map[string]bool {
+		list, err := te.bridges.Bridges(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]bool{}
+		for _, b := range list {
+			if slices.Contains(b.Users, obj.ID) {
+				out[string(b.Mode)] = true
+			}
+		}
+		return out
+	}
+	if got := on(); !got["nat"] || !got["isolated"] {
+		t.Fatalf("bridges = %v", got)
+	}
+	s.Networks = s.Networks[:1]
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Machine.Name(), ID: obj.ID, Spec: spec(t, s)}}})
+	if got := on(); !got["nat"] || got["isolated"] {
+		t.Errorf("after dropping eth1, bridges = %v", got)
+	}
+	s.Networks = nil
+	te.MustApply(t, changeset.Request{Changes: []changeset.Change{{Op: changeset.OpUpdate, Kind: Machine.Name(), ID: obj.ID, Spec: spec(t, s)}}})
+	if got := on(); len(got) != 0 {
+		t.Errorf("without cards, bridges = %v", got)
+	}
+}

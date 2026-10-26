@@ -1,5 +1,5 @@
 import { parse } from "@formatjs/icu-messageformat-parser";
-import { screen, waitFor, within } from "@testing-library/react";
+import { configure, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { Kind, Resource } from "@/app/screens/resources/kinds";
@@ -16,6 +16,10 @@ import errors from "./messages/errors/en.json";
 import screens from "./screens/messages/en.json";
 
 const messages = { ...shellMessages, ...english };
+
+// The screens render the whole shell around them, which a busy machine
+// takes longer than a second to do: what the tests wait for has a few.
+configure({ asyncUtilTimeout: 4000 });
 
 // The screens and their words load the first time one shows, as in the
 // panel; loading them up front keeps the first test from timing out on a

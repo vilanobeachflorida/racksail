@@ -182,8 +182,8 @@ func (m *Module) contribute(ctx context.Context, c *hooks.Context, op string) er
 				}
 			}
 		}
-		if op == "update" && droppedBridges(ch.Before, s) {
-			more, err := leaveBridges(ctx, caps, rd, o, s, planned)
+		if op == "update" {
+			more, err := leaveBridges(ctx, caps, rd, o, ch.Before, s, planned)
 			if err != nil {
 				return err
 			}
@@ -717,17 +717,22 @@ func keptApart(o capabilities.Owner, b capabilities.NetworkBridge) error {
 	return ErrNoBridges.New("reason", "it doesn't keep a network apart for each account's machines, and an account's machine shares one with nothing else")
 }
 
-// leaveBridges takes a machine off the bridges of the cards it no longer
-// has. A provider that can't take it off one bridge at a time has it
-// released from every bridge only once it has no card left: releasing
-// them all and ensuring the kept ones again in one change set would remove
-// a bridge the machine still uses.
-func leaveBridges(ctx context.Context, caps *capabilities.Registry, rd store.Reader, o capabilities.Owner, s MachineSpec, kept map[string]capabilities.NetworkBridge) ([]changeset.Change, error) {
+// leaveBridges takes a machine off the bridges its cards are no longer on:
+// those of cards it dropped, and one its cards moved off, as an account's
+// machine does from a bridge everyone shares to its account's own. A
+// provider that can't take it off one bridge at a time has it released
+// from every bridge only once it has no card left: releasing them all and
+// ensuring the kept ones again in one change set would remove a bridge the
+// machine still uses.
+func leaveBridges(ctx context.Context, caps *capabilities.Registry, rd store.Reader, o capabilities.Owner, before json.RawMessage, s MachineSpec, kept map[string]capabilities.NetworkBridge) ([]changeset.Change, error) {
 	alloc, err := capabilities.Bridges.Get(caps)
 	if err != nil {
 		return nil, nil
 	}
 	if len(s.Networks) == 0 {
+		if !droppedBridges(before, s) {
+			return nil, nil
+		}
 		return alloc.Release(ctx, rd, o.ID)
 	}
 	leaver, ok := alloc.(capabilities.BridgeLeaver)
