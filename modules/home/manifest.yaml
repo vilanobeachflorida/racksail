@@ -80,7 +80,7 @@ upstream:
     source:
       type: debian
       packages: [lm-sensors]
-    install: When the hardware sensors are set up, the first time someone reads them in the panel.
+    install: When the hardware sensors are set up; reading them before that installs nothing.
 capabilities:
   provides: [home.vpn, home.ups, home.sso, monitoring.targets]
   needs: [network.firewall, edge.routes]
