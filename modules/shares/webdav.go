@@ -399,7 +399,7 @@ var ApplyWebDAV = agent.Register(agent.Def[WebDAVConfigInput, agent.Result]{
 		}
 		if out, err := env.System.Exec.Run(ctx, system.Command{Path: apacheBinary, Args: []string{"-t", "-f", candidate}}); err != nil {
 			_ = files.Remove(ctx, candidate)
-			return agent.Result{}, fmt.Errorf("Apache refused the WebDAV configuration: %s: %w", firstLine(out.Stderr), err)
+			return agent.Result{}, fmt.Errorf("apache2 refused the WebDAV configuration: %s: %w", firstLine(out.Stderr), err)
 		}
 		if err := files.Rename(ctx, candidate, webdavConf); err != nil {
 			return agent.Result{}, err
