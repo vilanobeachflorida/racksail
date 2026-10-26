@@ -3,67 +3,118 @@ title: "Shares"
 description: "SMB, NFS and WebDAV shares, share users, permissions, Time Machine and the recycle bin."
 ---
 
-The shares module shares folders with the computers, phones and TVs on your network. A share is reached over SMB, which Windows, macOS, Linux, Android and iOS all speak, over NFS for Linux and other Unix machines, and over WebDAV through the edge, with HTTPS, from anywhere you allow. Each share keeps its data in a volume of a storage pool, so it can have a quota and snapshots of its own.
+The shares module shares folders with the computers, phones and TVs on your network. A share is reached over SMB, which Windows, macOS, Linux, Android and iOS all speak, over NFS for Linux and other Unix machines, and over WebDAV through the edge, with HTTPS, from anywhere you let in. Each share keeps its data in a volume of its own in a storage pool, so it has its own quota and snapshots.
 
-The module needs the storage module. Samba is installed the first time a share is reached over SMB, and the kernel's NFS server the first time one is reached over NFS; each goes again when the last share that used it does.
+The module needs the storage module, and a pool to keep shares in. Samba is installed the first time a share is reached over SMB, the kernel's NFS server the first time one is reached over NFS, and Apache, which serves WebDAV, the first time one is reached over WebDAV. Each stops while no share uses it.
 
 ## Adding a share
 
 **Shares → Add a share** asks for:
 
-- **A name**, which is what computers on the network see, such as `Media` or `Backups`. Use letters, digits, dots, dashes and underscores.
-- **The pool** its data goes in, and a **quota**, the most it may hold. Leave the quota empty for no limit.
+- **The name** computers on the network see, such as `Media` or `Backups`: up to 64 letters, digits, dots, dashes and underscores. Names SMB keeps for itself, such as `homes` and `printers`, can't be used.
+- **The pool** its data goes in, which can't change later, and a **quota**, the most the share may hold, in GB. Leave the quota empty for no limit. A pool that can't keep quotas, or is read-only, says so.
 - **How it is reached**: SMB, NFS, WebDAV, or several of them.
-- **Who may use it**: share users and share groups, each allowed to read, or to read and change files.
+- **Who may use it**: share users and share groups, each allowed to read, or to read and change files, and whether guests come in.
+- **What it keeps**: Time Machine backups, a recycle bin and snapshots, each described below.
 
-The preview lists what the change does before anything happens: the volume made for the share, the software installed the first time, and the settings Samba and the NFS server get.
+An administrator chooses whether the share is the server's own or belongs to an account; an account's people make shares for their account. The preview lists what the change does before anything happens: the volume made for the share, the software installed the first time, the firewall opened for it and the settings Samba, the NFS server and the WebDAV server get. Deleting a share deletes its volume and the data in it.
 
-Once the share is there, its page shows how to reach it, such as `\\nas\Media` from Windows, `smb://nas/Media` from a Mac, or the address NFS clients mount.
+## Connecting
+
+The share's page shows how to reach it, each address ready to copy:
+
+- **Windows**: `\\nas\Media`, typed into File Explorer's address bar or used to map a network drive.
+- **Mac and Linux**: `smb://nas/Media`, in Finder's **Go → Connect to Server**, or a Linux file manager.
+- **NFS**: the `mount -t nfs4` command for the share's path.
+- **WebDAV**: the share's `https://` address on the WebDAV host name.
+
+`nas` stands for the server's host name. The server doesn't announce itself to the computers around it, so open a share by its address; once connected, computers remember it.
 
 ## Share users and groups
 
-Share users are the people who sign in to shares, each with a name and password of their own. They aren't people who sign in to the panel, and they can't sign in to the server any other way. **Shares → Users** adds them, changes their passwords and turns them off without removing them.
+Share users are the people who sign in to shares, each with a name and password of their own. They aren't people who sign in to the panel, and they can't sign in to the server any other way. **Shares → Share users** adds them, sets new passwords, changes their groups, and turns them off without removing them. Names are up to 17 lowercase letters, digits, dots, dashes and underscores, starting with a letter, and passwords are at least 8 characters; Samba and the WebDAV server take a new password once the change is applied.
 
-Share groups give access to people together, such as `family` or `accounts`. Give a group access to a share, and every member of the group has it; add someone to the group later and they get it too.
+Share groups give access to people together, such as `family` or `accounts`. Give a group access to a share and every member has it; add someone to the group later and they get it too.
 
-Files people make over SMB and WebDAV belong to them, so the owner of a file is the person who made it. Over NFS, files belong to the user ID of whoever made them on their own machine.
+A share user belongs to the server or to an account, like the shares they reach, and a share only lets in share users and groups of its own owner.
+
+Files people make over SMB belong to them and to the shares' group, so everyone with write access to the share can change them. Files made over WebDAV belong to the WebDAV server. Over NFS, who owns a file depends on how the client is treated, below.
 
 ## Permissions, guests and read-only shares
 
-Each person or group with access to a share may **read**, or **read and write**. Nobody else gets in.
+Each share user or group with access to a share may **read**, or **read and change** files. Nobody else gets in.
 
-- **Guest access** lets people in without a share user: to read, or to read and write. It suits a folder of installers or a drop box for scans. Guests only reach shares over SMB and WebDAV.
-- **Read-only** shares can't be changed over the network by anyone, whatever their access. Change them through the file manager, or turn read-only off for a while.
-- **Hidden** shares are left out of the list computers browse, but can still be opened by typing their name.
+- **Guests** come in without a share user, over SMB and WebDAV: they may read, or read and change files over SMB. It suits a folder of installers or a drop box for scans. Over WebDAV guests only ever read, since the edge can make the share reachable from anywhere.
+- **Read-only** shares can't be changed over the network by anyone, whatever their access.
+- **Hidden** shares are left out of the list of shares a computer shows when it opens the server, but still open by their name.
 
 ## Time Machine
 
-Turn on **Time Machine** for a share and Macs on the network offer it as a backup disk. Give each Mac's owner write access, and set the most the backups may take: Time Machine thins out its oldest backups as it gets there. Without a limit of its own it uses the share's quota.
+Turn on **Time Machine** for a share and Macs on the network can back up to it. Give each Mac's owner access to read and change files, and set the most the backups may take: Time Machine thins out its oldest backups as it gets there. Without a limit of its own it uses the share's quota, and its limit can't be more than the quota.
 
-A Time Machine share needs SMB and a share user's sign-in, so it can't be read-only or open to guests.
+On the Mac, connect to the share once in Finder, then choose it in Time Machine's settings. A Time Machine share needs SMB and a share user's sign-in, so it can't be read-only or open to guests.
 
 ## Recycle bin
 
-With the **recycle bin** on, files deleted over SMB are moved to a hidden `.recycle` folder in the share, one folder per person, instead of being deleted. Choose how many days they are kept, or keep them until someone empties the bin. **Empty the recycle bin** on the share's page removes them for good, all of them or only those deleted a while ago.
+With the **recycle bin** on, files deleted over SMB are moved to a hidden `.recycle` folder in the share, one folder per person, instead of being deleted. Choose how many days they are kept; Racksail removes what has been kept longer every few hours. With 0 days they stay until someone empties the bin. The share's page says how many files the bin holds and how much space they take, and **Empty the recycle bin** in its menu removes them for good, all of them or only those deleted a while ago.
 
-Files deleted over NFS or WebDAV, and through the file manager, are deleted at once.
+Files deleted over NFS or WebDAV are deleted at once, and WebDAV doesn't show the recycle bin.
 
 ## Snapshots and previous versions
 
-Turn on **snapshots** and the share is snapshotted every hour, day or week, keeping as many as you choose, 14 unless you say otherwise. Snapshots are read-only copies of the whole share as it was, and they take space only for what changed since.
+Turn on **snapshots** and the share is snapshotted every hour, day or week, keeping as many as you choose, 14 unless you say otherwise; older ones are removed as new ones are taken. Snapshots are read-only copies of the whole share as it was, and they take space only for what changed since.
 
-On Windows, right-click a file or folder in the share and choose **Restore previous versions** to open, copy or restore it as it was in any snapshot. **Take a snapshot** on the share's page takes one now, such as before reorganizing a folder.
+On Windows, right-click a file or folder in the share and choose **Restore previous versions** to open, copy or restore it as it was in any snapshot. **Take a snapshot** on the share's page takes one now, such as before reorganizing a folder, and the page lists the snapshots there are. When a scheduled snapshot can't be taken, the share's page says why, and it's tried again an hour later.
 
-Snapshots need a pool that can take them, such as a Btrfs pool.
+Snapshots need a Btrfs pool.
 
 ## NFS
 
-NFS has no passwords: it trusts the machines you name. List the addresses or networks that may mount the share, such as `192.168.1.0/24`, and for each one whether it may write. By default, root on those machines is treated as nobody on the server; choose to treat everyone as nobody, for a media player that only reads, or no one, for a machine you trust completely.
+NFS has no passwords: it trusts the machines you name. List the addresses or networks that may mount the share, such as `192.168.1.0/24`, and for each one whether it may only read, and who its users act as:
+
+- **Everyone acts as the shares' guest**, the default: whatever user writes on the client, the server treats it as nobody in the shares' group. It suits a media player or a machine many people use.
+- **Only root acts as the guest**: other users keep their user IDs, so files belong to whoever made them on their own machine.
+- **Users keep who they are**, root too, for a machine you trust completely.
+
+The server speaks NFS version 4 only, on port 2049. Only the server's own shares are reached over NFS, since NFS can't tell an account's people from anyone else on a trusted machine.
 
 ## WebDAV
 
-WebDAV shares are served by the edge with HTTPS, and people sign in with their share user. Guest shares can be read without signing in. WebDAV works from file managers on every system and from phone apps, and through the internet if you open the edge to it.
+WebDAV shares are served through the edge with HTTPS, at the WebDAV host name, and people sign in with their share user. WebDAV works from file managers on every system and from phone apps, and from anywhere the edge is reached. The WebDAV server sleeps until a client connects.
 
-## Backups
+## The firewall
 
-Shares, share users and share groups are part of the server's backups, and so is the data of each share. Snapshots and the recycle bin are not backups: they live on the same disks as the share.
+SMB and NFS are opened in the firewall while a share uses them, only from the networks in the module's settings: the private and link-local networks unless you name others. WebDAV comes through the edge, on its HTTPS port.
+
+## Quotas and space
+
+A share's quota is its volume's, so the share can't hold more whichever way files arrive. Shares are measured every ten minutes: the shares list and the share's page show what each takes against its quota, and a share that takes 90% of its quota is flagged on the home screen's card, with an event.
+
+## Backups and archives
+
+Shares, share users and share groups are part of the server's backups, and so is the data of each share, without its recycle bin. Snapshots and the recycle bin are not backups: they live on the same disks as the share.
+
+An account's portable archive carries its share users, with their passwords, and its shares with their data, so importing it, or migrating the account from another server, brings them back. A share user that comes without a password is turned off with a new one until someone sets theirs.
+
+## Settings
+
+Under **Settings → Shares**:
+
+| Setting | What it does |
+|---|---|
+| Workgroup | The workgroup Windows computers see the server in, `WORKGROUP` unless changed |
+| Server description | How computers on the network describe the server, `Racksail` unless changed |
+| Networks that may reach SMB and NFS | The addresses and networks the firewall lets reach SMB and NFS shares; the private and link-local networks when left empty |
+| WebDAV host name | The host name WebDAV shares are served at; a name under the server's own when left empty |
+
+## Health, metrics and events
+
+The module's health checks say whether Samba, the NFS server and the WebDAV server's socket are up while shares use them, and which shares failed. Its metrics give what each share takes, its quota, its snapshots and what its recycle bin holds, the number of share users, and whether each server is up. It sends events when a snapshot is taken or fails, when a recycle bin is cleaned and when a share reaches its quota.
+
+## For add-ons
+
+Add-ons patch Samba's settings through two hook points: `system.samba.global` for the global settings, and `system.samba.share` for one share's. They may only keep Samba as strict as Racksail makes it, or make it stricter, and tune it: the protocol floor, encryption, signing, logging, the networks let in or kept out, the files a share hides or refuses, and how files are cached and synced. A patch that sets anything else is refused with the change it came with.
+
+## Turning the module off
+
+Turning the module off stops Samba, the NFS server and the WebDAV server and keeps everything; turning it on again starts those its shares use. Removing it uninstalls them, with the configuration Racksail wrote and the Linux users and groups made for share users, and deletes the shares, share users and groups with the shares' data unless you choose to keep them. Kept share users and groups get their Linux users and groups again, and kept shares their files, when the module is added again.
