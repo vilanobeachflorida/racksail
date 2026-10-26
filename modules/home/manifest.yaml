@@ -27,10 +27,12 @@ cost:
   notes: >-
     Each feature installs its software only when you set it up: NUT takes about 8 MB of memory,
     Headscale about 50 MB and its release 50 MB of disk, and the WireGuard VPN runs in the kernel.
-ports:
-  - {port: 51820, protocol: udp, description: "WireGuard, on each VPN's own port, 51820 unless set, from the networks its peers may connect from"}
-  - {port: 3493, protocol: tcp, description: "Network UPS Tools, only while a UPS is shared, from the networks of the machines watching it"}
-  - {port: 3478, protocol: udp, description: "STUN for the mesh network's own relay, only while Headscale runs one"}
+# No ports are listed: those listed open to everyone while the module is
+# active. Each VPN opens its own UDP port (51820 unless set) to the networks
+# its peers connect from, a shared UPS opens 3493/tcp to the machines that
+# watch it, and the mesh network's own relay opens 3478/udp, each through
+# network.firewall in the change that needs it, closing it again with that
+# resource. Headscale and the apps behind sign-in answer through the edge.
 services:
   - {unit: nut-driver@*.service, description: "Talk to the UPSes plugged into this server, a driver for each."}
   - {unit: nut-server.service, description: "Serve the UPSes' status to upsmon and to the machines a UPS is shared with."}

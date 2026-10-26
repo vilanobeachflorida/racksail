@@ -32,7 +32,7 @@ A VPN is a WireGuard interface served by systemd-networkd, `wg0` unless you name
 - **Endpoint**, the name or address peers connect to, such as `home.example.com`, which a dynamic DNS name can keep current.
 - **Network**, the addresses inside the tunnel: the server takes the first and peers the rest, from `10.8.0.0/24` unless you choose another, with an IPv6 network as well if you like.
 - **What goes through the tunnel**: everything a peer sends, or only the networks you list, such as your home network `192.168.1.0/24`.
-- **What peers reach**: this server and everything it reaches, the home network and the internet included, or this server alone.
+- **What peers reach**: this server and everything it reaches, the home network and the internet included, or this server alone. Peers that reach past the server are routed by the firewall, which lets their traffic through from the VPN's interface and sends it on behind the server's own address, the way it does for virtual machines on a NAT bridge. A VPN therefore takes its addresses from a private range, such as `10.8.0.0/24`, or `fd42:8::/64` for IPv6.
 - **Resolvers** peers use while connected, such as your router, and how often they send a keepalive, every 25 seconds unless set.
 
 The server's private key is made on the server and never leaves it.
@@ -104,9 +104,11 @@ Backups keep each VPN's server key and the peers' preshared keys, and Headscale'
 
 ## Ports
 
+Nothing is opened just because the module is on. Each port opens in the firewall with the change that needs it, shows in that change's preview, and closes again with what opened it.
+
 | Port | What | When |
 |---|---|---|
-| 51820/udp | WireGuard | Each VPN's own port, while it exists |
+| 51820/udp | WireGuard | Each VPN's own port, 51820 unless set, from the networks its peers may connect from, while the VPN exists |
 | 3493/tcp | Network UPS Tools | Only while a UPS is shared, from the networks of the machines watching it |
 | 3478/udp | STUN | Only while the mesh network runs its own relay |
 
