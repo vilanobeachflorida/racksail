@@ -40,13 +40,31 @@ Modules that are on offer more meters of their own, such as `web.disk` for the s
 
 Creating something an account's plan has no room for, such as a sixth site on a plan of five, is refused with `hosting.limit_reached`, which names the limit, so the person can choose a bigger plan or remove something first. What can't be refused as it is made, such as disk space, bandwidth or domains, is measured, and the plan says what happens when an account goes over it, as [Usage and limits](#usage-and-limits) describes.
 
-A plan also chooses:
+A plan also chooses what the modules that offer something hold its accounts to. Each module asks the hosting module which plan an account is on when someone makes a change, and refuses what the plan leaves out with `capabilities.not_in_plan`, which names the plan and what it doesn't include. A change is only held to what it turns on: what a site already uses keeps working when its account moves to a smaller plan, until someone turns it off. A module that is off holds nobody to anything until it is on.
 
-- **Shell access**, over SSH and in the web terminal.
+- **Shell access**: whether the account's people get a shell in its sandbox, over SSH and in the web terminal, which the files and terminal module gives them; without it they get SFTP alone.
 - **A dedicated IPv4 address** for each account, which the network module assigns from the server's addresses and gives back when the account leaves the plan.
-- **Isolation**: sandboxed services, a container per account, or a system container or VM per account.
-- **Features** it turns on, such as always-on sites, Git deploys, staging copies, scheduled tasks or the web application firewall, which the other modules read from the account's plan.
-- **Backups**: daily, weekly or none, and how many daily, weekly and monthly backups the backups module keeps.
+- **Isolation**: sandboxed services, containers, or a system container or VM. With containers, the account's sites run container images or send their requests to an Incus instance, and with a system container or VM, Incus instances alone; either way they can serve static files, and nothing of the account's runs on the server itself, so sites of the other stacks, frameworks and commands that build on the server, deploy hooks and scheduled jobs are refused with `web.plan_isolation`.
+- **Features** it turns on:
+
+| Feature | What it allows | Held to by |
+|---|---|---|
+| Always-on sites | Sites that keep running when nobody visits | Web hosting |
+| Git deploys | Deploys and branch previews from Git | Web hosting |
+| Staging copies | Staging copies of sites | Web hosting |
+| Scheduled jobs | Commands sites run on a schedule | Web hosting |
+| Custom runtimes | Sites on custom builds of their runtime, from the builder | Web hosting |
+| Containers | Sites that run container images, and apps | Web hosting and containers |
+| Web application firewall | Turning on the firewall in detect or block mode | Web hosting |
+| Page cache | Turning on the page cache | Web hosting |
+| Object cache | An object cache for sites | Performance |
+| SSH keys | Signing in over SSH and SFTP with keys | Files and terminal |
+| Assistant | The assistant, within the plan's `ai.tokens` limit | Assistant |
+| Analytics | Visitor analytics of the account's sites | Monitoring |
+
+- **Backups**: hourly, daily, weekly or none, and how many hourly, daily, weekly and monthly backups the backups module keeps for the accounts on the plan, in the destinations its own settings name.
+
+[Rules](../../addons/rules/) see the plan an account is on, as `plan`, so a server's or reseller's rules can go further, such as giving the sites of one plan more workers by default.
 
 **Retired** plans keep their accounts but take no new ones. A plan accounts are still on can't be deleted. Changing a plan changes every account on it at once, and the preview says so: their slices, quotas and limits, and what their screens and their reseller's say they have.
 
