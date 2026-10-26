@@ -220,13 +220,15 @@ describe("the home extras module", () => {
     }
   });
 
-  it("opens what an inbox item is about", async () => {
+  it("opens the sensors from an alert about one of them", async () => {
     const navigate = vi.fn();
-    const battery = home.inbox?.find((p) => p.codes.includes("on_battery"));
-    const actions = battery?.actions(item("on_battery")) ?? [];
+    const alert = home.inbox?.find((p) => p.codes.includes("sensor_alert"));
+    const actions = alert?.actions(item("sensor_alert")) ?? [];
     expect(actions).toHaveLength(1);
-    await actions[0]?.run({ navigate, item: item("on_battery") });
-    expect(navigate).toHaveBeenCalledWith("/home/ups/ups_01");
+    await actions[0]?.run({ navigate, item: item("sensor_alert") });
+    expect(navigate).toHaveBeenCalledWith("/home/sensor-readings");
+    // The panel's own Open goes to the UPS or the name an item is about.
+    expect(home.inbox?.some((p) => p.codes.includes("on_battery"))).toBe(false);
   });
 });
 

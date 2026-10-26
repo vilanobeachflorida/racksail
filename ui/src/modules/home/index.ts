@@ -3,7 +3,6 @@ import {
   BatteryCharging,
   Globe,
   House,
-  KeyRound,
   LayoutDashboard,
   Network,
   Power,
@@ -13,7 +12,6 @@ import {
 } from "lucide-react";
 import { messageIds } from "@/lib/messages";
 import { defineModule } from "../types";
-import { kindNames, paths } from "./links";
 import type messages from "./messages/en.json";
 
 const m = messageIds<typeof messages>();
@@ -103,7 +101,7 @@ export default defineModule({
       icon: UserPlus,
       keywords: ["wireguard", "vpn", "phone", "laptop", "qr"],
       permission: "home.vpn_peer.create",
-      run: ({ navigate }) => navigate(paths.vpns),
+      run: ({ navigate }) => navigate("/home/vpns"),
     },
     {
       id: "wake",
@@ -111,60 +109,20 @@ export default defineModule({
       icon: Power,
       keywords: ["wake-on-lan", "wol", "magic packet", "turn on"],
       permission: "home.wake_device.wake",
-      run: ({ navigate }) => navigate(paths.overview),
-    },
-    {
-      id: "sensors",
-      label: m("home.command.sensors"),
-      icon: Thermometer,
-      keywords: ["temperature", "fan", "lm-sensors", "hardware"],
-      permission: "home.sensors.read",
-      run: ({ navigate }) => navigate(paths.sensorReadings),
-    },
-    {
-      id: "new-ups",
-      label: m("home.command.newUps"),
-      icon: BatteryCharging,
-      keywords: ["nut", "power", "battery", "shutdown"],
-      permission: "home.ups.create",
-      run: ({ navigate }) => navigate(`${paths.ups}/new`),
-    },
-    {
-      id: "new-name",
-      label: m("home.command.newName"),
-      icon: Globe,
-      keywords: ["ddns", "dynamic dns", "public address", "ip"],
-      permission: "home.dynamic_dns.create",
-      run: ({ navigate }) => navigate(`${paths.dns}/new`),
-    },
-    {
-      id: "new-app",
-      label: m("home.command.newApp"),
-      icon: AppWindow,
-      keywords: ["sso", "single sign-on", "forward auth", "login"],
-      permission: "home.sso_app.create",
-      run: ({ navigate }) => navigate(`${paths.apps}/new`),
-    },
-    {
-      id: "new-client",
-      label: m("home.command.newClient"),
-      icon: KeyRound,
-      keywords: ["oidc", "openid connect", "oauth", "sso"],
-      permission: "home.oidc_client.create",
-      run: ({ navigate }) => navigate(`${paths.clients}/new`),
+      run: ({ navigate }) => navigate("/home"),
     },
   ],
   tabs: [
     {
       id: "ups-readings",
-      kinds: [kindNames.ups],
+      kinds: ["home.ups"],
       title: m("home.tab.readings"),
       tab: () => import("./ups"),
       order: 1,
     },
     {
       id: "vpn-peers",
-      kinds: [kindNames.vpn],
+      kinds: ["home.vpn"],
       title: m("home.tab.peers"),
       tab: () => import("./vpn-peers"),
       order: 1,
@@ -172,42 +130,42 @@ export default defineModule({
     },
     {
       id: "peer-config",
-      kinds: [kindNames.peer],
+      kinds: ["home.vpn_peer"],
       title: m("home.tab.config"),
       tab: () => import("./peer"),
       order: 1,
     },
     {
       id: "mesh-devices",
-      kinds: [kindNames.mesh],
+      kinds: ["home.mesh"],
       title: m("home.tab.devices"),
       tab: () => import("./mesh-devices"),
       order: 1,
     },
     {
       id: "mesh-keys",
-      kinds: [kindNames.meshUser],
+      kinds: ["home.mesh_user"],
       title: m("home.tab.keys"),
       tab: () => import("./mesh-keys"),
       order: 1,
     },
     {
       id: "name-address",
-      kinds: [kindNames.dns],
+      kinds: ["home.dynamic_dns"],
       title: m("home.tab.address"),
       tab: () => import("./address"),
       order: 1,
     },
     {
       id: "sensor-readings",
-      kinds: [kindNames.sensors],
+      kinds: ["home.sensors"],
       title: m("home.tab.readings"),
       tab: () => import("./sensors").then((mod) => ({ default: mod.SensorsTab })),
       order: 1,
     },
     {
       id: "app-access",
-      kinds: [kindNames.app, kindNames.client],
+      kinds: ["home.sso_app", "home.oidc_client"],
       title: m("home.tab.access"),
       tab: () => import("./access"),
       order: 2,
@@ -215,134 +173,73 @@ export default defineModule({
     },
     {
       id: "client-setup",
-      kinds: [kindNames.client],
+      kinds: ["home.oidc_client"],
       title: m("home.tab.setup"),
       tab: () => import("./oidc-setup"),
       order: 1,
     },
   ],
-  resourceCommands: [
-    {
-      id: "add-peer",
-      kinds: [kindNames.vpn],
-      label: m("home.command.addPeerTo"),
-      icon: UserPlus,
-      keywords: ["wireguard", "phone", "qr"],
-      permission: "home.vpn_peer.create",
-      run: ({ navigate, resource }) => navigate(paths.vpn(resource.id)),
-    },
-    {
-      id: "rekey",
-      kinds: [kindNames.peer],
-      label: m("home.command.rekey"),
-      icon: KeyRound,
-      keywords: ["lost", "keys", "qr"],
-      permission: "home.vpn_peer.keys",
-      run: ({ navigate, resource }) => navigate(paths.peer(resource.id)),
-    },
-    {
-      id: "mesh-key",
-      kinds: [kindNames.meshUser],
-      label: m("home.command.meshKey"),
-      icon: KeyRound,
-      keywords: ["pre-auth", "tailscale", "join"],
-      permission: "home.mesh_user.keys",
-      run: ({ navigate, resource }) => navigate(paths.meshUser(resource.id)),
-    },
-  ],
   inbox: [
-    {
-      codes: ["on_battery", "replace_battery"],
-      actions: (item) =>
-        item.subject
-          ? [
-              {
-                id: "open-ups",
-                label: m("home.inbox.openUps"),
-                run: ({ navigate }) => navigate(paths.upsOne(item.subject ?? "")),
-              },
-            ]
-          : [],
-    },
     {
       codes: ["sensor_alert"],
       actions: () => [
         {
           id: "open-sensors",
           label: m("home.inbox.openSensors"),
-          run: ({ navigate }) => navigate(paths.sensorReadings),
+          run: ({ navigate }) => navigate("/home/sensor-readings"),
         },
       ],
     },
-    {
-      codes: ["carrier_nat", "name_stale"],
-      actions: (item) =>
-        item.subject
-          ? [
-              {
-                id: "open-name",
-                label: m("home.inbox.openName"),
-                run: ({ navigate }) => navigate(paths.name(item.subject ?? "")),
-              },
-            ]
-          : [],
-    },
   ],
   assistantHints: [
-    {
-      id: "module",
-      description: m("home.hint.module"),
-      examples: [m("home.hint.module.example1"), m("home.hint.module.example2")],
-    },
+    { id: "module", description: m("home.hint.module"), examples: [m("home.hint.module.example")] },
     {
       id: "ups",
-      kind: kindNames.ups,
+      kind: "home.ups",
       description: m("home.hint.ups"),
-      examples: [m("home.hint.ups.example1"), m("home.hint.ups.example2")],
+      examples: [m("home.hint.ups.example")],
     },
     {
       id: "vpn",
-      kind: kindNames.vpn,
+      kind: "home.vpn",
       description: m("home.hint.vpn"),
-      examples: [m("home.hint.vpn.example1"), m("home.hint.vpn.example2")],
+      examples: [m("home.hint.vpn.example")],
     },
     {
       id: "mesh",
-      kind: kindNames.mesh,
+      kind: "home.mesh",
       description: m("home.hint.mesh"),
-      examples: [m("home.hint.mesh.example1")],
+      examples: [m("home.hint.mesh.example")],
     },
     {
       id: "wake",
-      kind: kindNames.wake,
-      action: "wake",
+      kind: "home.wake_device",
       description: m("home.hint.wake"),
-      examples: [m("home.hint.wake.example1")],
-      permission: "home.wake_device.wake",
+      examples: [m("home.hint.wake.example")],
     },
     {
       id: "dns",
-      kind: kindNames.dns,
+      kind: "home.dynamic_dns",
       description: m("home.hint.dns"),
-      examples: [m("home.hint.dns.example1"), m("home.hint.dns.example2")],
+      examples: [m("home.hint.dns.example")],
     },
     {
       id: "sensors",
-      kind: kindNames.sensors,
+      kind: "home.sensors",
       description: m("home.hint.sensors"),
-      examples: [m("home.hint.sensors.example1")],
+      examples: [m("home.hint.sensors.example")],
     },
     {
       id: "app",
-      kind: kindNames.app,
+      kind: "home.sso_app",
       description: m("home.hint.app"),
-      examples: [m("home.hint.app.example1")],
+      examples: [m("home.hint.app.example")],
     },
     {
       id: "client",
-      kind: kindNames.client,
+      kind: "home.oidc_client",
       description: m("home.hint.client"),
-      examples: [m("home.hint.client.example1")],
+      examples: [m("home.hint.client.example")],
     },
   ],
 });

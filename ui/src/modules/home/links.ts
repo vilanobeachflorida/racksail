@@ -1,6 +1,7 @@
 /*
- * What the module's entry file needs, kept apart from the screens' code so
- * the entry, which loads with the shell, stays small.
+ * Where the module's kinds and screens are, for its screens and its home
+ * card. The entry file, which loads with the shell, writes the few it
+ * needs itself, so none of this loads before the module's screens do.
  */
 
 /** The module's kinds, by what they are. */
