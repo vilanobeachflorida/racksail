@@ -549,7 +549,7 @@ func TestInstallSignedArchive(t *testing.T) {
 
 func TestFirewallKeepsBans(t *testing.T) {
 	ctx := context.Background()
-	b, runner, _, _ := newTestBackend(t, func(cmd system.Command) (system.Output, error) {
+	b, runner, _, root := newTestBackend(t, func(cmd system.Command) (system.Output, error) {
 		args := strings.Join(cmd.Args, " ")
 		switch {
 		case args == "--json list tables":
@@ -572,6 +572,9 @@ func TestFirewallKeepsBans(t *testing.T) {
 		}
 		return system.Output{}, nil
 	})
+	if err := os.MkdirAll(filepath.Join(root, "sys/fs/cgroup/system.slice/racksail-blog.slice"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	ruleset, err := system.FirewallPolicy{
 		Bans: []system.BanSet{{Name: "ssh", Timeout: time.Hour}}, BlockSets: []string{"countries"},
 		AllowFrom: []string{"192.0.2.10"},
@@ -601,6 +604,86 @@ func TestFirewallKeepsBans(t *testing.T) {
 	}
 	if strings.Contains(script, "ban_old_v4 {") || strings.Contains(script, "add element inet racksail rate_") {
 		t.Errorf("sets the new ruleset drops, and rate meters, are not carried over:\n%s", script)
+	}
+}
+
+// What can't be carried over is left out on its own: an element nft
+// listed that can't be written again, and an account's cgroup whose
+// service stopped, which nft would refuse along with the whole switch.
+// Everything else of their sets is kept.
+func TestFirewallKeepsWhatItCan(t *testing.T) {
+	ctx := context.Background()
+	loads := 0
+	var scripts []string
+	var root string
+	b, _, _, dir := newTestBackend(t, func(cmd system.Command) (system.Output, error) {
+		args := strings.Join(cmd.Args, " ")
+		switch {
+		case args == "--json list tables":
+			return system.Output{Stdout: []byte(`{"nftables":[{"table":{"family":"inet","name":"racksail"}}]}`)}, nil
+		case args == "--json list sets":
+			return system.Output{Stdout: []byte(`{"nftables":[{"set":{"family":"inet","table":"racksail","name":"ban_ssh_v4","flags":["timeout"]}},` +
+				`{"set":{"family":"inet","table":"racksail","name":"out_blog","type":"cgroupsv2"}}]}`)}, nil
+		case args == "--json list set inet racksail ban_ssh_v4":
+			return system.Output{Stdout: []byte(`{"nftables":[{"set":{"elem":[{"elem":{"val":"192.0.2.9","expires":1200}},"not an address",` +
+				`{"elem":{"val":"198.51.100.0/24","expires":60}}]}}]}`)}, nil
+		case args == "--json list set inet racksail out_blog":
+			return system.Output{Stdout: []byte(`{"nftables":[{"set":{"elem":["system.slice/racksail-blog.slice","system.slice/racksail-gone.slice"]}}]}`)}, nil
+		case args == "--file -":
+			loads++
+			scripts = append(scripts, string(cmd.Stdin))
+			// The blog's service stops while the first script loads.
+			if loads == 1 {
+				if err := os.Remove(filepath.Join(root, "sys/fs/cgroup/system.slice/racksail-blog.slice")); err != nil {
+					t.Error(err)
+				}
+				return system.Output{}, errors.New("Error: Could not process rule: No such file or directory")
+			}
+		}
+		return system.Output{}, nil
+	})
+	root = dir
+	if err := os.MkdirAll(filepath.Join(root, "sys/fs/cgroup/system.slice/racksail-blog.slice"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ruleset, err := system.FirewallPolicy{
+		Bans:     []system.BanSet{{Name: "ssh", Timeout: time.Hour}},
+		Outbound: []system.OutboundRule{{Mark: 1, Cgroups: "out_blog", CgroupLevel: 2, SNAT4: "203.0.113.20", Out4: "enp1s0"}},
+	}.Render()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Firewall.Apply(ctx, ruleset); err != nil {
+		t.Fatalf("applying when a cgroup went meanwhile: %v", err)
+	}
+	if loads != 2 {
+		t.Fatalf("the ruleset was loaded %d times", loads)
+	}
+	bans := "add element inet racksail ban_ssh_v4 { 192.0.2.9 timeout 1200s, 198.51.100.0/24 timeout 60s }\n"
+	if !strings.Contains(scripts[0], bans) || !strings.Contains(scripts[0], `add element inet racksail out_blog { "system.slice/racksail-blog.slice" }`) {
+		t.Errorf("the first script:\n%s", scripts[0])
+	}
+	if strings.Contains(scripts[0], "racksail-gone") || strings.Contains(scripts[0], "not an address") {
+		t.Errorf("the first script kept what can't be kept:\n%s", scripts[0])
+	}
+	if !strings.Contains(scripts[1], bans) || strings.Contains(scripts[1], "add element inet racksail out_blog") {
+		t.Errorf("the script after the blog's cgroup went:\n%s", scripts[1])
+	}
+
+	// Without cgroups to blame, a failing load isn't tried again.
+	loads = 0
+	other, _, _, _ := newTestBackend(t, func(cmd system.Command) (system.Output, error) {
+		switch strings.Join(cmd.Args, " ") {
+		case "--json list tables", "--json list sets":
+			return system.Output{Stdout: []byte(`{"nftables":[]}`)}, nil
+		case "--file -":
+			loads++
+			return system.Output{}, errors.New("Error: syntax error")
+		}
+		return system.Output{}, nil
+	})
+	if err := other.Firewall.Apply(ctx, ruleset); err == nil || loads != 1 {
+		t.Errorf("a failing load = %v, after %d tries", err, loads)
 	}
 }
 
