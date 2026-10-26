@@ -2,6 +2,7 @@ package dns
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"slices"
 	"strings"
@@ -477,6 +478,28 @@ func TestZoneKeysHeldWhileStopped(t *testing.T) {
 	}
 	if res, err := ReleaseZoneKeys.Call(ctx, a, agent.Empty{}, agent.CallOptions{}); err != nil || res.Changed {
 		t.Errorf("with nothing left to load: %+v %v", res, err)
+	}
+
+	// A restore while it runs takes the place of one it hasn't loaded.
+	stale := keysPath(keysPending, "example.com")
+	for _, p := range []string{keysDir + "/" + keysPending, stale, "/var/lib/racksail", "/var/lib/racksail/backup"} {
+		owner := knotOwned
+		if strings.HasPrefix(p, "/var/lib/racksail") {
+			owner = system.Owner{}
+		}
+		if err := b.Files.Mkdir(ctx, p, 0o700, owner); err != nil && !errors.Is(err, system.ErrExists) {
+			t.Fatal(err)
+		}
+	}
+	in := BackupInput{Zone: "example.com", Dir: "/var/lib/racksail/backup"}
+	if _, err := BackupZone.Call(ctx, a, in, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RestoreZone.Call(ctx, a, in, agent.CallOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Files.Stat(ctx, stale); err == nil {
+		t.Error("an older restore Knot DNS hadn't loaded stays to be loaded later")
 	}
 }
 

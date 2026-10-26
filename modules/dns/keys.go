@@ -350,6 +350,13 @@ var RestoreZone = agent.Register(agent.Def[BackupInput, agent.Result]{
 		if !served {
 			return agent.Result{}, ErrKnotFailed.New("what", "restore the keys of "+in.Zone, "reason", "it doesn't serve the zone")
 		}
+		// An earlier restore Knot DNS hasn't loaded yet, or what it held
+		// while it was stopped, would put other keys back later.
+		for _, part := range []string{keysPending, keysHeld} {
+			if err := removeKeys(ctx, knot, keysPath(part, in.Zone)); err != nil {
+				return agent.Result{}, err
+			}
+		}
 		return agent.Changed(effect), nil
 	},
 })
