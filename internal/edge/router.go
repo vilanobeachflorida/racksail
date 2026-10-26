@@ -226,6 +226,9 @@ func (h *caddyRouter) ServeHTTP(w http.ResponseWriter, r *http.Request, next cad
 		h.redirect(w, r, route.tlsMode() != TLSOff)
 		return nil
 	}
+	// Whatever answers from here on is the owner's, its error pages too.
+	w = e.traffic.count(w, route.Owner)
+
 	c, err := h.compiled(route)
 	if err != nil {
 		h.logger.Error("serving a route", zap.String("route", route.key()), zap.Error(err))

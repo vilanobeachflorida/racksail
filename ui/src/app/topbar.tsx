@@ -12,18 +12,9 @@ import {
 } from "lucide-react";
 import { useIntl } from "react-intl";
 import { Button } from "@/design/components/ui/button";
+import { DeferredMenu } from "@/design/components/ui/deferred-menu";
 import { Badge } from "@/design/components/ui/display";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-  Tooltip,
-} from "@/design/components/ui/overlay";
+import { Tooltip } from "@/design/components/ui/tooltip";
 import type { Preferences } from "@/design/theme/prefs";
 import { useTheme } from "@/design/theme/provider";
 import { cn } from "@/lib/utils";
@@ -102,40 +93,77 @@ function AppearanceMenu() {
   const { preferences, setPreferences, mode } = useTheme();
   const Icon = preferences.mode === "system" ? Monitor : mode === "dark" ? Moon : Sun;
   return (
-    <DropdownMenu>
-      <Tooltip content={intl.formatMessage(messages.appearanceMenu)}>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={intl.formatMessage(messages.appearanceMenu)}
-          >
-            <Icon aria-hidden="true" />
-          </Button>
-        </DropdownMenuTrigger>
-      </Tooltip>
-      <DropdownMenuContent align="end">
-        <DropdownMenuLabel>{intl.formatMessage(messages.appearanceMode)}</DropdownMenuLabel>
-        <DropdownMenuRadioGroup
-          value={preferences.mode}
-          onValueChange={(v) => setPreferences({ mode: v as Preferences["mode"] })}
+    <DeferredMenu
+      tooltip={intl.formatMessage(messages.appearanceMenu)}
+      trigger={
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={intl.formatMessage(messages.appearanceMenu)}
         >
-          <DropdownMenuRadioItem value="system">
-            {intl.formatMessage(messages.modeSystem)}
-          </DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="light">
-            {intl.formatMessage(messages.modeLight)}
-          </DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="dark">
-            {intl.formatMessage(messages.modeDark)}
-          </DropdownMenuRadioItem>
-        </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
-          <Link to="/settings/appearance">{intl.formatMessage(messages.appearanceMore)}</Link>
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+          <Icon aria-hidden="true" />
+        </Button>
+      }
+      align="end"
+      entries={[
+        { kind: "label", key: "mode", content: intl.formatMessage(messages.appearanceMode) },
+        {
+          kind: "radio",
+          key: "modes",
+          value: preferences.mode,
+          onValueChange: (v) => setPreferences({ mode: v as Preferences["mode"] }),
+          options: [
+            { value: "system", content: intl.formatMessage(messages.modeSystem) },
+            { value: "light", content: intl.formatMessage(messages.modeLight) },
+            { value: "dark", content: intl.formatMessage(messages.modeDark) },
+          ],
+        },
+        { kind: "separator", key: "more-above" },
+        {
+          kind: "item",
+          key: "more",
+          link: true,
+          content: (
+            <Link to="/settings/appearance">{intl.formatMessage(messages.appearanceMore)}</Link>
+          ),
+        },
+      ]}
+    />
+  );
+}
+
+/** Help: the keyboard shortcuts and the documentation. */
+function HelpMenu() {
+  const intl = useIntl();
+  const shell = useShell();
+  return (
+    <DeferredMenu
+      tooltip={intl.formatMessage(messages.help)}
+      trigger={
+        <Button variant="ghost" size="icon" aria-label={intl.formatMessage(messages.help)}>
+          <CircleHelp aria-hidden="true" />
+        </Button>
+      }
+      align="end"
+      entries={[
+        {
+          kind: "item",
+          key: "shortcuts",
+          content: intl.formatMessage(messages.shortcutsTitle),
+          onSelect: () => shell.setShortcutsOpen(true),
+        },
+        {
+          kind: "item",
+          key: "docs",
+          link: true,
+          content: (
+            <a href={docsURL} target="_blank" rel="noreferrer">
+              {intl.formatMessage(messages.helpDocs)}
+            </a>
+          ),
+        },
+      ]}
+    />
   );
 }
 
@@ -238,25 +266,7 @@ export function TopBar({ runningJobs }: { runningJobs: number }) {
         </Tooltip>
       ) : null}
       <AppearanceMenu />
-      <DropdownMenu>
-        <Tooltip content={intl.formatMessage(messages.help)}>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" aria-label={intl.formatMessage(messages.help)}>
-              <CircleHelp aria-hidden="true" />
-            </Button>
-          </DropdownMenuTrigger>
-        </Tooltip>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => shell.setShortcutsOpen(true)}>
-            {intl.formatMessage(messages.shortcutsTitle)}
-          </DropdownMenuItem>
-          <DropdownMenuItem asChild>
-            <a href={docsURL} target="_blank" rel="noreferrer">
-              {intl.formatMessage(messages.helpDocs)}
-            </a>
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <HelpMenu />
       <UserMenu />
     </header>
   );

@@ -312,6 +312,16 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"listWebRuntimeLines":      {open: true},
 		"listWebPresets":           {open: true},
 
+		// The hosting module's.
+		"listHostingMeters":               {},
+		"getHostingAccountUsage":          {path: map[string]string{"account": string(account.ID)}},
+		"getHostingOverview":              {},
+		"provisionHostingAccount":         {body: map[string]any{"slug": "acme", "name": "Acme", "plan": "starter"}},
+		"getHostingProvisionedAccount":    {path: map[string]string{"ref": "acme"}},
+		"changeHostingProvisionedAccount": {path: map[string]string{"ref": "acme"}, body: map[string]any{"action": "suspend"}},
+		"previewHostingEmail":             {body: map[string]any{"template": "welcome"}},
+		"removeHostingReseller":           {path: map[string]string{"id": string(store.NewID("rsl"))}},
+
 		// The builder: what can be built, and the build of a recipe hash.
 		"listBuilderOffers": {},
 		"getBuilderBundle":  {path: map[string]string{"hash": strings.Repeat("a", 64)}},

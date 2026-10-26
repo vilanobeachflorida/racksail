@@ -121,6 +121,18 @@ func TestValidateOrderDenialAndFailureModes(t *testing.T) {
 	if !errors.Is(err, ErrDenied) || !strings.Contains(i18n.From(err).Message, ".invalid") {
 		t.Errorf("denial: %v", err)
 	}
+	// A hook that finds fields wrong refuses with them, for forms to mark.
+	withFields := newRegistry()
+	if err := withFields.Register(Registration{Point: "web.site.create.validate", Kind: Validate, Owner: "module:fields",
+		OnValidate: func(context.Context, *Context) error {
+			return i18n.Invalid(i18n.Field("spec.domains[0]", deny))
+		}}); err != nil {
+		t.Fatal(err)
+	}
+	err = (&Runner{Registry: withFields}).Validate(ctx, "web.site.create.validate", cs, &cs.Changes[0])
+	if f := i18n.From(err).Fields; !errors.Is(err, ErrDenied) || len(f) != 1 || f[0].Path != "spec.domains[0]" || f[0].Code != deny.Code {
+		t.Errorf("denial with fields: %v %+v", err, f)
+	}
 
 	r3 := newRegistry()
 	for _, reg := range []Registration{

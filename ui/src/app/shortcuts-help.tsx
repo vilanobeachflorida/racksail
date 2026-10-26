@@ -24,7 +24,7 @@ export const shellShortcuts = [
 ] as const;
 
 /** Lists every keyboard shortcut: the shell's and those modules give their commands. */
-export function ShortcutsHelp() {
+export default function ShortcutsHelp() {
   const intl = useIntl();
   const shell = useShell();
   const modules = useActiveModules();

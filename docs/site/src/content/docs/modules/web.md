@@ -139,6 +139,10 @@ The **Logs** tab shows the application's log, PHP's errors, the edge's log of vi
 
 **Suspend** takes a site offline: nothing of it runs, and visitors get a page saying so. **Bring back online** reverses it. That page and the maintenance page wear the theme of whoever hosts the site, its account's reseller or else the server, and follow when it changes.
 
+## On a hosting plan
+
+When the hosting business module is on, a site is held to the [plan](../hosting/#plans) its account is on. Turning on what the plan doesn't include, such as **Always on**, deploys from Git, a staging copy, scheduled jobs, a custom build of a runtime, a container image, the firewall or the page cache, is refused with the field that asks for it. On a plan that keeps accounts in containers, or in a system container or VM, sites run container images or Incus instances, or serve static files, and nothing that would build or run on the server itself is allowed. What a site had before its account moved to a smaller plan keeps working until someone turns it off.
+
 ## For administrators
 
 - A site's files are in `/srv/racksail/accounts/<account>/sites/<name>`: `releases`, `shared`, `logs`, `tmp` and the `current` link, or `files` for a site edited in place. Its generated configuration is in `/etc/racksail/generated/web/<site>`.

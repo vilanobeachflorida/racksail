@@ -95,6 +95,16 @@ function sessionTheme(value: unknown): Theme | null {
   return typeof value === "object" && value !== null && "tokens" in value ? (value as Theme) : null;
 }
 
+/**
+ * How the panel looks as the panel sent it, for a session or for the
+ * sign-in screens, with its themes as themes.
+ */
+export function normalizeTheme(theme: SessionAnswer["theme"]): PanelSession["theme"] {
+  return theme
+    ? { ...theme, server: sessionTheme(theme.server), reseller: sessionTheme(theme.reseller) }
+    : undefined;
+}
+
 /** The session the panel sent, with its empty lists as lists. */
 export function normalizeSession(answer: SessionAnswer): PanelSession {
   const { theme, ...rest } = answer;
@@ -103,15 +113,7 @@ export function normalizeSession(answer: SessionAnswer): PanelSession {
     permissions: answer.permissions ?? [],
     stepUpMethods: answer.stepUpMethods ?? [],
     accounts: answer.accounts ?? [],
-    ...(theme
-      ? {
-          theme: {
-            ...theme,
-            server: sessionTheme(theme.server),
-            reseller: sessionTheme(theme.reseller),
-          },
-        }
-      : {}),
+    ...(theme ? { theme: normalizeTheme(theme) } : {}),
   };
 }
 

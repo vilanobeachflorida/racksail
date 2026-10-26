@@ -133,7 +133,7 @@ export interface paths {
         };
         /**
          * See how to sign in
-         * @description Says what the sign-in screen offers: whether the panel still waits for its first admin, whether passkeys work at the address it was opened at, and which outside providers people can sign in with. It needs no sign-in.
+         * @description Says what the sign-in screen offers: whether the panel still waits for its first admin, whether passkeys work at the address it was opened at, which outside providers people can sign in with, and how the panel looks there, in the server's theme or, under a reseller's own host name, the reseller's. It needs no sign-in.
          */
         get: operations["getSignInOptions"];
         put?: never;
@@ -3590,6 +3590,742 @@ export interface paths {
         get: operations["listHookPoints"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/accounts/{account}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an account's usage
+         * @description Answers with what an account uses of each meter its plan limits or that was measured, against its limits, what its processes use now, and the highest usage of each day for the days asked for. The hosting module measures every account on its interval.
+         */
+        get: operations["getHostingAccountUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/billing-connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List billing connections
+         * @description A billing system that a billing add-on from the catalog connects, which is told what happens to the accounts it bills: suspensions, plan changes, limits reached and, if asked, each month's usage. The server's admins connect one for every account, and resellers for their customers. Billing systems that open and close accounts use the provisioning API, and any system can get the hosting events through a signed webhook. Lists the billing connections you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listHostingBillingConnections"];
+        put?: never;
+        /**
+         * Create a billing connection
+         * @description A billing system that a billing add-on from the catalog connects, which is told what happens to the accounts it bills: suspensions, plan changes, limits reached and, if asked, each month's usage. The server's admins connect one for every account, and resellers for their customers. Billing systems that open and close accounts use the provisioning API, and any system can get the hosting events through a signed webhook. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createHostingBilling"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/billing-connections/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a billing connection
+         * @description Returns one billing connection: its settings (spec), and what Racksail last saw of it (status). A billing system that a billing add-on from the catalog connects, which is told what happens to the accounts it bills: suspensions, plan changes, limits reached and, if asked, each month's usage. The server's admins connect one for every account, and resellers for their customers. Billing systems that open and close accounts use the provisioning API, and any system can get the hosting events through a signed webhook.
+         */
+        get: operations["getHostingBilling"];
+        /**
+         * Change a billing connection
+         * @description Replaces the billing connection's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateHostingBilling"];
+        post?: never;
+        /**
+         * Delete a billing connection
+         * @description Deletes the billing connection and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteHostingBilling"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/billing-connections/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a billing connection's history
+         * @description Returns every recorded version of the billing connection's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getHostingBillingHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List customers
+         * @description An account as a hosting customer: the plan it is on, whose limits become the kernel limits of its slice, its disk quota and the limits of its sites, databases and mail; where it is in its life as a customer, active, suspended or terminated; its usage of each limit; and who customer emails go to. An account has one. Its reseller or the server's admins change it; the account's own people can see it. Lists the customers you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listHostingCustomers"];
+        put?: never;
+        /**
+         * Create a customer
+         * @description An account as a hosting customer: the plan it is on, whose limits become the kernel limits of its slice, its disk quota and the limits of its sites, databases and mail; where it is in its life as a customer, active, suspended or terminated; its usage of each limit; and who customer emails go to. An account has one. Its reseller or the server's admins change it; the account's own people can see it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createHostingCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/customers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a customer
+         * @description Returns one customer: its settings (spec), and what Racksail last saw of it (status). An account as a hosting customer: the plan it is on, whose limits become the kernel limits of its slice, its disk quota and the limits of its sites, databases and mail; where it is in its life as a customer, active, suspended or terminated; its usage of each limit; and who customer emails go to. An account has one. Its reseller or the server's admins change it; the account's own people can see it.
+         */
+        get: operations["getHostingCustomer"];
+        /**
+         * Change a customer
+         * @description Replaces the customer's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateHostingCustomer"];
+        post?: never;
+        /**
+         * Delete a customer
+         * @description Deletes the customer and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteHostingCustomer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/customers/{id}/actions/notify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send the customer an email
+         * @description Sends the welcome email again, or a message, to the account's contact, or its own people when it has none, in their language and signed with the brand of their reseller or the server. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["notifyHostingCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/customers/{id}/actions/reinstate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take back a termination before the account is removed
+         * @description Brings a terminated account back, active, as long as its data retention hasn't ended. The customer is told by email. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["reinstateHostingCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/customers/{id}/actions/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suspend the account, keeping its data
+         * @description Freezes the account's processes, shows the suspension page on its sites and apps, and keeps its own people from changing anything, until the account is unsuspended. Its data and settings are kept. The customer is told by email. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["suspendHostingCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/customers/{id}/actions/terminate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close the account, removing it for good once its data retention ends
+         * @description Suspends the account and keeps its data for the retention period, during which it can be reinstated. Once the period ends, the account, everything that belongs to it and its files are removed for good. The customer is told by email. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["terminateHostingCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/customers/{id}/actions/throttle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Slow the account down
+         * @description Gives the account's processes the CPU time and disk share the plan sets for throttled accounts, until the throttle is lifted. Racksail also does this on its own when an account stays over a limit whose plan says throttle. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["throttleHostingCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/customers/{id}/actions/unsuspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lift the account's suspension
+         * @description Thaws the account's processes and serves its sites again. The customer is told by email. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["unsuspendHostingCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/customers/{id}/actions/unthrottle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lift the account's throttle
+         * @description Gives the account back what its plan allows. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["unthrottleHostingCustomer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/customers/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a customer's history
+         * @description Returns every recorded version of the customer's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getHostingCustomerHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/email-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List email templates
+         * @description Your own words for one of the emails customers get: welcome, a limit near or reached, suspended, unsuspended, terminated, reinstated, slowed down and back to full speed, and notices. The server's admins reword them for the server's customers, and resellers for theirs; without one, customers get Racksail's words in their language. Emails are signed with the brand of the customer's reseller or the server. Lists the email templates you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listHostingEmailTemplates"];
+        put?: never;
+        /**
+         * Create a customer email
+         * @description Your own words for one of the emails customers get: welcome, a limit near or reached, suspended, unsuspended, terminated, reinstated, slowed down and back to full speed, and notices. The server's admins reword them for the server's customers, and resellers for theirs; without one, customers get Racksail's words in their language. Emails are signed with the brand of the customer's reseller or the server. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createHostingEmailTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/email-templates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a customer email
+         * @description Returns one customer email: its settings (spec), and what Racksail last saw of it (status). Your own words for one of the emails customers get: welcome, a limit near or reached, suspended, unsuspended, terminated, reinstated, slowed down and back to full speed, and notices. The server's admins reword them for the server's customers, and resellers for theirs; without one, customers get Racksail's words in their language. Emails are signed with the brand of the customer's reseller or the server.
+         */
+        get: operations["getHostingEmailTemplate"];
+        /**
+         * Change a customer email
+         * @description Replaces the customer email's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateHostingEmailTemplate"];
+        post?: never;
+        /**
+         * Delete a customer email
+         * @description Deletes the customer email and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteHostingEmailTemplate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/email-templates/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a customer email's history
+         * @description Returns every recorded version of the customer email's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getHostingEmailTemplateHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/emails/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show how a customer email reads
+         * @description Shows one of the customer emails as a customer of the server or of a reseller gets it, in a language: with the words given to try, or those it has now, filled in with made-up values or a customer's own, as text and dressed in the theme. It sends nothing and changes nothing.
+         */
+        post: operations["previewHostingEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/meters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the meters plans can limit
+         * @description Lists what plans can set limits on: the account's disk space, measured by the hosting module, and what each module whose resources plans limit measures, such as web.sites or mail.storage, with whether that module is on. Plans may name meters of modules that are off.
+         */
+        get: operations["listHostingMeters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List notices
+         * @description A notice to customers, such as an incident or planned maintenance, which its send action emails to every account it is for: all the customers of the server or of a reseller, or those on some plans or some accounts. Each customer gets it signed with the brand of their reseller or the server. Lists the notices you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listHostingNotices"];
+        put?: never;
+        /**
+         * Create a customer notice
+         * @description A notice to customers, such as an incident or planned maintenance, which its send action emails to every account it is for: all the customers of the server or of a reseller, or those on some plans or some accounts. Each customer gets it signed with the brand of their reseller or the server. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createHostingNotice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/notices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a customer notice
+         * @description Returns one customer notice: its settings (spec), and what Racksail last saw of it (status). A notice to customers, such as an incident or planned maintenance, which its send action emails to every account it is for: all the customers of the server or of a reseller, or those on some plans or some accounts. Each customer gets it signed with the brand of their reseller or the server.
+         */
+        get: operations["getHostingNotice"];
+        /**
+         * Change a customer notice
+         * @description Replaces the customer notice's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateHostingNotice"];
+        post?: never;
+        /**
+         * Delete a customer notice
+         * @description Deletes the customer notice and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteHostingNotice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/notices/{id}/actions/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Email the notice to the customers it is for
+         * @description Sends the notice by email to the contact, or else the people, of every account it is for. Sending again sends it again. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["sendHostingNotice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/notices/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a customer notice's history
+         * @description Returns every recorded version of the customer notice's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getHostingNoticeHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the hosting business at a glance
+         * @description Counts the accounts with hosting the caller may see, by where they are in their life as customers and how they stand against their limits, and lists the terminated ones whose data is removed within a week.
+         */
+        get: operations["getHostingOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List plans
+         * @description A hosting plan: the CPU, memory, processes and disk speed an account's processes get, which become the kernel limits of its slice, its disk space, bandwidth, sites, domains, databases, mailboxes, mail storage, sending rate and assistant budget, its backup policy, shell access, isolation, a dedicated IP and the features it turns on, and what happens when an account goes over a limit. The server's admins sell plans, and resellers sell plans of their own within their allocation. Lists the plans you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listHostingPlans"];
+        put?: never;
+        /**
+         * Create a plan
+         * @description A hosting plan: the CPU, memory, processes and disk speed an account's processes get, which become the kernel limits of its slice, its disk space, bandwidth, sites, domains, databases, mailboxes, mail storage, sending rate and assistant budget, its backup policy, shell access, isolation, a dedicated IP and the features it turns on, and what happens when an account goes over a limit. The server's admins sell plans, and resellers sell plans of their own within their allocation. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createHostingPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/plans/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a plan
+         * @description Returns one plan: its settings (spec), and what Racksail last saw of it (status). A hosting plan: the CPU, memory, processes and disk speed an account's processes get, which become the kernel limits of its slice, its disk space, bandwidth, sites, domains, databases, mailboxes, mail storage, sending rate and assistant budget, its backup policy, shell access, isolation, a dedicated IP and the features it turns on, and what happens when an account goes over a limit. The server's admins sell plans, and resellers sell plans of their own within their allocation.
+         */
+        get: operations["getHostingPlan"];
+        /**
+         * Change a plan
+         * @description Replaces the plan's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateHostingPlan"];
+        post?: never;
+        /**
+         * Delete a plan
+         * @description Deletes the plan and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteHostingPlan"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/plans/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a plan's history
+         * @description Returns every recorded version of the plan's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getHostingPlanHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/provisioning/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open an account on a plan
+         * @description Opens an account as a hosting customer on a plan, named by its ID or its code, and optionally an owner, in one change set, as a billing system does when a customer orders hosting. The account's slice gets the plan's limits, and the customer a welcome email. Admins open accounts for anyone; resellers for themselves. With dryRun=true the answer is the preview and nothing is added. A retry with the first request's Idempotency-Key answers with the same account.
+         */
+        post: operations["provisionHostingAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/provisioning/accounts/{ref}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find an account as a billing system knows it
+         * @description Finds an account by its ID, its customer record's ID, its short name, or service:<reference>, the billing system's reference of its service, and answers with its state, plan, usage, owners and where its people sign in. A service reference finds the accounts the caller may see whose billing system gave it, narrowed to one billing system with system=; when it finds several, the answer is hosting.service_ambiguous rather than any one of them.
+         */
+        get: operations["getHostingProvisionedAccount"];
+        put?: never;
+        /**
+         * Suspend, unsuspend, terminate, reinstate or move an account
+         * @description Changes an account found as for GET, as a billing system does when an invoice is overdue or paid, a service is cancelled or upgraded: suspend, unsuspend, terminate, reinstate, or change_plan with the plan's ID or code. Each is a change set like the customer's own actions, previewed with dryRun=true and undone the same way.
+         */
+        post: operations["changeHostingProvisionedAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/resellers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List resellers
+         * @description Someone who sells hosting from this server: plans of their own within the allocation the server's admins give them, customers whose accounts belong to them, their own theme and host name for the panel, their own names for the server's name servers, and addresses of the server dedicated to them. A reseller belongs to itself; the people who run it have a reseller grant on it. Lists the resellers you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listHostingResellers"];
+        put?: never;
+        /**
+         * Create a reseller
+         * @description Someone who sells hosting from this server: plans of their own within the allocation the server's admins give them, customers whose accounts belong to them, their own theme and host name for the panel, their own names for the server's name servers, and addresses of the server dedicated to them. A reseller belongs to itself; the people who run it have a reseller grant on it. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createHostingReseller"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/resellers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a reseller
+         * @description Returns one reseller: its settings (spec), and what Racksail last saw of it (status). Someone who sells hosting from this server: plans of their own within the allocation the server's admins give them, customers whose accounts belong to them, their own theme and host name for the panel, their own names for the server's name servers, and addresses of the server dedicated to them. A reseller belongs to itself; the people who run it have a reseller grant on it.
+         */
+        get: operations["getHostingReseller"];
+        /**
+         * Change a reseller
+         * @description Replaces the reseller's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateHostingReseller"];
+        post?: never;
+        /**
+         * Delete a reseller
+         * @description Deletes the reseller and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteHostingReseller"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/resellers/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a reseller's history
+         * @description Returns every recorded version of the reseller's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getHostingResellerHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hosting/resellers/{id}/removal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove a reseller with everything it has
+         * @description Removes a reseller together with everything that belongs to it, in one change set: its plans, customer emails, notices and billing connections, its theme and rules and its people first, then the reseller itself, whose name servers' records and addresses are released. A reseller that still has accounts can't be removed; move or remove them first. A plain delete of a reseller that still has any of these is refused. With dryRun=true the answer is the preview and nothing is removed, and undoing the change set puts it all back.
+         */
+        post: operations["removeHostingReseller"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10473,6 +11209,1540 @@ export interface components {
             /** @description The host's name, as the add-on's manifest declares it */
             name?: string;
         };
+        HostingAccountChange: {
+            /**
+             * @description What to do: suspend or unsuspend it, terminate or reinstate it, or move it to another plan
+             * @enum {string}
+             */
+            action: "suspend" | "unsuspend" | "terminate" | "reinstate" | "change_plan";
+            /** @description What the customer, and visitors of a suspended account's sites, are told */
+            message?: string;
+            /** @description The plan to move to, by its ID or its code */
+            plan?: string;
+            /**
+             * @description Why it is suspended; billing when left out
+             * @enum {string}
+             */
+            reason?: "billing" | "over_limit" | "abuse" | "requested" | "other";
+            /**
+             * Format: int64
+             * @description How many days a terminated account's data is kept; the module's setting when left out
+             */
+            retentionDays?: number;
+        };
+        HostingAccountUsage: {
+            /** @description The account */
+            account: string;
+            /**
+             * Format: date-time
+             * @description When the account was last measured
+             */
+            at?: string;
+            /** @description The highest usage of each day, by meter */
+            history: {
+                [key: string]: components["schemas"]["HostingDayValue"][] | null;
+            };
+            /** @description The account's usage of every meter it has a limit on or was measured on */
+            lines: components["schemas"]["HostingUsageLine"][] | null;
+            /** @description What the account's processes use now */
+            resources: components["schemas"]["HostingResourceUsage"];
+        };
+        HostingAccountUser: {
+            /** @description Their email address */
+            email?: string;
+            /** @description The user */
+            id: string;
+            /** @description What they sign in with */
+            username: string;
+        };
+        HostingAllocation: {
+            /**
+             * Format: int64
+             * @description How many accounts the reseller may have; no limit when left out
+             */
+            accounts?: number;
+            /** @description The most the limits of the reseller's customers' plans may add up to, by meter, such as hosting.disk in bytes; every plan of the reseller must limit these meters */
+            limits?: {
+                [key: string]: number;
+            };
+            /** @description Whether the reseller's customers' plans may add up to more than the allocation, which then only shows how far they went */
+            oversell?: boolean;
+            /** @description The most any one of the reseller's plans may give an account */
+            resources?: components["schemas"]["HostingPlanResources"];
+        };
+        HostingAudience: {
+            /** @description Only these accounts */
+            accounts?: string[] | null;
+            /** @description Only the accounts on these plans */
+            plans?: string[] | null;
+            /** @description Whether suspended and terminated accounts get it too */
+            suspended?: boolean;
+        };
+        /** @description Billing connection: A billing system that a billing add-on from the catalog connects, which is told what happens to the accounts it bills: suspensions, plan changes, limits reached and, if asked, each month's usage. The server's admins connect one for every account, and resellers for their customers. Billing systems that open and close accounts use the provisioning API, and any system can get the hosting events through a signed webhook. */
+        HostingBilling: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the billing connection should be: its settings */
+            spec: components["schemas"]["HostingBillingSpec"];
+            /** @description What Racksail last saw of the billing connection, as its reconciler reports */
+            status?: components["schemas"]["HostingBillingStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new billing connection. */
+        HostingBillingCreateRequest: {
+            /** @description An ID chosen up front, starting with bill_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the reseller; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: secret */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new billing connection's settings */
+            spec: components["schemas"]["HostingBillingSpec"];
+        };
+        /** @description One page of billing connections. */
+        HostingBillingList: {
+            /** @description The billing connections on this page */
+            items: components["schemas"]["HostingBilling"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        HostingBillingRef: {
+            /**
+             * @description The billing system's reference of the customer
+             * @example 1042
+             */
+            customer?: string;
+            /**
+             * @description The billing system's reference of the service the account is
+             * @example 7781
+             */
+            service?: string;
+            /**
+             * @description The billing system, such as fossbilling
+             * @example fossbilling
+             */
+            system?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        HostingBillingSpec: {
+            /** @description Stops telling the billing system anything until it is enabled again */
+            disabled?: boolean;
+            /**
+             * @description Which of the hosting module's events it is told about, as patterns such as hosting.customer.*; every one when left out
+             * @example [
+             *       "hosting.customer.*",
+             *       "hosting.usage.*"
+             *     ]
+             */
+            events?: string[] | null;
+            /**
+             * @description The billing system, as the billing add-on that connects it calls it
+             * @example invoiceninja
+             */
+            provider: string;
+            /** @description A secret the billing system needs, such as an API key. Send its value in the change's secrets, as secret */
+            secret?: string;
+            /** @description The billing system's settings, such as its address, as its add-on describes them */
+            settings?: {
+                [key: string]: unknown;
+            };
+            /** @description Whether every account's usage of the month before is sent at the start of each month, for billing by usage */
+            usageReports?: boolean;
+        };
+        HostingBillingStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: int64
+             * @description How many notices were given up after a week of trying
+             */
+            failed?: number;
+            /** @description Why it couldn't be told something the last time it failed; cleared once it takes a notice */
+            lastError?: string;
+            /**
+             * Format: date-time
+             * @description When the billing system was last told something
+             */
+            lastSent?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * Format: int64
+             * @description How many notices it couldn't be told yet, which are sent again with longer pauses in between, for up to a week
+             */
+            pending?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description How many notices it got
+             */
+            sent?: number;
+        };
+        /** @description New settings for a billing connection. */
+        HostingBillingUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: secret */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The billing connection's new settings, which replace the old ones whole */
+            spec: components["schemas"]["HostingBillingSpec"];
+        };
+        HostingBranding: {
+            /**
+             * @description A host name of the reseller's that serves the panel, such as panel.example.net, with its own certificate
+             * @example panel.brightweb.example
+             */
+            panelHostname?: string;
+            /**
+             * @description Where the reseller's customers write for help, which their emails and suspension pages show
+             * @example help@brightweb.example
+             */
+            supportEmail?: string;
+            /**
+             * @description The reseller's help page, which their emails show
+             * @example https://brightweb.example/help
+             */
+            supportUrl?: string;
+        };
+        HostingContact: {
+            /**
+             * @description Where customer emails go
+             * @example jo@example.com
+             */
+            email?: string;
+            /**
+             * @description The language of the customer's emails, such as de or pt-BR; English when left out
+             * @example en
+             */
+            locale?: string;
+            /**
+             * @description The customer's name, which emails greet
+             * @example Jo Doe
+             */
+            name?: string;
+        };
+        /** @description Customer: An account as a hosting customer: the plan it is on, whose limits become the kernel limits of its slice, its disk quota and the limits of its sites, databases and mail; where it is in its life as a customer, active, suspended or terminated; its usage of each limit; and who customer emails go to. An account has one. Its reseller or the server's admins change it; the account's own people can see it. */
+        HostingCustomer: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the customer should be: its settings */
+            spec: components["schemas"]["HostingCustomerSpec"];
+            /** @description What Racksail last saw of the customer, as its reconciler reports */
+            status?: components["schemas"]["HostingCustomerStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new customer. */
+        HostingCustomerCreateRequest: {
+            /** @description An ID chosen up front, starting with cust_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The account it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new customer's settings */
+            spec: components["schemas"]["HostingCustomerSpec"];
+        };
+        /** @description One page of customers. */
+        HostingCustomerList: {
+            /** @description The customers on this page */
+            items: components["schemas"]["HostingCustomer"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        HostingCustomerSpec: {
+            /** @description Where a billing system keeps the account, as it said when it opened it */
+            billing?: components["schemas"]["HostingBillingRef"];
+            /** @description Who customer emails go to; the account's own people when left out */
+            contact?: components["schemas"]["HostingContact"];
+            /** @description Notes for the people who run the server and resellers */
+            note?: string;
+            /** @description Limits that differ from the plan's for this account, by the name of the meter each caps; 0 allows none */
+            overrides?: {
+                [key: string]: number;
+            };
+            /** @description The plan the account is on */
+            plan: string;
+            /**
+             * @description Where the account is in its life as a customer; the suspend, unsuspend, terminate and reinstate actions set it. active when left out
+             * @enum {string}
+             */
+            state?: "active" | "suspended" | "terminated";
+            /** @description Why the account is suspended, while it is */
+            suspension?: components["schemas"]["HostingSuspension"];
+            /** @description How long a terminated account's data is kept before it is removed for good */
+            termination?: components["schemas"]["HostingTermination"];
+            /** @description Why the account is slowed down, while it is */
+            throttle?: components["schemas"]["HostingThrottle"];
+        };
+        HostingCustomerStatus: {
+            /** @description The IP addresses dedicated to the account */
+            addresses?: string[] | null;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description Whether the account's processes are frozen */
+            frozen?: boolean;
+            /** @description The names whose visitors see the suspension page */
+            hosts?: string[] | null;
+            /** @description The limits that apply, by meter: the plan's with the account's overrides */
+            limits?: {
+                [key: string]: number;
+            };
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description The plan, as the account's own people see it */
+            plan?: components["schemas"]["HostingPlanSummary"];
+            /** @description How the account's disk space is limited */
+            quota?: components["schemas"]["HostingQuota"];
+            /**
+             * Format: date-time
+             * @description When a terminated account is removed for good
+             */
+            removeAt?: string;
+            /** @description What the account's slice gets */
+            resources?: components["schemas"]["HostingPlanResources"];
+            /**
+             * @description The state applied on the server
+             * @enum {string}
+             */
+            state?: "active" | "suspended" | "terminated";
+            /**
+             * Format: date-time
+             * @description When the account was suspended or terminated
+             */
+            suspendedAt?: string;
+            /**
+             * Format: date-time
+             * @description When the account was terminated
+             */
+            terminatedAt?: string;
+            /** @description Whether the account is slowed down */
+            throttled?: boolean;
+            /**
+             * Format: date-time
+             * @description When the account was slowed down
+             */
+            throttledAt?: string;
+            /** @description What the account uses of each meter, as last measured */
+            usage?: components["schemas"]["HostingUsageLine"][] | null;
+            /**
+             * Format: date-time
+             * @description When the usage was last measured
+             */
+            usageAt?: string;
+        };
+        /** @description New settings for a customer. */
+        HostingCustomerUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The customer's new settings, which replace the old ones whole */
+            spec: components["schemas"]["HostingCustomerSpec"];
+        };
+        HostingDayValue: {
+            /**
+             * @description The day, as YYYY-MM-DD in UTC
+             * @example 2026-10-19
+             */
+            day: string;
+            /**
+             * Format: int64
+             * @description The highest usage measured that day
+             */
+            value: number;
+        };
+        HostingEmailPreview: {
+            /** @description The email dressed in the theme of whoever sends it, as mail programs show it */
+            html?: string;
+            /** @description The email's subject */
+            subject: string;
+            /** @description The email as plain text: the greeting, its words, where to get help and the signature */
+            text: string;
+            /** @description The words the email has now for these customers in this language, with its variables in braces, which rewording starts from */
+            words: components["schemas"]["HostingEmailWords"];
+        };
+        HostingEmailPreviewInput: {
+            /** @description A text to try instead of the one the email has now, with its variables in braces */
+            body?: string;
+            /** @description A customer to show it as they would get it, in their language and from whoever sells them hosting; made-up values when left out */
+            customer?: string;
+            /**
+             * @description The language to show it in, such as de or pt-BR; English when left out
+             * @example de
+             */
+            locale?: string;
+            /**
+             * @description Whose customers get it: server, the default, or reseller:<id>
+             * @example server
+             */
+            owner?: string;
+            /** @description A subject to try instead of the one the email has now, with its variables in braces */
+            subject?: string;
+            /**
+             * @description Which email
+             * @enum {string}
+             */
+            template: "welcome" | "usage_warning" | "usage_exceeded" | "suspended" | "unsuspended" | "terminated" | "reinstated" | "throttled" | "unthrottled" | "notice";
+        };
+        /** @description Customer email: Your own words for one of the emails customers get: welcome, a limit near or reached, suspended, unsuspended, terminated, reinstated, slowed down and back to full speed, and notices. The server's admins reword them for the server's customers, and resellers for theirs; without one, customers get Racksail's words in their language. Emails are signed with the brand of the customer's reseller or the server. */
+        HostingEmailTemplate: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the customer email should be: its settings */
+            spec: components["schemas"]["HostingEmailTemplateSpec"];
+            /** @description What Racksail last saw of the customer email, as its reconciler reports */
+            status?: components["schemas"]["HostingEmailTemplateStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new customer email. */
+        HostingEmailTemplateCreateRequest: {
+            /** @description An ID chosen up front, starting with etpl_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the reseller; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new customer email's settings */
+            spec: components["schemas"]["HostingEmailTemplateSpec"];
+        };
+        /** @description One page of email templates. */
+        HostingEmailTemplateList: {
+            /** @description The email templates on this page */
+            items: components["schemas"]["HostingEmailTemplate"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        HostingEmailTemplateSpec: {
+            /** @description The text, with the email's variables in braces; the greeting, the line on where to get help and the signature go around it */
+            body: string;
+            /**
+             * @description The language it is for, such as de or pt-BR; every language without a template of its own when left out
+             * @example de
+             */
+            locale?: string;
+            /**
+             * @description The subject, with the email's variables in braces, such as {account}
+             * @example Welcome to {brand}, {name}
+             */
+            subject: string;
+            /**
+             * @description Which email it rewords
+             * @enum {string}
+             */
+            template: "welcome" | "usage_warning" | "usage_exceeded" | "suspended" | "unsuspended" | "terminated" | "reinstated" | "throttled" | "unthrottled" | "notice";
+        };
+        HostingEmailTemplateStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        /** @description New settings for a customer email. */
+        HostingEmailTemplateUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The customer email's new settings, which replace the old ones whole */
+            spec: components["schemas"]["HostingEmailTemplateSpec"];
+        };
+        HostingEmailWords: {
+            /** @description The text, between the greeting and where to get help */
+            body: string;
+            /** @description Whether these are the owner's own words rather than Racksail's */
+            own: boolean;
+            /** @description The subject */
+            subject: string;
+        };
+        HostingMeterInfo: {
+            /** @description Whether the module that measures it is on, so it is measured */
+            available: boolean;
+            /** @description More about what counts */
+            description?: string;
+            /** @description The kind whose resources the meter counts */
+            kind?: string;
+            /** @description The module that measures it */
+            module: string;
+            /**
+             * @description The meter's name, starting with its module's id
+             * @example web.sites
+             */
+            name: string;
+            /**
+             * @description What the meter measures, for people
+             * @example Sites
+             */
+            title: string;
+            /**
+             * @description What the meter counts in
+             * @enum {string}
+             */
+            unit: "count" | "bytes" | "bytes-per-month" | "per-hour";
+        };
+        HostingNameserverStatus: {
+            /** @description The addresses its records give */
+            addresses?: string[] | null;
+            /**
+             * @description The name server's name
+             * @example ns1.brightweb.example
+             */
+            name: string;
+            /** @description The zone on this server its records are in; left out when they have to be made at the domain's DNS host and registrar, as glue */
+            zone?: string;
+        };
+        /** @description Customer notice: A notice to customers, such as an incident or planned maintenance, which its send action emails to every account it is for: all the customers of the server or of a reseller, or those on some plans or some accounts. Each customer gets it signed with the brand of their reseller or the server. */
+        HostingNotice: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the customer notice should be: its settings */
+            spec: components["schemas"]["HostingNoticeSpec"];
+            /** @description What Racksail last saw of the customer notice, as its reconciler reports */
+            status?: components["schemas"]["HostingNoticeStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new customer notice. */
+        HostingNoticeCreateRequest: {
+            /** @description An ID chosen up front, starting with ntc_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the reseller; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new customer notice's settings */
+            spec: components["schemas"]["HostingNoticeSpec"];
+        };
+        /** @description One page of notices. */
+        HostingNoticeList: {
+            /** @description The notices on this page */
+            items: components["schemas"]["HostingNotice"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        HostingNoticeSpec: {
+            /** @description Which customers get it; every customer of whoever sends it when left out */
+            audience?: components["schemas"]["HostingAudience"];
+            /** @description What customers are told, in plain text */
+            body: string;
+            /**
+             * @description How urgent it is: info, notice, warning, error or critical; notice when left out
+             * @enum {string}
+             */
+            severity?: "info" | "notice" | "warning" | "error" | "critical";
+            /**
+             * @description The email's subject
+             * @example Planned maintenance on Sunday night
+             */
+            subject: string;
+        };
+        HostingNoticeStatus: {
+            /**
+             * Format: int64
+             * @description How many accounts it went to
+             */
+            accounts?: number;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description How many addresses it was sent to
+             */
+            recipients?: number;
+            /**
+             * Format: date-time
+             * @description When it was last sent
+             */
+            sentAt?: string;
+            /**
+             * Format: int64
+             * @description How many accounts had nobody to write to
+             */
+            skipped?: number;
+        };
+        /** @description New settings for a customer notice. */
+        HostingNoticeUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The customer notice's new settings, which replace the old ones whole */
+            spec: components["schemas"]["HostingNoticeSpec"];
+        };
+        HostingNotifyInput: {
+            /** @description The text of a message */
+            body?: string;
+            /** @description The subject of a message */
+            subject?: string;
+            /**
+             * @description welcome sends the welcome email again; message sends the subject and body given
+             * @enum {string}
+             */
+            template: "welcome" | "message";
+        };
+        HostingNotifyOutput: {
+            /** @description The addresses the email was sent to */
+            recipients: string[] | null;
+        };
+        HostingOverLimitPolicy: {
+            /**
+             * @description What happens once an account stays over a limit for the grace period: the customer is told, the account is slowed down, or it is suspended; notify when left out. The customer is told in every case
+             * @enum {string}
+             */
+            action?: "notify" | "throttle" | "suspend";
+            /**
+             * Format: int64
+             * @description How many hours an account may stay over a limit before the action is taken; at once when left out
+             */
+            graceHours?: number;
+            /** @description Actions for single meters that differ from the plan's, such as suspend for hosting.bandwidth */
+            meters?: {
+                [key: string]: string;
+            };
+            /** @description How far a throttled account is slowed down */
+            throttle?: components["schemas"]["HostingThrottleSettings"];
+            /**
+             * Format: int64
+             * @description Usage, as a percentage of a limit, from which the customer is warned that it is near; 80 when left out, and 100 warns only once the limit is reached
+             */
+            warnPercent?: number;
+        };
+        HostingOverview: {
+            /**
+             * Format: int64
+             * @description How many accounts have hosting
+             */
+            accounts: number;
+            /**
+             * Format: int64
+             * @description How many are active
+             */
+            active: number;
+            /**
+             * Format: int64
+             * @description How many are over at least one limit
+             */
+            overLimit: number;
+            /** @description Terminated accounts whose data is removed within a week */
+            removingSoon?: string[] | null;
+            /**
+             * Format: int64
+             * @description How many are suspended
+             */
+            suspended: number;
+            /**
+             * Format: int64
+             * @description How many are terminated, waiting for their data to be removed
+             */
+            terminated: number;
+            /**
+             * Format: int64
+             * @description How many are slowed down
+             */
+            throttled: number;
+            /**
+             * Format: int64
+             * @description How many are close to at least one limit
+             */
+            warning: number;
+        };
+        HostingPanelStatus: {
+            /** @description The host name */
+            hostname?: string;
+            /** @description Why it isn't served, when it isn't, in English */
+            note?: string;
+            /**
+             * @description Why it isn't served, when it isn't: no edge, the panel's own name, a name served for someone else, or the edge refusing it
+             * @enum {string}
+             */
+            reason?: "no_edge" | "panel_host" | "host_taken" | "edge_failed";
+            /** @description Whether the edge serves the panel there */
+            routed?: boolean;
+            /** @description Where the reseller's customers sign in */
+            url?: string;
+        };
+        /** @description Plan: A hosting plan: the CPU, memory, processes and disk speed an account's processes get, which become the kernel limits of its slice, its disk space, bandwidth, sites, domains, databases, mailboxes, mail storage, sending rate and assistant budget, its backup policy, shell access, isolation, a dedicated IP and the features it turns on, and what happens when an account goes over a limit. The server's admins sell plans, and resellers sell plans of their own within their allocation. */
+        HostingPlan: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the plan should be: its settings */
+            spec: components["schemas"]["HostingPlanSpec"];
+            /** @description What Racksail last saw of the plan, as its reconciler reports */
+            status?: components["schemas"]["HostingPlanStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        HostingPlanBackups: {
+            /**
+             * @description How often the accounts are backed up: never, every hour, every day or every week; daily when left out
+             * @enum {string}
+             */
+            frequency?: "none" | "hourly" | "daily" | "weekly";
+            /**
+             * Format: int64
+             * @description How many daily backups are kept
+             */
+            keepDaily?: number;
+            /**
+             * Format: int64
+             * @description How many hourly backups are kept
+             */
+            keepHourly?: number;
+            /**
+             * Format: int64
+             * @description How many monthly backups are kept
+             */
+            keepMonthly?: number;
+            /**
+             * Format: int64
+             * @description How many weekly backups are kept
+             */
+            keepWeekly?: number;
+        };
+        /** @description A new plan. */
+        HostingPlanCreateRequest: {
+            /** @description An ID chosen up front, starting with plan_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the reseller; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new plan's settings */
+            spec: components["schemas"]["HostingPlanSpec"];
+        };
+        /** @description One page of plans. */
+        HostingPlanList: {
+            /** @description The plans on this page */
+            items: components["schemas"]["HostingPlan"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        HostingPlanResources: {
+            /**
+             * Format: int64
+             * @description CPU time, as a percentage of one CPU: 200 is two whole CPUs; no limit when left out
+             */
+            cpu?: number;
+            /**
+             * Format: int64
+             * @description The account's share of CPU time when the CPUs are busy, from 1 to 10000, where 100 is the default
+             */
+            cpuWeight?: number;
+            /**
+             * Format: int64
+             * @description The account's share of disk time when disks are busy, from 1 to 10000, where 100 is the default
+             */
+            diskSpeed?: number;
+            /**
+             * Format: int64
+             * @description Memory in bytes the account's processes can never use more of; they are slowed down and their memory reclaimed from 90% of it
+             */
+            memory?: number;
+            /**
+             * Format: int64
+             * @description How many processes and threads the account may run at once
+             */
+            processes?: number;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        HostingPlanSpec: {
+            /** @description How the accounts on the plan are backed up */
+            backups?: components["schemas"]["HostingPlanBackups"];
+            /**
+             * @description A short name billing systems refer to the plan by, unique among the plans of whoever sells it: lowercase letters, digits and hyphens
+             * @example starter
+             */
+            code: string;
+            /** @description Whether every account on the plan gets an IPv4 address of its own */
+            dedicatedIp?: boolean;
+            /** @description What the plan is for, as customers see it */
+            description?: string;
+            /** @description What the plan turns on, such as always-on sites, Git deploys or staging copies */
+            features?: string[] | null;
+            /**
+             * @description How strongly what the accounts run is kept apart: sandboxed services, containers, or a system container or VM, and nothing of theirs on the server itself; sandbox when left out
+             * @enum {string}
+             */
+            isolation?: "sandbox" | "container" | "vm";
+            /** @description Limits by the name of the meter each caps, such as hosting.disk in bytes, web.sites or mail.sent per hour; a meter left out has no limit, and 0 allows none */
+            limits?: {
+                [key: string]: number;
+            };
+            /**
+             * @description What the plan is called, as customers see it
+             * @example Starter
+             */
+            name: string;
+            /** @description What happens when an account goes over one of the plan's limits */
+            overLimit?: components["schemas"]["HostingOverLimitPolicy"];
+            /** @description What all of an account's processes may use together, which the kernel enforces in the account's slice */
+            resources?: components["schemas"]["HostingPlanResources"];
+            /** @description Whether the plan is no longer offered: its accounts keep it, and no other account can be moved onto it */
+            retired?: boolean;
+            /** @description Whether accounts on the plan get a shell in their sandbox, over SSH and in the web terminal */
+            shell?: boolean;
+        };
+        HostingPlanStatus: {
+            /**
+             * Format: int64
+             * @description How many accounts are on the plan
+             */
+            accounts: number;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+        };
+        HostingPlanSummary: {
+            /** @description How the account is backed up */
+            backups?: components["schemas"]["HostingPlanBackups"];
+            /** @description The plan's code */
+            code?: string;
+            /** @description Whether the plan gives the account an IPv4 address of its own */
+            dedicatedIp?: boolean;
+            /** @description What the plan turns on */
+            features?: string[] | null;
+            /** @description The plan's ID */
+            id?: string;
+            /**
+             * @description How strongly the account is kept apart from others
+             * @enum {string}
+             */
+            isolation?: "sandbox" | "container" | "vm";
+            /** @description What the plan is called */
+            name?: string;
+            /** @description Whether the plan gives shell access */
+            shell?: boolean;
+        };
+        /** @description New settings for a plan. */
+        HostingPlanUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The plan's new settings, which replace the old ones whole */
+            spec: components["schemas"]["HostingPlanSpec"];
+        };
+        HostingProvisionInput: {
+            /** @description Where the billing system keeps the account, so it can find it again by its service */
+            billing?: components["schemas"]["HostingBillingRef"];
+            /** @description Who customer emails go to */
+            contact?: components["schemas"]["HostingContact"];
+            /**
+             * @description What the account is called, such as the customer's name
+             * @example Acme Inc.
+             */
+            name: string;
+            /** @description Leave out the welcome email, as when the billing system sends one of its own */
+            noWelcome?: boolean;
+            /** @description Notes for the people who run the server */
+            note?: string;
+            /** @description Limits that differ from the plan's for this account, by meter */
+            overrides?: {
+                [key: string]: number;
+            };
+            /** @description A user to own the account; the billing system then gets them a sign-in link with POST /api/v1/core/users/{id}/link */
+            owner?: components["schemas"]["AccountOwner"];
+            /**
+             * @description The plan, by its ID or its code
+             * @example starter
+             */
+            plan: string;
+            /** @description The reseller whose customer the account is; left out, the server's own, or the reseller's for a reseller's token */
+            reseller?: string;
+            /**
+             * @description The account's short name, which is also its Linux user
+             * @example acme
+             */
+            slug: string;
+        };
+        HostingProvisioned: {
+            /** @description The new account */
+            account: string;
+            /** @description The change set that opens the account with its hosting and owner, together */
+            changeSet: components["schemas"]["ChangeSet"];
+            /** @description The account as a hosting customer: its plan, state and usage */
+            customer: string;
+            /** @description Its owner, when one was asked for */
+            owner?: string;
+        };
+        HostingProvisionedAccount: {
+            /** @description The account's ID */
+            account: string;
+            /** @description Where the billing system keeps it */
+            billing?: components["schemas"]["HostingBillingRef"];
+            /** @description The account as a hosting customer: its plan, state and usage */
+            customer: string;
+            /** @description What it is called */
+            name: string;
+            /** @description Its owners, who a billing system signs in to the panel with POST /api/v1/core/users/{id}/link */
+            owners?: components["schemas"]["HostingAccountUser"][] | null;
+            /** @description Where its people sign in */
+            panelUrl?: string;
+            /** @description The plan it is on */
+            plan: components["schemas"]["HostingPlanSummary"];
+            /**
+             * Format: date-time
+             * @description When a terminated account is removed for good
+             */
+            removeAt?: string;
+            /** @description The reseller whose customer it is */
+            reseller?: string;
+            /** @description Its short name */
+            slug: string;
+            /**
+             * @description Where it is in its life as a customer
+             * @enum {string}
+             */
+            state: "active" | "suspended" | "terminated";
+            /** @description Why it is suspended, while it is */
+            suspension?: components["schemas"]["HostingSuspension"];
+            /** @description Its usage, as last measured */
+            usage?: components["schemas"]["HostingUsageLine"][] | null;
+        };
+        HostingQuota: {
+            /** @description Whether the file system enforces the limit, rather than the usage checks alone */
+            enforced?: boolean;
+            /**
+             * Format: int64
+             * @description The disk space the account may use, in bytes; none when left out
+             */
+            limitBytes?: number;
+            /** @description Why the file system doesn't enforce the limit */
+            note?: string;
+            /**
+             * @description Why the file system doesn't enforce the limit, as a code: the account has no files yet, they aren't on Btrfs, or they aren't a subvolume of their own
+             * @enum {string}
+             */
+            reason?: "no_files" | "not_btrfs" | "not_own_subvolume";
+        };
+        /** @description Reseller: Someone who sells hosting from this server: plans of their own within the allocation the server's admins give them, customers whose accounts belong to them, their own theme and host name for the panel, their own names for the server's name servers, and addresses of the server dedicated to them. A reseller belongs to itself; the people who run it have a reseller grant on it. */
+        HostingReseller: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the reseller should be: its settings */
+            spec: components["schemas"]["HostingResellerSpec"];
+            /** @description What Racksail last saw of the reseller, as its reconciler reports */
+            status?: components["schemas"]["HostingResellerStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new reseller. */
+        HostingResellerCreateRequest: {
+            /** @description An ID chosen up front, starting with rsl_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description The reseller it belongs to */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new reseller's settings */
+            spec: components["schemas"]["HostingResellerSpec"];
+        };
+        /** @description One page of resellers. */
+        HostingResellerList: {
+            /** @description The resellers on this page */
+            items: components["schemas"]["HostingReseller"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        HostingResellerSpec: {
+            /**
+             * @description The server's IP addresses dedicated to the reseller, which their customers' sites are reached at
+             * @example [
+             *       "203.0.113.20"
+             *     ]
+             */
+            addresses?: string[] | null;
+            /** @description What the reseller may sell: how many accounts, and how much of each meter across them */
+            allocation?: components["schemas"]["HostingAllocation"];
+            /** @description Where the reseller's customers find the panel and help; their theme is set with the panel's theme settings */
+            branding?: components["schemas"]["HostingBranding"];
+            /** @description Who emails about the reseller go to */
+            contact?: components["schemas"]["HostingContact"];
+            /**
+             * @description What the reseller is called, as their customers see it
+             * @example Brightweb Hosting
+             */
+            name: string;
+            /**
+             * @description The reseller's own names for the server's name servers, such as ns1.example.net, which their customers' domains use
+             * @example [
+             *       "ns1.brightweb.example",
+             *       "ns2.brightweb.example"
+             *     ]
+             */
+            nameservers?: string[] | null;
+            /** @description Notes for the server's admins */
+            note?: string;
+        };
+        HostingResellerStatus: {
+            /**
+             * Format: int64
+             * @description How many accounts the reseller has
+             */
+            accounts: number;
+            /** @description The addresses dedicated to the reseller */
+            addresses?: string[] | null;
+            /** @description What the limits of the reseller's customers, their plans' and their own, add up to, against the allocation, for every meter it caps */
+            allocated?: components["schemas"]["HostingUsageLine"][] | null;
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description English summary of the current state */
+            message?: string;
+            /** @description Each of the reseller's name servers, with the addresses its records give */
+            nameservers?: components["schemas"]["HostingNameserverStatus"][] | null;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description Whether the panel is served under the reseller's host name */
+            panel?: components["schemas"]["HostingPanelStatus"];
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description What the reseller's customers use together, against the allocation */
+            usage?: components["schemas"]["HostingUsageLine"][] | null;
+            /**
+             * Format: date-time
+             * @description When the usage was last measured
+             */
+            usageAt?: string;
+        };
+        /** @description New settings for a reseller. */
+        HostingResellerUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The reseller's new settings, which replace the old ones whole */
+            spec: components["schemas"]["HostingResellerSpec"];
+        };
+        HostingResourceUsage: {
+            /**
+             * Format: int64
+             * @description CPU time its processes used since the slice started, in seconds
+             */
+            cpuSeconds: number;
+            /**
+             * Format: int64
+             * @description What it read from disk since the slice started, in bytes
+             */
+            ioReadBytes: number;
+            /**
+             * Format: int64
+             * @description What it wrote to disk since the slice started, in bytes
+             */
+            ioWriteBytes: number;
+            /**
+             * Format: int64
+             * @description Memory its processes use, in bytes
+             */
+            memoryBytes: number;
+            /**
+             * Format: int64
+             * @description Processes and threads it runs
+             */
+            processes: number;
+        };
+        HostingSendNoticeOutput: {
+            /**
+             * Format: int64
+             * @description How many accounts it went to
+             */
+            accounts: number;
+            /**
+             * Format: int64
+             * @description How many addresses it was sent to
+             */
+            recipients: number;
+            /**
+             * Format: int64
+             * @description How many accounts had nobody to write to
+             */
+            skipped: number;
+        };
+        HostingSuspendInput: {
+            /** @description What the customer is told, and visitors of the account's sites read */
+            message?: string;
+            /** @description For a suspension for going over a limit, the meter whose limit it is; Racksail lifts such a suspension once the account is back under it */
+            meter?: string;
+            /**
+             * @description Why the account is suspended
+             * @enum {string}
+             */
+            reason: "billing" | "over_limit" | "abuse" | "requested" | "other";
+        };
+        HostingSuspension: {
+            /** @description Whether Racksail suspended the account for going over a limit, and lifts the suspension once it is back under */
+            automatic?: boolean;
+            /** @description What the customer is told, and visitors of the account's sites read on the suspension page */
+            message?: string;
+            /** @description The meter whose limit the account went over */
+            meter?: string;
+            /**
+             * @description Why the account is suspended: an unpaid bill, a limit it went over, abuse, the customer's own request, or something else
+             * @enum {string}
+             */
+            reason: "billing" | "over_limit" | "abuse" | "requested" | "other";
+        };
+        HostingTerminateInput: {
+            /** @description Why the account is terminated */
+            reason?: string;
+            /**
+             * Format: int64
+             * @description How many days the data is kept before the account is removed for good; the module's setting, 30 days unless changed, when left out
+             */
+            retentionDays?: number;
+        };
+        HostingTermination: {
+            /** @description Why the account was terminated */
+            reason?: string;
+            /**
+             * Format: int64
+             * @description How many days the account's data is kept, suspended, before the account is removed for good
+             */
+            retentionDays: number;
+        };
+        HostingThrottle: {
+            /** @description Whether Racksail slowed the account down for going over a limit, and lifts it once it is back under */
+            automatic?: boolean;
+            /** @description The meter whose limit the account went over */
+            meter?: string;
+            /** @description Why the account is slowed down, in plain words */
+            reason?: string;
+        };
+        HostingThrottleInput: {
+            /** @description The meter whose limit the account went over; Racksail lifts such a throttle once the account is back under it */
+            meter?: string;
+            /** @description Why the account is slowed down */
+            reason?: string;
+        };
+        HostingThrottleSettings: {
+            /**
+             * Format: int64
+             * @description CPU time a throttled account gets, as a percentage of one CPU; 25 when left out
+             */
+            cpu?: number;
+            /**
+             * Format: int64
+             * @description The share of disk time a throttled account gets, from 1 to 10000; 10 when left out
+             */
+            diskSpeed?: number;
+        };
+        HostingUsageLine: {
+            /**
+             * @description ok, warning when the limit is near, or over
+             * @enum {string}
+             */
+            level: "ok" | "warning" | "over";
+            /**
+             * Format: int64
+             * @description The limit, in the meter's unit; left out when there is none
+             */
+            limit?: number;
+            /**
+             * @description The meter
+             * @example web.sites
+             */
+            meter: string;
+            /**
+             * Format: int64
+             * @description The usage as a percentage of the limit
+             */
+            percent?: number;
+            /**
+             * Format: date-time
+             * @description Since when the usage is at its level
+             */
+            since?: string;
+            /**
+             * @description What the meter measures
+             * @example Sites
+             */
+            title: string;
+            /**
+             * @description What the meter counts in
+             * @enum {string}
+             */
+            unit: "count" | "bytes" | "bytes-per-month" | "per-hour";
+            /**
+             * Format: int64
+             * @description The account's usage, in the meter's unit
+             */
+            value: number;
+        };
         Impersonation: {
             /** @description The admin or reseller viewing the panel */
             by: string;
@@ -11164,6 +13434,8 @@ export interface components {
             actionLabel?: string;
             /** @description What happened and what to do, in plain text */
             body: string;
+            /** @description The name an email comes from and is signed with; the server's when empty */
+            brand?: string;
             /** @description The messages a summary of quiet hours stands for */
             digest?: components["schemas"]["Message"][] | null;
             /** @description The event the message is about, when there is one */
@@ -11172,15 +13444,23 @@ export interface components {
             id?: string;
             /** @description The language of the panel's own words in the message, such as de or pt-BR; English when empty */
             locale?: string;
+            /** @description Where replies to an email go, such as a reseller's support address; to whoever sent it when empty */
+            replyTo?: string;
             /**
              * @description How serious it is: info, notice, warning, error or critical
              * @enum {string}
              */
             severity: "info" | "notice" | "warning" | "error" | "critical";
+            /** @description Whose theme dresses an email, as scopes are written, such as reseller:<id>; the server's when empty */
+            theme?: string;
             /** @description What happened, in a few words */
             title: string;
             /** @description Where in the panel to look */
             url?: string;
+        };
+        MetersOutputBody: {
+            /** @description Every meter plans can limit, those of modules that are off included */
+            meters: components["schemas"]["HostingMeterInfo"][] | null;
         };
         MfaFinishInputBody: {
             /** @description The ceremony the step's first half answered with */
@@ -12788,6 +15068,8 @@ export interface components {
             providers: components["schemas"]["SignInOption"][] | null;
             /** @description Whether the panel still waits for its first admin */
             setupRequired: boolean;
+            /** @description How the panel looks at the address it was opened at before anyone signs in: the server's theme, and under a reseller's own host name the reseller's over it, with the reseller's brand name */
+            theme?: components["schemas"]["SessionTheme"];
         };
         /** @description The settings: what should exist, which Racksail puts in place */
         SignInPolicySpec: {
@@ -25933,6 +28215,2312 @@ export interface operations {
                 };
             };
             /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingAccountUsage: {
+        parameters: {
+            query?: {
+                /** @description How many days of history to answer with */
+                days?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The account */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingAccountUsage"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHostingBillingConnections: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of billing connections */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingBillingList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHostingBilling: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingBillingCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingBilling: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The billing connection's ID, which starts with bill_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The billing connection */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingBilling"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateHostingBilling: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The billing connection's ID, which starts with bill_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingBillingUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteHostingBilling: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the billing connection since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The billing connection's ID, which starts with bill_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the billing connection from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingBillingHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The billing connection's ID, which starts with bill_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHostingCustomers: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, plan, state, billingService, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose plan is this value */
+                plan?: string;
+                /** @description Only those whose state is this value */
+                state?: string;
+                /** @description Only those whose billing.service is this value */
+                billingService?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of customers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingCustomerList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHostingCustomer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingCustomerCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingCustomer: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The customer's ID, which starts with cust_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The customer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingCustomer"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateHostingCustomer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer's ID, which starts with cust_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingCustomerUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteHostingCustomer: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the customer since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer's ID, which starts with cust_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the customer from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    notifyHostingCustomer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer's ID, which starts with cust_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingNotifyInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    reinstateHostingCustomer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer's ID, which starts with cust_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    suspendHostingCustomer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer's ID, which starts with cust_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingSuspendInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    terminateHostingCustomer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer's ID, which starts with cust_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingTerminateInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    throttleHostingCustomer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer's ID, which starts with cust_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingThrottleInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unsuspendHostingCustomer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer's ID, which starts with cust_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unthrottleHostingCustomer: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer's ID, which starts with cust_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingCustomerHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The customer's ID, which starts with cust_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHostingEmailTemplates: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, template, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose template is this value */
+                template?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of email templates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingEmailTemplateList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHostingEmailTemplate: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingEmailTemplateCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingEmailTemplate: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The customer email's ID, which starts with etpl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The customer email */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingEmailTemplate"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateHostingEmailTemplate: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer email's ID, which starts with etpl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingEmailTemplateUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteHostingEmailTemplate: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the customer email since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer email's ID, which starts with etpl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the customer email from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingEmailTemplateHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The customer email's ID, which starts with etpl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    previewHostingEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingEmailPreviewInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingEmailPreview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHostingMeters: {
+        parameters: {
+            query?: {
+                /** @description Whose plans the meters are for: server, the default, or reseller:<id> */
+                scope?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHostingNotices: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of notices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingNoticeList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHostingNotice: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingNoticeCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingNotice: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The customer notice's ID, which starts with ntc_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The customer notice */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingNotice"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateHostingNotice: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer notice's ID, which starts with ntc_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingNoticeUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteHostingNotice: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the customer notice since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer notice's ID, which starts with ntc_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the customer notice from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sendHostingNotice: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The customer notice's ID, which starts with ntc_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingNoticeHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The customer notice's ID, which starts with ntc_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingOverview"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHostingPlans: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, code, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose code is this value */
+                code?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of plans */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingPlanList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHostingPlan: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingPlanCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingPlan: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The plan's ID, which starts with plan_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plan */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingPlan"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateHostingPlan: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The plan's ID, which starts with plan_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingPlanUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteHostingPlan: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the plan since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The plan's ID, which starts with plan_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the plan from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingPlanHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The plan's ID, which starts with plan_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    provisionHostingAccount: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingProvisionInput"];
+            };
+        };
+        responses: {
+            /** @description The preview, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingProvisioned"];
+                };
+            };
+            /** @description The account's change set, applied to the settings, with what it opened */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingProvisioned"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingProvisionedAccount: {
+        parameters: {
+            query?: {
+                /** @description For service:<reference>, the billing system that opened the account, as it named itself in billing.system; only its accounts match */
+                system?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The account: its ID, its customer record's ID, its short name, or service:<reference> for the billing system's reference of its service */
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingProvisionedAccount"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    changeHostingProvisionedAccount: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+                /** @description For service:<reference>, the billing system that opened the account, as it named itself in billing.system; only its accounts match */
+                system?: string;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The account: its ID, its customer record's ID, its short name, or service:<reference> for the billing system's reference of its service */
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingAccountChange"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listHostingResellers: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, panelHostname, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose branding.panelHostname is this value, in any case */
+                panelHostname?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of resellers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingResellerList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createHostingReseller: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingResellerCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingReseller: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The reseller's ID, which starts with rsl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The reseller */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostingReseller"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateHostingReseller: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The reseller's ID, which starts with rsl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HostingResellerUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteHostingReseller: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the reseller since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The reseller's ID, which starts with rsl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the reseller from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getHostingResellerHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The reseller's ID, which starts with rsl_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    removeHostingReseller: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The reseller */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
             default: {
                 headers: {
                     [name: string]: unknown;

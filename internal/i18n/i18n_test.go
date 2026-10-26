@@ -62,7 +62,12 @@ func TestFormat(t *testing.T) {
 		{"{n, plural, one {# file of {who}} other {# files of {who}}}", map[string]any{"n": "3", "who": "ada"}, "3 files of ada"},
 		{"{n, plural, one {# file} other {# files}}", map[string]any{"n": "many"}, "many files"},
 		{"{n, plural, one {# file} other {# files}} stays", nil, "{n, plural, one {# file} other {# files}} stays"},
-		{"{n, select, a {x} other {y}}", map[string]any{"n": "a"}, "{n, select, a {x} other {y}}"},
+		{"{n, select, a {x} other {y}}", map[string]any{"n": "a"}, "x"},
+		{"{n, select, a {x} other {y of {who}}}", map[string]any{"n": "b", "who": "ada"}, "y of ada"},
+		{"{n, select, a {{c, plural, one {# file} other {# files}}} other {none}}", map[string]any{"n": "a", "c": 2}, "2 files"},
+		{"{n, select, a {x}} stays", map[string]any{"n": "b"}, "{n, select, a {x}} stays"},
+		{"{n, select, a {x} other {y}} stays", nil, "{n, select, a {x} other {y}} stays"},
+		{"{n, select, a x}", map[string]any{"n": "a"}, "{n, select, a x}"},
 		{`JSON such as {"a": {"b": 1}} stays`, map[string]any{"a": 1}, `JSON such as {"a": {"b": 1}} stays`},
 	}
 	for _, tt := range tests {

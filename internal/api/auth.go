@@ -163,6 +163,9 @@ type SignInOptions struct {
 	// Passkeys says whether passkeys work at the address the browser used.
 	Passkeys  bool                    `json:"passkeys" doc:"Whether passkeys work at the address the panel was opened at"`
 	Providers []identity.SignInOption `json:"providers" doc:"Outside providers people can sign in with"`
+	// Theme is how the panel looks at the address it was opened at, before
+	// anyone signs in.
+	Theme *SessionTheme `json:"theme,omitempty" doc:"How the panel looks at the address it was opened at before anyone signs in: the server's theme, and under a reseller's own host name the reseller's over it, with the reseller's brand name"`
 }
 
 type signInOptionsOutput struct {
@@ -260,7 +263,7 @@ func (s *Server) registerAuth() {
 	op := huma.Operation{
 		OperationID: "getSignInOptions", Method: http.MethodGet, Path: authPath + "/options", Tags: tags,
 		Summary:     "See how to sign in",
-		Description: "Says what the sign-in screen offers: whether the panel still waits for its first admin, whether passkeys work at the address it was opened at, and which outside providers people can sign in with. It needs no sign-in.",
+		Description: "Says what the sign-in screen offers: whether the panel still waits for its first admin, whether passkeys work at the address it was opened at, which outside providers people can sign in with, and how the panel looks there, in the server's theme or, under a reseller's own host name, the reseller's. It needs no sign-in.",
 	}
 	public(&op, store.RiskRead)
 	huma.Register(s.api, op, func(ctx context.Context, _ *struct{}) (*signInOptionsOutput, error) {
@@ -272,8 +275,11 @@ func (s *Server) registerAuth() {
 		if out.Body.SetupRequired, err = id.SetupRequired(ctx); err != nil {
 			return nil, err
 		}
-		out.Body.Passkeys = id.PasskeysAvailable(originOf(ctx)) == nil
+		out.Body.Passkeys = id.PasskeysAvailable(ctx, originOf(ctx)) == nil
 		if out.Body.Providers, err = id.SignInOptions(ctx); err != nil {
+			return nil, err
+		}
+		if out.Body.Theme, err = s.hostTheme(ctx, hostOf(originOf(ctx))); err != nil {
 			return nil, err
 		}
 		return out, nil
