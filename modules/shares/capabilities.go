@@ -341,6 +341,8 @@ func (a *archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 			id := store.NewID(Share.Info().Prefix)
 			data, hasData := req.DataOf(it.Key, "files")
 			var vol capabilities.VolumePlan
+			// frozen is a share taken in place on a pool still read-only.
+			frozen := false
 			if hasData {
 				if storage == nil {
 					s, err := a.m.storage()
@@ -367,15 +369,16 @@ func (a *archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 					// adopted one does until someone makes it writable, so
 					// does the share.
 					spec.Pool, vreq.Pool, vreq.Existing = pool.ID, pool.ID, data.Path
-					spec.ReadOnly = spec.ReadOnly || pool.ReadOnly
+					frozen = pool.ReadOnly
+					spec.ReadOnly = spec.ReadOnly || frozen
 				}
 				var err error
 				if vol, err = storage.Allocate(ctx, rd, vreq); err != nil {
 					return plan, err
 				}
-				if data.InPlace {
-					// The volume comes before the share, whose own change then
-					// finds it rather than asking for a new one.
+				if frozen {
+					// On a read-only pool the volume comes before the share,
+					// which only a volume there already lets in.
 					plan.Changes = append(plan.Changes, vol.Changes...)
 				}
 			}
@@ -399,10 +402,17 @@ func (a *archive) Import(ctx context.Context, rd store.Reader, req capabilities.
 				return plan, err
 			}
 			plan.Changes = append(plan.Changes, changeset.Change{Op: changeset.OpCreate, Kind: Share.Name(), ID: id, Scope: req.Scope, Spec: raw})
+			if hasData && data.InPlace && !frozen {
+				// Elsewhere it comes after the share, whose own reconcile
+				// makes the group the volume's directory is given to first;
+				// the share's change finds it planned either way, rather
+				// than asking for a new one.
+				plan.Changes = append(plan.Changes, vol.Changes...)
+			}
 			plan.IDs[it.Key] = id
 			switch {
 			case !hasData:
-			case data.InPlace && spec.ReadOnly:
+			case frozen:
 				// Files on a read-only pool can't be given to the shares'
 				// group; people with access read them as they are.
 			case data.InPlace:
