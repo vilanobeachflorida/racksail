@@ -80,7 +80,7 @@ Networks can have IPv6 ranges too, and the default network gets IPv6 when the en
 
 The server's engine forwards what reaches a published port into the container itself, so a published port is reachable wherever its address is, and the firewall is what decides who reaches it:
 
-- A port that is **open in the firewall** is published on the address you choose, every one of the server's when you choose none, and the firewall lets everyone in, or only the networks you name.
+- A port that is **open in the firewall** is published on the address you choose, every one of the server's when you choose none, and the firewall lets others reach it there.
 - A port that isn't open is published on the server's loopback address, `127.0.0.1`, so only the server itself reaches it, such as a site's code, a backup job or an SSH tunnel, whatever the firewall says.
 
 Containers on a bridge reach other networks through the server, which hides them behind its own address, and the firewall lets their traffic out and the answers back in. An account's apps run in its rootless Podman, which publishes their ports as the account's user, and those ports are let in like any of the server's own.
