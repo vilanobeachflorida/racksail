@@ -278,6 +278,10 @@ type PoolDisk struct {
 	SizeBytes int64  `json:"sizeBytes" doc:"The disk's size, in bytes"`
 	// FileSystem is a parity pool's data disk's own: xfs, btrfs or zfs.
 	FileSystem string `json:"fileSystem,omitempty" enum:"xfs,btrfs,zfs" doc:"The file system of a parity pool's data disk"`
+	// Encrypted says this disk keeps its file system in a LUKS container,
+	// for a pool whose disks aren't all encrypted; Encrypted on the pool
+	// says all of them are.
+	Encrypted bool `json:"encrypted,omitempty" doc:"Whether this disk's file system is encrypted, when only some of the pool's disks are"`
 }
 
 var poolNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
