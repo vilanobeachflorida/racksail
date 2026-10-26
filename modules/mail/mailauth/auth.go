@@ -22,6 +22,8 @@ const (
 	reasonExpired   = "app password expired"
 	reasonNoServer  = "mail server not set up"
 	reasonListener  = "signs in on loopback only"
+	reasonCyrusPort = "only Cyrus IMAP signs in there"
+	reasonCyrusOnly = "signs in on Cyrus IMAP's port only"
 )
 
 // Lockout says when repeated failures lock a name out for a while. The
@@ -70,14 +72,17 @@ func (a *Authenticator) log() *slog.Logger {
 // way.
 var dummy = HashPassword("racksail does not use this password", []byte("racksail-dummy-salt"))
 
-// Listener says where a sign-in came in: the ports the world reaches, or
-// the loopback ones only the server's own processes reach.
+// Listener says where a sign-in came in: the ports the world reaches, the
+// loopback ones only the server's own processes reach, or the loopback
+// port Cyrus IMAP sends its mailboxes' mail through, where Cyrus alone
+// signs in.
 type Listener int
 
 // Listeners.
 const (
 	Public Listener = iota
 	Loopback
+	Cyrus
 )
 
 // Check reports whether password signs user in to service on a port the
@@ -89,9 +94,10 @@ func (a *Authenticator) Check(ctx context.Context, user, password, service strin
 
 // CheckOn reports whether password signs user in to service on a
 // listener. The administrator and the panel's sender sign in on loopback
-// alone, and failures never lock them: their passwords are long random
-// secrets, and a lock anyone could trip would stop the mail tool and the
-// panel's mail.
+// alone, Cyrus's senders on their own port alone, where nobody else does,
+// and failures never lock them: their passwords are long random secrets,
+// and a lock anyone could trip would stop the mail tool, the panel's mail
+// and the mailboxes' automatic replies.
 func (a *Authenticator) CheckOn(ctx context.Context, on Listener, user, password, service string) bool {
 	user = strings.ToLower(strings.TrimSpace(user))
 	service = strings.ToLower(service)
@@ -114,7 +120,17 @@ func (a *Authenticator) check(ctx context.Context, on Listener, user, password, 
 		return false, reasonNoServer, ""
 	}
 	internal := user == AdminUser || srv.Platform.Username != "" && user == srv.Platform.Username
+	cyrus, isCyrus := srv.Cyrus.login(user)
 	switch {
+	case isCyrus && on != Cyrus:
+		return false, reasonCyrusOnly, ""
+	case on == Cyrus && !isCyrus:
+		return false, reasonCyrusPort, ""
+	case isCyrus:
+		if service != ServiceSMTP {
+			return false, reasonService, ""
+		}
+		return a.verifiedInternal(ctx, cyrus.Hash, password, user)
 	case internal && on != Loopback:
 		return false, reasonListener, ""
 	case user == AdminUser:
@@ -138,7 +154,7 @@ func (a *Authenticator) check(ctx context.Context, on Listener, user, password, 
 		a.failed(user)
 		return false, reasonUnknown, ""
 	}
-	if suspended, err := a.suspended(mb); err != nil || suspended {
+	if suspended, err := a.Store.Suspended(mb); err != nil || suspended {
 		return false, reasonSuspended, ""
 	}
 	if strings.HasPrefix(password, TokenPrefix) {
@@ -185,8 +201,8 @@ func (a *Authenticator) check(ctx context.Context, on Listener, user, password, 
 	return false, reasonPassword, ""
 }
 
-// verifiedInternal checks the password of the administrator or the
-// panel's sender, which counts no failures.
+// verifiedInternal checks the password of one of the server's own
+// sign-ins, which counts no failures.
 func (a *Authenticator) verifiedInternal(ctx context.Context, hash, password, user string) (bool, string, string) {
 	if hash == "" {
 		return false, reasonUnknown, ""
@@ -197,14 +213,14 @@ func (a *Authenticator) verifiedInternal(ctx context.Context, hash, password, us
 	return true, "", user
 }
 
-// suspended reports whether a mailbox or its domain is suspended. A
+// Suspended reports whether a mailbox or its domain is suspended. A
 // suspended account's domains are suspended through their own action.
-func (a *Authenticator) suspended(mb *Mailbox) (bool, error) {
+func (s *Store) Suspended(mb *Mailbox) (bool, error) {
 	if mb.Suspended {
 		return true, nil
 	}
 	_, domain, _ := SplitAddress(mb.Address)
-	d, ok, err := a.Store.Domain(domain)
+	d, ok, err := s.Domain(domain)
 	if err != nil {
 		return false, err
 	}

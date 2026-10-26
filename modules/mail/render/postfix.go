@@ -3,6 +3,7 @@ package render
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -14,11 +15,48 @@ import (
 // Postfix's configuration: main.cf with what every message is checked and
 // looked up with, and master.cf with the services, among them submission
 // on 587 and 465, a loopback submission port the panel and webmail use,
-// and a transport per outgoing address.
+// another Cyrus IMAP sends its mailboxes' mail through, and a transport
+// per outgoing address.
 
 // LocalSubmission is where the panel and webmail hand Postfix their mail,
 // signed in, without TLS since it never leaves the server.
 const LocalSubmission = "127.0.0.1:10587"
+
+// CyrusSubmission is where Cyrus IMAP hands Postfix what its mailboxes'
+// filters and automatic replies send, and what mail apps submit over
+// JMAP: signed in as itself, which only it can, naming the mailbox each
+// message is for, so the policy service holds the mailbox to its limits
+// and tells Rspamd which it is.
+const CyrusSubmission = "127.0.0.1:10588"
+
+// The cleanup services Postfix's own is joined by. SRSCleanup takes the
+// mail port 25 receives and what Cyrus passes on, and rewrites every
+// sender, those at domains the server hosts too, since anyone could have
+// claimed them. LocalCleanup takes what the sendmail command sends and
+// names the user who ran it for Rspamd (LocalHeaderChecksFile).
+const (
+	SRSCleanup   = "cleanup-srs"
+	LocalCleanup = "cleanup-local"
+)
+
+// LocalHeaderChecks is LocalCleanup's header_checks.
+const LocalHeaderChecks = PostfixDir + "/racksail-local.regexp"
+
+// UIDHeader names the user who ran the sendmail command, as the first
+// header of what it sent.
+const UIDHeader = "X-Racksail-Uid"
+
+// LocalHeaderChecksFile writes LocalHeaderChecks. Pickup starts each
+// message the sendmail command takes with a Received header naming the
+// user who ran it, which Postfix never shows milters; this puts that user
+// ahead of it as UIDHeader, the message's very first header, where Rspamd
+// reads it. A header of that name the message brought along is dropped,
+// and one a Received header further down could add comes after it.
+func LocalHeaderChecksFile() []byte {
+	return []byte(header("#") +
+		"/^" + UIDHeader + ":/ IGNORE\n" +
+		"/^Received: by [^ ]+ \\([^,()]+, from userid ([0-9]+)\\)/ PREPEND " + UIDHeader + ": $1\n")
+}
 
 // OwnAddressesTable is the table port 25 refuses the server's own
 // addresses with: a site that connects to one of the server's addresses
@@ -213,10 +251,11 @@ func (m MasterService) doc() Patched {
 // masterOrder is the order Postfix's own master.cf lists its services
 // in; services patched in come after, by name.
 var masterOrder = []string{
-	"smtp/inet", "submission/inet", "submissions/inet", LocalSubmission + "/inet",
-	"pickup/unix", "cleanup/unix", "qmgr/unix", "tlsmgr/unix", "rewrite/unix", "bounce/unix", "defer/unix", "trace/unix",
-	"verify/unix", "flush/unix", "proxymap/unix", "proxywrite/unix", "smtp/unix", "relay/unix", "showq/unix", "error/unix",
-	"retry/unix", "discard/unix", "local/unix", "virtual/unix", "lmtp/unix", "anvil/unix", "scache/unix", "postlog/unix-dgram",
+	"smtp/inet", "submission/inet", "submissions/inet", LocalSubmission + "/inet", CyrusSubmission + "/inet",
+	"pickup/unix", "cleanup/unix", SRSCleanup + "/unix", LocalCleanup + "/unix", "qmgr/unix", "tlsmgr/unix",
+	"rewrite/unix", "bounce/unix", "defer/unix", "trace/unix", "verify/unix", "flush/unix", "proxymap/unix",
+	"proxywrite/unix", "smtp/unix", "relay/unix", "showq/unix", "error/unix", "retry/unix", "discard/unix",
+	"local/unix", "virtual/unix", "lmtp/unix", "anvil/unix", "scache/unix", "postlog/unix-dgram",
 }
 
 // submissionOptions are what every submission port asks of clients:
@@ -232,37 +271,53 @@ func submissionOptions(name string) map[string]string {
 	}
 }
 
+// with gives a service an option of its own.
+func (m MasterService) with(name, value string) MasterService {
+	opts := maps.Clone(m.Options)
+	if opts == nil {
+		opts = map[string]string{}
+	}
+	opts[name] = value
+	m.Options = opts
+	return m
+}
+
 // MasterDoc is master.cf as a document: services by name/type.
 func MasterDoc(s Server) Patched {
 	svc := func(private, unpriv, wakeup, maxproc, command string) MasterService {
 		return MasterService{Private: private, Unpriv: unpriv, Chroot: "n", Wakeup: wakeup, MaxProc: maxproc, Command: command}
 	}
 	services := map[string]MasterService{
-		"smtp/inet":          svc("n", "-", "-", "-", "smtpd"),
-		"pickup/unix":        svc("n", "-", "60", "1", "pickup"),
-		"cleanup/unix":       svc("n", "-", "-", "0", "cleanup"),
-		"qmgr/unix":          svc("n", "-", "300", "1", "qmgr"),
-		"tlsmgr/unix":        svc("-", "-", "1000?", "1", "tlsmgr"),
-		"rewrite/unix":       svc("-", "-", "-", "-", "trivial-rewrite"),
-		"bounce/unix":        svc("-", "-", "-", "0", "bounce"),
-		"defer/unix":         svc("-", "-", "-", "0", "bounce"),
-		"trace/unix":         svc("-", "-", "-", "0", "bounce"),
-		"verify/unix":        svc("-", "-", "-", "1", "verify"),
-		"flush/unix":         svc("n", "-", "1000?", "0", "flush"),
-		"proxymap/unix":      svc("-", "-", "-", "-", "proxymap"),
-		"proxywrite/unix":    svc("-", "-", "-", "1", "proxymap"),
-		"smtp/unix":          svc("-", "-", "-", "-", "smtp"),
-		"relay/unix":         svc("-", "-", "-", "-", "smtp"),
-		"showq/unix":         svc("n", "-", "-", "-", "showq"),
-		"error/unix":         svc("-", "-", "-", "-", "error"),
-		"retry/unix":         svc("-", "-", "-", "-", "error"),
-		"discard/unix":       svc("-", "-", "-", "-", "discard"),
-		"local/unix":         svc("-", "n", "-", "-", "local"),
-		"virtual/unix":       svc("-", "n", "-", "-", "virtual"),
-		"lmtp/unix":          svc("-", "-", "-", "-", "lmtp"),
-		"anvil/unix":         svc("-", "-", "-", "1", "anvil"),
-		"scache/unix":        svc("-", "-", "-", "1", "scache"),
-		"postlog/unix-dgram": svc("n", "-", "-", "1", "postlogd"),
+		// Port 25's mail goes through the cleanup that rewrites every
+		// sender, and the sendmail command's through the one that names
+		// its user.
+		"smtp/inet":            svc("n", "-", "-", "-", "smtpd").with("cleanup_service_name", SRSCleanup),
+		"pickup/unix":          svc("n", "-", "60", "1", "pickup").with("cleanup_service_name", LocalCleanup),
+		"cleanup/unix":         svc("n", "-", "-", "0", "cleanup"),
+		SRSCleanup + "/unix":   svc("n", "-", "-", "0", "cleanup").with("sender_canonical_maps", socketmap(mailauth.MapSRSAll)),
+		LocalCleanup + "/unix": svc("n", "-", "-", "0", "cleanup").with("header_checks", "regexp:"+LocalHeaderChecks),
+		"qmgr/unix":            svc("n", "-", "300", "1", "qmgr"),
+		"tlsmgr/unix":          svc("-", "-", "1000?", "1", "tlsmgr"),
+		"rewrite/unix":         svc("-", "-", "-", "-", "trivial-rewrite"),
+		"bounce/unix":          svc("-", "-", "-", "0", "bounce"),
+		"defer/unix":           svc("-", "-", "-", "0", "bounce"),
+		"trace/unix":           svc("-", "-", "-", "0", "bounce"),
+		"verify/unix":          svc("-", "-", "-", "1", "verify"),
+		"flush/unix":           svc("n", "-", "1000?", "0", "flush"),
+		"proxymap/unix":        svc("-", "-", "-", "-", "proxymap"),
+		"proxywrite/unix":      svc("-", "-", "-", "1", "proxymap"),
+		"smtp/unix":            svc("-", "-", "-", "-", "smtp"),
+		"relay/unix":           svc("-", "-", "-", "-", "smtp"),
+		"showq/unix":           svc("n", "-", "-", "-", "showq"),
+		"error/unix":           svc("-", "-", "-", "-", "error"),
+		"retry/unix":           svc("-", "-", "-", "-", "error"),
+		"discard/unix":         svc("-", "-", "-", "-", "discard"),
+		"local/unix":           svc("-", "n", "-", "-", "local"),
+		"virtual/unix":         svc("-", "n", "-", "-", "virtual"),
+		"lmtp/unix":            svc("-", "-", "-", "-", "lmtp"),
+		"anvil/unix":           svc("-", "-", "-", "1", "anvil"),
+		"scache/unix":          svc("-", "-", "-", "1", "scache"),
+		"postlog/unix-dgram":   svc("n", "-", "-", "1", "postlogd"),
 	}
 	sub := svc("n", "-", "-", "-", "smtpd")
 	sub.Options = submissionOptions("submission")
@@ -278,6 +333,26 @@ func MasterDoc(s Server) Patched {
 	local.Options["smtpd_tls_auth_only"] = "no"
 	local.Options["smtpd_sasl_path"] = LocalSASLName
 	services[LocalSubmission+"/inet"] = local
+	// Cyrus signs in on its own port, where nobody else can, and sends for
+	// any of its mailboxes: a filter's redirect keeps the sender it came
+	// with, which its cleanup rewrites. The policy service holds each
+	// message to the mailbox Cyrus names at DATA, which BDAT would skip.
+	cyrus := svc("n", "-", "-", "-", "smtpd")
+	cyrus.Options = map[string]string{
+		"syslog_name":                 "postfix/cyrus",
+		"smtpd_sasl_auth_enable":      "yes",
+		"smtpd_sasl_path":             CyrusSASLName,
+		"smtpd_tls_security_level":    "none",
+		"smtpd_tls_auth_only":         "no",
+		"smtpd_client_restrictions":   "permit_sasl_authenticated,reject",
+		"smtpd_sender_restrictions":   "",
+		"smtpd_relay_restrictions":    "permit_sasl_authenticated,reject",
+		"smtpd_data_restrictions":     "check_policy_service,unix:" + mailauth.SocketPath(mailauth.SocketPolicy),
+		"smtpd_discard_ehlo_keywords": "chunking",
+		"cleanup_service_name":        SRSCleanup,
+		"milter_macro_daemon_name":    "ORIGINATING",
+	}
+	services[CyrusSubmission+"/inet"] = cyrus
 	for _, t := range s.Transports {
 		tr := svc("-", "-", "-", "-", "smtp")
 		tr.Options = map[string]string{"smtp_bind_address": t.Address, "syslog_name": "postfix/" + t.Name}
@@ -296,6 +371,22 @@ func MasterDoc(s Server) Patched {
 	return Patched{"services": doc}
 }
 
+// guarded are the options of master.cf's services that keep mail safe,
+// which stay as the module writes them: who signs in on which port and
+// may send as whom, and the cleanups that rewrite the senders of mail
+// passed on and name the users of the sendmail command.
+var guarded = map[string][]string{
+	"smtp/inet":               {"cleanup_service_name"},
+	"submission/inet":         {"smtpd_client_restrictions", "smtpd_sender_restrictions", "smtpd_relay_restrictions"},
+	"submissions/inet":        {"smtpd_client_restrictions", "smtpd_sender_restrictions", "smtpd_relay_restrictions"},
+	LocalSubmission + "/inet": {"smtpd_client_restrictions", "smtpd_sender_restrictions", "smtpd_relay_restrictions", "smtpd_sasl_path"},
+	CyrusSubmission + "/inet": {"smtpd_client_restrictions", "smtpd_sender_restrictions", "smtpd_relay_restrictions", "smtpd_sasl_path",
+		"smtpd_data_restrictions", "smtpd_discard_ehlo_keywords", "cleanup_service_name"},
+	"pickup/unix":          {"cleanup_service_name"},
+	SRSCleanup + "/unix":   {"sender_canonical_maps"},
+	LocalCleanup + "/unix": {"header_checks"},
+}
+
 // CheckMaster checks master.cf as a hook left it.
 func CheckMaster(doc Patched) error {
 	services, ok := doc["services"].(map[string]any)
@@ -303,6 +394,18 @@ func CheckMaster(doc Patched) error {
 		return errors.New("master.cf needs its services")
 	}
 	var errs []error
+	ours, _ := MasterDoc(Server{})["services"].(Patched)
+	for _, name := range sortedKeys(guarded) {
+		ourService, _ := ours[name].(Patched)
+		want, _ := ourService["options"].(map[string]any)
+		s, _ := services[name].(map[string]any)
+		got, _ := s["options"].(map[string]any)
+		for _, opt := range guarded[name] {
+			if v, ok := got[opt]; !ok || scalar(v) != scalar(want[opt]) {
+				errs = append(errs, fmt.Errorf("service %s: %s keeps mail safe, so it stays %q", name, opt, scalar(want[opt])))
+			}
+		}
+	}
 	for _, name := range sortedKeys(services) {
 		if !servicePattern.MatchString(name) {
 			errs = append(errs, fmt.Errorf("%q isn't a Postfix service and type", name))
@@ -363,8 +466,11 @@ func WriteMaster(doc Patched) []byte {
 }
 
 // LocalSASLName names the SASL settings of the loopback submission port,
-// local.conf beside smtpd.conf.
-const LocalSASLName = "local"
+// local.conf beside smtpd.conf, and CyrusSASLName those of Cyrus's port.
+const (
+	LocalSASLName = "local"
+	CyrusSASLName = "mailstore"
+)
 
 // SASLConfig is Cyrus SASL's smtpd.conf for Postfix: passwords are checked
 // by the mail service, over saslauthd's protocol.
@@ -374,6 +480,11 @@ func SASLConfig() []byte { return saslConfig(mailauth.SocketPostfixSASL) }
 // sign-ins the mail service checks on a socket of their own: the panel's
 // sender signs in there alone.
 func LocalSASLConfig() []byte { return saslConfig(mailauth.SocketPostfixLocalSASL) }
+
+// CyrusSASLConfig is mailstore.conf, for the port Cyrus sends through,
+// whose sign-ins the mail service checks on a socket where only Cyrus's
+// sign in.
+func CyrusSASLConfig() []byte { return saslConfig(mailauth.SocketPostfixCyrusSASL) }
 
 func saslConfig(socket string) []byte {
 	return []byte(header("#") +

@@ -10,137 +10,264 @@ local owners = rspamd_config:add_map({
   type = "map", url = "file:///etc/racksail/generated/mail/rspamd/domains.map",
   description = "Racksail accounts by mail domain",
 })
+local selectors = rspamd_config:add_map({
+  type = "map", url = "file:///etc/racksail/generated/mail/dkim/selectors.map",
+  description = "The DKIM selector each mail domain signs with",
+})
 
 local ACCOUNT_UID_MIN, ACCOUNT_UID_MAX = 20000, 59999
 local SERVER = "_server"
-local MAILSTORE = "_mailstore"
-local MAILSTORE_USER = "cyrus"
 local HOSTNAME = "mail.example.net"
 local PLATFORM = "racksail-platform"
+local SIEVE = "racksail-sieve"
+local JMAP = "racksail-jmap"
+local UID_HEADER = "X-Racksail-Uid"
+local MAILBOX_HEADER = "X-Racksail-Mailbox"
+local ACCOUNT_HEADER = "X-Racksail-Account"
+local DKIM_KEYS = "/etc/racksail/generated/mail/dkim"
+-- The panel's own addresses, which only the panel sends from.
+local PANEL = {
+  ["racksail@mail.example.net"] = true,
+  ["reports@mail.example.net"] = true,
+}
 
--- The first user in /etc/passwd that matches, as its name and ID.
-local function passwd_user(matches)
-  local f = io.open("/etc/passwd", "r")
-  if not f then
-    return nil, nil
+-- The value of the message's first header, when it has the name given.
+-- Only the server writes there: what Postfix adds goes ahead of the
+-- message's own headers, and the Received header it writes first is the
+-- one milters never see.
+local function first_header(task, name)
+  local headers = task:get_headers()
+  local first = headers and headers[1]
+  if not first or string.lower(first.name or "") ~= string.lower(name) then
+    return nil
   end
-  for line in f:lines() do
-    local name, uid = string.match(line, "^([^:]+):[^:]*:(%d+):")
-    if name and matches(name, uid) then
-      f:close()
-      return name, uid
-    end
+  local value = string.match(first.value or "", "^%s*(.-)%s*$")
+  if value == "" then
+    return nil
   end
-  f:close()
-  return nil, nil
+  return value
 end
 
--- Cyrus's lmtpd sends what mailboxes' filters and autoresponders send,
--- replies, redirects and notifications, with the sendmail command. Its
--- user may come after Rspamd starts, so it is looked up until found.
-local mailstore_uid = nil
-local function is_mailstore(uid)
-  if not mailstore_uid then
-    local _, id = passwd_user(function(name) return name == MAILSTORE_USER end)
-    mailstore_uid = id
-  end
-  return mailstore_uid ~= nil and uid == mailstore_uid
+local function domain_of(address)
+  return string.match(address or "", "@([^@]+)$")
 end
 
--- Postfix's pickup writes who submitted a message into the first Received
--- header: "by mail.example.com (Postfix, from userid 20001)". Mail that
--- came in over SMTP has none, and port 25 refuses the server itself.
--- Returns the sender and the user ID.
-local function local_sender(task)
-  if task:get_user() then
-    return nil
-  end
-  local ip = task:get_from_ip()
-  if ip and ip:is_valid() and not ip:is_local() then
-    return nil
-  end
-  local received = task:get_header_full("Received")
-  if not received or not received[1] then
-    return nil
-  end
-  local uid = string.match(received[1].decoded or received[1].value or "", "%(Postfix, from userid (%d+)%)")
-  if not uid then
-    return nil
-  end
-  local account = uids:get_key(uid)
-  if account then
-    return account, uid
-  end
-  local n = tonumber(uid)
-  if n and n >= ACCOUNT_UID_MIN and n <= ACCOUNT_UID_MAX then
-    return "uid-" .. uid, uid
-  end
-  if is_mailstore(uid) then
-    return MAILSTORE, uid
-  end
-  return SERVER, uid
-end
-
--- The account a domain belongs to, or nil when no mail domain is it.
+-- The account a domain belongs to: its mail domain's, or the server's for
+-- the mail hostname while no account has it.
 local function owner_of(domain)
   if not domain or domain == "" then
     return nil
   end
-  return owners:get_key(string.lower(domain))
+  domain = string.lower(domain)
+  local owner = owners:get_key(domain)
+  if owner then
+    return owner
+  end
+  if domain == HOSTNAME then
+    return SERVER
+  end
+  return nil
 end
 
--- The domain of another account that a site's mail claims, in its
--- envelope or its From header. When neither names a sender, Postfix gives the mail
--- the user's own address at the mail hostname, which stays the user's
--- whoever the hostname belongs to.
-local function claimed_by_site(task, account, uid)
-  local login = nil
-  for _, kind in ipairs({ "smtp", "mime" }) do
+-- The login of the user with an ID, from /etc/passwd.
+local function login_of(uid)
+  local f = io.open("/etc/passwd", "r")
+  if not f then
+    return nil
+  end
+  for line in f:lines() do
+    local name, id = string.match(line, "^([^:]+):[^:]*:(%d+):")
+    if name and id == uid then
+      f:close()
+      return name
+    end
+  end
+  f:close()
+  return nil
+end
+
+-- Who sent a message, as a table whose kind is
+--   "platform": the panel, signed in;
+--   "mailbox": a mailbox signed in, or Cyrus sending what the mailbox's
+--     automatic reply or filters wrote, or what a mail app submitted over
+--     JMAP, as mailbox of account;
+--   "relayed": Cyrus passing on what someone else wrote, which a filter
+--     of mailbox redirects;
+--   "site": the sendmail command, run by an account's user;
+--   "root": the sendmail command, run by root;
+--   "system": the sendmail command, run by another of the server's users;
+--   "inbound": another server;
+--   "unknown": the server didn't say, which it always does.
+local function classify(task)
+  local user = task:get_user()
+  if user then
+    user = string.lower(user)
+    if user == PLATFORM then
+      return { kind = "platform" }
+    end
+    if user == SIEVE or user == JMAP then
+      local mailbox = first_header(task, MAILBOX_HEADER)
+      if not mailbox or not string.match(mailbox, "^[^@%s]+@[^@%s]+$") then
+        return { kind = "unknown" }
+      end
+      mailbox = string.lower(mailbox)
+      local s = { kind = "mailbox", mailbox = mailbox, account = owner_of(domain_of(mailbox)) }
+      -- A redirected message carries the Received headers of its way here;
+      -- one Cyrus wrote has none milters see.
+      if user == SIEVE and task:get_header_full("Received") then
+        s.kind = "relayed"
+      end
+      return s
+    end
+    return { kind = "mailbox", mailbox = user, account = owner_of(domain_of(user)) }
+  end
+  -- Port 25 refuses the server's own addresses, and its other ports take
+  -- sign-ins alone, so what comes from here unsigned is the sendmail
+  -- command's.
+  local ip = task:get_from_ip()
+  if ip and ip:is_valid() and not ip:is_local() then
+    return { kind = "inbound" }
+  end
+  local uid = first_header(task, UID_HEADER)
+  if not uid or not string.match(uid, "^%d+$") then
+    return { kind = "unknown" }
+  end
+  if uid == "0" then
+    return { kind = "root", uid = uid }
+  end
+  local account = uids:get_key(uid)
+  local n = tonumber(uid)
+  if not account and n >= ACCOUNT_UID_MIN and n <= ACCOUNT_UID_MAX then
+    -- An account the map doesn't list yet is an account all the same.
+    account = "uid-" .. uid
+  end
+  local kind = "system"
+  if account then
+    kind = "site"
+  end
+  return { kind = kind, account = account, uid = uid, login = login_of(uid) }
+end
+
+local function sender_of(task)
+  local s = task:cache_get("racksail_sender")
+  if not s then
+    s = classify(task)
+    task:cache_set("racksail_sender", s)
+  end
+  return s
+end
+
+local function addresses(task, kinds)
+  local out = {}
+  for _, kind in ipairs(kinds) do
     for _, addr in ipairs(task:get_from(kind) or {}) do
-      local domain = string.lower(addr.domain or "")
-      local owner = owner_of(domain)
-      if owner and owner ~= account then
-        if domain ~= HOSTNAME then
-          return domain
-        end
-        if login == nil then
-          login = passwd_user(function(_, id) return id == uid end) or false
-        end
-        if not login or string.lower(addr.user or "") ~= string.lower(login) then
-          return domain
-        end
+      table.insert(out, addr)
+    end
+  end
+  return out
+end
+
+-- The domain of another account, or of the server, that mail run from the
+-- sendmail command claims in its envelope or its From header. A message
+-- without a sender gets its user's own address at the mail hostname,
+-- which stays the user's whoever has the hostname. The server's users
+-- other than accounts' have no domain of their own.
+local function claimed_by_site(task, s)
+  for _, addr in ipairs(addresses(task, { "smtp", "mime" })) do
+    local domain = string.lower(addr.domain or "")
+    local owner = owner_of(domain)
+    if owner and owner ~= s.account then
+      local own = domain == HOSTNAME and s.login and string.lower(addr.user or "") == string.lower(s.login)
+      if not own then
+        return domain
       end
     end
   end
   return nil
 end
 
--- The domain of another account than its own that a signed-in mailbox's
--- From header claims. Postfix holds the envelope to the mailbox's own
--- addresses; the panel sends from the addresses its settings name.
-local function claimed_by_mailbox(task, user)
-  user = string.lower(user)
-  if user == PLATFORM then
-    return nil
-  end
-  local account = owner_of(string.match(user, "@([^@]+)$"))
-  if not account then
-    return nil
-  end
-  for _, addr in ipairs(task:get_from("mime") or {}) do
+-- The domain of another account than its mailbox's that a mailbox's From
+-- header claims. Postfix holds a signed-in mailbox's envelope to its own
+-- addresses, and the policy service what Cyrus submits for JMAP.
+local function claimed_by_mailbox(task, s)
+  for _, addr in ipairs(addresses(task, { "mime" })) do
     local owner = owner_of(addr.domain)
-    if owner and owner ~= account then
+    if owner and owner ~= s.account then
       return string.lower(addr.domain)
     end
   end
   return nil
 end
 
+local function claims_panel(task)
+  for _, addr in ipairs(addresses(task, { "smtp", "mime" })) do
+    if PANEL[string.lower(addr.addr or "")] then
+      return true
+    end
+  end
+  return false
+end
+
+-- Why a message is refused, as the action and the reply, or nil.
+local function refusal(task, s)
+  if s.kind == "unknown" then
+    return "soft reject", "The server couldn't tell who sent this message; it will be tried again"
+  end
+  if s.kind == "inbound" then
+    if claims_panel(task) then
+      return "reject", "This server's own addresses don't send from elsewhere"
+    end
+    return nil
+  end
+  if s.kind ~= "platform" and s.kind ~= "root" and s.kind ~= "relayed" and claims_panel(task) then
+    return "reject", "Only the panel sends from its own addresses"
+  end
+  if s.kind == "mailbox" and claimed_by_mailbox(task, s) then
+    return "reject", "The From header's domain belongs to another account"
+  end
+  if (s.kind == "site" or s.kind == "system") and claimed_by_site(task, s) then
+    return "reject", "The sender's domain belongs to another account"
+  end
+  return nil
+end
+
+-- The key dkim_signing signs a message with (its sign_condition): its From
+-- domain's, when whoever sent it may send as that domain, which is a
+-- domain of its own account for a mailbox and a site, and the envelope's
+-- for the panel and root. What came from elsewhere, and what a filter
+-- redirects, keeps the signatures it came with; what is refused gets none.
+function racksail_dkim_sign(task)
+  local s = sender_of(task)
+  if refusal(task, s) then
+    return false
+  end
+  local from = task:get_from("mime")
+  if not from or #from ~= 1 or not from[1].domain or from[1].domain == "" then
+    return false
+  end
+  local domain = string.lower(from[1].domain)
+  local may = false
+  if s.kind == "mailbox" or s.kind == "site" then
+    may = s.account ~= nil and owner_of(domain) == s.account
+  elseif s.kind == "platform" or s.kind == "root" then
+    local envelope = task:get_from("smtp")
+    may = envelope ~= nil and envelope[1] ~= nil and string.lower(envelope[1].domain or "") == domain
+  end
+  if not may then
+    return false
+  end
+  local selector = selectors:get_key(domain)
+  if not selector then
+    return false
+  end
+  return { domain = domain, selector = selector, key = DKIM_KEYS .. "/" .. domain .. "." .. selector .. ".key" }
+end
+
 lua_selectors.register_extractor(rspamd_config, "racksail_account", {
   get_value = function(task, args)
-    local account = local_sender(task)
-    if account and account ~= SERVER and account ~= MAILSTORE then
-      return account, "string"
+    local s = sender_of(task)
+    if s.kind == "site" then
+      return s.account, "string"
     end
     return nil
   end,
@@ -153,28 +280,20 @@ rspamd_config:register_symbol({
   priority = 10,
   score = 0.0,
   group = "racksail",
-  description = "Mail a site sent, tagged with its account",
+  description = "Who sent the message: mail a site sent is tagged with its account",
   callback = function(task)
-    -- Only the server says which account sent a message.
-    local reply = { remove_headers = { ["X-Racksail-Account"] = 0 } }
-    local user = task:get_user()
-    if user then
-      task:set_milter_reply(reply)
-      if claimed_by_mailbox(task, user) then
-        task:set_pre_result("reject", "The From header's domain belongs to another account")
-      end
-      return
+    -- Only the server says who sent a message, and what says so goes
+    -- before the message leaves.
+    local reply = { remove_headers = { [ACCOUNT_HEADER] = 0, [UID_HEADER] = 0, [MAILBOX_HEADER] = 0 } }
+    local s = sender_of(task)
+    if s.kind == "site" then
+      task:insert_result("RACKSAIL_LOCAL_ACCOUNT", 1.0, s.account)
+      reply.add_headers = { [ACCOUNT_HEADER] = s.account }
     end
-    local account, uid = local_sender(task)
-    if not account or account == SERVER or account == MAILSTORE then
-      task:set_milter_reply(reply)
-      return
-    end
-    task:insert_result("RACKSAIL_LOCAL_ACCOUNT", 1.0, account)
-    reply.add_headers = { ["X-Racksail-Account"] = account }
     task:set_milter_reply(reply)
-    if claimed_by_site(task, account, uid) then
-      task:set_pre_result("reject", "The sender's domain belongs to another account")
+    local action, message = refusal(task, s)
+    if action then
+      task:set_pre_result(action, message)
     end
   end,
 })

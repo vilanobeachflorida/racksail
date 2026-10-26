@@ -42,9 +42,9 @@ upstream:
     homepage: https://www.postfix.org/
     source:
       type: debian
-      packages: [postfix]
+      packages: [postfix, libsasl2-modules]
       verification: Debian's archive signatures, checked by apt.
-    install: When the first mail domain is created.
+    install: "When the first mail domain is created, with Cyrus SASL's PLAIN and LOGIN, which its submission ports sign in with."
   - id: cyrus-imapd
     name: Cyrus IMAP
     license: BSD-Attribution-HPND-disclaimer

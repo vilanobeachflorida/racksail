@@ -2,6 +2,7 @@
 # Patch it through the system hooks of its point instead.
 # service type  private unpriv  chroot  wakeup  maxproc command + args
 smtp       inet  n       -       n       -       -       smtpd
+  -o cleanup_service_name=cleanup-srs
 submission inet  n       -       n       -       -       smtpd
   -o milter_macro_daemon_name=ORIGINATING
   -o smtpd_client_restrictions=permit_sasl_authenticated,reject
@@ -28,8 +29,26 @@ submissions inet  n       -       n       -       -       smtpd
   -o smtpd_tls_auth_only=no
   -o smtpd_tls_security_level=none
   -o syslog_name=postfix/local-submission
+127.0.0.1:10588 inet  n       -       n       -       -       smtpd
+  -o cleanup_service_name=cleanup-srs
+  -o milter_macro_daemon_name=ORIGINATING
+  -o smtpd_client_restrictions=permit_sasl_authenticated,reject
+  -o smtpd_data_restrictions=check_policy_service,unix:/run/racksail-mail/postfix-policy.sock
+  -o smtpd_discard_ehlo_keywords=chunking
+  -o smtpd_relay_restrictions=permit_sasl_authenticated,reject
+  -o smtpd_sasl_auth_enable=yes
+  -o smtpd_sasl_path=mailstore
+  -o smtpd_sender_restrictions=
+  -o smtpd_tls_auth_only=no
+  -o smtpd_tls_security_level=none
+  -o syslog_name=postfix/cyrus
 pickup     unix  n       -       n       60      1       pickup
+  -o cleanup_service_name=cleanup-local
 cleanup    unix  n       -       n       -       0       cleanup
+cleanup-srs unix  n       -       n       -       0       cleanup
+  -o sender_canonical_maps=socketmap:unix:/run/racksail-mail/postfix-map.sock:srs_all
+cleanup-local unix  n       -       n       -       0       cleanup
+  -o header_checks=regexp:/etc/postfix/racksail-local.regexp
 qmgr       unix  n       -       n       300     1       qmgr
 tlsmgr     unix  -       -       n       1000?   1       tlsmgr
 rewrite    unix  -       -       n       -       -       trivial-rewrite

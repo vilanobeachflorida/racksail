@@ -37,6 +37,7 @@ BindPaths=/var/lib/racksail-mail
 SocketBindDeny=any
 Sockets=racksail-mail-auth-postfix-sasl.socket
 Sockets=racksail-mail-auth-postfix-sasl-local.socket
+Sockets=racksail-mail-auth-postfix-sasl-cyrus.socket
 Sockets=racksail-mail-auth-cyrus-sasl.socket
 Sockets=racksail-mail-auth-cyrus-sasl-local.socket
 Sockets=racksail-mail-auth-postfix-map.socket

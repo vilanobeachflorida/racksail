@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/system"
+	"github.com/vilanobeachflorida/racksail/modules/mail/mailauth"
 )
 
 var update = flag.Bool("update", false, "rewrite golden files")
@@ -62,6 +65,8 @@ func TestPostfixGolden(t *testing.T) {
 	golden(t, "postfix/master.cf", WriteMaster(master))
 	golden(t, "postfix/smtpd.conf", SASLConfig())
 	golden(t, "postfix/local.conf", LocalSASLConfig())
+	golden(t, "postfix/mailstore.conf", CyrusSASLConfig())
+	golden(t, "postfix/racksail-local.regexp", LocalHeaderChecksFile())
 
 	// Port 25 relays for nobody, and refuses the server itself, whose
 	// sites send through sendmail or a submission port; only the loopback
@@ -97,6 +102,46 @@ func TestPostfixGolden(t *testing.T) {
 		if local := name == LocalSubmission+"/inet"; local != (opts["smtpd_sasl_path"] == LocalSASLName) {
 			t.Errorf("%s checks sign-ins with %v", name, opts["smtpd_sasl_path"])
 		}
+		if cyrus := name == CyrusSubmission+"/inet"; cyrus != (opts["smtpd_sasl_path"] == CyrusSASLName) {
+			t.Errorf("%s checks sign-ins with %v", name, opts["smtpd_sasl_path"])
+		}
+	}
+	// Mail from elsewhere, and what Cyrus passes on, has every sender
+	// rewritten; what the sendmail command sends names its user.
+	option := func(service, name string) string {
+		opts, _ := master["services"].(Patched)[service].(Patched)["options"].(map[string]any)
+		return scalar(opts[name])
+	}
+	for service, want := range map[string]string{"smtp/inet": SRSCleanup, CyrusSubmission + "/inet": SRSCleanup, "pickup/unix": LocalCleanup} {
+		if got := option(service, "cleanup_service_name"); got != want {
+			t.Errorf("%s hands its mail to %q, not %s", service, got, want)
+		}
+	}
+	for _, service := range []string{"submission/inet", "submissions/inet", LocalSubmission + "/inet"} {
+		if got := option(service, "cleanup_service_name"); got != "" {
+			t.Errorf("%s hands its mail to %s", service, got)
+		}
+	}
+	if got := option(SRSCleanup+"/unix", "sender_canonical_maps"); !strings.HasSuffix(got, ":"+mailauth.MapSRSAll) {
+		t.Errorf("the cleanup for mail passed on rewrites senders with %q", got)
+	}
+	if got := option(LocalCleanup+"/unix", "header_checks"); got != "regexp:"+LocalHeaderChecks {
+		t.Errorf("the sendmail command's cleanup checks headers with %q", got)
+	}
+	// Cyrus's port takes Cyrus's sign-ins alone, and asks the policy
+	// service at DATA, which BDAT would skip.
+	for k, want := range map[string]string{
+		"smtpd_client_restrictions":   "permit_sasl_authenticated,reject",
+		"smtpd_relay_restrictions":    "permit_sasl_authenticated,reject",
+		"smtpd_data_restrictions":     "check_policy_service,unix:" + mailauth.SocketPath(mailauth.SocketPolicy),
+		"smtpd_discard_ehlo_keywords": "chunking",
+	} {
+		if got := option(CyrusSubmission+"/inet", k); got != want {
+			t.Errorf("Cyrus's port has %s = %q, want %q", k, got, want)
+		}
+	}
+	if got := string(CyrusSASLConfig()); !strings.Contains(got, mailauth.SocketPath(mailauth.SocketPostfixCyrusSASL)) {
+		t.Errorf("Cyrus's sign-ins are checked elsewhere:\n%s", got)
 	}
 
 	// A patch can't sneak another line in.
@@ -109,6 +154,26 @@ func TestPostfixGolden(t *testing.T) {
 	if CheckMaster(master) == nil {
 		t.Error("an option with a space passed")
 	}
+	// Nor loosen who may send as whom, or skip the cleanups that rewrite
+	// senders and name the sendmail command's users.
+	for service, opt := range map[string]string{
+		"submission/inet": "smtpd_sender_restrictions", CyrusSubmission + "/inet": "smtpd_sasl_path",
+		"pickup/unix": "cleanup_service_name", "smtp/inet": "cleanup_service_name", SRSCleanup + "/unix": "sender_canonical_maps",
+	} {
+		loose := MasterDoc(server())
+		svc := loose["services"].(Patched)[service].(Patched)
+		opts := maps.Clone(svc["options"].(Patched))
+		delete(opts, opt)
+		svc["options"] = opts
+		if CheckMaster(loose) == nil {
+			t.Errorf("a hook took %s's %s away", service, opt)
+		}
+	}
+	loose := MasterDoc(server())
+	delete(loose["services"].(Patched), LocalCleanup+"/unix")
+	if CheckMaster(loose) == nil {
+		t.Error("a hook took the sendmail command's cleanup away")
+	}
 }
 
 func TestCyrusGolden(t *testing.T) {
@@ -117,6 +182,32 @@ func TestCyrusGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden(t, "cyrus/imapd.conf", WriteIMAPD(imapd))
+	// Cyrus sends through its port on Postfix, signed in with what the
+	// module adds after the hooks; Sieve's notify, which notifyd would
+	// send with the sendmail command, isn't offered.
+	signed := string(WriteIMAPD(WithCyrusSenders(imapd, "sieve-s3cret", "jmap-s3cret")))
+	for _, line := range []string{
+		"smtp_backend: host\n", "smtp_host: " + CyrusSubmission + "\n", "sieve_use_lmtp_reject: yes\n",
+		"smtp_auth_authname: " + mailauth.SieveSender + "\n", "smtp_auth_password: sieve-s3cret\n",
+		JMAPService + "_smtp_auth_authname: " + mailauth.JMAPSender + "\n", JMAPService + "_smtp_auth_password: jmap-s3cret\n",
+	} {
+		if !strings.Contains(signed, line) {
+			t.Errorf("imapd.conf lacks %q", line)
+		}
+	}
+	if strings.Contains(string(WriteIMAPD(imapd)), "s3cret") || strings.Contains(signed, "notify") || strings.Contains(signed, "sendmail") {
+		t.Errorf("a password got into the patched settings, or notify or sendmail is there:\n%s", signed)
+	}
+	for k, v := range map[string]any{
+		"smtp_host": "smtp.example.net:25", "smtp_backend": "sendmail", "lmtpunix_smtp_backend": "sendmail",
+		"smtp_auth_authname": "jo@example.com", "httplocal_smtp_host": "127.0.0.1:25", "sendmail": "/bin/true",
+	} {
+		patched := maps.Clone(imapd)
+		patched[k] = v
+		if CheckIMAPD(patched) == nil {
+			t.Errorf("a hook set %s = %v", k, v)
+		}
+	}
 	cyrus := CyrusDoc(server())
 	if err := CheckCyrus(cyrus); err != nil {
 		t.Fatal(err)
@@ -125,6 +216,11 @@ func TestCyrusGolden(t *testing.T) {
 	cyrus["services"].(Patched)["evil"] = Patched{"cmd": "/bin/sh -c id", "listen": "1234"}
 	if CheckCyrus(cyrus) == nil {
 		t.Error("a service running a shell passed")
+	}
+	cyrus = CyrusDoc(server())
+	cyrus["services"].(Patched)["notify"] = Patched{"cmd": "notifyd", "listen": "/var/lib/cyrus/socket/notify"}
+	if CheckCyrus(cyrus) == nil {
+		t.Error("notifyd, which sends with the sendmail command, passed")
 	}
 }
 
@@ -139,7 +235,7 @@ func TestRspamdGolden(t *testing.T) {
 	for path, data := range SenderMaps(server().Spam.AllowList, server().Spam.BlockList) {
 		golden(t, "rspamd/"+filepath.Base(path), data)
 	}
-	golden(t, "rspamd/rspamd.local.lua", RspamdLua("Mail.example.net", "racksail-platform"))
+	golden(t, "rspamd/rspamd.local.lua", RspamdLua(testLua))
 	signed := WriteRspamd(WithValkeyPassword(doc, "s3cret"))[RspamdSecretFile]
 	if !strings.Contains(string(signed), `password = "s3cret";`) || strings.Contains(string(WriteRspamd(doc)[RspamdSecretFile]), "s3cret") {
 		t.Errorf("the password isn't where Rspamd reads it, or got into the patched settings:\n%s", signed)
@@ -149,48 +245,62 @@ func TestRspamdGolden(t *testing.T) {
 	if CheckRspamd(moved) == nil {
 		t.Error("sending Rspamd's statistics to another Valkey passed")
 	}
+	// Who signs as which domain is the module's to say.
+	for k, v := range map[string]any{"sign_condition": "return function(task) return { domain = 'beta.example' } end",
+		"sign_local": true, "sign_networks": "127.0.0.1", "signing_table": "file:///tmp/table"} {
+		patched := maps.Clone(doc)
+		signing := maps.Clone(doc["dkim_signing.conf"].(Patched))
+		signing[k] = v
+		patched["dkim_signing.conf"] = signing
+		if CheckRspamd(patched) == nil {
+			t.Errorf("a hook set dkim_signing.conf's %s", k)
+		}
+	}
+	without := maps.Clone(doc)
+	delete(without, "dkim_signing.conf")
+	if CheckRspamd(without) == nil {
+		t.Error("a hook took DKIM signing's settings away")
+	}
 	doc["worker-proxy.inc"] = Patched{"bind_socket": "0.0.0.0:11332"}
 	if CheckRspamd(doc) == nil {
 		t.Error("moving the milter passed")
 	}
 }
 
-// Cyrus's lmtpd sends autoresponders' replies, from the mailbox's own
-// address to the null sender, and filters' redirects with the local mail
-// command as its own user. Rspamd knows that user, so the reply passes
-// whichever account the mailbox's domain belongs to.
-func TestMailStoreSendsForItsMailboxes(t *testing.T) {
-	if got := scalar(IMAPDDoc(server())["sendmail"]); got != Sendmail {
-		t.Fatalf("Cyrus sends with %q", got)
+// What the sendmail command takes starts with its user, named ahead of
+// pickup's Received header, which milters never see; a header of that
+// name the message brought is dropped first.
+func TestLocalHeaderChecks(t *testing.T) {
+	checks := string(LocalHeaderChecksFile())
+	ignore := strings.Index(checks, "/^"+UIDHeader+":/ IGNORE")
+	prepend := strings.Index(checks, "PREPEND "+UIDHeader+": $1")
+	if ignore < 0 || prepend < ignore {
+		t.Fatalf("header checks:\n%s", checks)
 	}
-	script := SieveScript(SieveInput{Address: "jo@example.com", Vacation: &Vacation{Days: 3, Subject: "Away", Body: "Back Monday", Addresses: []string{"jo@example.com"}}})
-	if !strings.Contains(script, "vacation :days 3") || strings.Contains(script, ":from") {
-		t.Fatalf("the autoresponder doesn't reply from the mailbox's own address:\n%s", script)
-	}
-	lua := string(RspamdLua("mail.example.net", "racksail-platform"))
-	steps := []string{
-		`local MAILSTORE_USER = "` + CyrusUser + `"`,
-		// Accounts' users first, then Cyrus's, then the server's own.
-		"if account then\n    return account, uid",
-		"if is_mailstore(uid) then\n    return MAILSTORE, uid\n  end\n  return SERVER, uid",
-		// Neither Cyrus's mail nor the server's carries an account or is
-		// held to one's domains; a site's is.
-		"if not account or account == SERVER or account == MAILSTORE then\n      task:set_milter_reply(reply)\n      return\n    end",
-		"if claimed_by_site(task, account, uid) then",
-	}
-	at := 0
-	for _, s := range steps {
-		i := strings.Index(lua[at:], s)
-		if i < 0 {
-			t.Fatalf("rspamd.local.lua lacks, or has out of order:\n%s", s)
+	line := checks[strings.LastIndex(checks[:prepend], "\n")+1 : prepend]
+	pattern := strings.TrimSpace(line)
+	re := regexp.MustCompile("(?i)" + pattern[1:len(pattern)-1])
+	for received, uid := range map[string]string{
+		"Received: by mail.example.net (Postfix, from userid 20001)\n\tid 4XyZ1q2w3e; Mon, 19 Oct 2026 12:00:00 +0000 (UTC)": "20001",
+		"Received: by mail.example.net (Postfix, from userid 0)":                                                             "0",
+		"Received: from evil.example (evil.example [192.0.2.66]) by mail.example.net (Postfix) with ESMTPS id 4Xy":           "",
+	} {
+		got := ""
+		if m := re.FindStringSubmatch(received); m != nil {
+			got = m[1]
 		}
-		at += i + len(s)
-	}
-	// The hostname a site's default sender is at, and the panel's sign-in.
-	for _, s := range []string{`local HOSTNAME = "mail.example.net"`, `local PLATFORM = "racksail-platform"`, `if user == PLATFORM then`} {
-		if !strings.Contains(lua, s) {
-			t.Errorf("rspamd.local.lua lacks %s", s)
+		if got != uid {
+			t.Errorf("%q gave user %q, want %q", received, got, uid)
 		}
+	}
+}
+
+func TestSieveRejectsInLMTP(t *testing.T) {
+	script := SieveScript(SieveInput{Address: "jo@example.com", Filters: []SieveFilter{{ID: "mfilter_01", Name: "No", Rules: []SieveRule{
+		{Field: "from", Match: "is", Value: "pest@example.org", Action: "reject", Target: "Bitte nicht mehr schreiben – danke"},
+	}}}})
+	if !strings.Contains(script, `ereject "Bitte nicht mehr schreiben – danke";`) || !strings.Contains(script, `"ereject"`) || strings.Contains(script, `"reject"`) {
+		t.Errorf("a filter's rejection isn't LMTP's:\n%s", script)
 	}
 }
 

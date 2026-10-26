@@ -38,9 +38,14 @@ const (
 	secretDESKey      = "webmail-des-key"
 	// secretValkey is what Rspamd signs in to its Valkey with.
 	secretValkey = "valkey-password"
+	// secretSieve and secretJMAP are what Cyrus signs in to Postfix with
+	// to send its mailboxes' mail.
+	secretSieve = "sieve-password"
+	secretJMAP  = "jmap-password"
 )
 
-var moduleSecrets = []string{secretDKIM, secretAdmin, secretPlatform, secretSRS, secretToken, secretFingerprint, secretDESKey, secretValkey}
+var moduleSecrets = []string{secretDKIM, secretAdmin, secretPlatform, secretSRS, secretToken, secretFingerprint, secretDESKey, secretValkey,
+	secretSieve, secretJMAP}
 
 // randomSecret makes a secret of n random bytes, written in hex, or for
 // webmail's DES key the 24 characters Roundcube wants.

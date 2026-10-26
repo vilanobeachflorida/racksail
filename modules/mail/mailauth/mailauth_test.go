@@ -43,7 +43,11 @@ func fixture(t testing.TB) (string, *Store) {
 	writeJSON(t, ServerFile(dir), Server{
 		Hostname: "mail.example.net", SRSDomain: "mail.example.net", SRSSecrets: []string{"srs-secret"},
 		TokenKeys: []string{"token-key"}, FingerprintKey: "fp-key", AdminHash: HashPassword("admin pass", []byte("admin-salt-12345")),
-		Platform:       PlatformSender{Username: "racksail-platform", Hash: HashPassword("platform pass", []byte("platform-salt-123")), From: []string{"racksail@mail.example.net"}},
+		Platform: PlatformSender{Username: "racksail-platform", Hash: HashPassword("platform pass", []byte("platform-salt-123")), From: []string{"racksail@mail.example.net"}},
+		Cyrus: CyrusSenders{
+			Sieve: Login{Username: SieveSender, Hash: HashPassword("sieve pass", []byte("sieve-salt-123456"))},
+			JMAP:  Login{Username: JMAPSender, Hash: HashPassword("jmap pass", []byte("jmap-salt-1234567"))},
+		},
 		ReportsAddress: "reports@mail.example.net", Postmaster: []string{"admin@example.org"},
 		Limits:    Limits{MailboxPerHour: 3, AccountPerHour: 5, RecipientsPerMessage: 10},
 		Relay:     &Relay{Host: "smtp.relay.example", Port: 587, Username: "relayuser", Password: "relaypass"},
@@ -148,6 +152,17 @@ func TestAuthenticator(t *testing.T) {
 		{Loopback, "racksail-platform", "platform pass", ServiceSMTP, true},
 		{Public, "racksail-platform", "platform pass", ServiceSMTP, false},
 		{Loopback, "racksail-platform", "platform pass", ServiceIMAP, false},
+		// Cyrus signs in where it sends its mailboxes' mail, and nobody
+		// else signs in there.
+		{Cyrus, SieveSender, "sieve pass", ServiceSMTP, true},
+		{Cyrus, JMAPSender, "jmap pass", ServiceSMTP, true},
+		{Cyrus, JMAPSender, "sieve pass", ServiceSMTP, false},
+		{Loopback, SieveSender, "sieve pass", ServiceSMTP, false},
+		{Public, JMAPSender, "jmap pass", ServiceSMTP, false},
+		{Cyrus, SieveSender, "sieve pass", ServiceIMAP, false},
+		{Cyrus, "jo@example.com", "correct horse", ServiceSMTP, false},
+		{Cyrus, "racksail-platform", "platform pass", ServiceSMTP, false},
+		{Cyrus, AdminUser, "admin pass", ServiceSMTP, false},
 	} {
 		if got := a.CheckOn(ctx, tc.on, tc.user, tc.password, tc.service); got != tc.ok {
 			t.Errorf("CheckOn(%v, %s, %s, %s) = %v", tc.on, tc.user, tc.password, tc.service, got)
@@ -158,8 +173,10 @@ func TestAuthenticator(t *testing.T) {
 		a.CheckOn(ctx, Public, AdminUser, "wrong", ServiceIMAP)
 		a.CheckOn(ctx, Loopback, AdminUser, "wrong", ServiceIMAP)
 		a.CheckOn(ctx, Public, "racksail-platform", "wrong", ServiceSMTP)
+		a.CheckOn(ctx, Cyrus, SieveSender, "wrong", ServiceSMTP)
 	}
-	if !a.CheckOn(ctx, Loopback, AdminUser, "admin pass", ServiceIMAP) || !a.CheckOn(ctx, Loopback, "racksail-platform", "platform pass", ServiceSMTP) {
+	if !a.CheckOn(ctx, Loopback, AdminUser, "admin pass", ServiceIMAP) || !a.CheckOn(ctx, Loopback, "racksail-platform", "platform pass", ServiceSMTP) ||
+		!a.CheckOn(ctx, Cyrus, SieveSender, "sieve pass", ServiceSMTP) {
 		t.Error("failures locked the server's own names out")
 	}
 	// Three failures lock the name, even for the right password.
@@ -244,6 +261,11 @@ func TestMaps(t *testing.T) {
 		{MapRelayAuth, "[smtp.relay.example]:587", "relayuser:relaypass", true},
 		{MapRecipient, "reports@mail.example.net", "lmtp:unix:/run/racksail-mail/reports.sock", true},
 		{MapSRSOut, "jo@example.com", "", false},
+		{MapSRSOut, "racksail@mail.example.net", "", false},
+		// The server's own rewritten senders, and nothing else, keep
+		// their address when mail from elsewhere passes through.
+		{MapSRSAll, "SRS0=abcd=AB=gmail.example=someone@mail.example.net", "", false},
+		{MapSRSAll, "@example.com", "", false},
 	} {
 		got, found, err := m.Lookup(tc.name, tc.key)
 		if err != nil || found != tc.found || got != tc.want {
@@ -257,6 +279,18 @@ func TestMaps(t *testing.T) {
 	back, found, err := m.Lookup(MapSRSIn, rewritten)
 	if err != nil || !found || back != "someone@gmail.example" {
 		t.Errorf("SRS reverse gave %q %v %v", back, found, err)
+	}
+	// Mail from elsewhere claiming a domain the server hosts, or the
+	// server itself, passes SPF as neither once it is passed on.
+	for _, sender := range []string{"jo@example.com", "racksail@mail.example.net", "Someone@Gmail.example"} {
+		rewritten, found, err := m.Lookup(MapSRSAll, sender)
+		if err != nil || !found || !strings.HasPrefix(rewritten, "SRS0=") || !strings.HasSuffix(rewritten, "@mail.example.net") {
+			t.Fatalf("SRS for mail passed on gave %q %v %v for %s", rewritten, found, err, sender)
+		}
+		back, found, err := m.Lookup(MapSRSIn, rewritten)
+		if err != nil || !found || back != strings.ToLower(sender) {
+			t.Errorf("SRS reverse gave %q %v %v, want %s", back, found, err, sender)
+		}
 	}
 	// Over the wire, as Postfix asks.
 	client, server := net.Pipe()
@@ -305,6 +339,23 @@ func TestSRS(t *testing.T) {
 	if back, ok, err := other.Reverse(twice); !ok || err != nil || back != out {
 		t.Errorf("SRS1 reverse gave %q %v %v, want %q", back, ok, err, out)
 	}
+	// What the server passes on is rewritten even at its own domain,
+	// unless the server rewrote it already.
+	own, ok := s.Resend("postmaster@fwd.example")
+	if !ok || !strings.HasPrefix(own, "SRS0=") || !strings.HasSuffix(own, "@fwd.example") {
+		t.Fatalf("resending its own domain's sender gave %q", own)
+	}
+	if back, ok, err := s.Reverse(own); !ok || err != nil || back != "postmaster@fwd.example" {
+		t.Errorf("reverse gave %q %v %v", back, ok, err)
+	}
+	for _, sender := range []string{own, "", "nobody"} {
+		if got, ok := s.Resend(sender); ok {
+			t.Errorf("Resend(%q) rewrote it as %q", sender, got)
+		}
+	}
+	if got, ok := s.Resend("jo@origin.example"); !ok || got != out {
+		t.Errorf("Resend of another domain's sender gave %q, want %q", got, out)
+	}
 }
 
 func TestPolicyRates(t *testing.T) {
@@ -334,6 +385,86 @@ func TestPolicyRates(t *testing.T) {
 	}
 	if snap := p.Rates.Snapshot(now); snap["mailbox:jo@example.com"] != 1 || snap["account:acct_01jaaaaaaaaaaaaaaaaaaaaaaa"] != 1 {
 		t.Errorf("snapshot %v", snap)
+	}
+}
+
+// Cyrus sends its mailboxes' mail signed in as itself, naming the mailbox
+// in AUTH=: the mailbox has to be one that may send, what mail apps
+// submit over JMAP is held to its addresses, Rspamd learns which it is,
+// and its rates count the mail.
+func TestPolicyHoldsCyrusToItsMailboxes(t *testing.T) {
+	_, st := fixture(t)
+	p := &Policy{Store: st, Rates: NewRates(), Log: quiet}
+	now := time.Date(2026, 10, 19, 12, 0, 0, 0, time.UTC)
+	ask := func(user, mailbox, sender, state string) string {
+		return p.Decide(map[string]string{
+			"sasl_username": user, "sasl_sender": mailbox, "sender": sender, "protocol_state": state, "recipient_count": "1",
+			"client_address": "127.0.0.1",
+		}, now)
+	}
+	prepend := "PREPEND " + MailboxHeader + ": jo@example.com"
+	for _, tc := range []struct {
+		user, mailbox, sender, want string
+	}{
+		// An automatic reply, and a redirect keeping its sender.
+		{SieveSender, "jo@example.com", "", prepend},
+		{SieveSender, "JO@example.com", "someone@elsewhere.example", prepend},
+		// AUTH= is xtext, which may encode any character.
+		{SieveSender, "jo+40example.com", "", prepend},
+		{SieveSender, "j+6F@example.com", "", prepend},
+		{SieveSender, "", "", "REJECT"},
+		{SieveSender, "zed@example.com", "", "REJECT"},
+		{SieveSender, "ann@suspended.example", "", "REJECT"},
+		{SieveSender, "jo+4", "", "REJECT"},
+		// A mail app's submission, from the mailbox's own addresses only.
+		{JMAPSender, "jo@example.com", "jo@example.com", prepend},
+		{JMAPSender, "jo@example.com", "sales@example.com", prepend},
+		{JMAPSender, "jo@example.com", "", prepend},
+		{JMAPSender, "jo@example.com", "old@example.com", "REJECT"},
+		{JMAPSender, "jo@example.com", "racksail@mail.example.net", "REJECT"},
+		{JMAPSender, "jo@example.com", "ceo@other.example", "REJECT"},
+		// Nobody else is asked at DATA.
+		{"jo@example.com", "old@example.com", "jo@example.com", "DUNNO"},
+	} {
+		got := ask(tc.user, tc.mailbox, tc.sender, "DATA")
+		if got != tc.want && !(tc.want == "REJECT" && strings.HasPrefix(got, "REJECT 5.7.1 ")) {
+			t.Errorf("%s for %q from %q got %q, want %q", tc.user, tc.mailbox, tc.sender, got, tc.want)
+		}
+	}
+	if snap := p.Rates.Snapshot(now); len(snap) != 0 {
+		t.Errorf("DATA counted messages: %v", snap)
+	}
+	// The end of the message counts it toward the mailbox's and its
+	// account's rates, as the mailbox's own submissions are.
+	for i := range 3 {
+		if got := ask(SieveSender, "jo@example.com", "", "END-OF-MESSAGE"); got != "DUNNO" {
+			t.Fatalf("message %d got %q", i, got)
+		}
+	}
+	if got := ask(JMAPSender, "jo@example.com", "jo@example.com", "END-OF-MESSAGE"); !strings.HasPrefix(got, "DEFER_IF_PERMIT") {
+		t.Errorf("the fourth message of the hour got %q", got)
+	}
+	if got := ask("jo@example.com", "", "jo@example.com", "END-OF-MESSAGE"); !strings.HasPrefix(got, "DEFER_IF_PERMIT") {
+		t.Errorf("the mailbox's own submission after Cyrus's three got %q", got)
+	}
+	if got := p.Decide(map[string]string{"sasl_username": SieveSender, "sasl_sender": "ann@suspended.example", "protocol_state": "END-OF-MESSAGE"}, now); !strings.HasPrefix(got, "REJECT") {
+		t.Errorf("a suspended mailbox's reply got %q", got)
+	}
+	if snap := p.Rates.Snapshot(now); snap["mailbox:jo@example.com"] != 3 || snap["account:acct_01jaaaaaaaaaaaaaaaaaaaaaaa"] != 3 {
+		t.Errorf("snapshot %v", snap)
+	}
+}
+
+func TestDecodeXtext(t *testing.T) {
+	for in, want := range map[string]string{"jo@example.com": "jo@example.com", "a+2Bb@x.example": "a+b@x.example", "+3D": "="} {
+		if got, ok := decodeXtext(in); !ok || got != want {
+			t.Errorf("decodeXtext(%q) = %q, %v", in, got, ok)
+		}
+	}
+	for _, in := range []string{"a+", "a+2", "a+ZZb"} {
+		if _, ok := decodeXtext(in); ok {
+			t.Errorf("decodeXtext(%q) passed", in)
+		}
 	}
 }
 

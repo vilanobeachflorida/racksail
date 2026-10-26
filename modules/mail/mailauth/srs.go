@@ -102,6 +102,35 @@ func (s SRS) Forward(sender string) (string, bool) {
 	return "SRS0=" + hash + "=" + ts + "=" + domain + "=" + local + "@" + s.Domain, true
 }
 
+// Resend rewrites the sender of mail the server passes on that someone
+// else wrote: mail from other servers, and what mailboxes' filters
+// redirect. Senders at the server's own domains are rewritten too, since
+// anyone could have claimed them, so nothing passed on passes SPF as a
+// domain the server hosts. Only the empty sender, and senders the server
+// rewrote already, keep their address.
+func (s SRS) Resend(sender string) (string, bool) {
+	at := strings.LastIndexByte(sender, '@')
+	if len(s.Secrets) == 0 || at <= 0 || at == len(sender)-1 {
+		return "", false
+	}
+	local, domain := sender[:at], sender[at+1:]
+	if !strings.EqualFold(domain, s.Domain) {
+		return s.Forward(sender)
+	}
+	if isSRS(local) {
+		return "", false
+	}
+	ts := srsTimestamp(s.now())
+	hash := srsHash(s.Secrets[0], ts, domain, local)
+	return "SRS0=" + hash + "=" + ts + "=" + domain + "=" + local + "@" + s.Domain, true
+}
+
+// isSRS reports whether a local part is a rewritten sender's.
+func isSRS(local string) bool {
+	upper := strings.ToUpper(local)
+	return len(local) > 4 && (strings.HasPrefix(upper, "SRS0") || strings.HasPrefix(upper, "SRS1")) && isSRSSeparator(local[4])
+}
+
 func isSRSSeparator(c byte) bool { return c == '=' || c == '+' || c == '-' }
 
 // Reverse restores the address a bounce to a rewritten sender is for. ok

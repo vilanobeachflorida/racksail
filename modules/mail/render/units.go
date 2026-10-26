@@ -32,6 +32,7 @@ const (
 var whose = map[string]string{
 	mailauth.SocketPostfixSASL:      "postfix",
 	mailauth.SocketPostfixLocalSASL: "postfix",
+	mailauth.SocketPostfixCyrusSASL: "postfix",
 	mailauth.SocketCyrusSASL:        "cyrus",
 	mailauth.SocketCyrusLocalSASL:   "cyrus",
 	mailauth.SocketMaps:             "postfix",

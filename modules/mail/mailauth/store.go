@@ -70,6 +70,8 @@ type Server struct {
 	AdminHash string `json:"adminHash"`
 	// Platform is how the panel signs in to send its own mail.
 	Platform PlatformSender `json:"platform"`
+	// Cyrus is how Cyrus IMAP signs in to send its mailboxes' mail.
+	Cyrus CyrusSenders `json:"cyrus"`
 	// ReportsAddress is where DMARC and TLS reports are sent.
 	ReportsAddress string `json:"reportsAddress"`
 	// Postmaster are where mail to postmaster@ and abuse@ the hostname
@@ -90,6 +92,38 @@ type PlatformSender struct {
 	Hash     string `json:"hash"`
 	// From are the addresses it may send as.
 	From []string `json:"from"`
+}
+
+// The names Cyrus IMAP signs in to Postfix with, on the loopback port it
+// sends its mailboxes' mail through: one for what filters and automatic
+// replies send, one for what mail apps submit over JMAP. Cyrus names the
+// mailbox it sends for in each message's MAIL FROM, as AUTH=.
+const (
+	SieveSender = "racksail-sieve"
+	JMAPSender  = "racksail-jmap"
+)
+
+// CyrusSenders are Cyrus IMAP's sign-ins for sending.
+type CyrusSenders struct {
+	Sieve Login `json:"sieve"`
+	JMAP  Login `json:"jmap"`
+}
+
+// Login is one of the server's own sign-ins: a name and its password's
+// hash.
+type Login struct {
+	Username string `json:"username"`
+	Hash     string `json:"hash"`
+}
+
+// login is the sign-in user names, if it is one of Cyrus's.
+func (c CyrusSenders) login(user string) (Login, bool) {
+	for _, l := range []Login{c.Sieve, c.JMAP} {
+		if l.Username != "" && user == l.Username {
+			return l, true
+		}
+	}
+	return Login{}, false
 }
 
 // Limits are how much mail may go out in an hour.

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +22,16 @@ import (
 // rates there, counting each recipient as one message. It asks about the
 // mail port 25 takes too, which the service refuses when it comes from one
 // of the server's own addresses.
+//
+// Cyrus IMAP sends its mailboxes' mail on a port of its own, signed in as
+// itself, and names the mailbox each message is for as MAIL FROM's AUTH=
+// parameter, which Postfix passes on as sasl_sender. There Postfix asks at
+// DATA too: the service refuses mail for a mailbox that may not send,
+// holds what mail apps submit over JMAP to the mailbox's own addresses,
+// and puts the mailbox in the message's first header for Rspamd, which
+// holds its From header to the mailbox's account. At the end of the
+// message the mailbox's and its account's rates count it, as they count
+// what the mailbox submits itself.
 
 // Policy decides whether a submitted message may go out.
 type Policy struct {
@@ -36,6 +47,12 @@ type Policy struct {
 // no one signed in to send: what runs on the server sends with the
 // sendmail command or a submission port, where its account is known.
 const OwnRefused = "REJECT 5.7.1 Send with the sendmail command or a submission port"
+
+// MailboxHeader is the header the service puts first in each message
+// Cyrus sends, naming the mailbox it sends for. Rspamd trusts it only
+// first, where nothing but Postfix writes, and removes every one before
+// the message leaves.
+const MailboxHeader = "X-Racksail-Mailbox"
 
 // ParsePolicyRequest reads one request, nil at the end of the stream.
 func ParsePolicyRequest(r *bufio.Reader) (map[string]string, error) {
@@ -71,21 +88,72 @@ func (p *Policy) Decide(attrs map[string]string, now time.Time) string {
 	}
 	srv, err := p.Store.Server()
 	if err != nil {
-		return "DEFER_IF_PERMIT 4.3.0 The mail service isn't ready; try again later"
+		return notReady
 	}
-	if user == srv.Platform.Username {
+	if login, ok := srv.Cyrus.login(user); ok {
+		return p.cyrus(srv, login, attrs, now)
+	}
+	// Only Cyrus's port asks at DATA; elsewhere the end of the message
+	// decides.
+	if user == srv.Platform.Username || attrs["protocol_state"] == "DATA" {
 		return "DUNNO"
 	}
+	mb, ok, err := p.Store.Mailbox(user)
+	if err != nil || !ok {
+		return "DUNNO"
+	}
+	return p.charge(srv, mb, attrs, now)
+}
+
+// notReady is the answer while the service can't read its settings.
+const notReady = "DEFER_IF_PERMIT 4.3.0 The mail service isn't ready; try again later"
+
+// cyrus decides about a message Cyrus sends for one of its mailboxes.
+func (p *Policy) cyrus(srv *Server, login Login, attrs map[string]string, now time.Time) string {
+	address, ok := decodeXtext(attrs["sasl_sender"])
+	if !ok || !ValidAddress(strings.ToLower(address)) {
+		return "REJECT 5.7.1 Name the mailbox the message is sent for"
+	}
+	address = strings.ToLower(address)
+	mb, ok, err := p.Store.Mailbox(address)
+	if err != nil {
+		return notReady
+	}
+	if !ok {
+		return "REJECT 5.7.1 <" + address + ">: no such mailbox here"
+	}
+	suspended, err := p.Store.Suspended(mb)
+	if err != nil {
+		return notReady
+	}
+	if suspended {
+		return "REJECT 5.7.1 <" + address + ">: the mailbox is suspended and sends nothing"
+	}
+	if attrs["protocol_state"] != "DATA" {
+		return p.charge(srv, mb, attrs, now)
+	}
+	if sender := strings.ToLower(attrs["sender"]); login.Username == srv.Cyrus.JMAP.Username && sender != "" {
+		owners, err := p.Store.SenderOwners(srv, sender)
+		if err != nil {
+			return notReady
+		}
+		if !slices.Contains(owners, mb.Address) {
+			return "REJECT 5.7.1 <" + sender + ">: Sender address rejected: not owned by " + mb.Address
+		}
+	}
+	return "PREPEND " + MailboxHeader + ": " + mb.Address
+}
+
+// charge holds a message a mailbox sends, through a submission port or
+// Cyrus, to the recipients a message may have and to the mailbox's and
+// its account's rates.
+func (p *Policy) charge(srv *Server, mb *Mailbox, attrs map[string]string, now time.Time) string {
 	count, _ := strconv.Atoi(attrs["recipient_count"])
 	if count < 1 {
 		count = 1
 	}
 	if srv.Limits.RecipientsPerMessage > 0 && count > srv.Limits.RecipientsPerMessage {
 		return fmt.Sprintf("REJECT 5.7.1 A message may go to %d recipients at most", srv.Limits.RecipientsPerMessage)
-	}
-	mb, ok, err := p.Store.Mailbox(user)
-	if err != nil || !ok {
-		return "DUNNO"
 	}
 	_, domain, _ := SplitAddress(mb.Address)
 	mailboxLimit := srv.Limits.MailboxPerHour
@@ -106,10 +174,35 @@ func (p *Policy) Decide(attrs map[string]string, now time.Time) string {
 		keys = append(keys, RateKey{Key: "account:" + mb.Account, Limit: accountLimit})
 	}
 	if over, which := p.Rates.Take(keys, count, now); over {
-		p.log().Warn("mail sending rate reached", "user", user, "limit", which)
+		p.log().Warn("mail sending rate reached", "mailbox", mb.Address, "limit", which)
 		return "DEFER_IF_PERMIT 4.7.1 The sending rate for this mailbox or account is used up for now; try again later"
 	}
 	return "DUNNO"
+}
+
+// decodeXtext reads an ESMTP parameter's value, in which "+" and two hex
+// digits stand for a byte (RFC 3461).
+func decodeXtext(s string) (string, bool) {
+	if !strings.Contains(s, "+") {
+		return s, true
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] != '+' {
+			b.WriteByte(s[i])
+			continue
+		}
+		if i+2 >= len(s) {
+			return "", false
+		}
+		v, err := strconv.ParseUint(s[i+1:i+3], 16, 8)
+		if err != nil {
+			return "", false
+		}
+		b.WriteByte(byte(v))
+		i += 2
+	}
+	return b.String(), true
 }
 
 // own says whether a client's address is one of the server's own.

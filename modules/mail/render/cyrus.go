@@ -3,6 +3,7 @@ package render
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,16 +15,21 @@ import (
 // full address and passwords checked by the mail service, and cyrus.conf,
 // the services Cyrus's master runs, among them IMAP and ManageSieve on
 // loopback without TLS for the mail tool and webmail.
+//
+// What Cyrus sends for its mailboxes, their filters' redirects and
+// automatic replies and what mail apps submit over JMAP, goes to Postfix
+// on CyrusSubmission, signed in as SieveSender or, for JMAP, JMAPSender,
+// with the mailbox in each message's AUTH=. Sieve's notify isn't offered:
+// only notifyd sends its messages, with the sendmail command, where no
+// mailbox is known. A filter's rejection is LMTP's, never a message of
+// Cyrus's own.
 
 // JMAPListen is where Cyrus serves JMAP, which the edge publishes.
 const JMAPListen = "127.0.0.1:8008"
 
-// CyrusUser is the user Cyrus runs as, and sends mail as.
-const CyrusUser = "cyrus"
-
-// Sendmail is the local mail command Cyrus sends filters' and
-// autoresponders' mail with, which Rspamd knows by Cyrus's user.
-const Sendmail = "/usr/sbin/sendmail"
+// JMAPService is the cyrus.conf service that serves JMAP, whose settings
+// imapd.conf names with its name before them.
+const JMAPService = "httplocal"
 
 // IMAPDDoc is imapd.conf as a document.
 func IMAPDDoc(s Server) Patched {
@@ -73,10 +79,11 @@ func IMAPDDoc(s Server) Patched {
 
 		"sieve_maxscriptsize": 64,
 		"sieve_maxscripts":    20,
-		"sieve_extensions": "fileinto reject vacation vacation-seconds imap4flags notify envelope relational " +
+		"sieve_extensions": "fileinto reject vacation vacation-seconds imap4flags envelope relational " +
 			"regex subaddress copy date index variables body include mailbox",
-		"sievenotifier": "mailto",
-		"sendmail":      Sendmail,
+		"sieve_use_lmtp_reject": true,
+		"smtp_backend":          "host",
+		"smtp_host":             CyrusSubmission,
 
 		"conversations":    true,
 		"conversations_db": "twoskip",
@@ -92,7 +99,10 @@ func IMAPDDoc(s Server) Patched {
 
 var cyrusKeyPattern = regexp.MustCompile(`^[a-z0-9_-]{1,100}$`)
 
-// CheckIMAPD checks imapd.conf as a hook left it.
+// CheckIMAPD checks imapd.conf as a hook left it. How Cyrus sends its
+// mailboxes' mail stays as the module writes it, for any of its services:
+// through Postfix's port for Cyrus, signed in with the sign-ins the module
+// adds after the hooks (WithCyrusSenders).
 func CheckIMAPD(doc Patched) error {
 	var errs []error
 	for _, k := range sortedKeys(doc) {
@@ -103,13 +113,33 @@ func CheckIMAPD(doc Patched) error {
 		if err := CheckLine(k, scalar(doc[k])); err != nil {
 			errs = append(errs, err)
 		}
+		switch {
+		case k == "smtp_backend" || k == "smtp_host":
+		case strings.Contains(k, "smtp_") || k == "sendmail" || strings.HasSuffix(k, "_sendmail"):
+			errs = append(errs, fmt.Errorf("%s: how Cyrus sends its mailboxes' mail isn't a setting to patch", k))
+		}
 	}
 	for _, k := range []string{"admins", "sasl_pwcheck_method", "sasl_saslauthd_path"} {
 		if _, ok := doc[k]; !ok {
 			errs = append(errs, fmt.Errorf("imapd.conf needs %s", k))
 		}
 	}
+	if scalar(doc["smtp_backend"]) != "host" || scalar(doc["smtp_host"]) != CyrusSubmission {
+		errs = append(errs, errors.New("cyrus has to send its mailboxes' mail through Postfix's port for it"))
+	}
 	return errors.Join(errs...)
+}
+
+// WithCyrusSenders adds how Cyrus signs in to send to imapd.conf once the
+// system hooks have patched it, so no hook sees the passwords: as
+// SieveSender, and for JMAP's service as JMAPSender.
+func WithCyrusSenders(doc Patched, sievePassword, jmapPassword string) Patched {
+	out := maps.Clone(doc)
+	out["smtp_auth_authname"] = mailauth.SieveSender
+	out["smtp_auth_password"] = sievePassword
+	out[JMAPService+"_smtp_auth_authname"] = mailauth.JMAPSender
+	out[JMAPService+"_smtp_auth_password"] = jmapPassword
+	return out
 }
 
 // WriteIMAPD writes imapd.conf.
@@ -146,7 +176,7 @@ func CyrusDoc(s Server) Patched {
 		services["pop3s"] = CyrusService{Cmd: "pop3d -s", Listen: "pop3s", MaxChild: 100}
 	}
 	if s.JMAP {
-		services["httplocal"] = CyrusService{Cmd: "httpd", Listen: JMAPListen, MaxChild: 100}
+		services[JMAPService] = CyrusService{Cmd: "httpd", Listen: JMAPListen, MaxChild: 100}
 	}
 	svc := Patched{}
 	for name, c := range services {
@@ -197,8 +227,10 @@ func CheckCyrus(doc Patched) error {
 	return errors.Join(errs...)
 }
 
-// cyrusProgram names programs Cyrus's master may run.
-var cyrusProgram = regexp.MustCompile(`^(imapd|pop3d|lmtpd|timsieved|httpd|nntpd|fud|notifyd|idled|ctl_cyrusdb|cyr_expire|tls_prune|squatter|ctl_deliver|ctl_conversationsdb)$`)
+// cyrusProgram names programs Cyrus's master may run. notifyd isn't one:
+// it would send Sieve's notifications with the sendmail command, past what
+// holds Cyrus's mail to its mailboxes.
+var cyrusProgram = regexp.MustCompile(`^(imapd|pop3d|lmtpd|timsieved|httpd|nntpd|fud|idled|ctl_cyrusdb|cyr_expire|tls_prune|squatter|ctl_deliver|ctl_conversationsdb)$`)
 
 // WriteCyrus writes cyrus.conf.
 func WriteCyrus(doc Patched) []byte {

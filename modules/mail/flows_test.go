@@ -370,3 +370,66 @@ func TestMailFlows(t *testing.T) {
 		}
 	})
 }
+
+// Cyrus sends its mailboxes' mail through its own port on Postfix, signed
+// in with a password only it and the mail service share; what the
+// sendmail command sends names its user for Rspamd, which signs nothing
+// but what may claim its domain.
+func TestCyrusSendsSignedIn(t *testing.T) {
+	e := newMailEnv(t)
+	ctx := context.Background()
+	imapd := string(readFile(t, e.Env, render.IMAPDConf))
+	sieve, err := e.mod.secret(ctx, nil, secretSieve)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jmap, err := e.mod.secret(ctx, nil, secretJMAP)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{
+		"smtp_backend: host", "smtp_host: " + render.CyrusSubmission,
+		"smtp_auth_authname: " + mailauth.SieveSender, "smtp_auth_password: " + sieve,
+		render.JMAPService + "_smtp_auth_authname: " + mailauth.JMAPSender, render.JMAPService + "_smtp_auth_password: " + jmap,
+	} {
+		if !strings.Contains(imapd, line+"\n") {
+			t.Errorf("imapd.conf lacks %q", line)
+		}
+	}
+	if info, err := e.Machine.Backend().Files.Stat(ctx, render.IMAPDConf); err != nil || info.Mode.Perm()&0o007 != 0 {
+		t.Errorf("imapd.conf, which holds Cyrus's passwords, is %v (%v)", info.Mode, err)
+	}
+	var srv mailauth.Server
+	if err := json.Unmarshal(readFile(t, e.Env, mailauth.ServerFile(mailauth.DataDir)), &srv); err != nil {
+		t.Fatal(err)
+	}
+	for login, password := range map[mailauth.Login]string{srv.Cyrus.Sieve: sieve, srv.Cyrus.JMAP: jmap} {
+		if ok, err := mailauth.Verify(ctx, login.Hash, password); err != nil || !ok {
+			t.Errorf("%s's password doesn't match its hash: %v", login.Username, err)
+		}
+	}
+	if srv.Cyrus.Sieve.Username != mailauth.SieveSender || srv.Cyrus.JMAP.Username != mailauth.JMAPSender {
+		t.Errorf("Cyrus signs in as %+v", srv.Cyrus)
+	}
+	master := string(readFile(t, e.Env, render.PostfixDir+"/master.cf"))
+	if !strings.Contains(master, render.CyrusSubmission+" inet") || !strings.Contains(master, "smtpd_sasl_path="+render.CyrusSASLName) {
+		t.Errorf("master.cf has no port for Cyrus:\n%s", master)
+	}
+	if !strings.Contains(string(readFile(t, e.Env, render.SASLDir+"/"+render.CyrusSASLName+".conf")), mailauth.SocketPostfixCyrusSASL) {
+		t.Error("the sign-ins on Cyrus's port aren't checked on Cyrus's socket")
+	}
+	if !strings.Contains(string(readFile(t, e.Env, render.LocalHeaderChecks)), "PREPEND "+render.UIDHeader) {
+		t.Error("the sendmail command's mail doesn't name its user")
+	}
+	lua := string(readFile(t, e.Env, render.RspamdLocalLua))
+	hostname := e.server(t).Status.Hostname
+	for _, s := range []string{`local HOSTNAME = "` + hostname + `"`, `["racksail@` + hostname + `"] = true,`, `["reports@` + hostname + `"] = true,`, "function racksail_dkim_sign(task)"} {
+		if !strings.Contains(lua, s) {
+			t.Errorf("rspamd.local.lua lacks %s", s)
+		}
+	}
+	if !strings.Contains(string(readFile(t, e.Env, render.RspamdLocal+"/dkim_signing.conf")), "sign_condition = ") {
+		t.Error("Rspamd signs by its own rules")
+	}
+	e.RequireUnit(t, render.AuthSocketUnit(mailauth.SocketPostfixCyrusSASL), "active")
+}

@@ -84,19 +84,20 @@ func effectiveServer(s ServerSpec) ServerSpec {
 }
 
 // hostnameOf is the mail hostname: the server's setting, or the machine's
-// own name.
+// own name. Every configuration names it, so a machine's name that isn't
+// a domain name is left out.
 func hostnameOf(s ServerSpec, facts system.MachineFacts) string {
 	if s.Hostname != "" {
 		return s.Hostname
 	}
-	if facts.FQDN != "" && strings.Contains(facts.FQDN, ".") {
-		return strings.ToLower(facts.FQDN)
+	fqdn, host := strings.ToLower(facts.FQDN), strings.ToLower(facts.Hostname)
+	for _, name := range []string{fqdn, host} {
+		if strings.Contains(name, ".") && mailauth.ValidDomain(name) {
+			return name
+		}
 	}
-	if strings.Contains(facts.Hostname, ".") {
-		return strings.ToLower(facts.Hostname)
-	}
-	if facts.Hostname != "" {
-		return strings.ToLower(facts.Hostname) + ".localdomain"
+	if host != "" && mailauth.ValidDomain(host+".localdomain") {
+		return host + ".localdomain"
 	}
 	return "localhost.localdomain"
 }
@@ -379,6 +380,14 @@ func (p *planEnv) serverJSON() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	sieve, err := p.secret(secretSieve)
+	if err != nil {
+		return nil, err
+	}
+	jmap, err := p.secret(secretJMAP)
+	if err != nil {
+		return nil, err
+	}
 	s := mailauth.Server{
 		Hostname: p.hostname, SRSDomain: p.hostname, SRSSecrets: []string{srs}, TokenKeys: []string{token},
 		FingerprintKey: fp,
@@ -386,6 +395,10 @@ func (p *planEnv) serverJSON() ([]byte, error) {
 		Platform: mailauth.PlatformSender{
 			Username: platformUser, Hash: mailauth.HashPassword(platform, derivedSalt(fp, "platform", platform)),
 			From: []string{p.platformFrom()},
+		},
+		Cyrus: mailauth.CyrusSenders{
+			Sieve: mailauth.Login{Username: mailauth.SieveSender, Hash: mailauth.HashPassword(sieve, derivedSalt(fp, "sieve", sieve))},
+			JMAP:  mailauth.Login{Username: mailauth.JMAPSender, Hash: mailauth.HashPassword(jmap, derivedSalt(fp, "jmap", jmap))},
 		},
 		ReportsAddress: p.reportsAddress(), Postmaster: p.spec.Postmaster,
 		Limits: mailauth.Limits{
@@ -509,8 +522,10 @@ func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
 				file(render.PostfixDir+"/main.cf", render.WriteMain(mainDoc), 0o644, system.Owner{}),
 				file(render.PostfixDir+"/master.cf", render.WriteMaster(masterDoc), 0o644, system.Owner{}),
 				file(render.OwnAddressesTable, render.OwnAddressesRefused(in.OwnAddresses), 0o644, system.Owner{}),
+				file(render.LocalHeaderChecks, render.LocalHeaderChecksFile(), 0o644, system.Owner{}),
 				file(render.SASLDir+"/smtpd.conf", render.SASLConfig(), 0o644, system.Owner{}),
 				file(render.SASLDir+"/"+render.LocalSASLName+".conf", render.LocalSASLConfig(), 0o644, system.Owner{}),
+				file(render.SASLDir+"/"+render.CyrusSASLName+".conf", render.CyrusSASLConfig(), 0o644, system.Owner{}),
 			}, []string{"postfix.service"}, nil))
 
 		valkeySteps, password, err := p.valkeySteps()
@@ -531,7 +546,9 @@ func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
 			}
 			files = append(files, file(render.RspamdLocal+"/"+name, written[name], 0o644, system.Owner{}))
 		}
-		files = append(files, file(render.RspamdLocalLua, render.RspamdLua(p.hostname, platformUser), 0o644, system.Owner{}))
+		files = append(files, file(render.RspamdLocalLua, render.RspamdLua(render.LuaInput{
+			Hostname: p.hostname, Platform: platformUser, PanelAddresses: []string{p.platformFrom(), p.reportsAddress()},
+		}), 0o644, system.Owner{}))
 		uids, err := p.accountUIDs()
 		if err != nil {
 			return nil, err
@@ -561,11 +578,19 @@ func (p *planEnv) baseSteps(need parts) ([]agent.Step, error) {
 		if err != nil {
 			return nil, err
 		}
+		sieve, err := p.secret(secretSieve)
+		if err != nil {
+			return nil, err
+		}
+		jmap, err := p.secret(secretJMAP)
+		if err != nil {
+			return nil, err
+		}
 		steps = append(steps,
 			dir(render.SpoolDir, 0o755, system.Owner{}),
 			dir(render.LMTPDir, 0o750, system.Owner{User: "cyrus", Group: "postfix"}),
 			writeConfig("Configure Cyrus IMAP", []ConfigFile{
-				file(render.IMAPDConf, render.WriteIMAPD(imapd), 0o640, system.Owner{Group: "mail"}),
+				file(render.IMAPDConf, render.WriteIMAPD(render.WithCyrusSenders(imapd, sieve, jmap)), 0o640, system.Owner{Group: "mail"}),
 				file(render.CyrusConf, render.WriteCyrus(cyrusDoc), 0o644, system.Owner{}),
 			}, []string{"cyrus-imapd.service"}, nil),
 		)
@@ -681,6 +706,10 @@ func declareConfigs(reg *hooks.Registry) error {
 				hooks.KeepValue("smtpd_sender_login_maps", "who may send as which address"),
 				hooks.KeepValue("smtpd_relay_restrictions", "who may relay mail through the server"),
 				hooks.KeepValue("smtpd_tls_auth_only", "that passwords are only sent over TLS"),
+				hooks.KeepValue("smtpd_milters", "that Rspamd checks what is sent as which domain"),
+				hooks.KeepValue("non_smtpd_milters", "that Rspamd checks what sites send as which domain"),
+				hooks.KeepValue("smtpd_client_restrictions", "that port 25 refuses the server's own addresses"),
+				hooks.KeepValue("smtpd_end_of_data_restrictions", "the sending limits of mailboxes and accounts"),
 			}},
 		{Point: "system.postfix.master", Description: "Patches to Postfix's master.cf services, by name/type.", Check: wrapCheck(render.CheckMaster)},
 		{Point: "system.cyrus.config", Description: "Patches to Cyrus IMAP's imapd.conf.", Check: wrapCheck(render.CheckIMAPD),

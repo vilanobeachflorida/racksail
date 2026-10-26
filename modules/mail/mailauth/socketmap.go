@@ -29,6 +29,7 @@ const (
 	MapRelay     = "relay"
 	MapRelayAuth = "relay_auth"
 	MapSRSOut    = "srs_forward"
+	MapSRSAll    = "srs_all"
 	MapSRSIn     = "srs_reverse"
 	MapRecipient = "recipient_transport"
 )
@@ -95,6 +96,9 @@ func (m *Maps) Lookup(name, key string) (string, bool, error) {
 		return m.relayAuth(srv, key)
 	case MapSRSOut:
 		return m.srsForward(srv, key)
+	case MapSRSAll:
+		out, ok := m.srs(srv).Resend(key)
+		return out, ok, nil
 	case MapSRSIn:
 		return m.srsReverse(srv, key)
 	case MapRecipient:
@@ -207,33 +211,47 @@ func (m *Maps) alias(srv *Server, key string) (string, bool, error) {
 // senders answers who may send as an address: the mailbox itself and
 // those its aliases lead to, or the panel alone for its own addresses.
 func (m *Maps) senders(srv *Server, key string) (string, bool, error) {
-	if slices.Contains(srv.Platform.From, key) {
-		if srv.Platform.Username == "" {
-			return "", false, nil
-		}
-		return srv.Platform.Username, true, nil
-	}
-	var owners []string
-	mb, ok, err := m.Store.Mailbox(key)
+	owners, err := m.Store.SenderOwners(srv, key)
 	if err != nil {
 		return "", false, errTemp{err}
-	}
-	if ok {
-		owners = append(owners, mb.Address)
-	}
-	if a, found, err := m.Store.Alias(key); err != nil {
-		return "", false, errTemp{err}
-	} else if found {
-		for _, d := range a.Destinations {
-			if _, isMailbox, err := m.Store.Mailbox(d); err == nil && isMailbox && !slices.Contains(owners, d) {
-				owners = append(owners, d)
-			}
-		}
 	}
 	if len(owners) == 0 {
 		return "", false, nil
 	}
 	return strings.Join(owners, ","), true, nil
+}
+
+// SenderOwners lists who may send as an address: the mailbox itself and
+// those its aliases lead to, or the panel's sign-in alone for the panel's
+// own addresses.
+func (s *Store) SenderOwners(srv *Server, address string) ([]string, error) {
+	address = strings.ToLower(address)
+	if slices.Contains(srv.Platform.From, address) {
+		if srv.Platform.Username == "" {
+			return nil, nil
+		}
+		return []string{srv.Platform.Username}, nil
+	}
+	var owners []string
+	mb, ok, err := s.Mailbox(address)
+	if err != nil {
+		return nil, err
+	}
+	if ok {
+		owners = append(owners, mb.Address)
+	}
+	a, found, err := s.Alias(address)
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		for _, d := range a.Destinations {
+			if _, isMailbox, err := s.Mailbox(d); err == nil && isMailbox && !slices.Contains(owners, d) {
+				owners = append(owners, d)
+			}
+		}
+	}
+	return owners, nil
 }
 
 // transport answers the transport mail from a sender leaves by: its
@@ -317,9 +335,12 @@ func (m *Maps) srs(srv *Server) SRS {
 	return SRS{Domain: domain, Secrets: srv.SRSSecrets, Now: m.Now}
 }
 
-// srsForward rewrites senders of other domains, so what the server sends
-// on for them passes the SPF checks of where it goes. Senders at domains
-// the server hosts keep their address: their own SPF covers the server.
+// srsForward rewrites senders of other domains in mail that starts on the
+// server, so what aliases send on for them passes the SPF checks of where
+// it goes. Senders at domains the server hosts keep their address: their
+// own SPF covers the server, which checked they are who sent the mail.
+// Mail from other servers, and what Cyrus passes on, goes through
+// srs_all instead (SRS.Resend).
 func (m *Maps) srsForward(srv *Server, key string) (string, bool, error) {
 	_, domain, ok := SplitAddress(key)
 	if !ok {

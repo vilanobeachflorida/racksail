@@ -160,7 +160,9 @@ func ruleAction(r SieveRule) string {
 	case "read":
 		a = `addflag "\\Seen";`
 	case "reject":
-		a = "reject " + sieveQuote(r.Target) + ";"
+		// Refused in LMTP, so Postfix bounces it as for any address: a
+		// rejection of Cyrus's own would come from the server's postmaster.
+		a = "ereject " + sieveQuote(r.Target) + ";"
 	}
 	if r.Stop {
 		a += " stop;"
@@ -172,7 +174,7 @@ func ruleAction(r SieveRule) string {
 func SieveScript(in SieveInput) string {
 	var b strings.Builder
 	b.WriteString(header("#"))
-	b.WriteString(`require ["fileinto", "mailbox", "imap4flags", "envelope", "variables", "relational", "date", "vacation", "include", "reject", "copy"];` + "\n\n")
+	b.WriteString(`require ["fileinto", "mailbox", "imap4flags", "envelope", "variables", "relational", "date", "vacation", "include", "ereject", "copy"];` + "\n\n")
 	if len(in.Block) > 0 {
 		b.WriteString("# Senders the mailbox or its domain block: their mail is dropped unseen.\n")
 		fmt.Fprintf(&b, "if %s {\n  discard;\n  stop;\n}\n\n", senderTest(in.Block))

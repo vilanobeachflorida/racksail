@@ -20,10 +20,12 @@ import (
 //
 // Postfix and Cyrus check passwords for their loopback listeners on
 // sockets of their own, so the service knows a sign-in came from the
-// server itself.
+// server itself, and Postfix those of the port Cyrus sends through on
+// another, where only Cyrus signs in.
 const (
 	SocketPostfixSASL      = "postfix-sasl"
 	SocketPostfixLocalSASL = "postfix-sasl-local"
+	SocketPostfixCyrusSASL = "postfix-sasl-cyrus"
 	SocketCyrusSASL        = "cyrus-sasl"
 	SocketCyrusLocalSASL   = "cyrus-sasl-local"
 	SocketMaps             = "postfix-map"
@@ -32,7 +34,7 @@ const (
 )
 
 // Sockets lists every socket of the service, by name.
-var Sockets = []string{SocketPostfixSASL, SocketPostfixLocalSASL, SocketCyrusSASL, SocketCyrusLocalSASL, SocketMaps, SocketPolicy, SocketReports}
+var Sockets = []string{SocketPostfixSASL, SocketPostfixLocalSASL, SocketPostfixCyrusSASL, SocketCyrusSASL, SocketCyrusLocalSASL, SocketMaps, SocketPolicy, SocketReports}
 
 // SocketPath is where systemd listens for a socket of the service.
 func SocketPath(name string) string { return RuntimeDir + "/" + name + ".sock" }
@@ -108,6 +110,8 @@ func Serve(ctx context.Context, opts Options) error {
 			handle = func(ctx context.Context, c net.Conn) { serveSASL(ctx, a, Public, c) }
 		case SocketPostfixLocalSASL, SocketCyrusLocalSASL:
 			handle = func(ctx context.Context, c net.Conn) { serveSASL(ctx, a, Loopback, c) }
+		case SocketPostfixCyrusSASL:
+			handle = func(ctx context.Context, c net.Conn) { serveSASL(ctx, a, Cyrus, c) }
 		case SocketMaps:
 			handle = func(ctx context.Context, c net.Conn) { serveMaps(ctx, maps, c) }
 		case SocketPolicy:
