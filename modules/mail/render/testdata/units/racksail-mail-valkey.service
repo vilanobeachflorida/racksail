@@ -1,0 +1,42 @@
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Racksail mail: Valkey for Rspamd's statistics and rate limits
+After=network.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/valkey-server /etc/racksail/generated/mail/valkey.conf
+RuntimeDirectory=racksail-mail-valkey
+RuntimeDirectoryMode=0755
+Restart=always
+RestartSec=2s
+TimeoutStopSec=30s
+SyslogIdentifier=racksail-mail-valkey
+User=racksail-mail-valkey
+Group=racksail-mail-valkey
+ProtectSystem=strict
+ProtectHome=tmpfs
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/run/racksail
+MemoryDenyWriteExecute=yes
+BindPaths=/var/lib/racksail-mail-valkey
+SocketBindDeny=any
+
+[Install]
+WantedBy=multi-user.target

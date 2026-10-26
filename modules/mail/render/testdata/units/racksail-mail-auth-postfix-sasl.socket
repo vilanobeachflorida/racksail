@@ -1,0 +1,15 @@
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Racksail mail service (postfix-sasl socket)
+PartOf=racksail-mail-auth.service
+
+[Socket]
+ListenStream=/run/racksail-mail/postfix-sasl.sock
+SocketUser=postfix
+SocketMode=0600
+FileDescriptorName=postfix-sasl
+Service=racksail-mail-auth.service
+
+[Install]
+WantedBy=sockets.target
