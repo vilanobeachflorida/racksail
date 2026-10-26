@@ -204,7 +204,7 @@ func newCore(ctx context.Context, cfg config.Config, log *slog.Logger, agentClie
 	authorizer := auth.NewRoleAuthorizer(nil)
 	var owners auth.Ownership
 	ruleEngine := rules.NewEngine(rules.Options{
-		Registry: hookReg, Facts: rules.StoreFacts{Store: st, Machine: facts},
+		Registry: hookReg, Facts: rules.StoreFacts{Store: st, Capabilities: svc.Capabilities, Machine: facts},
 		Ownership: func() auth.Ownership { return owners },
 	})
 	for _, r := range ruleEngine.Reconcilers() {
