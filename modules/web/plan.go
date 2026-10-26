@@ -25,7 +25,7 @@ import (
 // containers or in a system container or VM.
 var ErrPlanIsolation = i18n.Define("web.plan_isolation", http.StatusUnprocessableEntity,
 	"The account's plan, {plan}, keeps what its sites run {isolation, select, container {in containers} other {in a system container or VM}}, "+
-		"so {what, select, stack {a site of this stack} build {building on the server} hooks {deploy hooks} other {scheduled jobs}} can't run on the server itself. "+
+		"so {what, select, stack {a site of this stack} build {building on the server} hooks {deploy hooks} schedules {scheduled jobs} other {{what}}} can't run on the server itself. "+
 		"Serve static files, or {isolation, select, container {run a container image or send requests to an Incus instance} other {send requests to an Incus instance}}.")
 
 // planUse is something a site's spec uses that a plan decides on, and the
@@ -53,7 +53,7 @@ func siteFeatures(s SiteSpec) []planUse {
 	if s.Runtime.Build != "" {
 		add(capabilities.FeatureCustomRuntimes, "spec.runtime.build")
 	}
-	if s.Stack == StackContainer {
+	if stackOf(s) == StackContainer {
 		add(capabilities.FeatureContainers, "spec.stack")
 	}
 	if s.Rules.WAF == "detect" || s.Rules.WAF == "block" {

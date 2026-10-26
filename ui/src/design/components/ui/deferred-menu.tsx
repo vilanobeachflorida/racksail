@@ -47,16 +47,29 @@ export type LoadedMenuProps = DeferredMenuSpec;
 
 type Loaded = ComponentType<LoadedMenuProps>;
 
-// Every deferred menu shares one load of the menus' code.
+// Every deferred menu shares one load of the menus' code. A load that
+// failed, such as when the panel was updated since the page loaded, is
+// tried again the next time a menu asks.
 let loaded: Loaded | undefined;
 let loading: Promise<Loaded> | undefined;
 
 function loadMenu(): Promise<Loaded> {
-  loading ??= import("./menu-entries").then((module) => {
-    loaded = module.default;
-    return module.default;
-  });
+  loading ??= import("./menu-entries").then(
+    (module) => {
+      loaded = module.default;
+      return module.default;
+    },
+    (error: unknown) => {
+      loading = undefined;
+      throw error;
+    },
+  );
   return loading;
+}
+
+/** Loads the menus' code ahead of a press, which tries again if this fails. */
+function preload() {
+  loadMenu().catch(() => {});
 }
 
 /** Runs fn once the browser has nothing else to do, and returns what cancels it. */
@@ -84,7 +97,7 @@ export function DeferredMenu(spec: DeferredMenuSpec) {
     if (loaded) {
       return;
     }
-    return whenIdle(() => void loadMenu());
+    return whenIdle(preload);
   }, []);
   if (Menu) {
     return <Menu {...spec} />;
@@ -94,7 +107,11 @@ export function DeferredMenu(spec: DeferredMenuSpec) {
       return;
     }
     setPressed(true);
-    void loadMenu().then((menu) => setMenu(() => menu));
+    loadMenu().then(
+      (menu) => setMenu(() => menu),
+      // The button stays a button that can be pressed again.
+      () => setPressed(false),
+    );
   };
   const button = cloneElement(spec.trigger, {
     "aria-haspopup": "menu",
@@ -107,8 +124,8 @@ export function DeferredMenu(spec: DeferredMenuSpec) {
         open();
       }
     },
-    onPointerEnter: () => void loadMenu(),
-    onFocus: () => void loadMenu(),
+    onPointerEnter: preload,
+    onFocus: preload,
   });
   return spec.tooltip ? <Tooltip content={spec.tooltip}>{button}</Tooltip> : button;
 }
