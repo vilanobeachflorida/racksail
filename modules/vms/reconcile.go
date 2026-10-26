@@ -45,16 +45,16 @@ func (m *Module) installSteps(ctx context.Context, rd store.Reader, f system.Mac
 		steps = append(steps, more...)
 		return err
 	}
-	arm := f.Arch == "arm64"
 	if s.Type == TypeVM {
-		qemu, firmware := "qemu-system-x86", "ovmf"
-		if arm {
-			qemu, firmware = "qemu-system-arm", "qemu-efi-aarch64"
+		// QEMU and its UEFI firmware are the server's architecture's.
+		qemu, firmware := "qemu", "ovmf"
+		if f.Arch == "arm64" {
+			qemu, firmware = "qemu-arm", "aavmf"
 		}
-		if err := add("qemu", qemu, "qemu-utils"); err != nil {
+		if err := add(qemu); err != nil {
 			return nil, err
 		}
-		if err := add("ovmf", firmware); err != nil {
+		if err := add(firmware); err != nil {
 			return nil, err
 		}
 		if s.Firmware.TPM {

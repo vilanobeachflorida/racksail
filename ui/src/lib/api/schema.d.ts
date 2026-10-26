@@ -13541,6 +13541,8 @@ export interface components {
             source: string;
         };
         Software: {
+            /** @description The processor architectures it is installed on; all of the module's when left out */
+            arch?: string[] | null;
             /**
              * Format: int64
              * @description How much disk it takes once installed, in bytes, from the package index or the manifest
@@ -13994,6 +13996,8 @@ export interface components {
             to: string;
         };
         Upstream: {
+            /** @description The processor architectures it is installed on; all of the module's when left out */
+            arch?: string[] | null;
             /**
              * Format: int64
              * @description About how much disk it takes once installed, in MB, for software whose size the package index can't tell

@@ -15667,6 +15667,16 @@
       "Software": {
         "additionalProperties": false,
         "properties": {
+          "arch": {
+            "description": "The processor architectures it is installed on; all of the module's when left out",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "diskBytes": {
             "description": "How much disk it takes once installed, in bytes, from the package index or the manifest",
             "format": "int64",
@@ -16794,6 +16804,16 @@
       "Upstream": {
         "additionalProperties": false,
         "properties": {
+          "arch": {
+            "description": "The processor architectures it is installed on; all of the module's when left out",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "diskMB": {
             "description": "About how much disk it takes once installed, in MB, for software whose size the package index can't tell",
             "format": "int64",

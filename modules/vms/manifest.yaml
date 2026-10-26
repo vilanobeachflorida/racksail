@@ -47,16 +47,36 @@ upstream:
     homepage: https://www.qemu.org/
     source:
       type: debian
-      packages: [qemu-system-x86, qemu-system-arm, qemu-utils]
-    install: "When the first virtual machine is made, for the server's architecture, with qemu-img for imported disks."
+      packages: [qemu-system-x86, qemu-utils]
+    install: "When the first virtual machine is made, with qemu-img for imported disks."
+    arch: [amd64]
+  - id: qemu-arm
+    name: QEMU
+    license: GPL-2.0-only
+    homepage: https://www.qemu.org/
+    source:
+      type: debian
+      packages: [qemu-system-arm, qemu-utils]
+    install: "When the first virtual machine is made, with qemu-img for imported disks."
+    arch: [arm64]
   - id: ovmf
     name: OVMF
     license: BSD-2-Clause-Patent
     homepage: https://github.com/tianocore/tianocore.github.io/wiki/OVMF
     source:
       type: debian
-      packages: [ovmf, qemu-efi-aarch64]
-    install: "With QEMU, the UEFI firmware for the server's architecture."
+      packages: [ovmf]
+    install: "With QEMU, the UEFI firmware virtual machines boot with."
+    arch: [amd64]
+  - id: aavmf
+    name: AAVMF
+    license: BSD-2-Clause-Patent
+    homepage: https://github.com/tianocore/tianocore.github.io/wiki/ArmVirtPkg
+    source:
+      type: debian
+      packages: [qemu-efi-aarch64]
+    install: "With QEMU, the UEFI firmware virtual machines boot with."
+    arch: [arm64]
   - id: swtpm
     name: swtpm
     license: BSD-3-Clause
