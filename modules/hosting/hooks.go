@@ -315,7 +315,7 @@ func (m *Module) checkAccountAllocation(ctx context.Context, c *hooks.Context) e
 		}
 	}
 	if total+1 > limit {
-		return ErrAllocation.New("reseller", r.Spec.Name, "what", "accounts", "limit", fmt.Sprint(limit), "total", fmt.Sprint(total+1))
+		return ErrAllocation.New("reseller", r.Spec.Name, "what", "accounts", "limit", limit, "total", total+1)
 	}
 	return nil
 }
@@ -843,17 +843,16 @@ func (m *Module) checkAccountLimits(ctx context.Context, c *hooks.Context) error
 // go beyond, or leave out, what the reseller's allocation caps.
 func checkLimitsAllocation(r *store.Object[ResellerSpec, ResellerStatus], l account.AccountLimits) error {
 	capped := r.Spec.Allocation.Resources
-	over := func(what, limit, asked string) error {
+	over := func(what string, limit, asked any) error {
 		return ErrOutsideAllocation.New("reseller", r.Spec.Name, "what", what, "limit", limit, "asked", asked)
 	}
-	cpu := func(v int) string { return fmt.Sprintf("%d%% of a CPU", v) }
 	switch {
 	case capped.CPU > 0 && (l.CPU == 0 || l.CPU > capped.CPU):
-		return over("CPU time", cpu(capped.CPU), orUnlimited(l.CPU > 0, cpu(l.CPU)))
+		return over("cpu", capped.CPU, askedOrNone(l.CPU > 0, l.CPU))
 	case capped.Memory > 0 && (l.MemoryMax == 0 || max(l.MemoryMax, l.MemoryHigh) > capped.Memory):
-		return over("memory", formatBytes(capped.Memory), orUnlimited(l.MemoryMax > 0, formatBytes(max(l.MemoryMax, l.MemoryHigh))))
+		return over("memory", formatBytes(capped.Memory), askedOrNone(l.MemoryMax > 0, formatBytes(max(l.MemoryMax, l.MemoryHigh))))
 	case capped.Processes > 0 && (l.Tasks == 0 || l.Tasks > capped.Processes):
-		return over("processes", fmt.Sprint(capped.Processes), orUnlimited(l.Tasks > 0, fmt.Sprint(l.Tasks)))
+		return over("processes", capped.Processes, askedOrNone(l.Tasks > 0, l.Tasks))
 	}
 	return nil
 }

@@ -179,9 +179,13 @@ func (r PlanResources) AccountLimits() account.AccountLimits {
 
 // Errors of plans.
 var (
-	ErrPlanInUse         = i18n.Define("hosting.plan_in_use", http.StatusConflict, "{plan} is the plan of {count, plural, one {# account} other {# accounts}}. Move them to another plan first.")
-	ErrPlanCodeTaken     = i18n.Define("hosting.plan_code_taken", http.StatusConflict, "{value} is already the code of another plan.")
-	ErrOutsideAllocation = i18n.Define("hosting.outside_allocation", http.StatusUnprocessableEntity, "{reseller} may sell up to {limit} of {what}, and this asks for {asked}.")
+	ErrPlanInUse     = i18n.Define("hosting.plan_in_use", http.StatusConflict, "{plan} is the plan of {count, plural, one {# account} other {# accounts}}. Move them to another plan first.")
+	ErrPlanCodeTaken = i18n.Define("hosting.plan_code_taken", http.StatusConflict, "{value} is already the code of another plan.")
+	// ErrOutsideAllocation's what is cpu, memory, processes or meter, and
+	// asked is none for no limit.
+	ErrOutsideAllocation = i18n.Define("hosting.outside_allocation", http.StatusUnprocessableEntity,
+		"{reseller} may sell up to {what, select, cpu {{limit}% of a CPU} memory {{limit} of memory} processes {{limit, plural, one {# process} other {# processes}}} other {{limit} of {title}}}, "+
+			"and this asks for {asked, select, none {no limit} other {{what, select, cpu {{asked}% of a CPU} processes {{asked, plural, one {# process} other {# processes}}} other {{asked}}}}}.")
 )
 
 // Plan is hosting.plan.
@@ -325,24 +329,24 @@ func checkPlanAllocation(ctx context.Context, rd store.Reader, reseller store.ID
 	}
 	a := r.Spec.Allocation
 	var fields []i18n.FieldError
-	over := func(path, what, limit, asked string) {
-		fields = append(fields, i18n.Field(path, ErrOutsideAllocation, "reseller", r.Spec.Name, "what", what, "limit", limit, "asked", asked))
+	over := func(path string, params ...any) {
+		fields = append(fields, i18n.Field(path, ErrOutsideAllocation, append([]any{"reseller", r.Spec.Name}, params...)...))
 	}
 	res := spec.Resources
-	cpu := func(v int) string { return fmt.Sprintf("%d%% of a CPU", v) }
 	if max := a.Resources; max.CPU > 0 && (res.CPU == 0 || res.CPU > max.CPU) {
-		over("spec.resources.cpu", "CPU time", cpu(max.CPU), orUnlimited(res.CPU > 0, cpu(res.CPU)))
+		over("spec.resources.cpu", "what", "cpu", "limit", max.CPU, "asked", askedOrNone(res.CPU > 0, res.CPU))
 	}
 	if max := a.Resources; max.Memory > 0 && (res.Memory == 0 || res.Memory > max.Memory) {
-		over("spec.resources.memory", "memory", formatBytes(max.Memory), orUnlimited(res.Memory > 0, formatBytes(res.Memory)))
+		over("spec.resources.memory", "what", "memory", "limit", formatBytes(max.Memory), "asked", askedOrNone(res.Memory > 0, formatBytes(res.Memory)))
 	}
 	if max := a.Resources; max.Processes > 0 && (res.Processes == 0 || res.Processes > max.Processes) {
-		over("spec.resources.processes", "processes", fmt.Sprint(max.Processes), orUnlimited(res.Processes > 0, fmt.Sprint(res.Processes)))
+		over("spec.resources.processes", "what", "processes", "limit", max.Processes, "asked", askedOrNone(res.Processes > 0, res.Processes))
 	}
 	for _, meter := range slices.Sorted(maps.Keys(a.Limits)) {
 		limit, ok := spec.Limits[meter]
 		if !ok || limit > a.Limits[meter] {
-			over("spec.limits."+meter, meterText(meter), amountText(meter, a.Limits[meter]), orUnlimited(ok, amountText(meter, limit)))
+			over("spec.limits."+meter, "what", "meter", "meter", meter, "title", meterText(meter),
+				"limit", amountText(meter, a.Limits[meter]), "asked", askedOrNone(ok, amountText(meter, limit)))
 		}
 	}
 	if len(fields) > 0 {
@@ -373,8 +377,8 @@ func checkPlanTotals(ctx context.Context, rd store.Reader, reseller, plan store.
 	var fields []i18n.FieldError
 	for _, meter := range slices.Sorted(maps.Keys(a.Limits)) {
 		if totals[meter] > a.Limits[meter] {
-			fields = append(fields, i18n.Field("spec.limits."+meter, ErrAllocation, "reseller", r.Spec.Name, "what", meterText(meter),
-				"limit", amountText(meter, a.Limits[meter]), "total", amountText(meter, totals[meter])))
+			fields = append(fields, i18n.Field("spec.limits."+meter, ErrAllocation, "reseller", r.Spec.Name, "what", "meter", "meter", meter,
+				"title", meterText(meter), "limit", amountText(meter, a.Limits[meter]), "total", amountText(meter, totals[meter])))
 		}
 	}
 	if len(fields) > 0 {
@@ -383,10 +387,11 @@ func checkPlanTotals(ctx context.Context, rd store.Reader, reseller, plan store.
 	return nil
 }
 
-// orUnlimited is an amount a plan asks for, or what asking for none means.
-func orUnlimited(limited bool, amount string) string {
+// askedOrNone is an amount a plan asks for, or none when it asks for no
+// limit, which messages put in words.
+func askedOrNone(limited bool, amount any) any {
 	if !limited {
-		return "no limit"
+		return "none"
 	}
 	return amount
 }

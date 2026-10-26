@@ -2,7 +2,6 @@ package hosting
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"net/http"
 	"regexp"
@@ -238,10 +237,16 @@ type NotifyOutput struct {
 
 // Errors of customers.
 var (
-	ErrNotSeller       = i18n.Define("hosting.not_seller", http.StatusForbidden, "Only the account's reseller or the server's admins change its hosting.")
-	ErrPlanNotOffered  = i18n.Define("hosting.plan_not_offered", http.StatusUnprocessableEntity, "{plan} isn't a plan this account can be on: {reason}.")
-	ErrWrongState      = i18n.Define("hosting.wrong_state", http.StatusConflict, "The account is {state}, so it can't be {action}.")
-	ErrAllocation      = i18n.Define("hosting.allocation_full", http.StatusUnprocessableEntity, "{reseller} may have up to {limit} of {what} across its customers, and this would make it {total}.")
+	ErrNotSeller      = i18n.Define("hosting.not_seller", http.StatusForbidden, "Only the account's reseller or the server's admins change its hosting.")
+	ErrPlanNotOffered = i18n.Define("hosting.plan_not_offered", http.StatusUnprocessableEntity,
+		"{plan} isn't a plan this account can be on: {reason, select, missing {there is no such plan} deleting {it is being deleted} "+
+			"reseller_plan {it is a reseller's plan, and the account is the server's own customer} not_sold {the account's reseller doesn't sell it} "+
+			"retired {it is retired} other {{reason}}}.")
+	ErrWrongState = i18n.Define("hosting.wrong_state", http.StatusConflict, "The account is {state}, so it can't be {action}.")
+	// ErrAllocation's what is accounts or meter.
+	ErrAllocation = i18n.Define("hosting.allocation_full", http.StatusUnprocessableEntity,
+		"{reseller} may have up to {what, select, accounts {{limit, plural, one {# account} other {# accounts}}} other {{limit} of {title}}} "+
+			"across its customers, and this would make it {total}.")
 	ErrLimitReached    = i18n.Define("hosting.limit_reached", http.StatusUnprocessableEntity, "The account's plan allows {limit} of {what}, and it has {count}. Choose a bigger plan or remove one first.")
 	ErrAccountReadOnly = i18n.Define("hosting.account_suspended", http.StatusConflict, "The account {account} is {state}, so only its reseller or the server's admins can change it.")
 	ErrNoRecipients    = i18n.Define("hosting.no_recipients", http.StatusUnprocessableEntity, "The account has no contact email and none of its people has an email address, so there is nobody to write to.")
@@ -423,7 +428,7 @@ func validateCustomer(ctx context.Context, obj, old *store.Object[CustomerSpec, 
 	plan, err := Plan.Get(ctx, rd, s.Plan)
 	switch {
 	case store.ErrNotFound.Is(err):
-		return i18n.Invalid(i18n.Field("spec.plan", ErrPlanNotOffered, "plan", string(s.Plan), "reason", "there is no such plan"))
+		return i18n.Invalid(i18n.Field("spec.plan", ErrPlanNotOffered, "plan", string(s.Plan), "reason", "missing"))
 	case err != nil:
 		return err
 	}
@@ -433,15 +438,15 @@ func validateCustomer(ctx context.Context, obj, old *store.Object[CustomerSpec, 
 	}
 	switch {
 	case plan.Deleted():
-		return i18n.Invalid(i18n.Field("spec.plan", ErrPlanNotOffered, "plan", plan.Spec.Name, "reason", "it is being deleted"))
+		return i18n.Invalid(i18n.Field("spec.plan", ErrPlanNotOffered, "plan", plan.Spec.Name, "reason", "deleting"))
 	case plan.Scope != seller:
-		reason := "it is a reseller's plan, and the account is the server's own customer"
+		reason := "reseller_plan"
 		if seller.Level == store.ScopeReseller {
-			reason = "the account's reseller doesn't sell it"
+			reason = "not_sold"
 		}
 		return i18n.Invalid(i18n.Field("spec.plan", ErrPlanNotOffered, "plan", plan.Spec.Name, "reason", reason))
 	case changedPlan && plan.Spec.Retired:
-		return i18n.Invalid(i18n.Field("spec.plan", ErrPlanNotOffered, "plan", plan.Spec.Name, "reason", "it is retired"))
+		return i18n.Invalid(i18n.Field("spec.plan", ErrPlanNotOffered, "plan", plan.Spec.Name, "reason", "retired"))
 	}
 	if acct.Spec.Reseller != "" && (changedPlan || !maps.Equal(s.Overrides, oldOverrides(old))) {
 		return checkResellerAllocation(ctx, rd, acct.Spec.Reseller, obj.ID, s)
@@ -493,14 +498,15 @@ func checkResellerAllocation(ctx context.Context, rd store.Reader, reseller, sel
 		return err
 	}
 	if a.Accounts > 0 && count > a.Accounts {
-		return ErrAllocation.New("reseller", r.Spec.Name, "what", "accounts", "limit", fmt.Sprint(a.Accounts), "total", fmt.Sprint(count))
+		return ErrAllocation.New("reseller", r.Spec.Name, "what", "accounts", "limit", a.Accounts, "total", count)
 	}
 	if a.Oversell {
 		return nil
 	}
 	for _, meter := range slices.Sorted(maps.Keys(a.Limits)) {
 		if totals[meter] > a.Limits[meter] {
-			return ErrAllocation.New("reseller", r.Spec.Name, "what", meterText(meter), "limit", amountText(meter, a.Limits[meter]), "total", amountText(meter, totals[meter]))
+			return ErrAllocation.New("reseller", r.Spec.Name, "what", "meter", "meter", meter, "title", meterText(meter),
+				"limit", amountText(meter, a.Limits[meter]), "total", amountText(meter, totals[meter]))
 		}
 	}
 	return nil

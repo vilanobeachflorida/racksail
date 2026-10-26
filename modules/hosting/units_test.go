@@ -469,3 +469,46 @@ func TestRegisteredDomains(t *testing.T) {
 		t.Errorf("domains = %v", got)
 	}
 }
+
+// What allocations and plans refuse is in the messages' own words rather
+// than English put into them, so every language words it its own way.
+func TestRefusalsWordThemselves(t *testing.T) {
+	r := &store.Object[ResellerSpec, ResellerStatus]{Spec: ResellerSpec{Name: "Brightweb",
+		Allocation: Allocation{Resources: PlanResources{CPU: 200, Memory: 2 * gib, Processes: 100}}}}
+	for _, tt := range []struct {
+		limits account.AccountLimits
+		want   string
+	}{
+		{account.AccountLimits{}, "Brightweb may sell up to 200% of a CPU, and this asks for no limit."},
+		{account.AccountLimits{CPU: 300}, "Brightweb may sell up to 200% of a CPU, and this asks for 300% of a CPU."},
+		{account.AccountLimits{CPU: 100, MemoryMax: 4 * gib}, "Brightweb may sell up to 2 GiB of memory, and this asks for 4 GiB."},
+		{account.AccountLimits{CPU: 100, MemoryMax: gib, Tasks: 500}, "Brightweb may sell up to 100 processes, and this asks for 500 processes."},
+	} {
+		err := checkLimitsAllocation(r, tt.limits)
+		if e := i18n.From(err); err == nil || e.Message != tt.want || e.Params["what"] == nil {
+			t.Errorf("limits %+v: %v", tt.limits, err)
+		}
+	}
+	if err := checkLimitsAllocation(r, account.AccountLimits{CPU: 100, MemoryMax: gib, Tasks: 50}); err != nil {
+		t.Errorf("limits within the allocation: %v", err)
+	}
+	full := ErrAllocation.New("reseller", "Brightweb", "what", "accounts", "limit", 1, "total", 2)
+	if full.Message != "Brightweb may have up to 1 account across its customers, and this would make it 2." {
+		t.Errorf("allocation full = %q", full.Message)
+	}
+	meter := ErrAllocation.New("reseller", "Brightweb", "what", "meter", "meter", MeterSites, "title", "sites", "limit", "50", "total", "51")
+	if meter.Message != "Brightweb may have up to 50 of sites across its customers, and this would make it 51." {
+		t.Errorf("allocation of a meter full = %q", meter.Message)
+	}
+	for reason, want := range map[string]string{
+		"missing":       "there is no such plan",
+		"deleting":      "it is being deleted",
+		"reseller_plan": "it is a reseller's plan, and the account is the server's own customer",
+		"not_sold":      "the account's reseller doesn't sell it",
+		"retired":       "it is retired",
+	} {
+		if got := ErrPlanNotOffered.New("plan", "Gold", "reason", reason).Message; got != "Gold isn't a plan this account can be on: "+want+"." {
+			t.Errorf("%s: %q", reason, got)
+		}
+	}
+}
