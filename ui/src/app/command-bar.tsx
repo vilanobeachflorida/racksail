@@ -53,7 +53,7 @@ import {
   useModules,
   usePermission,
 } from "./modules";
-import { commandMessages as cm } from "./screens/messages";
+import { commandMessages as cm, panelMessages } from "./screens/messages";
 import { loadRecent } from "./screens/recent";
 import {
   actionTitle,
@@ -156,7 +156,8 @@ export default function CommandBar() {
       .filter((p) => allowed(p.permission))
       .map((p) => ({ key: `${m.id}.${p.id}`, title: p.title, to: `/settings/${m.id}/${p.id}` })),
   );
-  const moduleTitle = (id: string) => moduleName(intl, allModules, id, messages.resourcesPanel);
+  const moduleTitle = (id: string) =>
+    moduleName(intl, allModules, id, panelMessages.resourcesPanel);
   const pages = [
     { to: "/jobs", label: messages.jobsAll, icon: ListChecks, show: true },
     {
@@ -192,23 +193,28 @@ export default function CommandBar() {
           aria-describedby={undefined}
         >
           <DialogPrimitive.Title className="sr-only">
-            {intl.formatMessage(messages.commandLabel)}
+            {intl.formatMessage(panelMessages.commandLabel)}
           </DialogPrimitive.Title>
           <Command
-            label={intl.formatMessage(messages.commandLabel)}
+            label={intl.formatMessage(panelMessages.commandLabel)}
             shouldFilter={!slash || !assistant}
           >
             <CommandInput
               value={query}
               onValueChange={setQuery}
               placeholder={intl.formatMessage(
-                assistant ? messages.commandPlaceholder : messages.commandPlaceholderNoAssistant,
+                assistant
+                  ? panelMessages.commandPlaceholder
+                  : panelMessages.commandPlaceholderNoAssistant,
               )}
             />
-            <CommandList label={intl.formatMessage(messages.commandResults)}>
-              <CommandEmpty>{intl.formatMessage(messages.commandEmpty)}</CommandEmpty>
+            <CommandList label={intl.formatMessage(panelMessages.commandResults)}>
+              <CommandEmpty>{intl.formatMessage(panelMessages.commandEmpty)}</CommandEmpty>
               {assistant && query.trim() !== "" ? (
-                <CommandGroup heading={intl.formatMessage(messages.commandAssistant)} forceMount>
+                <CommandGroup
+                  heading={intl.formatMessage(panelMessages.commandAssistant)}
+                  forceMount
+                >
                   {slash ? (
                     (assistant.slashCommands ?? [])
                       .filter((c) => `/${c.name}`.startsWith(query.split(" ")[0] ?? ""))
@@ -230,7 +236,7 @@ export default function CommandBar() {
                   ) : (
                     <CommandItem value={`ask ${query}`} onSelect={() => ask(query)} forceMount>
                       <Sparkles aria-hidden="true" />
-                      {intl.formatMessage(messages.commandAsk, { question: query })}
+                      {intl.formatMessage(panelMessages.commandAsk, { question: query })}
                     </CommandItem>
                   )}
                 </CommandGroup>
@@ -348,7 +354,7 @@ export default function CommandBar() {
                       ))}
                     </CommandGroup>
                   ) : null}
-                  <CommandGroup heading={intl.formatMessage(messages.commandNavigation)}>
+                  <CommandGroup heading={intl.formatMessage(panelMessages.commandNavigation)}>
                     <CommandItem
                       value={intl.formatMessage(messages.navHome)}
                       onSelect={() => go("/")}
@@ -396,7 +402,7 @@ export default function CommandBar() {
                   </CommandGroup>
                   <IdentityCommands close={close} />
                   {creatable.length > 0 || moduleCommands(modules, allowed).length > 0 || last ? (
-                    <CommandGroup heading={intl.formatMessage(messages.commandActions)}>
+                    <CommandGroup heading={intl.formatMessage(panelMessages.commandActions)}>
                       {last ? (
                         <CommandItem
                           value={intl.formatMessage(cm.undoLast, { title: last.title })}
@@ -442,7 +448,7 @@ export default function CommandBar() {
                     </CommandGroup>
                   ) : null}
                   {addonEntries.length > 0 ? (
-                    <CommandGroup heading={intl.formatMessage(messages.addonsHeading)}>
+                    <CommandGroup heading={intl.formatMessage(panelMessages.addonsHeading)}>
                       {addonEntries.map((entry) => {
                         const Icon = addonIcon(entry.ui.icon);
                         return (
@@ -460,7 +466,7 @@ export default function CommandBar() {
                     </CommandGroup>
                   ) : null}
                   <CommandSeparator />
-                  <CommandGroup heading={intl.formatMessage(messages.commandSettings)}>
+                  <CommandGroup heading={intl.formatMessage(panelMessages.commandSettings)}>
                     <CommandItem
                       value={intl.formatMessage(messages.navSettings)}
                       onSelect={() => go("/settings")}
@@ -494,45 +500,45 @@ export default function CommandBar() {
                     ))}
                     {preferences.mode !== "dark" ? (
                       <CommandItem
-                        value={intl.formatMessage(messages.commandDark)}
+                        value={intl.formatMessage(panelMessages.commandDark)}
                         onSelect={() => {
                           setPreferences({ mode: "dark" });
                           close();
                         }}
                       >
                         <Moon aria-hidden="true" />
-                        {intl.formatMessage(messages.commandDark)}
+                        {intl.formatMessage(panelMessages.commandDark)}
                       </CommandItem>
                     ) : null}
                     {preferences.mode !== "light" ? (
                       <CommandItem
-                        value={intl.formatMessage(messages.commandLight)}
+                        value={intl.formatMessage(panelMessages.commandLight)}
                         onSelect={() => {
                           setPreferences({ mode: "light" });
                           close();
                         }}
                       >
                         <Sun aria-hidden="true" />
-                        {intl.formatMessage(messages.commandLight)}
+                        {intl.formatMessage(panelMessages.commandLight)}
                       </CommandItem>
                     ) : null}
                     {preferences.mode !== "system" ? (
                       <CommandItem
-                        value={intl.formatMessage(messages.commandSystem)}
+                        value={intl.formatMessage(panelMessages.commandSystem)}
                         onSelect={() => {
                           setPreferences({ mode: "system" });
                           close();
                         }}
                       >
                         <Monitor aria-hidden="true" />
-                        {intl.formatMessage(messages.commandSystem)}
+                        {intl.formatMessage(panelMessages.commandSystem)}
                       </CommandItem>
                     ) : null}
                     <CommandItem
                       value={intl.formatMessage(
                         preferences.contrast === "high"
-                          ? messages.commandStandardContrast
-                          : messages.commandHighContrast,
+                          ? panelMessages.commandStandardContrast
+                          : panelMessages.commandHighContrast,
                       )}
                       onSelect={() => {
                         setPreferences({
@@ -544,8 +550,8 @@ export default function CommandBar() {
                       <Contrast aria-hidden="true" />
                       {intl.formatMessage(
                         preferences.contrast === "high"
-                          ? messages.commandStandardContrast
-                          : messages.commandHighContrast,
+                          ? panelMessages.commandStandardContrast
+                          : panelMessages.commandHighContrast,
                       )}
                     </CommandItem>
                     <CommandItem

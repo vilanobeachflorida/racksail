@@ -10,6 +10,7 @@ import { pseudoMessage, pseudoMessages } from "@/lib/pseudo";
 import type { JSONSchema } from "@/lib/schema";
 import { untranslatedText } from "@/test/pseudo";
 import { renderWithProviders } from "@/test/render";
+import designEnglish from "../messages/en.json";
 import { ChangePreview } from "./change-preview";
 import { TimeSeries } from "./charts/time-series";
 import { CodeEditor } from "./code-editor";
@@ -20,9 +21,14 @@ import { ConfirmDialog } from "./ui/confirm-dialog";
 import { Alert, Badge } from "./ui/display";
 import { EmptyState, ErrorState, StatTile, StatusDot } from "./ui/states";
 
-// Every message accented and bracketed; the data below is Greek, so any
-// Latin letter or separator outside brackets skipped the catalogs.
-const pseudo = { messages: pseudoMessages(shellMessages, "en-XA"), locale: "en-XA" };
+// Every message accented and bracketed, the words these parts bring of
+// their own among them, as the panel loads them for a pseudo-locale; the
+// data below is Greek, so any Latin letter or separator outside brackets
+// skipped the catalogs.
+const pseudo = {
+  messages: pseudoMessages({ ...shellMessages, ...designEnglish }, "en-XA"),
+  locale: "en-XA",
+};
 
 const changeSet: ChangeSet = {
   id: "chg_1",

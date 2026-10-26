@@ -1,0 +1,43 @@
+{
+  "id": "site-notes",
+  "name": "Site notes",
+  "version": "1.0.0",
+  "author": "Test maintainers",
+  "source": "https://notes.example.com/site-notes",
+  "description": "Refuses pages without a title, and notes who made each page.",
+  "permissions": {
+    "hooks": [
+      "validate",
+      "observe"
+    ],
+    "read": [
+      {
+        "kind": "notes.page",
+        "fields": [
+          "title",
+          "owner"
+        ]
+      }
+    ],
+    "resources": {
+      "cpu": "10%",
+      "memoryMB": 32
+    }
+  },
+  "hooks": [
+    {
+      "point": "notes.page.create.validate",
+      "kind": "validate"
+    },
+    {
+      "point": "notes.page.create.applied",
+      "kind": "observe"
+    }
+  ],
+  "accounts": true,
+  "program": {
+    "url": "https://downloads.example.com/site-notes-1.0.0-linux-amd64.tar.gz",
+    "sha256": "1d9f5a1fa1a3c1e0e3f6b2d5f0c6f1f4a4d6e3b2c1a0f9e8d7c6b5a4f3e2d1c0",
+    "size": 2048
+  }
+}

@@ -226,11 +226,11 @@ func TestPasskeys(t *testing.T) {
 
 	// Passkeys need the panel's name and HTTPS.
 	for _, bad := range []string{"https://203.0.113.4:8443", "http://panel.example.test", "https://elsewhere.example"} {
-		if err := h.svc.PasskeysAvailable(bad); !auth.ErrPasskeysUnavailable.Is(err) {
+		if err := h.svc.PasskeysAvailable(context.Background(), bad); !auth.ErrPasskeysUnavailable.Is(err) {
 			t.Errorf("%s = %v", bad, err)
 		}
 	}
-	if err := h.svc.PasskeysAvailable("http://localhost:7214"); err != nil {
+	if err := h.svc.PasskeysAvailable(context.Background(), "http://localhost:7214"); err != nil {
 		t.Errorf("localhost = %v", err)
 	}
 
@@ -271,5 +271,65 @@ func TestLastSignInMethod(t *testing.T) {
 	}
 	if err := h.svc.RemovePasskey(ctx, actor, view.ID); !auth.ErrLastSignInMethod.Is(err) {
 		t.Errorf("removing the only way in = %v", err)
+	}
+}
+
+// panelNames stands in for the module that keeps resellers' own names for
+// the panel.
+type panelNames map[string]auth.PanelHost
+
+func (p panelNames) PanelHost(ctx context.Context, host string) (auth.PanelHost, bool, error) {
+	h, ok := p[host]
+	return h, ok, nil
+}
+
+// A reseller's own name for the panel has passkeys of its own, made for
+// the reseller's brand; they work there alone, as the panel's own work at
+// its name alone.
+func TestPasskeysAtAnotherName(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	h.svc.opts.PanelHosts = panelNames{"panel.shop.example": {Owner: store.ResellerScope(store.NewID("rsl")), Brand: "Shop Hosting"}}
+	acct := h.createAccount("shop", "")
+	h.user("bob", store.AccountScope(acct), auth.Grant{Role: auth.RoleOwner, Scope: store.AccountScope(acct)})
+	actor, _ := h.signIn("bob")
+	const there = "https://panel.shop.example"
+	if err := h.svc.PasskeysAvailable(ctx, there); err != nil {
+		t.Fatalf("passkeys at the reseller's name = %v", err)
+	}
+	if err := h.svc.PasskeysAvailable(ctx, "https://panel.other.example"); !auth.ErrPasskeysUnavailable.Is(err) {
+		t.Errorf("passkeys at a name the panel doesn't have = %v", err)
+	}
+	key := newAuthenticator(t, "panel.shop.example", there)
+	ceremony, options, err := h.svc.BeginPasskeyRegistration(ctx, actor, there)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rp struct {
+		PublicKey struct {
+			RP struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+			} `json:"rp"`
+		} `json:"publicKey"`
+	}
+	if err := json.Unmarshal(options, &rp); err != nil || rp.PublicKey.RP.ID != "panel.shop.example" || rp.PublicKey.RP.Name != "Shop Hosting" {
+		t.Errorf("the passkey is made for %+v, %v", rp.PublicKey.RP, err)
+	}
+	if _, err := h.svc.FinishPasskeyRegistration(ctx, actor, ceremony, "Phone", key.create(options), there); err != nil {
+		t.Fatal(err)
+	}
+	ceremony, options, err = h.svc.BeginPasskeySignIn(ctx, there, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.svc.FinishPasskeySignIn(ctx, ceremony, key.get(options), there, false, client); err != nil {
+		t.Errorf("signing in at the reseller's name = %v", err)
+	}
+	// Made for the reseller's name, it is no passkey of the panel's own.
+	key.origin = origin
+	ceremony, options, _ = h.svc.BeginPasskeySignIn(ctx, origin, client)
+	if _, err := h.svc.FinishPasskeySignIn(ctx, ceremony, key.get(options), origin, false, client); err == nil {
+		t.Error("a passkey of the reseller's name signed in at the panel's own")
 	}
 }

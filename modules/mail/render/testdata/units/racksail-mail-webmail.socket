@@ -1,0 +1,15 @@
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Racksail webmail (socket)
+
+[Socket]
+ListenStream=/run/racksail-webmail-edge/php.sock
+SocketUser=root
+SocketGroup=racksail-edge
+SocketMode=0660
+Service=racksail-mail-webmail-proxy.service
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

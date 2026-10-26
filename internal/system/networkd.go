@@ -62,7 +62,31 @@ type NetworkFile struct {
 	MTU    int      `json:"mtu,omitempty"`
 	// Optional interfaces don't hold up network-online.target.
 	Optional bool `json:"optional,omitempty"`
+	// ConfigureWithoutCarrier configures the interface before anything is
+	// plugged into it, as a bridge VMs attach to later needs.
+	ConfigureWithoutCarrier bool `json:"configureWithoutCarrier,omitempty"`
+	// DHCPServer hands out addresses on the interface's private network.
+	// Only Racksail's own bridges (rsbr*) may run one, so no lease is ever
+	// offered on a provider's network.
+	DHCPServer *DHCPServer `json:"dhcpServer,omitempty"`
+	// IPv6Prefixes are announced in router advertisements on one of
+	// Racksail's own bridges, so what attaches configures IPv6 by itself.
+	IPv6Prefixes []string `json:"ipv6Prefixes,omitempty"`
 }
+
+// DHCPServer is the DHCP server networkd runs on a bridge.
+type DHCPServer struct {
+	// PoolOffset and PoolSize pick the addresses handed out, counted from
+	// the start of the network.
+	PoolOffset int `json:"poolOffset,omitempty"`
+	PoolSize   int `json:"poolSize,omitempty"`
+	// DNS are the resolvers announced to clients.
+	DNS []string `json:"dns,omitempty"`
+}
+
+// bridgeServerPattern is how the bridges that may run a DHCP server or
+// send router advertisements are named.
+var bridgeServerPattern = regexp.MustCompile(`^rsbr[0-9]{1,5}$`)
 
 // NetworkRoute is a static route.
 type NetworkRoute struct {
@@ -84,6 +108,13 @@ type RoutingPolicy struct {
 	FwMark   uint32 `json:"fwMark,omitempty"`
 	Table    int    `json:"table"`
 	Priority int    `json:"priority,omitempty"`
+	// Family is ipv4, ipv6 or both. A rule with From or To is of their
+	// family; one without is ipv4 unless it says.
+	Family string `json:"family,omitempty" enum:"ipv4,ipv6,both"`
+	// SuppressPrefixLength ignores the table's routes with prefixes this
+	// long or shorter, so a lookup in main with 0 finds every route but
+	// the default one, and goes on to the next rule for that.
+	SuppressPrefixLength *int `json:"suppressPrefixLength,omitempty"`
 }
 
 var (
@@ -98,6 +129,10 @@ var (
 
 // NetworkdFileName returns the name of a file Racksail renders.
 func NetworkdFileName(stem, ext string) string { return "50-racksail-" + stem + "." + ext }
+
+// ValidNetworkdFileName reports whether name is one a file Racksail renders
+// could have.
+func ValidNetworkdFileName(name string) bool { return networkdFilePattern.MatchString(name) }
 
 // Render returns the files keyed by name, ready for Network.ApplyConfig.
 func (c NetworkConfig) Render() (map[string][]byte, error) {
@@ -279,6 +314,20 @@ func (n NetworkFile) render() ([]byte, error) {
 		}
 		net.Add("Domains", strings.Join(n.Domains, " "))
 	}
+	if n.ConfigureWithoutCarrier {
+		net.Add("ConfigureWithoutCarrier", "yes")
+	}
+	if n.DHCPServer != nil || len(n.IPv6Prefixes) > 0 {
+		if err := n.checkBridgeServer(); err != nil {
+			return nil, err
+		}
+	}
+	if n.DHCPServer != nil {
+		net.Add("DHCPServer", "yes")
+	}
+	if len(n.IPv6Prefixes) > 0 {
+		net.Add("IPv6SendRA", "yes")
+	}
 	for _, v := range n.VLANs {
 		net.Add("VLAN", v)
 	}
@@ -298,7 +347,50 @@ func (n NetworkFile) render() ([]byte, error) {
 			return nil, err
 		}
 	}
+	if d := n.DHCPServer; d != nil {
+		if d.PoolOffset < 0 || d.PoolOffset > 65535 || d.PoolSize < 0 || d.PoolSize > 65535 {
+			return nil, fmt.Errorf("DHCP pool of %s: %w", n.Name, ErrInvalid)
+		}
+		s := u.Section("DHCPServer")
+		if d.PoolOffset != 0 {
+			s.Add("PoolOffset", strconv.Itoa(d.PoolOffset))
+		}
+		if d.PoolSize != 0 {
+			s.Add("PoolSize", strconv.Itoa(d.PoolSize))
+		}
+		s.Add("EmitDNS", "yes")
+		for _, dns := range d.DNS {
+			addr, err := netip.ParseAddr(dns)
+			if err != nil {
+				return nil, fmt.Errorf("DHCP server DNS %q: %w", dns, ErrInvalid)
+			}
+			s.Add("DNS", addr.String())
+		}
+	}
+	for _, p := range n.IPv6Prefixes {
+		pre, err := netip.ParsePrefix(p)
+		if err != nil || !pre.Addr().Is6() || pre.Addr().Is4In6() {
+			return nil, fmt.Errorf("IPv6 prefix %q: %w", p, ErrInvalid)
+		}
+		u.Sections = append(u.Sections, UnitSection{Name: "IPv6Prefix"})
+		u.Sections[len(u.Sections)-1].Add("Prefix", pre.Masked().String())
+	}
 	return u.Render()
+}
+
+// checkBridgeServer holds a DHCP server and router advertisements to one of
+// Racksail's own bridges, matched by name, with private addresses only.
+func (n NetworkFile) checkBridgeServer() error {
+	if !bridgeServerPattern.MatchString(n.MatchName) || n.MatchMAC != "" {
+		return fmt.Errorf("network %s: only Racksail's bridges (rsbr*) may hand out addresses: %w", n.Name, ErrInvalid)
+	}
+	for _, a := range n.Addresses {
+		p, err := netip.ParsePrefix(a)
+		if err != nil || !p.Addr().IsPrivate() {
+			return fmt.Errorf("network %s: a bridge that hands out addresses has private ones only, not %s: %w", n.Name, a, ErrInvalid)
+		}
+	}
+	return nil
 }
 
 func (r NetworkRoute) add(u *UnitFile) error {
@@ -369,6 +461,19 @@ func (p RoutingPolicy) add(u *UnitFile) error {
 		}
 		s.Add("Priority", strconv.Itoa(p.Priority))
 	}
+	switch p.Family {
+	case "":
+	case "ipv4", "ipv6", "both":
+		s.Add("Family", p.Family)
+	default:
+		return fmt.Errorf("routing rule family %q: %w", p.Family, ErrInvalid)
+	}
+	if n := p.SuppressPrefixLength; n != nil {
+		if *n < 0 || *n > 128 {
+			return fmt.Errorf("routing rule suppressing prefixes of %d: %w", *n, ErrInvalid)
+		}
+		s.Add("SuppressPrefixLength", strconv.Itoa(*n))
+	}
 	return nil
 }
 
@@ -398,7 +503,13 @@ var networkdKeys = map[string]map[string]map[string]valueCheck{
 			"Address": prefixValue, "Gateway": addressValue, "DNS": eachWord(addressValue),
 			"Domains": eachWord(matching(domainPattern)), "VLAN": matching(ifaceNamePattern),
 			"Bond": matching(ifaceNamePattern), "Bridge": matching(ifaceNamePattern),
+			"ConfigureWithoutCarrier": boolean, "DHCPServer": boolean, "IPv6SendRA": boolean,
 		},
+		"DHCPServer": {
+			"PoolOffset": intBetween(0, 65535), "PoolSize": intBetween(1, 65535), "EmitDNS": boolean,
+			"DNS": eachWord(addressValue),
+		},
+		"IPv6Prefix": {"Prefix": prefixValue},
 		"Route": {
 			"Destination": prefixValue, "Gateway": addressValue, "GatewayOnLink": boolean,
 			"PreferredSource": addressValue, "Table": intBetween(1, 0x7fffffff), "Metric": intBetween(0, 0xffffffff),
@@ -406,6 +517,7 @@ var networkdKeys = map[string]map[string]map[string]valueCheck{
 		"RoutingPolicyRule": {
 			"From": prefixValue, "To": prefixValue, "FirewallMark": intBetween(1, 0xffffffff),
 			"Table": intBetween(1, 0x7fffffff), "Priority": intBetween(0, 32765),
+			"Family": oneOf("ipv4", "ipv6", "both"), "SuppressPrefixLength": intBetween(0, 128),
 		},
 	},
 }
@@ -474,9 +586,60 @@ func CheckNetworkdFile(name string, data []byte) error {
 		if !seen["Match.Name"] && !seen["Match.MACAddress"] {
 			return fmt.Errorf("networkd file %s must match interfaces by Name= or MACAddress=: %w", name, ErrInvalid)
 		}
+		if err := checkServesAddresses(name, u); err != nil {
+			return err
+		}
 	case "netdev":
 		if !seen["NetDev.Name"] || !seen["NetDev.Kind"] {
 			return fmt.Errorf("networkd file %s must give the device's Name= and Kind=: %w", name, ErrInvalid)
+		}
+	}
+	return nil
+}
+
+// checkServesAddresses holds a file that runs a DHCP server or sends router
+// advertisements to what NetworkFile.Render writes for one of Racksail's
+// bridges: it matches a bridge named rsbr* by name alone, turns on what it
+// configures, and has private addresses only, so no lease or prefix is ever
+// offered on someone else's network.
+func checkServesAddresses(name string, u UnitFile) error {
+	values := map[string][]string{}
+	sections := map[string]bool{}
+	for _, sec := range u.Sections {
+		sections[sec.Name] = true
+		for _, e := range sec.Entries {
+			values[sec.Name+"."+e.Key] = append(values[sec.Name+"."+e.Key], e.Value)
+		}
+	}
+	on := func(key string) bool {
+		v := values[key]
+		return len(v) > 0 && slices.Contains([]string{"yes", "true", "1", "on"}, v[len(v)-1])
+	}
+	if !sections["DHCPServer"] && !sections["IPv6Prefix"] && len(values["Network.DHCPServer"]) == 0 && len(values["Network.IPv6SendRA"]) == 0 {
+		return nil
+	}
+	if sections["DHCPServer"] && !on("Network.DHCPServer") {
+		return fmt.Errorf("networkd file %s configures a DHCP server it doesn't turn on: %w", name, ErrInvalid)
+	}
+	if sections["IPv6Prefix"] && !on("Network.IPv6SendRA") {
+		return fmt.Errorf("networkd file %s announces prefixes without router advertisements: %w", name, ErrInvalid)
+	}
+	if !on("Network.DHCPServer") && !on("Network.IPv6SendRA") {
+		return nil
+	}
+	if len(values["Match.MACAddress"]) > 0 || len(values["Match.Name"]) == 0 {
+		return fmt.Errorf("networkd file %s: a bridge that hands out addresses is matched by its name: %w", name, ErrInvalid)
+	}
+	for _, v := range values["Match.Name"] {
+		for _, w := range strings.Fields(v) {
+			if !bridgeServerPattern.MatchString(w) {
+				return fmt.Errorf("networkd file %s: only Racksail's bridges (rsbr*) may hand out addresses: %w", name, ErrInvalid)
+			}
+		}
+	}
+	for _, a := range values["Network.Address"] {
+		if p, err := netip.ParsePrefix(a); err != nil || !p.Addr().IsPrivate() {
+			return fmt.Errorf("networkd file %s: a bridge that hands out addresses has private ones only: %w", name, ErrInvalid)
 		}
 	}
 	return nil

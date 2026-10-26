@@ -119,6 +119,12 @@ func (f *fakeSystemd) Kill(ctx context.Context, n string, sig int32) error {
 func (f *fakeSystemd) ResetFailed(ctx context.Context, n string) error {
 	return f.op("reset-failed", n)
 }
+func (f *fakeSystemd) Freeze(ctx context.Context, n string) error {
+	return f.op("freeze", n)
+}
+func (f *fakeSystemd) Thaw(ctx context.Context, n string) error {
+	return f.op("thaw", n)
+}
 func (f *fakeSystemd) op(verb, name string) error {
 	f.ops = append(f.ops, verb+" "+name)
 	return nil
@@ -316,6 +322,39 @@ func TestUnitsAdapter(t *testing.T) {
 	}
 	if got := runner.argv(); len(got) != 1 || got[0] != "/usr/bin/systemctl set-property --runtime -- racksail-accounts-blog.slice MemoryMax=512M CPUQuota=50%" {
 		t.Errorf("commands = %v", got)
+	}
+}
+
+// Freezing goes to systemd's FreezeUnit and ThawUnit, and the status of a
+// running unit says whether its processes are frozen.
+func TestUnitsFreeze(t *testing.T) {
+	ctx := context.Background()
+	b, _, sd, _ := newTestBackend(t, nil)
+	sd.props["racksail-accounts-acme.slice"] = map[string]any{
+		"LoadState": "loaded", "ActiveState": "active", "SubState": "active", "FreezerState": "frozen",
+	}
+	sd.props["racksail-accounts-idle.slice"] = map[string]any{
+		"LoadState": "loaded", "ActiveState": "inactive", "SubState": "dead", "FreezerState": "running",
+	}
+	if err := b.Units.Freeze(ctx, "racksail-accounts-acme.slice"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Units.Thaw(ctx, "racksail-accounts-acme.slice"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(sd.ops, "freeze racksail-accounts-acme.slice") || !slices.Contains(sd.ops, "thaw racksail-accounts-acme.slice") {
+		t.Errorf("ops = %v", sd.ops)
+	}
+	if err := b.Units.Freeze(ctx, "../evil.slice"); !errors.Is(err, system.ErrInvalid) {
+		t.Errorf("bad unit name: %v", err)
+	}
+	st, err := b.Units.Status(ctx, "racksail-accounts-acme.slice")
+	if err != nil || !st.Frozen() {
+		t.Errorf("status = %+v, %v", st, err)
+	}
+	// A unit that doesn't run has nothing frozen, whatever systemd says.
+	if st, _ := b.Units.Status(ctx, "racksail-accounts-idle.slice"); st.FreezerState != "" || st.Frozen() {
+		t.Errorf("status of an inactive unit = %+v", st)
 	}
 }
 
@@ -609,8 +648,19 @@ func TestBtrfsParsing(t *testing.T) {
 		t.Errorf("qgroup = %+v, %v", q, err)
 	}
 	u := parseFilesystemUsage([]byte("Overall:\n    Device size:\t\t 21474836480\n    Used:\t\t\t   397606912\n    Free (estimated):\t\t 20219850752\t(min: 20219850752)\nData,RAID1: Size:1073741824, Used:386924544 (36.04%)\n   /dev/sda\t1073741824\n   /dev/sdb\t1073741824\n\nMetadata,RAID1: Size:536870912, Used:5324800 (0.99%)\n   /dev/sda\t536870912\n   /dev/sdb\t536870912\n"))
-	if u.SizeBytes != 21474836480 || u.Data != "raid1" || u.Metadata != "raid1" || len(u.Devices) != 2 {
+	if u.SizeBytes != 21474836480 || u.Data != "raid1" || u.Metadata != "raid1" || len(u.Devices) != 2 || u.MultipleProfiles || u.MissingDevices != 0 {
 		t.Errorf("usage = %+v", u)
+	}
+	// Mounted degraded after a disk went, part of what it wrote since keeps
+	// one copy.
+	u = parseFilesystemUsage([]byte("Overall:\n    Device size:\t\t 21474836480\n    Device missing:\t\t 10737418240\n    Used:\t\t\t   397606912\n" +
+		"    Multiple profiles:\t\t       yes\t(data)\n" +
+		"Data,single: Size:1073741824, Used:1048576 (0.10%)\n   /dev/sda\t1073741824\n\n" +
+		"Data,RAID1: Size:1073741824, Used:386924544 (36.04%)\n   /dev/sda\t1073741824\n   missing\t1073741824\n\n" +
+		"Metadata,RAID1: Size:536870912, Used:5324800 (0.99%)\n   /dev/sda\t536870912\n   missing\t536870912\n\n" +
+		"Unallocated:\n   /dev/sda\t8589934592\n   missing\t9126805504\n"))
+	if u.Data != "single" || u.Metadata != "raid1" || !u.MultipleProfiles || u.MissingDevices != 1 || u.MissingBytes != 10737418240 || len(u.Devices) != 1 {
+		t.Errorf("degraded usage = %+v", u)
 	}
 	s := parseScrubStatus([]byte("UUID: x\nScrub started:    Thu Oct 15 10:00:00 2026\nStatus:           finished\ndata_bytes_scrubbed: 1000\ntree_bytes_scrubbed: 24\ncsum_errors: 2\ncorrected_errors: 1\n"))
 	if s.Running || s.BytesScrubbed != 1024 || s.Errors != 2 || s.CorrectedCount != 1 || s.StartedAt.Day() != 15 {
@@ -999,5 +1049,24 @@ func TestMountsAdapter(t *testing.T) {
 	}
 	if got := runner.argv(); len(got) != len(want) {
 		t.Errorf("ran %q for refused mount points", got[len(want):])
+	}
+}
+
+func TestContainersParsing(t *testing.T) {
+	out := []byte(`{"blockdevices":[
+	 {"name":"sda","kname":"sda","path":"/dev/sda","type":"disk","size":8001563222016,"fstype":null,"ro":false,"mountpoints":[null],
+	  "children":[{"name":"sda1","kname":"sda1","path":"/dev/sda1","type":"part","size":8001563189248,"fstype":"crypto_LUKS","ro":false,"mountpoints":[null],
+	    "children":[{"name":"racksail-array-disk1","kname":"dm-0","path":"/dev/mapper/racksail-array-disk1","type":"crypt","size":8001546412032,
+	      "fstype":"xfs","label":null,"uuid":"4c1f0e2a-0000-4000-8000-000000000001","ro":true,"mountpoints":["/mnt/racksail/array.disk1"]}]}]},
+	 {"name":"nvme0n1","kname":"nvme0n1","path":"/dev/nvme0n1","type":"disk","size":512110190592,"ro":false,"mountpoints":[null]}]}`)
+	list, err := parseContainers(out)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("containers = %+v, %v", list, err)
+	}
+	c := list[0]
+	if c.Name != "racksail-array-disk1" || c.Device != "/dev/sda1" || !c.ReadOnly || c.Volume.Path != "/dev/mapper/racksail-array-disk1" ||
+		c.Volume.ByID != "/dev/disk/by-id/dm-name-racksail-array-disk1" || c.Volume.FSType != "xfs" || c.Volume.Name != "dm-0" ||
+		len(c.Volume.MountPoints) != 1 {
+		t.Errorf("container = %+v", c)
 	}
 }

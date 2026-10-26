@@ -1,0 +1,50 @@
+{
+  "ok": false,
+  "checks": [
+    {
+      "check": "module",
+      "name": "notes",
+      "ok": true,
+      "message": "It needs the notes module, which is on."
+    },
+    {
+      "check": "module",
+      "name": "web",
+      "ok": false,
+      "message": "It needs the web module. Turn it on first."
+    },
+    {
+      "check": "memory",
+      "ok": true,
+      "tight": true,
+      "needMB": 2048,
+      "haveMB": 4096,
+      "freeMB": 1024,
+      "message": "The server has the 2048 MiB of memory it needs, but only 1024 MiB is free now, so what runs here will share it."
+    },
+    {
+      "check": "disk",
+      "ok": false,
+      "needMB": 1024,
+      "haveMB": 900,
+      "path": "/srv/racksail/accounts",
+      "message": "It needs 1024 MiB of free disk space and /srv/racksail/accounts has only 900. Free some space first."
+    },
+    {
+      "check": "arch",
+      "ok": true,
+      "arch": [
+        "amd64",
+        "arm64"
+      ],
+      "have": "amd64",
+      "message": "It runs on amd64 and arm64 servers, as this one is."
+    },
+    {
+      "check": "feature",
+      "name": "aes",
+      "ok": true,
+      "message": "It needs the CPU feature aes, which the server has."
+    }
+  ]
+}

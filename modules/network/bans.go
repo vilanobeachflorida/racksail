@@ -1,0 +1,733 @@
+package network
+
+import (
+	"cmp"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/netip"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/auth/account"
+	"github.com/vilanobeachflorida/racksail/internal/edge"
+	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
+)
+
+// The brute-force watchers read what SSH, the mail servers and the edge log
+// to the journal, and the panel's own record of failed sign-ins, count the
+// failures of each address, and ban an address that fails too often within
+// a while by putting it in one of the firewall's ban sets, from which it
+// drops out on its own when the ban ends. An IPv6 address counts, and is
+// banned, with the network it is in, a /64 unless the bans' settings say,
+// since one customer is given a whole network to pick addresses from.
+
+// watchedUnits are the units whose journal the watchers read.
+var watchedUnits = []string{
+	"ssh.service", "sshd.service",
+	"postfix@-.service", "postfix.service", "cyrus-imapd.service", "dovecot.service",
+	"racksail-edge.service",
+}
+
+// pollInterval is how often the watchers read what is new.
+const (
+	pollInterval      = 2 * time.Second
+	auditPollInterval = 5 * time.Second
+	// journalPage is how many entries one read takes at most.
+	journalPage = 1000
+)
+
+var (
+	sshFailure = []*regexp.Regexp{
+		regexp.MustCompile(`^Failed (?:password|keyboard-interactive/pam|none) for (?:invalid user )?(\S*) from (\S+) port \d+`),
+		regexp.MustCompile(`^Invalid user (\S*) from (\S+) port \d+`),
+		regexp.MustCompile(`^error: maximum authentication attempts exceeded for (?:invalid user )?(\S*) from (\S+) port \d+`),
+	}
+	// sshScan are probes that never get as far as a user name.
+	sshScan = []*regexp.Regexp{
+		regexp.MustCompile(`^banner exchange: Connection from (\S+) port \d+: invalid format`),
+		regexp.MustCompile(`^Unable to negotiate with (\S+) port \d+: no matching`),
+	}
+	mailFailure = []*regexp.Regexp{
+		// Postfix: warning: unknown[203.0.113.7]: SASL LOGIN authentication failed
+		regexp.MustCompile(`\[([0-9a-fA-F:.]+)\]: SASL [A-Z0-9-]+ authentication failed`),
+		// Cyrus IMAP: badlogin: host [203.0.113.7] plain [SASL(-13): ...]
+		regexp.MustCompile(`badlogin: .*?\[([0-9a-fA-F:.]+)\]`),
+		// Dovecot: auth failed ... rip=203.0.113.7
+		regexp.MustCompile(`(?:auth failed|Authentication failure|password mismatch).*\brip=([0-9a-fA-F:.]+)`),
+	}
+)
+
+// ParseSSH reads a failed SSH sign-in from what sshd logged: the address it
+// came from and the user name tried, which is empty for probes that never
+// got as far as one.
+func ParseSSH(message string) (addr netip.Addr, user string, ok bool) {
+	for _, re := range sshFailure {
+		if m := re.FindStringSubmatch(message); m != nil {
+			a, err := netip.ParseAddr(m[2])
+			return a.Unmap(), m[1], err == nil
+		}
+	}
+	for _, re := range sshScan {
+		if m := re.FindStringSubmatch(message); m != nil {
+			a, err := netip.ParseAddr(m[1])
+			return a.Unmap(), "", err == nil
+		}
+	}
+	return netip.Addr{}, "", false
+}
+
+// ParseMail reads a failed mail sign-in from what Postfix, Cyrus IMAP or
+// Dovecot logged.
+func ParseMail(message string) (netip.Addr, bool) {
+	for _, re := range mailFailure {
+		if m := re.FindStringSubmatch(message); m != nil {
+			a, err := netip.ParseAddr(m[1])
+			return a.Unmap(), err == nil
+		}
+	}
+	return netip.Addr{}, false
+}
+
+// banRecord is a ban the panel knows the reason of.
+type banRecord struct {
+	Address  string
+	Jail     string
+	Reason   string
+	Failures int
+	At       time.Time
+	Until    time.Time
+}
+
+// banManager counts failures and bans.
+type banManager struct {
+	m *Module
+
+	mu sync.Mutex
+	// failures are the recent failures of each jail and address or IPv6
+	// network that haven't led to a ban yet.
+	failures map[string]*tally
+	// offenses are when each address or network was banned within the
+	// last day, so a repeat offender's ban grows.
+	offenses map[string][]time.Time
+	// active are the bans made while the panel ran, by address or network,
+	// until they end.
+	active map[string]banRecord
+	// audit is how many failures of each audit record were counted.
+	audit map[store.ID]int
+	// running says the watchers run; total counts bans since then.
+	running atomic.Bool
+	total   atomic.Int64
+	now     func() time.Time
+	// pollEvery and auditEvery are how often the journal and the panel's
+	// failed sign-ins are read, and pruneEvery how often what is too old to
+	// count any more is forgotten.
+	pollEvery, auditEvery, pruneEvery time.Duration
+	// maxTracked bounds the addresses whose failures are counted at once,
+	// so addresses that each fail once can't fill the panel's memory.
+	maxTracked int
+}
+
+// tally is the recent failures of one address in one jail.
+type tally struct {
+	times []time.Time
+	// window is how long they count, as the jail said at the last one.
+	window time.Duration
+}
+
+// last is when the latest failure was.
+func (t *tally) last() time.Time {
+	if len(t.times) == 0 {
+		return time.Time{}
+	}
+	return t.times[len(t.times)-1]
+}
+
+// Bounds of what the watchers keep in memory.
+const (
+	pruneInterval = time.Minute
+	maxTracked    = 20000
+	// offenseWindow is how long a ban counts towards a longer next one.
+	offenseWindow = 24 * time.Hour
+)
+
+func newBanManager(m *Module) *banManager {
+	return &banManager{
+		m: m, failures: map[string]*tally{}, offenses: map[string][]time.Time{}, active: map[string]banRecord{},
+		audit: map[store.ID]int{}, now: time.Now, pollEvery: pollInterval, auditEvery: auditPollInterval,
+		pruneEvery: pruneInterval, maxTracked: maxTracked,
+	}
+}
+
+// run reads what is new every couple of seconds until ctx ends.
+func (b *banManager) run(ctx context.Context) {
+	svc := b.m.services()
+	if svc == nil {
+		return
+	}
+	b.running.Store(true)
+	defer b.running.Store(false)
+	cursor := b.journalEnd(ctx)
+	auditSince := b.now().Add(-time.Minute)
+	journal := time.NewTicker(b.pollEvery)
+	defer journal.Stop()
+	audit := time.NewTicker(b.auditEvery)
+	defer audit.Stop()
+	prune := time.NewTicker(b.pruneEvery)
+	defer prune.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-journal.C:
+			cursor = b.readJournal(ctx, cursor)
+		case <-audit.C:
+			auditSince = b.readAudit(ctx, auditSince)
+		case <-prune.C:
+			b.prune(b.now())
+		}
+	}
+}
+
+// prune forgets what is too old to matter: failures past the time they
+// count for, offenses older than a day and bans that ended.
+func (b *banManager) prune(now time.Time) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for key, t := range b.failures {
+		t.times = slices.DeleteFunc(t.times, func(at time.Time) bool { return now.Sub(at) > t.window })
+		if len(t.times) == 0 {
+			delete(b.failures, key)
+		}
+	}
+	for key, times := range b.offenses {
+		if times = slices.DeleteFunc(times, func(at time.Time) bool { return now.Sub(at) > offenseWindow }); len(times) == 0 {
+			delete(b.offenses, key)
+		} else {
+			b.offenses[key] = times
+		}
+	}
+	for key, rec := range b.active {
+		if !rec.Until.After(now) {
+			delete(b.active, key)
+		}
+	}
+}
+
+// makeRoom forgets the addresses whose last failure is oldest once more
+// are counted than maxTracked, a tenth of them at a time, so a flood of
+// addresses that each fail once can't fill the panel's memory. The caller
+// holds b.mu.
+func (b *banManager) makeRoom() {
+	if len(b.failures) <= b.maxTracked {
+		return
+	}
+	type entry struct {
+		key  string
+		last time.Time
+	}
+	all := make([]entry, 0, len(b.failures))
+	for key, t := range b.failures {
+		all = append(all, entry{key, t.last()})
+	}
+	slices.SortFunc(all, func(x, y entry) int { return x.last.Compare(y.last) })
+	drop := len(all) - b.maxTracked + max(b.maxTracked/10, 1)
+	for _, e := range all[:min(drop, len(all))] {
+		delete(b.failures, e.key)
+	}
+}
+
+// journalEnd finds where the journal ends now, so the watchers start with
+// what is logged from here on.
+func (b *banManager) journalEnd(ctx context.Context) string {
+	svc := b.m.services()
+	page, err := agent.ReadJournal.Call(ctx, svc.Agent, agent.ReadJournalInput{Query: system.JournalQuery{Units: watchedUnits, Newest: true, Limit: 1}}, agent.CallOptions{})
+	if err != nil || len(page.Entries) == 0 {
+		return ""
+	}
+	return page.Entries[0].Cursor
+}
+
+// readJournal reads the watched units' entries after cursor and counts the
+// failures among them, returning where it got to.
+func (b *banManager) readJournal(ctx context.Context, cursor string) string {
+	svc := b.m.services()
+	for range 10 {
+		q := system.JournalQuery{Units: watchedUnits, After: cursor, Limit: journalPage}
+		if cursor == "" {
+			q.Since = b.now().Add(-pollInterval * 2)
+		}
+		page, err := agent.ReadJournal.Call(ctx, svc.Agent, agent.ReadJournalInput{Query: q}, agent.CallOptions{})
+		if err != nil {
+			if ctx.Err() == nil {
+				svc.Log.Debug("reading the journal for failed sign-ins", "error", err)
+			}
+			return cursor
+		}
+		for _, e := range page.Entries {
+			b.entry(ctx, e)
+		}
+		if page.Cursor != "" {
+			cursor = page.Cursor
+		}
+		if len(page.Entries) < journalPage {
+			break
+		}
+	}
+	return cursor
+}
+
+// entry counts a failure an entry describes.
+func (b *banManager) entry(ctx context.Context, e system.JournalEntry) {
+	switch e.Unit {
+	case "ssh.service", "sshd.service":
+		if addr, user, ok := ParseSSH(e.Message); ok {
+			jail := JailSSH
+			if user != "" && b.accountUser(ctx, user) {
+				jail = JailSFTP
+			}
+			b.fail(ctx, jail, addr, e.Time)
+		}
+	case "racksail-edge.service":
+		if f, ok := edge.ParseSignInFailure(e.Message); ok && f.App == edge.AppWordPress {
+			b.failMany(ctx, JailWordPress, f.Client, e.Time, f.Failures)
+		}
+	default:
+		if addr, ok := ParseMail(e.Message); ok {
+			b.fail(ctx, JailMail, addr, e.Time)
+		}
+	}
+}
+
+// accountUser reports whether a user name is an account's, whose people
+// sign in over SFTP rather than to a shell.
+func (b *banManager) accountUser(ctx context.Context, user string) bool {
+	svc := b.m.services()
+	page, _, err := account.Kind.List(ctx, svc.Store, store.Query{Index: map[string]string{"slug": user}, Limit: 1})
+	return err == nil && len(page) > 0
+}
+
+// readAudit counts the panel's failed and refused sign-ins recorded since
+// a moment ago, those that repeated an earlier record included.
+func (b *banManager) readAudit(ctx context.Context, since time.Time) time.Time {
+	svc := b.m.services()
+	if svc.Audit == nil {
+		return since
+	}
+	now := b.now()
+	// A refusal that repeats an earlier one adds to that record, which can
+	// be up to an hour old, so the last hour's are read again each time.
+	q := events.Query{Types: []string{"auth.sign_in"}, Since: now.Add(-time.Hour), Limit: store.MaxLimit}
+	for range 5 {
+		records, next, err := svc.Audit.QueryAudit(ctx, q)
+		if err != nil {
+			return since
+		}
+		for _, r := range records {
+			if r.Outcome != events.OutcomeFailed && r.Outcome != events.OutcomeDenied {
+				continue
+			}
+			count := 1 + r.Repeats
+			b.mu.Lock()
+			seen, known := b.audit[r.ID]
+			b.audit[r.ID] = count
+			b.mu.Unlock()
+			if !known && r.Time.Before(since) && (r.LastTime == nil || r.LastTime.Before(since)) {
+				// Recorded before the watcher started.
+				continue
+			}
+			addr, err := netip.ParseAddr(r.Actor.IP)
+			if err != nil {
+				continue
+			}
+			for range count - seen {
+				b.fail(ctx, JailPanel, addr.Unmap(), now)
+			}
+		}
+		if next == "" {
+			break
+		}
+		q.Cursor = next
+	}
+	b.mu.Lock()
+	for id := range b.audit {
+		if len(b.audit) <= 10000 {
+			break
+		}
+		delete(b.audit, id)
+	}
+	b.mu.Unlock()
+	return now
+}
+
+// fail counts one failed sign-in and bans the address once it failed too
+// often.
+func (b *banManager) fail(ctx context.Context, jail string, addr netip.Addr, at time.Time) {
+	b.failMany(ctx, jail, addr, at, 1)
+}
+
+// failMany counts n failed sign-ins at once, as one XML-RPC request can
+// try many, and bans the address, or the IPv6 network it is in, once it
+// failed too often.
+func (b *banManager) failMany(ctx context.Context, jail string, addr netip.Addr, at time.Time, n int) {
+	svc := b.m.services()
+	addr = addr.Unmap()
+	if svc == nil || n < 1 || !addr.IsValid() || addr.IsLoopback() || addr.IsUnspecified() || addr.IsLinkLocalUnicast() {
+		return
+	}
+	fw, err := singleton(ctx, svc.Store, Firewall)
+	if err != nil || fw == nil {
+		return
+	}
+	spec := fw.Spec
+	j := spec.jail(jail)
+	if spec.Bans.Disabled || j.Disabled || j.MaxRetry <= 0 {
+		return
+	}
+	single := netip.PrefixFrom(addr, addr.BitLen())
+	if protectedBy(single, spec.Allow) || protectedBy(single, spec.Bans.Ignore) {
+		return
+	}
+	target := banTarget(addr, spec.Bans.ipv6Network())
+	if at.IsZero() || at.After(b.now()) {
+		at = b.now()
+	}
+	key := jail + " " + target.String()
+	window := time.Duration(j.FindTime) * time.Second
+	b.mu.Lock()
+	t := b.failures[key]
+	if t == nil {
+		t = &tally{}
+		b.failures[key] = t
+	}
+	t.window = window
+	for range min(n, j.MaxRetry) {
+		t.times = append(t.times, at)
+	}
+	t.times = slices.DeleteFunc(t.times, func(x time.Time) bool { return at.Sub(x) > window })
+	count := len(t.times)
+	if count < j.MaxRetry {
+		b.makeRoom()
+		b.mu.Unlock()
+		return
+	}
+	delete(b.failures, key)
+	// A repeat offender's ban doubles each time within a day.
+	duration := time.Duration(j.BanTime) * time.Second
+	offenses := slices.DeleteFunc(b.offenses[target.String()], func(x time.Time) bool { return at.Sub(x) > offenseWindow })
+	if spec.escalates() {
+		for range offenses {
+			duration = min(duration*2, maxBanTime)
+		}
+	}
+	b.offenses[target.String()] = append(offenses, at)
+	b.mu.Unlock()
+	reason := fmt.Sprintf("%d failed %s sign-ins within %s", count, jailTitle(jail), window)
+	if !target.IsSingleIP() {
+		reason += ", from addresses of " + target.String()
+	}
+	b.ban(ctx, jail, target, duration, reason, count)
+}
+
+// banTarget is what failures of an address count towards and its ban
+// covers: the address itself for IPv4, and the network of the given size
+// it is in for IPv6.
+func banTarget(addr netip.Addr, v6bits int) netip.Prefix {
+	if addr.Is4() {
+		return netip.PrefixFrom(addr, 32)
+	}
+	p, err := addr.Prefix(v6bits)
+	if err != nil {
+		return netip.PrefixFrom(addr, 128)
+	}
+	return p
+}
+
+func jailTitle(jail string) string {
+	switch jail {
+	case JailSSH:
+		return "SSH"
+	case JailSFTP:
+		return "SFTP"
+	case JailPanel:
+		return "panel"
+	case JailMail:
+		return "mail"
+	case JailWordPress:
+		return "WordPress"
+	}
+	return jail
+}
+
+// ban puts an address in a jail's ban set for a while and records why.
+func (b *banManager) ban(ctx context.Context, jail string, p netip.Prefix, d time.Duration, reason string, failures int) {
+	svc := b.m.services()
+	value := banValue(p)
+	ref := system.FirewallSet("ban_"+jail, p.Addr().Is6())
+	_, err := BanNetwork.Call(ctx, svc.Agent, BanNetworkInput{Set: ref, Address: value, Timeout: d}, agent.CallOptions{})
+	if err != nil {
+		svc.Log.Warn("banning an address", "address", value, "jail", jail, "error", err)
+		return
+	}
+	b.total.Add(1)
+	now := b.now()
+	until := now.Add(d)
+	b.mu.Lock()
+	b.active[value] = banRecord{Address: value, Jail: jail, Reason: reason, Failures: failures, At: now, Until: until}
+	b.mu.Unlock()
+	message := fmt.Sprintf("%s was banned until %s: %s.", value, until.UTC().Format(time.RFC3339), reason)
+	b.m.publish(ctx, events.Event{
+		Type: EventBanAdded, Severity: events.SeverityNotice, Kind: Firewall.Name(), Message: message,
+		Data: eventData(BanData{Address: value, Jail: jail, Failures: failures, Reason: reason, Until: &until}),
+	})
+	if svc.Audit != nil {
+		details, _ := json.Marshal(BanData{Address: value, Jail: jail, Failures: failures, Reason: reason, Until: &until})
+		if err := svc.Audit.Record(context.WithoutCancel(ctx), events.AuditRecord{
+			Actor: *systemActor, Action: "network.firewall.ban", Kind: Firewall.Name(), Scope: store.ServerScope(),
+			Outcome: events.OutcomeSuccess, Summary: "Ban " + value + ": " + reason, Details: details,
+		}); err != nil {
+			svc.Log.Warn("recording a ban in the audit log", "error", err)
+		}
+	}
+}
+
+// recordManual remembers a ban someone made by hand, for the list.
+func (b *banManager) recordManual(ctx context.Context, p netip.Prefix, d time.Duration, reason string) {
+	value := p.Addr().String()
+	if !p.IsSingleIP() {
+		value = p.String()
+	}
+	if reason == "" {
+		reason = "banned by hand"
+	}
+	now := b.now()
+	until := now.Add(d)
+	b.mu.Lock()
+	b.active[value] = banRecord{Address: value, Jail: JailManual, Reason: reason, At: now, Until: until}
+	b.mu.Unlock()
+	b.total.Add(1)
+	b.m.publish(ctx, events.Event{
+		Type: EventBanAdded, Severity: events.SeverityNotice, Kind: Firewall.Name(),
+		Message: fmt.Sprintf("%s was banned until %s: %s.", value, until.UTC().Format(time.RFC3339), reason),
+		Data:    eventData(BanData{Address: value, Jail: JailManual, Reason: reason, Until: &until}),
+	})
+}
+
+// forget drops a ban that was lifted, and those of the addresses and
+// networks it covers, which lifting it lifted too.
+func (b *banManager) forget(ctx context.Context, p netip.Prefix) {
+	value := p.Addr().String()
+	if !p.IsSingleIP() {
+		value = p.String()
+	}
+	b.mu.Lock()
+	rec, found := b.active[value]
+	for key, r := range b.active {
+		if q, ok := parseAddrOrPrefix(key); ok && q.Overlaps(p) {
+			if !found {
+				rec, found = r, true
+			}
+			delete(b.active, key)
+		}
+	}
+	delete(b.offenses, value)
+	b.mu.Unlock()
+	if !found {
+		rec = banRecord{Address: value}
+	}
+	b.m.publish(ctx, events.Event{
+		Type: EventBanLifted, Severity: events.SeverityInfo, Kind: Firewall.Name(),
+		Message: value + "'s ban was lifted.", Data: eventData(BanData{Address: value, Jail: rec.Jail}),
+	})
+}
+
+// Ban is one address the firewall bans now.
+type Ban struct {
+	Address string `json:"address" doc:"The banned address or network" example:"203.0.113.66"`
+	Jail    string `json:"jail" enum:"ssh,sftp,panel,mail,wordpress,manual" doc:"What banned it"`
+	// Remaining is how long the ban lasts still.
+	Remaining time.Duration `json:"remaining" doc:"How much longer the ban lasts, in nanoseconds"`
+	Until     time.Time     `json:"until" doc:"When the ban ends"`
+	Reason    string        `json:"reason,omitempty" doc:"Why it was banned, when the panel knows"`
+	Failures  int           `json:"failures,omitempty" doc:"How many failures led to the ban"`
+	BannedAt  *time.Time    `json:"bannedAt,omitempty" doc:"When it was banned, when the panel knows"`
+}
+
+// list reads the bans from the firewall's sets, with the reasons the
+// panel knows from bans it made since it started, or from the timeline.
+func (b *banManager) list(ctx context.Context) ([]Ban, error) {
+	svc := b.m.services()
+	if svc == nil {
+		return nil, errNoServices
+	}
+	now := b.now()
+	var out []Ban
+	for _, jail := range append(slices.Clone(watchedJails), JailManual) {
+		for _, v6 := range []bool{false, true} {
+			list, err := agent.ListFirewallElements.Call(ctx, svc.Agent, agent.SetRefInput{Set: system.FirewallSet("ban_"+jail, v6)}, agent.CallOptions{})
+			if err != nil {
+				if agent.ErrNotFound.Is(err) {
+					continue
+				}
+				return nil, err
+			}
+			for _, e := range list.Elements {
+				out = append(out, Ban{Address: e.Value, Jail: jail, Remaining: e.Timeout, Until: now.Add(e.Timeout).Truncate(time.Second)})
+			}
+		}
+	}
+	known := b.known(ctx)
+	for i := range out {
+		if rec, ok := known[out[i].Address]; ok && (rec.Jail == out[i].Jail || rec.Jail == "") {
+			at := rec.At
+			out[i].Reason, out[i].Failures, out[i].BannedAt = rec.Reason, rec.Failures, &at
+		}
+	}
+	slices.SortFunc(out, compareBans)
+	return out, nil
+}
+
+// compareBans orders bans by address, IPv4 first, then by what banned
+// them, which tells every ban apart. Nothing of it changes while a ban
+// lasts, as how long it has left does, so pages read moments apart follow
+// each other without showing a ban twice or skipping one.
+func compareBans(x, y Ban) int {
+	if c := compareBanValues(x.Address, y.Address); c != 0 {
+		return c
+	}
+	return strings.Compare(x.Jail, y.Jail)
+}
+
+// compareBanValues orders what bans hold, addresses, networks and ranges,
+// by their first address and then their size.
+func compareBanValues(a, b string) int {
+	pa, okA := banStart(a)
+	pb, okB := banStart(b)
+	switch {
+	case okA && okB:
+		if c := pa.Addr().Compare(pb.Addr()); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(pb.Bits(), pa.Bits()); c != 0 {
+			return c
+		}
+	case okA:
+		return -1
+	case okB:
+		return 1
+	}
+	return strings.Compare(a, b)
+}
+
+// banStart is the network a ban's value starts with: the address of a
+// range, or the address or network itself.
+func banStart(v string) (netip.Prefix, bool) {
+	if first, _, isRange := strings.Cut(v, "-"); isRange {
+		v = first
+	}
+	return parseAddrOrPrefix(v)
+}
+
+// banCursor is where a page of bans ended: the last ban's place in their
+// order, so the next page starts after it even when bans came or went in
+// between.
+type banCursor struct {
+	Address string `json:"a"`
+	Jail    string `json:"j"`
+}
+
+// defaultBanPage is how many bans a page has when the request doesn't say.
+const defaultBanPage = 100
+
+// pageBans returns the page of bans after cursor, and the cursor of the
+// page after it, empty on the last.
+func pageBans(all []Ban, cursor string, limit int) ([]Ban, string, error) {
+	if limit <= 0 {
+		limit = defaultBanPage
+	}
+	start := 0
+	if cursor != "" {
+		raw, err := base64.RawURLEncoding.DecodeString(cursor)
+		var c banCursor
+		if err == nil {
+			err = json.Unmarshal(raw, &c)
+		}
+		if err != nil {
+			return nil, "", i18n.ErrBadRequest.New("reason", "the cursor isn't one a page of bans returned")
+		}
+		after := Ban{Address: c.Address, Jail: c.Jail}
+		start = len(all)
+		for i, b := range all {
+			if compareBans(b, after) > 0 {
+				start = i
+				break
+			}
+		}
+	}
+	end := min(start+limit, len(all))
+	page := all[start:end]
+	if end == len(all) {
+		return page, "", nil
+	}
+	last := page[len(page)-1]
+	raw, err := json.Marshal(banCursor{Address: last.Address, Jail: last.Jail})
+	if err != nil {
+		return nil, "", err
+	}
+	return page, base64.RawURLEncoding.EncodeToString(raw), nil
+}
+
+// known are the reasons of bans: those made since the panel started, and
+// from the timeline those of the last week.
+func (b *banManager) known(ctx context.Context) map[string]banRecord {
+	svc := b.m.services()
+	out := map[string]banRecord{}
+	if tl, ok := svc.Events.(events.Timeline); ok {
+		q := events.Query{Types: []string{EventBanAdded}, Since: b.now().Add(-maxBanTime), Limit: store.MaxLimit}
+		if list, _, err := tl.QueryEvents(ctx, q); err == nil {
+			// Newest first: the first of each address is its latest ban.
+			for _, e := range list {
+				var d BanData
+				if json.Unmarshal(e.Data, &d) != nil {
+					continue
+				}
+				if _, seen := out[d.Address]; !seen {
+					out[d.Address] = banRecord{Address: d.Address, Jail: d.Jail, Reason: d.Reason, Failures: d.Failures, At: e.Time}
+				}
+			}
+		}
+	}
+	b.mu.Lock()
+	for addr, rec := range b.active {
+		out[addr] = rec
+	}
+	b.mu.Unlock()
+	return out
+}
+
+// failuresNow counts the addresses with failures that haven't led to a
+// ban yet, for the metrics.
+func (b *banManager) failuresNow() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return len(b.failures)
+}
+
+// actorIP is where an actor came from, when it says.
+func actorIP(a *auth.Actor) (netip.Addr, bool) {
+	if a == nil {
+		return netip.Addr{}, false
+	}
+	addr, err := netip.ParseAddr(a.IP)
+	return addr.Unmap(), err == nil
+}

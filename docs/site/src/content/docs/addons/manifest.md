@@ -96,6 +96,7 @@ Every hook's kind must be one of the levels `permissions.hooks` asks for: a mani
 | `ai` | `provide.ai` | A model provider for the assistant |
 | `billing` | `provide.billing` | A billing system |
 | `importer` | `provide.importer` | A source to migrate from |
+| `failover-ip` | `provide.failover-ip` | Floating or failover addresses at a hosting provider, which the network module moves to the server |
 
 Each capability's interface, the methods it has and what they take, belongs to the part of Racksail that uses it; [SDKs](../sdks/#capabilities) has the methods of sign-in providers, second steps and notification channels. What an add-on provides serves the whole server, so only a server admin installs one that provides anything.
 

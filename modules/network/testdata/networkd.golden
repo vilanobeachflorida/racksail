@@ -1,0 +1,192 @@
+### 50-racksail-bond0.netdev
+# Managed by Racksail. Changes made here are overwritten.
+
+[NetDev]
+Name=bond0
+Kind=bond
+
+[Bond]
+Mode=802.3ad
+MIIMonitorSec=100ms
+TransmitHashPolicy=layer3+4
+LACPTransmitRate=fast
+
+### 50-racksail-bond0.network
+# Managed by Racksail. Changes made here are overwritten.
+
+[Match]
+Name=bond0
+
+[Network]
+VLAN=vlan20
+Bridge=rsbr0
+
+### 50-racksail-enp1s0.network
+# Managed by Racksail. Changes made here are overwritten.
+
+[Match]
+Name=enp1s0
+
+[Link]
+RequiredForOnline=no
+
+[Network]
+Bond=bond0
+
+### 50-racksail-enp2s0.network
+# Managed by Racksail. Changes made here are overwritten.
+
+[Match]
+Name=enp2s0
+
+[Link]
+RequiredForOnline=no
+
+[Network]
+Bond=bond0
+
+### 50-racksail-rsbr0.netdev
+# Managed by Racksail. Changes made here are overwritten.
+
+[NetDev]
+Name=rsbr0
+Kind=bridge
+
+[Bridge]
+STP=no
+
+### 50-racksail-rsbr0.network
+# Managed by Racksail. Changes made here are overwritten.
+
+[Match]
+Name=rsbr0
+
+[Network]
+IPv6AcceptRA=yes
+Address=198.51.100.66/28
+Address=203.0.113.10/24
+Address=203.0.113.11/24
+Address=2001:db8::10/64
+Address=2001:db8:100::11/64
+Gateway=203.0.113.1
+Gateway=fe80::1
+DNS=9.9.9.9
+
+[Route]
+Destination=172.16.0.0/12
+Gateway=203.0.113.254
+Metric=50
+
+[Route]
+Destination=0.0.0.0/0
+Gateway=198.51.100.65
+GatewayOnLink=yes
+Table=1000
+
+[Route]
+Destination=::/0
+Gateway=fe80::2
+GatewayOnLink=yes
+Table=1001
+
+[RoutingPolicyRule]
+From=198.51.100.64/28
+Table=1000
+
+[RoutingPolicyRule]
+From=2001:db8:100::/56
+Table=1001
+
+[RoutingPolicyRule]
+FirewallMark=1375751713
+Table=254
+Priority=20000
+Family=ipv6
+SuppressPrefixLength=0
+
+[RoutingPolicyRule]
+FirewallMark=1375751713
+Table=1001
+Priority=20001
+Family=ipv6
+
+### 50-racksail-rsbr1.netdev
+# Managed by Racksail. Changes made here are overwritten.
+
+[NetDev]
+Name=rsbr1
+Kind=bridge
+
+[Bridge]
+STP=no
+
+### 50-racksail-rsbr1.network
+# Managed by Racksail. Changes made here are overwritten.
+
+[Match]
+Name=rsbr1
+
+[Network]
+Address=10.64.0.1/24
+Address=fd12:3456:789a:1::1/64
+ConfigureWithoutCarrier=yes
+DHCPServer=yes
+IPv6SendRA=yes
+
+[DHCPServer]
+PoolOffset=10
+PoolSize=245
+EmitDNS=yes
+
+[IPv6Prefix]
+Prefix=fd12:3456:789a:1::/64
+
+### 50-racksail-rsbr2.netdev
+# Managed by Racksail. Changes made here are overwritten.
+
+[NetDev]
+Name=rsbr2
+Kind=bridge
+
+[Bridge]
+STP=no
+
+### 50-racksail-rsbr2.network
+# Managed by Racksail. Changes made here are overwritten.
+
+[Match]
+Name=rsbr2
+
+[Network]
+Address=10.65.0.1/24
+ConfigureWithoutCarrier=yes
+DHCPServer=yes
+
+[DHCPServer]
+PoolOffset=10
+PoolSize=245
+EmitDNS=yes
+
+### 50-racksail-vlan20.netdev
+# Managed by Racksail. Changes made here are overwritten.
+
+[NetDev]
+Name=vlan20
+Kind=vlan
+
+[VLAN]
+Id=20
+
+### 50-racksail-vlan20.network
+# Managed by Racksail. Changes made here are overwritten.
+
+[Match]
+Name=vlan20
+
+[Link]
+RequiredForOnline=no
+
+[Network]
+DHCP=ipv4
+IPv6AcceptRA=yes
+

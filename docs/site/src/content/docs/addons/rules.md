@@ -56,7 +56,7 @@ enabled: true
 | `resource` | The resource as the change leaves it: `id`, `kind`, `scope`, `labels` and `spec` |
 | `oldResource` | The resource before the change; `null` for a create |
 | `account` | The account the resource belongs to, as a resource; `null` for what belongs to the server or a reseller |
-| `plan` | The account's hosting plan, as a resource; `null` when it has none |
+| `plan` | The hosting plan the account is on, as a resource, as the hosting module's customers say; `null` when the account has no hosting or the hosting module is off |
 | `user` | Who makes the change: `type`, `id`, `name`, `user`, `source` and `roles` |
 | `server` | The machine: `hostname`, `fqdn`, `arch`, `memoryBytes`, `cpus`, `kernel`, `os` and `virtualization` |
 

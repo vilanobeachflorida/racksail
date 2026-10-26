@@ -805,11 +805,12 @@ var (
 		"defaults", "rw", "ro", "noatime", "relatime", "nodiratime", "lazytime", "nosuid", "nodev", "noexec", "exec",
 		"nofail", "discard", "ssd", "nossd", "autodefrag", "noautodefrag", "acl", "noacl", "user_xattr", "barrier",
 		"compress", "compress-force", "space_cache", "subvol", "subvolid", "commit", "errors", "data",
-		"uid", "gid", "umask", "fmask", "dmask", "x-systemd.device-timeout", "x-systemd.mount-timeout",
+		"uid", "gid", "umask", "fmask", "dmask", "x-systemd.device-timeout", "x-systemd.mount-timeout", "degraded",
 	}
 	// btrfsOptions only mean something to Btrfs; subvol and subvolid pick
-	// which part of the filesystem is mounted.
-	btrfsOptions = []string{"ssd", "nossd", "autodefrag", "noautodefrag", "compress", "compress-force", "space_cache", "subvol", "subvolid"}
+	// which part of the filesystem is mounted, and degraded mounts a pool
+	// that lost one of its devices.
+	btrfsOptions = []string{"ssd", "nossd", "autodefrag", "noautodefrag", "compress", "compress-force", "space_cache", "subvol", "subvolid", "degraded"}
 )
 
 // CheckMountOptions checks a mount's options for a filesystem type and adds
@@ -962,7 +963,16 @@ var resourceKeys = map[string]valueCheck{
 	"IOWriteIOPSMax": emptyOr(matching(ioLimitPattern)),
 	"TasksMax":       resourceAmount,
 	"ManagedOOMSwap": oneOf("auto", "kill"), "ManagedOOMMemoryPressure": oneOf("auto", "kill"),
+	// The unit's control group goes in a set of Racksail's firewall as it
+	// starts, so the firewall can tell its traffic apart, as the network
+	// module does for an account's outbound address. Only cgroups, and only
+	// into Racksail's own table.
+	"NFTSet": matching(nftSetPattern),
 }
+
+// nftSetPattern is what NFTSet= may name: a set of control groups in
+// Racksail's firewall table.
+var nftSetPattern = regexp.MustCompile(`^cgroup:inet:` + FirewallTable + `:[a-z][a-z0-9_]{0,30}$`)
 
 // sandboxKeys confine a service further. A service that runs as an account
 // can't gain anything with them, so they're accepted as written.

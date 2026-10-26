@@ -47,12 +47,14 @@ var keyless = map[string]string{
 	"newRecoveryCodes": secretOnce,
 	"issueSignInLink":  secretOnce,
 	"resetUser":        secretOnce,
+	"openMailWebmail":  secretOnce,
 
 	"addHomeVpnPeer":        secretOnce,
 	"rekeyHomeVpnPeer":      secretOnce,
 	"createHomeMeshUserKey": secretOnce,
 
-	"testRule": noChange,
+	"testRule":            noChange,
+	"previewHostingEmail": noChange,
 
 	"receiveWebSiteWebhook": delivery,
 }

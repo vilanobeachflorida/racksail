@@ -10,6 +10,8 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities/capabilitiestest"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -33,7 +35,6 @@ var siteKind = store.Define[siteSpec, store.Status](store.KindInfo{
 
 type accountSpec struct {
 	Name string `json:"name"`
-	Plan string `json:"plan,omitempty"`
 }
 
 var accountKind = store.Define[accountSpec, store.Status](store.KindInfo{
@@ -66,6 +67,10 @@ type env struct {
 	rules    *Engine
 	admin    *auth.Actor
 	owners   owners
+	// plans says which plan an account is on, as the hosting module does;
+	// hostingOn says whether that module is on.
+	plans     *capabilitiestest.Plans
+	hostingOn bool
 }
 
 func newEnv(t *testing.T) *env {
@@ -82,10 +87,14 @@ func newEnv(t *testing.T) *env {
 	for _, k := range kinds.All() {
 		reg.DeclareKind(k)
 	}
-	e := &env{store: st, registry: reg, owners: owners{}}
+	e := &env{store: st, registry: reg, owners: owners{}, plans: capabilitiestest.NewPlans(), hostingOn: true}
+	caps := capabilities.NewRegistry(capabilities.Options{Active: func(module string) bool { return module != "hosting" || e.hostingOn }})
+	if err := caps.Add("hosting", capabilities.Plans.Provide(e.plans)); err != nil {
+		t.Fatal(err)
+	}
 	e.rules = NewEngine(Options{
 		Registry: reg, Ownership: func() auth.Ownership { return e.owners },
-		Facts: StoreFacts{Store: st, Machine: func(context.Context) (system.MachineFacts, error) {
+		Facts: StoreFacts{Store: st, Capabilities: caps, Machine: func(context.Context) (system.MachineFacts, error) {
 			return system.MachineFacts{Hostname: "panel.example.com", Arch: "amd64", MemoryBytes: 8 << 30}, nil
 		}},
 	})
@@ -281,13 +290,16 @@ func TestDefaultRules(t *testing.T) {
 	e := newEnv(t)
 	planID, acctID := store.NewID("plan"), store.NewID("acct")
 	planRaw, _ := json.Marshal(planSpec{MaxWorkers: 3})
-	acctRaw, _ := json.Marshal(accountSpec{Name: "shop", Plan: string(planID)})
+	acctRaw, _ := json.Marshal(accountSpec{Name: "shop"})
 	if _, err := e.submit(t, e.admin,
 		changeset.Change{Op: changeset.OpCreate, Kind: "hosting.plan", ID: planID, Scope: store.ServerScope(), Spec: planRaw},
 		changeset.Change{Op: changeset.OpCreate, Kind: "hosting.account", ID: acctID, Scope: store.ServerScope(), Spec: acctRaw},
 	); err != nil {
 		t.Fatal(err)
 	}
+	// The hosting module says which plan the account is on, by its
+	// customer; the plan is read as a resource.
+	e.plans.Put(acctID, capabilities.AccountPlan{ID: planID, Name: "Shop"})
 	ruleID := e.rule(t, "core.policy", store.ServerScope(), hooks.PolicySpec{
 		Name: "Security headers and plan limits", Type: hooks.PolicyDefault, Enabled: true, Kinds: []string{"web.site"},
 		Defaults: []hooks.FieldDefault{
@@ -314,6 +326,45 @@ func TestDefaultRules(t *testing.T) {
 	got, _ = siteKind.Get(ctx, e.store, cs.Changes[0].ID)
 	if got.Spec.Headers["xFrameOptions"] != "DENY" {
 		t.Errorf("a missing field is filled in: %+v", got.Spec)
+	}
+
+	// Without the hosting module, or for an account without hosting, there
+	// is no plan.
+	e.hostingOn = false
+	cs, err = e.submit(t, e.admin, site(acct, siteSpec{Domains: []string{"off.example"}, Workers: 10}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = siteKind.Get(ctx, e.store, cs.Changes[0].ID); got.Spec.Workers != 2 {
+		t.Errorf("workers with the hosting module off = %d", got.Spec.Workers)
+	}
+	e.hostingOn = true
+	e.plans.Remove(acctID)
+	cs, err = e.submit(t, e.admin, site(acct, siteSpec{Domains: []string{"none.example"}, Workers: 10}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = siteKind.Get(ctx, e.store, cs.Changes[0].ID); got.Spec.Workers != 2 {
+		t.Errorf("workers of an account without hosting = %d", got.Spec.Workers)
+	}
+	if len(e.plans.Requests) == 0 || e.plans.Requests[len(e.plans.Requests)-1] != acctID {
+		t.Errorf("plans asked about %v", e.plans.Requests)
+	}
+
+	// An account the same change set opens is there for the site's rules,
+	// with the plan the hosting module says it goes on.
+	newAcct := store.NewID("acct")
+	newRaw, _ := json.Marshal(accountSpec{Name: "new"})
+	e.plans.Put(newAcct, capabilities.AccountPlan{ID: planID, Name: "Shop"})
+	cs, err = e.submit(t, e.admin,
+		changeset.Change{Op: changeset.OpCreate, Kind: "hosting.account", ID: newAcct, Scope: store.ServerScope(), Spec: newRaw},
+		site(store.AccountScope(newAcct), siteSpec{Domains: []string{"new.example"}, Workers: 10}),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ = siteKind.Get(ctx, e.store, cs.Changes[1].ID); got.Spec.Workers != 3 {
+		t.Errorf("workers of a site opened with its account = %d", got.Spec.Workers)
 	}
 }
 

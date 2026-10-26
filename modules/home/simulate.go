@@ -27,7 +27,7 @@ import (
 func init() {
 	sim.RegisterPackage("nut", sim.PackageInfo{
 		Version: "2.8.1-5", DownloadBytes: 1 << 20, InstalledBytes: 4 << 20,
-		Units: []string{nutServerUnit, nutMonitorUnit, nutDriverTarget}, Users: []string{nutGroup},
+		Units: []string{nutServerUnit, nutMonitorUnit, nutDriverTarget}, Users: []sim.PackageUser{{Name: nutGroup, Home: "/var/lib/nut"}},
 	})
 	sim.RegisterProgram(progUpsc, simUpsc)
 	sim.RegisterProgram(progUpsmon, simUpsmon)

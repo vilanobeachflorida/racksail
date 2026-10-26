@@ -182,6 +182,40 @@ describe("the session", () => {
     expect(await screen.findByLabelText("Username")).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
   });
+
+  it("signs in wearing the theme of the address the panel was opened at", async () => {
+    const reseller = builtinTheme("racksail");
+    reseller.id = "shop";
+    reseller.name = "Shop";
+    reseller.tokens.light.brand = "#0F766E";
+    renderApp(
+      panel({
+        session: () =>
+          json({ type: "about:blank", status: 401, code: "core.unauthenticated" }, 401),
+        signInOptions: () =>
+          json({
+            setupRequired: false,
+            passkeys: true,
+            providers: [],
+            theme: {
+              server,
+              reseller,
+              files: { reseller: "/api/v1/themes/shop/files/" },
+              brandName: "Shop Co",
+            },
+          }),
+      }),
+    );
+    expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+    // The reseller's name, never the server's or Racksail's, names the panel.
+    expect(await screen.findByText("Shop Co")).toBeInTheDocument();
+    await waitFor(() => expect(document.title).toBe("Shop Co"));
+    await waitFor(() =>
+      expect(document.head.querySelector("style[data-rs-theme-layer]")?.textContent).toContain(
+        "--rs-brand: #0F766E;",
+      ),
+    );
+  });
 });
 
 describe("preferences kept with the account", () => {

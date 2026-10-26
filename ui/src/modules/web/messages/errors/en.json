@@ -22,6 +22,7 @@
   "error.web.not_git": "{site} doesn't deploy from Git.",
   "error.web.previews_off": "{site} doesn't deploy previews of branches.",
   "error.web.zone_elsewhere": "{domain} is in a DNS zone another account has on this server, so only that account can serve it.",
+  "error.web.plan_isolation": "The account's plan, {plan}, keeps what its sites run {isolation, select, container {in containers} other {in a system container or VM}}, so {what, select, stack {a site of this stack} build {building on the server} hooks {deploy hooks} schedules {scheduled jobs} other {{what}}} can't run on the server itself. Serve static files, or {isolation, select, container {run a container image or send requests to an Incus instance} other {send requests to an Incus instance}}.",
   "error.web.nothing_deployed": "Nothing has been deployed yet. Deploy the site to put it online.",
   "error.web.site_down": "The site isn't running: {unit} is {state}. Its log says why."
 }

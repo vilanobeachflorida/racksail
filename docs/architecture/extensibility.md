@@ -20,7 +20,7 @@ Other hook points:
 - `system.<service>.config`: structured patches to generated configuration (`system.caddy.config`, `system.postfix.main`, `system.mariadb.server`, `system.phpfpm.pool`, `system.knot.zone`, `system.samba.share`, ...)
 - lifecycle: `core.boot`, `core.update.before`, `core.update.after`, `modules.<id>.on`, `modules.<id>.off`, `backups.run.before`, `backups.run.after`, `migration.cutover.before`, `migration.cutover.after`
 - identity: `auth.login.validate` (login policies), `auth.provider` (external identity providers), `auth.mfa` (second-factor methods)
-- providers: `provide.dns` (external DNS APIs), `provide.registrar`, `provide.backup-target`, `provide.notifier`, `provide.ai`, `provide.billing`, `provide.importer`
+- providers: `provide.dns` (external DNS APIs), `provide.registrar`, `provide.backup-target`, `provide.notifier`, `provide.ai`, `provide.billing`, `provide.importer`, `provide.failover-ip` (floating and failover addresses at hosting providers)
 - UI extension points (declarative only): navigation entries, tabs on any kind's detail screen, home cards, command-bar actions, settings pages, table columns
 
 ### Hook kinds

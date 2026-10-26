@@ -30,6 +30,7 @@ import (
 	"cel.dev/cel-go/cel"
 
 	"github.com/vilanobeachflorida/racksail/internal/auth"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/hooks"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
@@ -259,13 +260,28 @@ type Facts interface {
 	Server(ctx context.Context) (map[string]any, error)
 }
 
-// StoreFacts reads accounts and plans from the store and the machine from
-// its facts.
+// StoreFacts reads accounts from the store, their hosting plans through
+// hosting.plans, and the machine from its facts. While a change set is
+// planned they read the state it leaves, so a rule about a site sees the
+// account and plan the same change set makes.
 type StoreFacts struct {
 	Store store.Reader
+	// Capabilities are the modules' capabilities, where the hosting module
+	// says which plan an account is on. Without them, or while the hosting
+	// module is off, no account is on a plan.
+	Capabilities *capabilities.Registry
 	// Machine returns the facts of the panel's server; nil leaves server
 	// empty.
 	Machine func(ctx context.Context) (system.MachineFacts, error)
+}
+
+// reader is the state facts are read from: the change set's being
+// planned, or the store's.
+func (f StoreFacts) reader(ctx context.Context) store.Reader {
+	if rd, ok := store.ReaderFrom(ctx); ok {
+		return rd
+	}
+	return f.Store
 }
 
 // Account implements Facts: any resource with the account's ID.
@@ -273,24 +289,31 @@ func (f StoreFacts) Account(ctx context.Context, id store.ID) (map[string]any, e
 	if f.Store == nil || id == "" {
 		return nil, nil
 	}
-	r, err := f.Store.Get(ctx, id)
-	if store.ErrNotFound.Is(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return resourceDoc(r.Meta, r.Spec)
+	return getDoc(ctx, f.reader(ctx), id)
 }
 
-// Plan implements Facts: the resource the account's spec names in plan.
+// Plan implements Facts: the plan hosting.plans says the account is on,
+// which the hosting module finds by the account's customer.
 func (f StoreFacts) Plan(ctx context.Context, account map[string]any) (map[string]any, error) {
-	spec, _ := account["spec"].(map[string]any)
-	ref, _ := spec["plan"].(string)
-	if f.Store == nil || !store.ID(ref).Valid() {
+	id, _ := account["id"].(string)
+	if f.Store == nil || !store.ID(id).Valid() {
 		return nil, nil
 	}
-	r, err := f.Store.Get(ctx, store.ID(ref))
+	plans, err := capabilities.Plans.Get(f.Capabilities)
+	if err != nil {
+		return nil, nil
+	}
+	rd := f.reader(ctx)
+	p, has, err := plans.Plan(ctx, rd, store.ID(id))
+	if err != nil || !has {
+		return nil, err
+	}
+	return getDoc(ctx, rd, p.ID)
+}
+
+// getDoc reads a resource as expressions see it, or nil when there is none.
+func getDoc(ctx context.Context, rd store.Reader, id store.ID) (map[string]any, error) {
+	r, err := rd.Get(ctx, id)
 	if store.ErrNotFound.Is(err) {
 		return nil, nil
 	}

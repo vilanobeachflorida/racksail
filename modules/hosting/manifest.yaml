@@ -9,6 +9,11 @@ license: AGPL-3.0-or-later
 category: hosting
 dependencies:
   requires: [web]
+  uses: [network, dns, databases, mail, ai]
+  note: >-
+    Plans limit what the modules that are on measure; a plan may name the limits of a module that is
+    off, which apply once it is on. Vanity name servers need the DNS module, and dedicated addresses
+    the network module.
 profiles: [all-in-one, web-hosting]
 hardware:
   arch: [amd64, arm64]
@@ -17,8 +22,52 @@ cost:
   activeMemoryMB: 10
   diskMB: 0
   notes: >-
-    Runs inside the panel; it installs no software. Billing systems such as FOSSBilling run
-    elsewhere and connect through its API.
+    Runs inside the panel and installs no software. It measures every account on its interval, by
+    default every 15 minutes, and keeps a row per account, meter and day for 400 days, and the
+    notices billing systems couldn't be told yet for up to a week. Billing systems such as
+    FOSSBilling run elsewhere and connect through its API.
 upstream: []
 capabilities:
-  provides: [hosting.plans, hosting.resellers, hosting.billing, accounts.archive]
+  provides: [hosting.plans, hosting.resellers, hosting.billing, hosting.suspensions, accounts.archive, monitoring.targets]
+  needs: [hosting.usage]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    usageIntervalMinutes:
+      type: integer
+      minimum: 5
+      maximum: 1440
+      default: 15
+      description: How often every account's usage is measured and its limits checked, in minutes.
+    retentionDays:
+      type: integer
+      minimum: 1
+      maximum: 3650
+      default: 30
+      description: How many days a terminated account's data is kept when the termination doesn't say.
+    brandName:
+      type: string
+      maxLength: 64
+      description: The name that signs the server's own customers' emails when the server's theme names no brand.
+    supportEmail:
+      type: string
+      maxLength: 254
+      description: Where the server's own customers write for help, which their emails and suspension pages show.
+    supportUrl:
+      type: string
+      maxLength: 2048
+      description: The help page of the server's own customers, which their emails show.
+    noWelcome:
+      type: boolean
+      default: false
+      description: Leave out the welcome email new accounts get.
+hooks:
+  - point: hosting.usage.measured
+    description: >-
+      An account's usage was measured. Observe hooks get each meter's value against the account's
+      limit, as for billing by usage.
+  - point: hosting.account.remove
+    description: >-
+      A terminated account's data retention ended and Racksail is about to remove it for good.
+      Validate hooks can hold the removal back, as for a legal hold.

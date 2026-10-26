@@ -19,16 +19,17 @@ import {
   useState,
 } from "react";
 import { type IntlConfig, useIntl } from "react-intl";
-import { TooltipProvider } from "@/design/components/ui/overlay";
 import { toast } from "@/design/components/ui/toaster";
+import { TooltipProvider } from "@/design/components/ui/tooltip";
 import type { ThemeFileURL } from "@/design/theme/files";
 import type { ThemeLayers } from "@/design/theme/layers";
 import type { Preferences } from "@/design/theme/prefs";
 import { ThemeProvider, useTheme } from "@/design/theme/provider";
-import { type ApiClient, ApiError } from "@/lib/api/client";
+import { type ApiClient, ApiError, unwrap } from "@/lib/api/client";
 import { ApiProvider } from "@/lib/api/context";
 import { getSession, savePreferences } from "@/lib/api/operations";
 import {
+  normalizeTheme,
   type PanelSession,
   permits,
   type SessionPreferences,
@@ -203,6 +204,17 @@ function SessionPanel({
     }
   }, [session]);
   useSignOutWatch(queryClient, onSignedOut);
+  // Before anyone signs in, the panel wears the theme of the address it
+  // was opened at, a reseller's under its own host name; the sign-in
+  // screens read the same answer.
+  const signIn = useQuery({
+    queryKey: ["sign-in-options"],
+    queryFn: () => unwrap(api.GET("/api/v1/auth/options")),
+    retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
+    enabled: out,
+  });
+  const theme = session ? session.theme : out ? normalizeTheme(signIn.data?.theme) : undefined;
   const sessionValue = useMemo(() => ({ session, refresh }), [session, refresh]);
   const states = useMemo(() => (session ? sessionModuleStates(session) : null), [session]);
   const can = useMemo(
@@ -244,7 +256,7 @@ function SessionPanel({
     );
   }
   return (
-    <SessionTheme api={api} session={session}>
+    <SessionTheme api={api} session={session} theme={theme}>
       {ready ? (
         <SessionProvider value={sessionValue}>
           <LocaleChoiceProvider value={localeChoice}>{content}</LocaleChoiceProvider>
@@ -308,19 +320,21 @@ function NotePreferences({ into }: { into: RefObject<CurrentPreferences> }) {
 }
 
 /**
- * Applies the themes and preferences the session brings, and keeps the
+ * Applies the themes and preferences the session brings, or before anyone
+ * signs in the theme of the address the panel was opened at, and keeps the
  * person's changes to their preferences with their account.
  */
 function SessionTheme({
   api,
   session,
+  theme,
   children,
 }: {
   api: ApiClient;
   session: PanelSession | null;
+  theme: PanelSession["theme"] | undefined;
   children: ReactNode;
 }) {
-  const theme = session?.theme;
   const server = theme?.server ?? null;
   const reseller = theme?.reseller ?? null;
   const layers = useMemo<ThemeLayers>(() => ({ server, reseller }), [server, reseller]);

@@ -69,12 +69,18 @@ type Machine struct {
 	nextPID   int
 	holds     map[string]bool
 	smart     map[string]*diskHealth
+	arrays    map[string]*mdArray
+	zpools    map[string]*zpool
+	luks      map[string]*luksVolume
+	crypts    map[string]*openVolume
+	mok       *mokState
 	journal   []logEntry
 	nextLog   uint64
 	activity  map[string]time.Time
 	stats     *statsState
 	downloads map[string][]byte
 	programs  map[string]Program
+	probe     *probeState
 	calls     []Call
 	failures  map[string][]error
 	// store keeps the machine on disk when it was opened from a
@@ -133,6 +139,10 @@ func New(opts Options) *Machine {
 		nextPID:   1000,
 		holds:     map[string]bool{},
 		smart:     map[string]*diskHealth{},
+		arrays:    map[string]*mdArray{},
+		zpools:    map[string]*zpool{},
+		luks:      map[string]*luksVolume{},
+		crypts:    map[string]*openVolume{},
 		activity:  map[string]time.Time{},
 		programs:  map[string]Program{},
 		failures:  map[string][]error{},
@@ -154,6 +164,10 @@ func (m *Machine) Backend() *system.Backend {
 		Btrfs:     simBtrfs{m},
 		Mounts:    simMounts{m},
 		Disks:     simDisks{m},
+		RAID:      simRAID{m},
+		ZFS:       simZFS{m},
+		Crypt:     simCrypt{m},
+		Tasks:     simTasks{m},
 		Firewall:  simFirewall{m},
 		Network:   simNetwork{m},
 		Sysctl:    simSysctl{m},
@@ -162,6 +176,7 @@ func (m *Machine) Backend() *system.Backend {
 		Journal:   simJournal{m},
 		Metrics:   simMetrics{m},
 		Exec:      simExec{m},
+		Probe:     simProbe{m},
 	}
 }
 
@@ -299,6 +314,7 @@ func (m *Machine) seed(opts Options) {
 		{"/etc", 0o755, "root"}, {"/etc/apt", 0o755, "root"}, {system.AptSourceDir, 0o755, "root"},
 		{system.AptKeyDir, 0o755, "root"}, {system.AptPrefsDir, 0o755, "root"},
 		{"/etc/systemd", 0o755, "root"}, {system.UnitDir, 0o755, "root"}, {system.NetworkdDir, 0o755, "root"},
+		{"/etc/udev", 0o755, "root"}, {system.UdevRulesDir, 0o755, "root"},
 		{"/etc/sysctl.d", 0o755, "root"}, {system.ConfigDir, 0o755, "root"}, {system.GeneratedDir, 0o755, "root"},
 		{"/home", 0o755, "root"}, {"/mnt", 0o755, "root"}, {system.DataDisksDir, 0o755, "root"},
 		{"/opt", 0o755, "root"}, {"/opt/racksail", 0o755, "root"}, {system.RuntimesDir, 0o755, "root"},

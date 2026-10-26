@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
+	"errors"
 	"io"
 	"math/big"
 	"mime"
@@ -24,6 +25,8 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/events"
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
+	"github.com/vilanobeachflorida/racksail/internal/theme"
 )
 
 // mailServer is just enough of an SMTP server to take messages.
@@ -304,6 +307,72 @@ func TestSendEmailThroughService(t *testing.T) {
 	if !strings.Contains(string(body), "Acme Hosting") {
 		t.Error("the HTML part carries the brand")
 	}
+}
+
+// An email dressed for a reseller's customers comes in the reseller's
+// theme, from and signed with its name, with replies going to it, and the
+// panel refuses to queue one with a theme or reply address that isn't one.
+func TestEmailDressedForAReseller(t *testing.T) {
+	s := newMailServer(t, nil, false)
+	bright := theme.Default()
+	bright.ID, bright.Name = "bright", "Bright"
+	asked := ""
+	env := Env{
+		BrandName: "Racksail",
+		Relay: func(context.Context) (*Relay, error) {
+			return &Relay{Host: "127.0.0.1", Port: s.port(), Security: SecurityNone, From: "panel@server.example", FromName: "Server"}, nil
+		},
+		ThemeOf: func(_ context.Context, owner string) (*theme.Package, error) {
+			asked = owner
+			return &theme.Package{Theme: bright}, nil
+		},
+	}
+	msg := Message{
+		Title: "Your account acme is ready", Body: "Sign in to set up your sites.", Theme: "reseller:rsl_01k6aaaaaaaaaaaaaaaaaaaaaa",
+		Brand: "Brightweb Hosting", ReplyTo: "help@brightweb.example",
+	}
+	if err := SendEmail(context.Background(), env, []string{"jo@example.com"}, msg); err != nil {
+		t.Fatal(err)
+	}
+	if asked != msg.Theme {
+		t.Errorf("the theme asked for = %q", asked)
+	}
+	got := s.messages()
+	if len(got) != 1 {
+		t.Fatalf("messages = %+v", got)
+	}
+	m, _ := mail.ReadMessage(strings.NewReader(got[0].data))
+	from, _ := mail.ParseAddress(m.Header.Get("From"))
+	if from == nil || from.Name != "Brightweb Hosting" || from.Address != "panel@server.example" {
+		t.Errorf("From = %q", m.Header.Get("From"))
+	}
+	if m.Header.Get("Reply-To") != "help@brightweb.example" {
+		t.Errorf("Reply-To = %q", m.Header.Get("Reply-To"))
+	}
+	body, _ := io.ReadAll(bufio.NewReader(m.Body))
+	if text := decodeQP(string(body)); !strings.Contains(text, "Brightweb Hosting") || strings.Contains(text, "Racksail") {
+		t.Errorf("the email isn't signed by the reseller alone:\n%s", text)
+	}
+
+	srv := newService(nil, Options{})
+	for name, bad := range map[string]Message{
+		"a theme that isn't an owner's":  {Title: "x", Theme: "account:acct_01k6aaaaaaaaaaaaaaaaaaaaaa"},
+		"a reply address that isn't one": {Title: "x", ReplyTo: "help at brightweb"},
+	} {
+		if _, err := srv.Prepare(context.Background(), Recipient{Email: "jo@example.com"}, bad); !errors.Is(err, i18n.ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if _, err := srv.Prepare(context.Background(), Recipient{Email: "jo@example.com"}, msg); err != nil {
+		t.Errorf("a dressed message: %v", err)
+	}
+}
+
+// decodeQP reads the quoted-printable parts of an email as text.
+func decodeQP(s string) string {
+	s = strings.ReplaceAll(s, "=\r\n", "")
+	s = strings.ReplaceAll(s, "=\n", "")
+	return strings.ReplaceAll(s, "=3D", "=")
 }
 
 func TestRelayAddress(t *testing.T) {

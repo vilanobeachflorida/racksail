@@ -1,0 +1,10 @@
+{
+  "error.marketplace.addon_from_marketplace": "{name} is an add-on. Install it from the marketplace, which asks you to approve what it may do.",
+  "error.marketplace.addon_upgrade": "Upgrade {name} from the marketplace, which moves the add-on to {version} with the permissions you approve for it.",
+  "error.marketplace.new_permissions": "{name} {version} asks for {permission}, which wasn't approved. Approve what the new version may do to upgrade it.",
+  "error.marketplace.no_program": "{name} {version} has no program for {arch} servers in its catalog.",
+  "error.marketplace.not_from_catalog": "{name} wasn't installed from a catalog, so the marketplace can't upgrade it.",
+  "error.marketplace.account_addon": "{name} can't be installed for an account: {reason}. A server admin can install it for the whole server.",
+  "error.marketplace.theme_scope": "{name} is a theme, which the whole server has. Install it onto the server.",
+  "error.marketplace.theme_package": "The {catalog} catalog's {name} can't be used as a theme: {reason}."
+}

@@ -448,3 +448,15 @@ addons:
 	done
 	@sed 's|  .*/|  |' $(DIST)/addons/SHA256SUMS > $(DIST)/addons/SHA256SUMS.tmp && mv $(DIST)/addons/SHA256SUMS.tmp $(DIST)/addons/SHA256SUMS
 	@cat $(DIST)/addons/SHA256SUMS
+
+# The FOSSBilling server manager in integrations/fossbilling is PHP; its
+# tests run it against a fake panel with PHP 8.1 or later and nothing else.
+PHP ?= php
+
+.PHONY: integrations-check
+
+check: integrations-check
+
+integrations-check:
+	@command -v $(PHP) >/dev/null || { echo "the FOSSBilling server manager's tests need PHP 8.1 or later, and there is no $(PHP) on the PATH; install it, or name it with PHP=/path/to/php"; exit 1; }
+	cd integrations/fossbilling && $(PHP) tests/run.php

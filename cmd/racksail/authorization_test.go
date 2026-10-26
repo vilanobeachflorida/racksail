@@ -173,6 +173,11 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"retryJob":                  {path: map[string]string{"id": string(store.NewID(store.PrefixJob))}, body: map[string]any{}},
 		"listRoles":                 {open: true},
 
+		// The storage module's views of the hardware and the ZFS setup.
+		"getStorageInventory": {},
+		"getStorageZFS":       {},
+		"enrollStorageZFSKey": {body: map[string]any{"password": "one-time password"}},
+
 		// The kinds add-ons add, which authorize with the kind's own
 		// permissions.
 		"listSchemaKindResources":      {path: map[string]string{"name": "guard.rule"}},
@@ -292,6 +297,15 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"setNotificationPreferences": {open: true, body: map[string]any{"email": false}},
 		"sendTestNotification":       {open: true},
 
+		// The network module: the server's network is its admins'.
+		"getNetworkInventory":     {},
+		"getNetworkPendingChange": {},
+		"confirmNetworkChange":    {body: map[string]any{"token": strings.Repeat("a", 32)}},
+		"undoNetworkChange":       {body: map[string]any{"token": strings.Repeat("a", 32)}},
+		"listNetworkBans":         {},
+		"checkNetworkAddress":     {path: map[string]string{"id": string(store.NewID("netip"))}},
+		"checkNetworkMail":        {},
+
 		// The web module: everything about a site is for who may see or
 		// change it; the runtime versions and presets to choose from are
 		// the same for everyone.
@@ -311,6 +325,27 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"createWebSiteStaging":     {path: ids, body: map[string]any{}},
 		"listWebRuntimeLines":      {open: true},
 		"listWebPresets":           {open: true},
+
+		// The hosting module's.
+		"listHostingMeters":               {},
+		"getHostingAccountUsage":          {path: map[string]string{"account": string(account.ID)}},
+		"getHostingOverview":              {},
+		"provisionHostingAccount":         {body: map[string]any{"slug": "acme", "name": "Acme", "plan": "starter"}},
+		"getHostingProvisionedAccount":    {path: map[string]string{"ref": "acme"}},
+		"changeHostingProvisionedAccount": {path: map[string]string{"ref": "acme"}, body: map[string]any{"action": "suspend"}},
+		"previewHostingEmail":             {body: map[string]any{"template": "welcome"}},
+		"removeHostingReseller":           {path: map[string]string{"id": string(store.NewID("rsl"))}},
+
+		// The marketplace: what catalogs offer is for everyone signed in,
+		// with the installations of it the caller may see; installing and
+		// upgrading add-ons authorize where they go and what they change.
+		"getMarketplaceItem":           {open: true, path: map[string]string{"catalog": catalog, "item": "secret-shop"}},
+		"listMarketplaceInstallations": {open: true},
+		"getMarketplaceInstallation":   {path: map[string]string{"id": string(installation)}},
+		"installMarketplaceAddon": {body: map[string]any{
+			"catalog": catalog, "item": "secret-guard", "scope": map[string]any{"level": "account", "id": account.ID}, "approved": map[string]any{},
+		}},
+		"upgradeMarketplaceAddon": {path: map[string]string{"id": string(store.NewID("acaddon"))}, body: map[string]any{}},
 
 		// The builder: what can be built, and the build of a recipe hash.
 		"listBuilderOffers": {},
@@ -349,6 +384,23 @@ func TestEveryPanelOperationIsAuthorized(t *testing.T) {
 		"listHomeDnsProviders":  {},
 		"getHomeAccess":         {query: url.Values{"resource": {string(store.NewID("ssoapp"))}}},
 		"getHomeOidcProvider":   {},
+
+		// Mail: the queue and the trace are the server's; the rest are a
+		// domain's or a mailbox's.
+		"listMailQueue":           {},
+		"getMailQueueMessage":     {path: map[string]string{"queueId": "4bQxYk2rLzz9vQ"}},
+		"traceMail":               {},
+		"traceMailDomain":         {path: map[string]string{"id": string(store.NewID("mdom"))}},
+		"listMailDmarcReports":    {path: map[string]string{"id": string(store.NewID("mdom"))}},
+		"listMailTlsReports":      {path: map[string]string{"id": string(store.NewID("mdom"))}},
+		"checkMailDeliverability": {path: map[string]string{"id": string(store.NewID("mdom"))}},
+		"fixMailDeliverability":   {path: map[string]string{"id": string(store.NewID("mdom"))}, body: map[string]any{"fix": "dkim_on"}},
+		"listMailQuarantine":      {path: map[string]string{"id": string(store.NewID("mbox"))}},
+		"getMailQuarantined":      {path: map[string]string{"id": string(store.NewID("mbox")), "queueId": "4bQxYk2rLzz9vQ"}},
+		"openMailWebmail":         {path: map[string]string{"id": string(store.NewID("mbox"))}},
+		"getMailAppleProfile":     {path: map[string]string{"id": string(store.NewID("mbox"))}},
+		"getMailSieve":            {path: map[string]string{"id": string(store.NewID("mbox"))}},
+		"getMailClientSetup":      {path: map[string]string{"id": string(store.NewID("mbox"))}},
 	}
 
 	do := func(who, method, path string, body any) *http.Response {

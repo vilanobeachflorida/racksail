@@ -24,7 +24,7 @@ import { addonEntryKey, addonScreenPath, useAddonEntries } from "../addons";
 import { useSession } from "../identity/session";
 import { messages } from "../messages";
 import { useActiveModules, usePermission } from "../modules";
-import { generalMessages, peopleMessages as pm } from "../screens/messages";
+import { generalMessages, panelMessages, peopleMessages as pm } from "../screens/messages";
 
 function Entry({
   to,
@@ -91,7 +91,9 @@ export default function SettingsIndex() {
     <div className="mx-auto flex max-w-3xl flex-col gap-8">
       <div className="flex flex-col gap-1">
         <h1 className="font-semibold text-2xl">{intl.formatMessage(messages.settingsTitle)}</h1>
-        <p className="text-muted-foreground">{intl.formatMessage(messages.settingsDescription)}</p>
+        <p className="text-muted-foreground">
+          {intl.formatMessage(panelMessages.settingsDescription)}
+        </p>
       </div>
       <section className="flex flex-col gap-3" aria-labelledby="settings-you">
         <h2 id="settings-you" className="font-semibold text-lg">
@@ -150,7 +152,7 @@ export default function SettingsIndex() {
       ) : null}
       <section className="flex flex-col gap-3" aria-labelledby="settings-panel">
         <h2 id="settings-panel" className="font-semibold text-lg">
-          {intl.formatMessage(messages.settingsPanel)}
+          {intl.formatMessage(panelMessages.settingsPanel)}
         </h2>
         <ul className="flex flex-col gap-2">
           <Entry
@@ -163,7 +165,7 @@ export default function SettingsIndex() {
             to="/settings/appearance"
             icon={<Palette aria-hidden="true" />}
             title={intl.formatMessage(messages.appearanceTitle)}
-            description={intl.formatMessage(messages.appearanceDescription, {
+            description={intl.formatMessage(panelMessages.appearanceDescription, {
               kept: session ? "account" : "browser",
             })}
           />
@@ -171,19 +173,19 @@ export default function SettingsIndex() {
             to="/settings/appearance/theme"
             icon={<Paintbrush aria-hidden="true" />}
             title={intl.formatMessage(messages.themeEditorTitle)}
-            description={intl.formatMessage(messages.themeEditorTeaser)}
+            description={intl.formatMessage(panelMessages.themeEditorTeaser)}
           />
           <Entry
             to="/settings/notifications"
             icon={<Bell aria-hidden="true" />}
             title={intl.formatMessage(messages.notifyTitle)}
-            description={intl.formatMessage(messages.notifyTeaser)}
+            description={intl.formatMessage(panelMessages.notifyTeaser)}
           />
         </ul>
       </section>
       <section className="flex flex-col gap-3" aria-labelledby="settings-server">
         <h2 id="settings-server" className="font-semibold text-lg">
-          {intl.formatMessage(messages.settingsServer)}
+          {intl.formatMessage(panelMessages.settingsServer)}
         </h2>
         <ul className="flex flex-col gap-2">
           {allowed("core.module.read") ? (
@@ -191,7 +193,7 @@ export default function SettingsIndex() {
               to="/settings/modules"
               icon={<Blocks aria-hidden="true" />}
               title={intl.formatMessage(messages.modulesTitle)}
-              description={intl.formatMessage(messages.modulesTeaser)}
+              description={intl.formatMessage(panelMessages.modulesTeaser)}
             />
           ) : null}
           {allowed("core.policy.read") ? (
@@ -199,7 +201,7 @@ export default function SettingsIndex() {
               to="/settings/rules"
               icon={<ScrollText aria-hidden="true" />}
               title={intl.formatMessage(messages.rulesTitle)}
-              description={intl.formatMessage(messages.rulesTeaser)}
+              description={intl.formatMessage(panelMessages.rulesTeaser)}
             />
           ) : null}
           {allowed("core.update_settings.read") ? (
@@ -207,7 +209,7 @@ export default function SettingsIndex() {
               to="/settings/updates"
               icon={<RefreshCw aria-hidden="true" />}
               title={intl.formatMessage(messages.updatesTitle)}
-              description={intl.formatMessage(messages.updatesTeaser)}
+              description={intl.formatMessage(panelMessages.updatesTeaser)}
             />
           ) : null}
         </ul>
@@ -242,7 +244,7 @@ export default function SettingsIndex() {
         <section className="flex flex-col gap-3" aria-labelledby="settings-addons">
           <h2 id="settings-addons" className="flex items-center gap-2 font-semibold text-lg">
             <Puzzle className="size-5 text-muted-foreground" aria-hidden="true" />
-            {intl.formatMessage(messages.addonsHeading)}
+            {intl.formatMessage(panelMessages.addonsHeading)}
           </h2>
           <ul className="flex flex-col gap-2">
             {addonPages.map((entry) => {
