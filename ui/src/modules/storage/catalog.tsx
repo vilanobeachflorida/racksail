@@ -8,8 +8,10 @@ import { isPseudoLocale } from "@/lib/pseudo-locales";
 
 // The shell loads only what the rail, the command bar, the inbox and the
 // assistant show of the module, with its kinds' words, before it renders.
-// The screens' words, and the errors they explain, are in a catalog of
-// their own that loads with the first of them.
+// The screens' words are in a catalog of their own that loads with the
+// first of them, and the messages of the module's error codes in
+// messages/errors, which only other languages load: the panel's answers
+// explain errors in English themselves.
 const catalogs = import.meta.glob<Messages>("./screens/messages/*.json", { import: "default" });
 
 function load(locale: string): Promise<Messages> {
