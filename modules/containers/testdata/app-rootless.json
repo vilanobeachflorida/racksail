@@ -29,7 +29,7 @@
     },
     {
       "hostIp": "127.0.0.1",
-      "hostPort": 20001,
+      "hostPort": 56001,
       "containerPort": 8096,
       "protocol": "tcp"
     }

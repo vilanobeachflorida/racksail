@@ -28,7 +28,7 @@ import {
 } from "@/design/components/ui/table";
 import { useFormat } from "@/lib/format";
 import { AppForm } from "./app-form";
-import { StateBadge } from "./components";
+import { StateBadge, webNote } from "./components";
 import ConsoleTab, { execPermission } from "./console-tab";
 import {
   ActionButton,
@@ -222,7 +222,9 @@ function AppOverview({ resource }: { resource: Resource }) {
             <CardTitle id="web-title">{intl.formatMessage(m.web)}</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
-            {status.web?.note ? <Alert tone="info">{status.web.note}</Alert> : null}
+            {spec.web.publish && status.web?.note ? (
+              <Alert tone="info">{webNote(intl, status.web)}</Alert>
+            ) : null}
             <Facts>
               <Fact term={intl.formatMessage(m.detailWebAt)}>
                 {status.web?.url ? (

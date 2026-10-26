@@ -100,7 +100,7 @@ func jellyfin() AppSpec {
 		HealthCheck: &AppHealthCheck{
 			Shell: "curl -f http://localhost:8096/health", IntervalSeconds: 60, TimeoutSeconds: 5, Retries: 2, StartPeriodSeconds: 30,
 		},
-		Web:             &AppWeb{Port: 8096, Publish: true, Host: "media.example.com", Access: AccessPanel, LocalPort: 20001},
+		Web:             &AppWeb{Port: 8096, Publish: true, Host: "media.example.com", Access: AccessPanel, LocalPort: 56001},
 		GPU:             true,
 		Devices:         []string{"/dev/ttyUSB0"},
 		CapAdd:          []string{"NET_ADMIN"},
@@ -231,7 +231,8 @@ func TestStackContainersGolden(t *testing.T) {
 		t.Fatal(err)
 	}
 	golden(t, "compose-nextcloud.json", indented(t, p))
-	spec := StackSpec{Name: "cloud", Compose: nextcloud, DataDir: "/srv/racksail/apps/cloud"}
+	// The firewall lets others reach 3478/udp; 8080 is for the server alone.
+	spec := StackSpec{Name: "cloud", Compose: nextcloud, DataDir: "/srv/racksail/apps/cloud", Openings: []StackOpening{{Port: 3478, Protocol: "udp"}}}
 	containers, networks, volumes, err := stackContainers(store.ID("stack_01jq0000000000000000000001"), spec, p, docker, vars, "")
 	if err != nil {
 		t.Fatal(err)
@@ -242,4 +243,24 @@ func TestStackContainersGolden(t *testing.T) {
 		}
 	}
 	golden(t, "stack-cloud.json", indented(t, map[string]any{"containers": containers, "networks": networks, "volumes": volumes}))
+}
+
+func TestClosedPortsArePublishedOnLoopback(t *testing.T) {
+	s := AppSpec{Name: "tool", Image: "nginx:1.27", DataDir: "/srv/racksail/apps/tool", Network: AppNetwork{Mode: NetworkBridge}, Ports: []AppPort{
+		{Container: 80, Host: 8080, Protocol: "tcp", Open: true},
+		{Container: 443, Host: 8443, Protocol: "tcp", Open: true, Address: "192.168.1.10"},
+		{Container: 9000, Host: 9000, Protocol: "tcp"},
+		{Container: 9001, Host: 9001, Protocol: "tcp", Address: "192.168.1.10"},
+		{Container: 9002, Host: 9002, Protocol: "udp", Address: "::1"},
+	}}
+	c, err := appContainer(store.ID("app_01jq0000000000000000000001"), s, docker, "racksail", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[uint16]string{8080: "", 8443: "192.168.1.10", 9000: "127.0.0.1", 9001: "127.0.0.1", 9002: "::1"}
+	for _, p := range c.Ports {
+		if got := p.HostIP; got != want[p.HostPort] {
+			t.Errorf("port %d is published on %q, want %q", p.HostPort, got, want[p.HostPort])
+		}
+	}
 }

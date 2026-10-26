@@ -13,7 +13,7 @@ import { Field } from "@/design/components/ui/field";
 import { Textarea } from "@/design/components/ui/input";
 import { Skeleton } from "@/design/components/ui/skeleton";
 import { useApi } from "@/lib/api/context";
-import { containersKey, parseCompose, usePublishing } from "./api";
+import { containersKey, parseCompose } from "./api";
 import {
   CheckField,
   ChoiceField,
@@ -32,7 +32,6 @@ import {
   type WebChoice,
   WebFields,
   webChoicesOf,
-  webRefused,
 } from "./stack-form";
 
 const policies = ["notify", "manual", "auto"] as const;
@@ -99,7 +98,6 @@ export function StackSettings({
   const [error, setError] = useState<unknown>(null);
   const [open, setOpen] = useState(false);
   const [tried, setTried] = useState(false);
-  const publishing = usePublishing(owner);
   const flow = useChangeFlow({ onApplied: onDone });
   const vars = parseVars(draft.env);
   const secrets = parseVars(draft.secretEnv);
@@ -117,7 +115,6 @@ export function StackSettings({
   const moved = revision !== resource.revision;
   const may = allowed(`${kind.name}.update`) && !resource.deletedAt;
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
-  const refused = webRefused(draft.web, publishing.data);
   const registryBad = draft.registry.server.trim() !== "" && draft.registry.username.trim() === "";
 
   const restart = () => {
@@ -130,7 +127,7 @@ export function StackSettings({
     e.preventDefault();
     setTried(true);
     setError(null);
-    if (vars.bad.length > 0 || secrets.bad.length > 0 || registryBad || refused || !summary.data) {
+    if (vars.bad.length > 0 || secrets.bad.length > 0 || registryBad || !summary.data) {
       return;
     }
     const next: StackSpec = {
@@ -267,12 +264,7 @@ export function StackSettings({
         <ProblemAlert error={summary.error} />
       ) : summary.data ? (
         <>
-          <WebFields
-            summary={summary.data}
-            web={draft.web}
-            onChange={(web) => set({ web })}
-            publishing={publishing.data}
-          />
+          <WebFields summary={summary.data} web={draft.web} onChange={(web) => set({ web })} />
           {owner.level === "server" ? (
             <OpeningFields
               summary={summary.data}

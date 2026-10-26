@@ -216,7 +216,7 @@ func (t *monitoringTargets) Collect(ctx context.Context) ([]capabilities.MetricS
 			continue
 		}
 		v := 0.0
-		if m.updates.state(a.ID, "", checkedImage(a.Spec.Image), a.Status.Image.Digest, a.Status.Update).Available {
+		if m.updates.state(a.ID, "", checkedImage(a.Spec.Image), a.Status.Image.known(), a.Status.Update).Available {
 			v = 1
 		}
 		out = append(out, capabilities.MetricSample{
@@ -322,7 +322,7 @@ func (m *Module) updateItems(ctx context.Context) ([]inbox.Item, error) {
 		if a.Deleted() {
 			continue
 		}
-		u := m.updates.state(a.ID, "", checkedImage(a.Spec.Image), a.Status.Image.Digest, a.Status.Update)
+		u := m.updates.state(a.ID, "", checkedImage(a.Spec.Image), a.Status.Image.known(), a.Status.Update)
 		if !u.Available {
 			continue
 		}
@@ -348,7 +348,7 @@ func (m *Module) updateItems(ctx context.Context) ([]inbox.Item, error) {
 		var latest []string
 		var when time.Time
 		for _, state := range s.Status.Services {
-			u := m.updates.state(s.ID, state.Name, checkedImage(state.Image.Reference), state.Image.Digest, state.Update)
+			u := m.updates.state(s.ID, state.Name, checkedImage(state.Image.Reference), state.Image.known(), state.Update)
 			if u.Available {
 				waiting = append(waiting, state.Name)
 				latest = append(latest, u.Latest)

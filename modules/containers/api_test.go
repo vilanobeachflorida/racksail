@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
+	"github.com/vilanobeachflorida/racksail/internal/api/websocket"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
 	"github.com/vilanobeachflorida/racksail/internal/modules/modulestest"
 	"github.com/vilanobeachflorida/racksail/internal/store"
@@ -122,34 +124,6 @@ func TestAPIReadsWhatAppsDo(t *testing.T) {
 	}
 }
 
-func TestAPISaysWhatPublishingCanDo(t *testing.T) {
-	f := newFakes()
-	e := newEnv(t, f)
-	base := apiServer(t, e, e.Admin) + "/api/v1/containers/publishing"
-	var view PublishingView
-	if code := call(t, http.MethodGet, base, nil, &view); code != http.StatusOK || !view.Available || view.PanelAccess || view.Module != "" {
-		t.Errorf("before the edge can ask the panel: %d %+v", code, view)
-	}
-	f.edge.PanelAccess = true
-	view = PublishingView{}
-	if code := call(t, http.MethodGet, base, nil, &view); code != http.StatusOK || !view.Available || !view.PanelAccess {
-		t.Errorf("once it can: %d %+v", code, view)
-	}
-	// With the web module off, the screens learn which module to turn on.
-	e.SetAvailable(t, "web", false)
-	view = PublishingView{}
-	if code := call(t, http.MethodGet, base, nil, &view); code != http.StatusOK || view.Available || view.PanelAccess || view.Module != "web" || view.ModuleName == "" {
-		t.Errorf("with the web module off: %d %+v", code, view)
-	}
-	// It is for who may read the apps of the owner asked about.
-	scope := e.Account(t)
-	nobody := &auth.Actor{Type: auth.ActorUser, ID: store.NewID("user"), Name: "nobody", Source: auth.SourceUI}
-	other := apiServer(t, e, nobody) + "/api/v1/containers/publishing"
-	if code := call(t, http.MethodGet, other+"?account="+string(scope.ID), nil, nil); code != http.StatusNotFound && code != http.StatusForbidden {
-		t.Errorf("for nobody: %d", code)
-	}
-}
-
 func TestAPIReadsComposeFilesAndTemplates(t *testing.T) {
 	f := newFakes()
 	e := newEnv(t, f)
@@ -161,8 +135,19 @@ func TestAPIReadsComposeFilesAndTemplates(t *testing.T) {
 	if code != http.StatusOK || len(summary.Services) != 3 || summary.Services[2].Name != "app" {
 		t.Fatalf("summary %d: %+v", code, summary)
 	}
-	if ports := summary.Services[2].WebPorts; len(ports) != 2 || ports[0] != 80 {
+	// A web interface is on a port published over TCP, never one over UDP.
+	if ports := summary.Services[2].WebPorts; len(ports) != 1 || ports[0] != 80 {
 		t.Errorf("web ports %v", ports)
+	}
+	if ports := summary.Services[2].Ports; len(ports) != 2 || ports[1].Protocol != "udp" || ports[1].Host != 3478 {
+		t.Errorf("ports %+v", ports)
+	}
+	// A port published on one address says which.
+	code = call(t, http.MethodPost, base+"/compose/parse", map[string]any{
+		"compose": "services:\n  admin:\n    image: nginx\n    ports: ['127.0.0.1:9000:80', '[::1]:9001:80']\n", "scope": store.ServerScope(),
+	}, &summary)
+	if want := []ComposePort{{HostIP: "127.0.0.1", Host: 9000, Container: 80, Protocol: "tcp"}, {HostIP: "::1", Host: 9001, Container: 80, Protocol: "tcp"}}; code != http.StatusOK || !slices.Equal(summary.Services[0].Ports, want) {
+		t.Errorf("ports on one address: %d %+v", code, summary.Services)
 	}
 	var problem struct{ Code, Detail string }
 	code = call(t, http.MethodPost, base+"/compose/parse", map[string]any{
@@ -181,7 +166,7 @@ func TestAPIReadsComposeFilesAndTemplates(t *testing.T) {
 	if code := call(t, http.MethodPost, base+"/templates/unraid", map[string]any{"template": plexTemplate, "scope": scope}, &app); code != http.StatusOK {
 		t.Fatalf("template for an account: %d", code)
 	}
-	if app.Spec.GPU || len(app.Spec.Devices) > 0 || !strings.Contains(strings.Join(app.Warnings, "\n"), "an account's apps can't use the server's GPU") {
+	if app.Spec.GPU || len(app.Spec.Devices) > 0 || !slices.ContainsFunc(app.Warnings, func(w Warning) bool { return w.Code == "account.gpu" }) {
 		t.Errorf("an account's app from the template: %+v", app)
 	}
 }
@@ -272,6 +257,9 @@ type wsClient struct {
 	r    *bufio.Reader
 }
 
+// wsClose is the opcode of the frame that closes a WebSocket.
+const wsClose = 0x8
+
 func dialWebSocket(t *testing.T, target string) (*wsClient, *http.Response) {
 	t.Helper()
 	u, err := url.Parse(target)
@@ -360,7 +348,7 @@ func TestAPIOpensAShell(t *testing.T) {
 	var out strings.Builder
 	for !strings.Contains(out.String(), "hello\r\n") {
 		op, payload := ws.read(t)
-		if op != opBinary {
+		if op != byte(websocket.BinaryMessage) {
 			t.Fatalf("frame %d: %q", op, payload)
 		}
 		out.Write(payload)
@@ -368,7 +356,7 @@ func TestAPIOpensAShell(t *testing.T) {
 	ws.send(t, `{"type":"input","data":"exit\r"}`)
 	for {
 		op, payload := ws.read(t)
-		if op == opClose {
+		if op == wsClose {
 			if code := binary.BigEndian.Uint16(payload); code != 1000 || string(payload[2:]) != "exit 0" {
 				t.Errorf("closed with %d %q", code, payload[2:])
 			}
@@ -415,7 +403,7 @@ func TestAPIOpensAShell(t *testing.T) {
 		t.Fatalf("handshake with a stopped container: %s", resp.Status)
 	}
 	op, payload := stopped.read(t)
-	if op != opClose || binary.BigEndian.Uint16(payload) != 1011 || !strings.Contains(string(payload[2:]), "running") {
+	if op != wsClose || binary.BigEndian.Uint16(payload) != websocket.CloseError || !strings.Contains(string(payload[2:]), "running") {
 		t.Errorf("the shell of a stopped container ended with %d %q", op, payload)
 	}
 }

@@ -216,7 +216,7 @@ func TestIPv6NeedsIP6Tables(t *testing.T) {
 	if doc := daemonJSON(t, e); doc["ip6tables"] != true || doc["experimental"] != true {
 		t.Errorf("daemon.json with an IPv6 network = %v", doc)
 	}
-	if err := checkDockerSettings([]byte(`{"ip6tables": true}`)); err == nil {
+	if err := dockerdReads([]byte(`{"ip6tables": true}`)); err == nil {
 		t.Error("Docker Engine 26 took ip6tables without experimental features")
 	}
 }

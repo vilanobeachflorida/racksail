@@ -18,7 +18,9 @@ export type EngineView = Schemas["ContainersEngineView"];
 export type ImageView = Schemas["ContainersImageView"];
 export type EngineSpec = Schemas["ContainersEngineSpec"];
 export type EngineStatus = Schemas["ContainersEngineStatus"];
-export type PublishingView = Schemas["ContainersPublishingView"];
+export type Warning = Schemas["ContainersWarning"];
+export type WebState = Schemas["ContainersWebState"];
+export type ComposePort = Schemas["ContainersComposePort"];
 
 /** The module's kinds. */
 export const appKind = "containers.app";
@@ -411,9 +413,8 @@ export function draftFromSpec(spec: AppSpec, secrets: Record<string, string> = {
   };
 }
 
-/** A port number from what was typed, or undefined when it isn't one. */
 /** The ports an account's apps and stacks publish on the server. */
-export const accountPorts = { first: 20000, last: 27999 } as const;
+export const accountPorts = { first: 57000, last: 61999 } as const;
 
 /** The range as messages show it: ports read without separators. */
 export const accountPortRange = {
@@ -426,6 +427,7 @@ export function accountPort(port: number): boolean {
   return port >= accountPorts.first && port <= accountPorts.last;
 }
 
+/** A port number from what was typed, or undefined when it isn't one. */
 export function portNumber(text: string): number | undefined {
   const n = Number(text.trim());
   return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : undefined;
@@ -819,21 +821,32 @@ export function webChoices(summary: ComposeSummary): { service: string; port: nu
   );
 }
 
-/** The ports a compose file publishes on the server, as host:container/protocol says. */
+/** A port a compose file publishes, as compose writes it: address:host:container/protocol. */
+export function portLabel(p: ComposePort): string {
+  const address = p.hostIp ? `${p.hostIp.includes(":") ? `[${p.hostIp}]` : p.hostIp}:` : "";
+  return `${address}${p.host}:${p.container}/${p.protocol}`;
+}
+
+/** Whether an address is one of the server's loopback addresses, which only the server reaches. */
+function loopback(address: string | undefined): boolean {
+  return address !== undefined && (address === "::1" || address.startsWith("127."));
+}
+
+/**
+ * The ports a compose file publishes on the server that the firewall may
+ * open: those on the server's loopback address only the server reaches.
+ */
 export function publishedPorts(summary: ComposeSummary): { port: number; protocol: string }[] {
   const seen = new Set<string>();
   const out: { port: number; protocol: string }[] = [];
   for (const s of summary.services ?? []) {
     for (const p of s.ports ?? []) {
-      const match = /^(\d+):\d+\/(tcp|udp)$/.exec(p);
-      if (!match) {
+      const key = `${p.host}/${p.protocol}`;
+      if (loopback(p.hostIp) || seen.has(key)) {
         continue;
       }
-      const key = `${match[1]}/${match[2]}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        out.push({ port: Number(match[1]), protocol: match[2] ?? "tcp" });
-      }
+      seen.add(key);
+      out.push({ port: p.host, protocol: p.protocol });
     }
   }
   return out;

@@ -796,6 +796,834 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/containers/apps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List apps
+         * @description A container app: one container from an image, with its ports, data volumes, environment, limits, health check and network. The server's apps run in Docker Engine or Podman; an account's apps run in the account's own rootless Podman, inside its limits. Web interfaces can be published through the edge with HTTPS and the panel's sign-in in front, and images are checked for updates, with a snapshot of the app's data before each update and rollback after. Lists the apps you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listContainersApps"];
+        put?: never;
+        /**
+         * Create an app
+         * @description A container app: one container from an image, with its ports, data volumes, environment, limits, health check and network. The server's apps run in Docker Engine or Podman; an account's apps run in the account's own rootless Podman, inside its limits. Web interfaces can be published through the edge with HTTPS and the panel's sign-in in front, and images are checked for updates, with a snapshot of the app's data before each update and rollback after. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createContainersApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/apps/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an app
+         * @description Returns one app: its settings (spec), and what Racksail last saw of it (status). A container app: one container from an image, with its ports, data volumes, environment, limits, health check and network. The server's apps run in Docker Engine or Podman; an account's apps run in the account's own rootless Podman, inside its limits. Web interfaces can be published through the edge with HTTPS and the panel's sign-in in front, and images are checked for updates, with a snapshot of the app's data before each update and rollback after.
+         */
+        get: operations["getContainersApp"];
+        /**
+         * Change an app
+         * @description Replaces the app's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateContainersApp"];
+        post?: never;
+        /**
+         * Delete an app
+         * @description Deletes the app and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteContainersApp"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/apps/{id}/actions/apply_update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Update the app to its image's newest version
+         * @description Pulls the newest image of the app's tag, the one the last check found when there was one, takes a snapshot of the app's data, and starts the app on the new image. The image it ran before is kept to roll back to. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["applyUpdateContainersApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/apps/{id}/actions/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restart the app
+         * @description Stops the app's container and starts it again. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["restartContainersApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/apps/{id}/actions/roll_back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Go back to the image the app ran before an update
+         * @description Pins the app to the image it ran before, or to the digest given, and optionally puts its data back as the snapshot before the last update had it. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["rollBackContainersApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/apps/{id}/actions/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start the app
+         * @description Starts the app's container and keeps it running. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["startContainersApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/apps/{id}/actions/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop the app
+         * @description Stops the app's container and keeps it stopped, its data kept, until it is started again. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["stopContainersApp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/apps/{id}/exec": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open a shell in an app
+         * @description Opens a shell in a running container of an app over a WebSocket, as the panel's console does. Text messages are {"type":"input","data":...} and {"type":"resize","cols":...,"rows":...}; the shell's output comes back as binary messages, and the connection closes with the shell's exit code as its reason. Everything the shell does in the container is as the container's user, so who may open it is held to containers.app.exec.
+         */
+        get: operations["execContainersApp"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/apps/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an app's history
+         * @description Returns every recorded version of the app's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getContainersAppHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/apps/{id}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the output of an app
+         * @description Returns the last lines the containers of an app wrote to their standard output and error, oldest first; for a stack, of one service or of all of them together.
+         */
+        get: operations["getContainersAppLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/apps/{id}/logs/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow the output of an app
+         * @description Streams the last lines the containers of an app wrote, then each new line as they write it, as Server-Sent Events.
+         */
+        get: operations["streamContainersAppLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/apps/{id}/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Measure what an app uses
+         * @description Returns the CPU, memory, network, disk and processes each running container of an app uses now.
+         */
+        get: operations["getContainersAppStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/apps/{id}/stats/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow what an app uses
+         * @description Streams what each running container of an app uses, measured again every few seconds, as Server-Sent Events.
+         */
+        get: operations["streamContainersAppStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/apps/{id}/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check an app for newer images
+         * @description Says whether a newer image is out for an app, as the last check found, or asks the registries now with check=true. Nothing is pulled.
+         */
+        get: operations["getContainersAppUpdates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/compose/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read a compose file
+         * @description Reads a compose file as a stack would run it, and says what it runs and what it does without, or why it can't be used. Nothing is created.
+         */
+        post: operations["parseContainersCompose"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/engines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List engines
+         * @description How the server runs containers: Docker Engine or Podman for its own apps, what the engines keep of logs, the default network, the storage pool app data goes in, and how often images are checked and when apps with automatic updates are updated. Lists the engines you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listContainersEngines"];
+        put?: never;
+        /**
+         * Create a container engine
+         * @description How the server runs containers: Docker Engine or Podman for its own apps, what the engines keep of logs, the default network, the storage pool app data goes in, and how often images are checked and when apps with automatic updates are updated. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createContainersEngine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/engines/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a container engine
+         * @description Returns one container engine: its settings (spec), and what Racksail last saw of it (status). How the server runs containers: Docker Engine or Podman for its own apps, what the engines keep of logs, the default network, the storage pool app data goes in, and how often images are checked and when apps with automatic updates are updated.
+         */
+        get: operations["getContainersEngine"];
+        /**
+         * Change a container engine
+         * @description Replaces the container engine's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateContainersEngine"];
+        post?: never;
+        /**
+         * Delete a container engine
+         * @description Deletes the container engine and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteContainersEngine"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/engines/{id}/actions/prune": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remove the images no app uses
+         * @description Removes the images the server's engine keeps that no container uses and no app keeps to roll back to. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["pruneContainersEngine"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/engines/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a container engine's history
+         * @description Returns every recorded version of the container engine's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getContainersEngineHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List an engine's images
+         * @description Lists the images the server's engine keeps, or an account's rootless Podman, with what runs or keeps each one to roll back to.
+         */
+        get: operations["listContainersImages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/networks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List networks
+         * @description A network apps join: a bridge of its own behind the server, or addresses on the LAN through macvlan or ipvlan, for apps that other devices must find there, such as Home Assistant or Pi-hole. LAN networks sit on the server's LAN bridge when it has one. An account's networks are bridges in its own Podman. Lists the networks you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listContainersNetworks"];
+        put?: never;
+        /**
+         * Create a container network
+         * @description A network apps join: a bridge of its own behind the server, or addresses on the LAN through macvlan or ipvlan, for apps that other devices must find there, such as Home Assistant or Pi-hole. LAN networks sit on the server's LAN bridge when it has one. An account's networks are bridges in its own Podman. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createContainersNetwork"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/networks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a container network
+         * @description Returns one container network: its settings (spec), and what Racksail last saw of it (status). A network apps join: a bridge of its own behind the server, or addresses on the LAN through macvlan or ipvlan, for apps that other devices must find there, such as Home Assistant or Pi-hole. LAN networks sit on the server's LAN bridge when it has one. An account's networks are bridges in its own Podman.
+         */
+        get: operations["getContainersNetwork"];
+        /**
+         * Change a container network
+         * @description Replaces the container network's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateContainersNetwork"];
+        post?: never;
+        /**
+         * Delete a container network
+         * @description Deletes the container network and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteContainersNetwork"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/networks/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a container network's history
+         * @description Returns every recorded version of the container network's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getContainersNetworkHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/runtimes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the container engines
+         * @description Lists the server's container engine and the rootless Podman of each account that runs containers, those the caller may see, with whether each runs, its version and what it holds.
+         */
+        get: operations["listContainersRuntimes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/stacks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List stacks
+         * @description A compose stack: the services of a compose file run as containers, with the networks and volumes it describes. Named volumes and relative paths are kept in the stack's data directory, so backups cover them. Services' web interfaces can be published through the edge, and their images are checked for updates like apps'. Lists the stacks you can see, oldest first unless sort says otherwise, a page at a time: follow next for the following page. Filter by owner, labels, phase, search text and the indexed fields.
+         */
+        get: operations["listContainersStacks"];
+        put?: never;
+        /**
+         * Create a compose stack
+         * @description A compose stack: the services of a compose file run as containers, with the networks and volumes it describes. Named volumes and relative paths are kept in the stack's data directory, so backups cover them. Services' web interfaces can be published through the edge, and their images are checked for updates like apps'. Creating one is a change like any other: with dryRun=true the answer is the change set, what it would change on the server, without applying it; otherwise the change set is applied and its job carries out the rest.
+         */
+        post: operations["createContainersStack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/stacks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a compose stack
+         * @description Returns one compose stack: its settings (spec), and what Racksail last saw of it (status). A compose stack: the services of a compose file run as containers, with the networks and volumes it describes. Named volumes and relative paths are kept in the stack's data directory, so backups cover them. Services' web interfaces can be published through the edge, and their images are checked for updates like apps'.
+         */
+        get: operations["getContainersStack"];
+        /**
+         * Change a compose stack
+         * @description Replaces the compose stack's settings with new ones, previewed and applied like any change. Send the revision you read to make sure nobody changed it in between; leave labels out to keep them.
+         */
+        put: operations["updateContainersStack"];
+        post?: never;
+        /**
+         * Delete a compose stack
+         * @description Deletes the compose stack and removes what it set up on the server, previewed and applied like any change. Data it removes is kept in a snapshot first where the storage allows it, and the change can be undone.
+         */
+        delete: operations["deleteContainersStack"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/stacks/{id}/actions/apply_update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Update the stack's services to their images' newest versions
+         * @description Pulls the newest image of every service, takes a snapshot of the stack's data, and starts the services that moved on their new images. It runs as a job: the answer is 202 with the change set, whose job reports progress.
+         */
+        post: operations["applyUpdateContainersStack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/stacks/{id}/actions/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restart the stack
+         * @description Stops every service of the stack and starts them again. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["restartContainersStack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/stacks/{id}/actions/roll_back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Go back to the images the stack's services ran before an update
+         * @description Pins services to the images they ran before, or one service to the digest given, and optionally puts the stack's data back as the snapshot before the last update had it. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["rollBackContainersStack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/stacks/{id}/actions/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start the stack
+         * @description Starts every service of the stack and keeps them running. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["startContainersStack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/stacks/{id}/actions/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop the stack
+         * @description Stops every service of the stack, keeping their data, until it is started again. The answer comes when it is done, with what it returned in the change set's output; after 30s it is 202 and the job carries on.
+         */
+        post: operations["stopContainersStack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/stacks/{id}/exec": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open a shell in a stack
+         * @description Opens a shell in a running container of a stack over a WebSocket, as the panel's console does. Text messages are {"type":"input","data":...} and {"type":"resize","cols":...,"rows":...}; the shell's output comes back as binary messages, and the connection closes with the shell's exit code as its reason. Everything the shell does in the container is as the container's user, so who may open it is held to containers.app.exec.
+         */
+        get: operations["execContainersStack"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/stacks/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show a compose stack's history
+         * @description Returns every recorded version of the compose stack's settings, oldest first, with the change set that wrote it and who made the change.
+         */
+        get: operations["getContainersStackHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/stacks/{id}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the output of a stack
+         * @description Returns the last lines the containers of a stack wrote to their standard output and error, oldest first; for a stack, of one service or of all of them together.
+         */
+        get: operations["getContainersStackLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/stacks/{id}/logs/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow the output of a stack
+         * @description Streams the last lines the containers of a stack wrote, then each new line as they write it, as Server-Sent Events.
+         */
+        get: operations["streamContainersStackLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/stacks/{id}/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Measure what a stack uses
+         * @description Returns the CPU, memory, network, disk and processes each running container of a stack uses now.
+         */
+        get: operations["getContainersStackStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/stacks/{id}/stats/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow what a stack uses
+         * @description Streams what each running container of a stack uses, measured again every few seconds, as Server-Sent Events.
+         */
+        get: operations["streamContainersStackStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/stacks/{id}/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check a stack for newer images
+         * @description Says whether a newer image is out for a stack, as the last check found, or asks the registries now with check=true. Nothing is pulled.
+         */
+        get: operations["getContainersStackUpdates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/containers/templates/unraid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read an Unraid template
+         * @description Turns an Unraid Docker template into an app's settings for this server, to review before creating the app: appdata paths become the app's data volumes, masked variables secret ones, and the template's extra parameters the settings they stand for. Nothing is created.
+         */
+        post: operations["importContainersUnraidTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/core/account-addons": {
         parameters: {
             query?: never;
@@ -7089,6 +7917,1346 @@ export interface components {
             /** @description Who changes it */
             sources: components["schemas"]["Source"][] | null;
         };
+        ContainerStats: {
+            /**
+             * Format: int64
+             * @description Bytes read from disks
+             */
+            blockReadBytes: number;
+            /**
+             * Format: int64
+             * @description Bytes written to disks
+             */
+            blockWriteBytes: number;
+            /**
+             * Format: double
+             * @description CPU used, as a percentage of one CPU
+             */
+            cpuPercent: number;
+            /**
+             * Format: int64
+             * @description Memory used, in bytes
+             */
+            memoryBytes: number;
+            /**
+             * Format: int64
+             * @description Memory it may use, in bytes
+             */
+            memoryLimitBytes?: number;
+            /**
+             * Format: int64
+             * @description Bytes received over its networks
+             */
+            netRxBytes: number;
+            /**
+             * Format: int64
+             * @description Bytes sent over its networks
+             */
+            netTxBytes: number;
+            /**
+             * Format: int64
+             * @description How many processes run in it
+             */
+            pids: number;
+            /**
+             * Format: date-time
+             * @description When it was measured
+             */
+            time: string;
+        };
+        /** @description App: A container app: one container from an image, with its ports, data volumes, environment, limits, health check and network. The server's apps run in Docker Engine or Podman; an account's apps run in the account's own rootless Podman, inside its limits. Web interfaces can be published through the edge with HTTPS and the panel's sign-in in front, and images are checked for updates, with a snapshot of the app's data before each update and rollback after. */
+        ContainersApp: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the app should be: its settings */
+            spec: components["schemas"]["ContainersAppSpec"];
+            /** @description What Racksail last saw of the app, as its reconciler reports */
+            status?: components["schemas"]["ContainersAppStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new app. */
+        ContainersAppCreateRequest: {
+            /** @description An ID chosen up front, starting with app_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: registry.password, secretEnv */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new app's settings */
+            spec: components["schemas"]["ContainersAppSpec"];
+        };
+        ContainersAppDatabase: {
+            /**
+             * @description The database engine, when the app needs a particular one
+             * @enum {string}
+             */
+            engine?: "mariadb" | "mysql" | "percona" | "postgresql" | "valkey" | "memcached";
+            /**
+             * @description The app's variables for the connection, each naming what it holds: host, port, database, username, password or url; DB_HOST, DB_PORT, DB_DATABASE, DB_USERNAME, DB_PASSWORD and DATABASE_URL when left out
+             * @example {
+             *       "MYSQL_HOST": "host",
+             *       "MYSQL_PASSWORD": "password"
+             *     }
+             */
+            env?: {
+                [key: string]: string;
+            };
+            /**
+             * @description What the app speaks: mysql for MariaDB and MySQL, postgresql, or keyvalue for Valkey; the engine's when left out
+             * @enum {string}
+             */
+            family?: "mysql" | "postgresql" | "keyvalue";
+            /** @description The database made for the app, filled in when it is made */
+            id?: string;
+            /**
+             * @description Names the database, such as nextcloud; the server's name for it starts with its owner's
+             * @example nextcloud
+             */
+            name: string;
+            /**
+             * @description The engine's version, when the app needs a particular one
+             * @example 16
+             */
+            version?: string;
+        };
+        ContainersAppHealthCheck: {
+            /** @description The command that checks the app, which succeeds when it works */
+            command?: string[] | null;
+            /** @description Whether the image's own health check is turned off */
+            disabled?: boolean;
+            /**
+             * Format: int64
+             * @description How often the check runs, in seconds; 30 when left out
+             */
+            intervalSeconds?: number;
+            /**
+             * Format: int64
+             * @description How many failures in a row make the app unhealthy; 3 when left out
+             */
+            retries?: number;
+            /**
+             * @description A shell line that checks the app, instead of a command
+             * @example curl -f http://localhost:8096/health
+             */
+            shell?: string;
+            /**
+             * Format: int64
+             * @description How long failures don't count after the app starts, in seconds
+             */
+            startPeriodSeconds?: number;
+            /**
+             * Format: int64
+             * @description How long one check may take, in seconds; 10 when left out
+             */
+            timeoutSeconds?: number;
+        };
+        /** @description One page of apps. */
+        ContainersAppList: {
+            /** @description The apps on this page */
+            items: components["schemas"]["ContainersApp"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        ContainersAppNetwork: {
+            /** @description Further names other containers reach the app by */
+            aliases?: string[] | null;
+            /** @description Name servers the app uses instead of the engine's */
+            dns?: string[] | null;
+            /** @description Further entries of the app's hosts file, as name:address */
+            extraHosts?: string[] | null;
+            /**
+             * @description A fixed IPv4 address on that network, such as one on the LAN
+             * @example 192.168.1.40
+             */
+            ipv4?: string;
+            /** @description A fixed IPv6 address on that network */
+            ipv6?: string;
+            /**
+             * @description bridge: the default network apps share; host: the server's own network, which acceptRisks must accept; network: a network of its own, such as one giving apps addresses on the LAN; none
+             * @enum {string}
+             */
+            mode?: "bridge" | "host" | "network" | "none";
+            /** @description The container network of the network mode */
+            network?: string;
+        };
+        ContainersAppPort: {
+            /**
+             * @description The server's address the port listens on; every address when left out
+             * @example 127.0.0.1
+             */
+            address?: string;
+            /**
+             * Format: int32
+             * @description The port inside the container
+             * @example 8096
+             */
+            container: number;
+            /** @description The networks the firewall lets in, such as 192.168.1.0/24; everyone when left out */
+            from?: string[] | null;
+            /**
+             * Format: int32
+             * @description The port on the server
+             * @example 8096
+             */
+            host: number;
+            /**
+             * @description What the port is for, such as web or dlna
+             * @example web
+             */
+            name?: string;
+            /** @description Whether the firewall lets others reach the port */
+            open?: boolean;
+            /**
+             * @description tcp or udp; tcp when left out
+             * @enum {string}
+             */
+            protocol?: "tcp" | "udp";
+        };
+        ContainersAppResources: {
+            /**
+             * Format: double
+             * @description How many CPUs' worth of time the app may use, such as 1.5
+             */
+            cpus?: number;
+            /**
+             * Format: int64
+             * @description Memory the app may use, in MB
+             */
+            memoryMB?: number;
+            /**
+             * Format: int64
+             * @description Memory the app is meant to stay under when memory is short, in MB
+             */
+            memoryReservationMB?: number;
+            /**
+             * Format: int64
+             * @description How many processes the app may run
+             */
+            pids?: number;
+            /**
+             * Format: int64
+             * @description The size of the app's /dev/shm, in MB
+             */
+            shmSizeMB?: number;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        ContainersAppSpec: {
+            /** @description The warnings accepted for this app's settings: privileged, docker-socket and host-network */
+            acceptRisks?: string[] | null;
+            /** @description Linux capabilities the app gets beyond the default ones, such as NET_ADMIN */
+            capAdd?: string[] | null;
+            /** @description Replaces the image's command */
+            command?: string[] | null;
+            /** @description Labels on the container, for apps that read them */
+            containerLabels?: {
+                [key: string]: string;
+            };
+            /** @description Where the app's data volumes live on the server. It is chosen when the app is created and can't be changed. */
+            dataDir?: string;
+            /** @description A database the app gets on the server's database servers, which the Databases module makes, and the variables it reaches it through */
+            database?: components["schemas"]["ContainersAppDatabase"];
+            /** @description What the app is for */
+            description?: string;
+            /** @description Further devices of the server the app may use, such as /dev/ttyUSB0 for a Zigbee stick */
+            devices?: string[] | null;
+            /** @description The image digest the app is pinned to, as rolling back sets it; it follows the image's tag when empty */
+            digest?: string;
+            /** @description Whether the app may control the server's container engine through its socket, which acceptRisks must accept */
+            dockerSocket?: boolean;
+            /** @description Replaces the image's entrypoint */
+            entrypoint?: string[] | null;
+            /** @description Environment variables */
+            env?: {
+                [key: string]: string;
+            };
+            /** @description Whether the app may use the server's Intel or AMD graphics through /dev/dri, as for video transcoding */
+            gpu?: boolean;
+            /** @description How the engine checks the app works; the image's own check when left out */
+            healthCheck?: components["schemas"]["ContainersAppHealthCheck"];
+            /** @description The container's host name */
+            hostname?: string;
+            /**
+             * @description The container image, such as jellyfin/jellyfin:10.10 or ghcr.io/home-assistant/home-assistant:stable
+             * @example jellyfin/jellyfin:latest
+             */
+            image: string;
+            /**
+             * @description The app's name, which names its container and its data directory. It can't be changed.
+             * @example jellyfin
+             */
+            name: string;
+            /** @description How the app reaches the network */
+            network?: components["schemas"]["ContainersAppNetwork"];
+            /** @description Ports the app publishes on the server */
+            ports?: components["schemas"]["ContainersAppPort"][] | null;
+            /** @description Whether the app runs with every privilege of the server, which acceptRisks must accept */
+            privileged?: boolean;
+            /**
+             * Format: int64
+             * @description How many updates were asked for; updating the app raises it, which pulls its image again
+             */
+            refresh?: number;
+            /** @description How to sign in to the registry of a private image */
+            registry?: components["schemas"]["ContainersRegistryLogin"];
+            /** @description What the app may use */
+            resources?: components["schemas"]["ContainersAppResources"];
+            /**
+             * @description When the engine starts the app again: no, always, unless-stopped or on-failure; unless-stopped when left out
+             * @enum {string}
+             */
+            restart?: "no" | "always" | "unless-stopped" | "on-failure";
+            /** @description A reference to the app's secret environment variables, set through the change's secrets as KEY=value lines and never shown */
+            secretEnv?: string;
+            /** @description The names of the secret environment variables, which the screens show without their values */
+            secretEnvNames?: string[] | null;
+            /** @description Where the app's settings came from, such as the Unraid template it was imported from */
+            source?: string;
+            /** @description Whether the app is stopped, as stopping it sets */
+            stopped?: boolean;
+            /** @description How the app is kept up to date */
+            updates?: components["schemas"]["ContainersAppUpdates"];
+            /** @description Who the app's command runs as inside the container, such as 1000:1000 */
+            user?: string;
+            /** @description What the app keeps and mounts */
+            volumes?: components["schemas"]["ContainersAppVolume"][] | null;
+            /** @description The app's web interface and how it is published */
+            web?: components["schemas"]["ContainersAppWeb"];
+            /** @description Where the app's command starts */
+            workingDir?: string;
+        };
+        ContainersAppStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The app's container as the engine last reported it */
+            container?: components["schemas"]["ContainersContainerState"];
+            /** @description The engine the app runs in: docker, podman, or podman:<account> for an account's own */
+            engine?: string;
+            /** @description The image the app runs and the ones it can roll back to */
+            image?: components["schemas"]["ContainersImageState"];
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description What the last check for a newer image found */
+            update?: components["schemas"]["ContainersUpdateState"];
+            /** @description Where the app's volumes are on the server */
+            volumes?: components["schemas"]["ContainersVolumeState"][] | null;
+            /** @description Where the app's web interface is */
+            web?: components["schemas"]["ContainersWebState"];
+        };
+        /** @description New settings for a app. */
+        ContainersAppUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: registry.password, secretEnv */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The app's new settings, which replace the old ones whole */
+            spec: components["schemas"]["ContainersAppSpec"];
+        };
+        ContainersAppUpdates: {
+            /**
+             * Format: int64
+             * @description How many earlier images are kept to roll back to; 2 when left out
+             */
+            keepImages?: number;
+            /**
+             * @description manual: checked only when someone asks; notify: checked on a schedule, and you're told; auto: also updated in the engine's update window; notify when left out
+             * @enum {string}
+             */
+            policy?: "manual" | "notify" | "auto";
+        };
+        ContainersAppVolume: {
+            /** @description Whether backups leave a data volume out, as for caches */
+            excludeFromBackups?: boolean;
+            /**
+             * @description The data volume's name, which names its directory in the app's data directory
+             * @example config
+             */
+            name?: string;
+            /**
+             * @description Where it is mounted in the container
+             * @example /config
+             */
+            path: string;
+            /** @description Whether it is mounted read-only */
+            readOnly?: boolean;
+            /** @description The file share a share volume mounts */
+            share?: string;
+            /** @description The share's name, as the screens show it */
+            shareName?: string;
+            /**
+             * Format: int64
+             * @description The size of a tmpfs volume, in MB
+             */
+            sizeMB?: number;
+            /**
+             * @description The server's directory a host volume mounts; filled in with the share's directory for a share volume
+             * @example /mnt/racksail/tank/media
+             */
+            source?: string;
+            /**
+             * @description data: kept with the app and backed up with it; share: a file share; host: a directory of the server; tmpfs: memory; data when left out
+             * @enum {string}
+             */
+            type?: "data" | "share" | "host" | "tmpfs";
+        };
+        ContainersAppWeb: {
+            /**
+             * @description public lets everyone reach it, for interfaces with a sign-in of their own; panel lets in only people signed in to the panel who may use the app
+             * @enum {string}
+             */
+            access?: "public" | "panel";
+            /** @description A path that answers when the app works, which the edge and monitoring check */
+            healthPath?: string;
+            /**
+             * @description The host name it is served at; a temporary name under the server's when left out
+             * @example media.example.com
+             */
+            host?: string;
+            /**
+             * Format: int32
+             * @description The port on the server's loopback address the edge reaches the interface at; chosen when left out
+             */
+            localPort?: number;
+            /** @description The path its pages start at; / when left out */
+            path?: string;
+            /**
+             * Format: int32
+             * @description The port of the web interface inside the container
+             * @example 8096
+             */
+            port: number;
+            /** @description Whether the edge serves the interface with HTTPS */
+            publish?: boolean;
+            /**
+             * @description Whether the interface speaks http or https inside; http when left out
+             * @enum {string}
+             */
+            scheme?: "http" | "https";
+        };
+        ContainersComposeParseRequest: {
+            /** @description The compose file */
+            compose: string;
+            /** @description The variables it refers to */
+            env?: {
+                [key: string]: string;
+            };
+            /** @description Who the stack would belong to: the server or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Variables whose values stay secret; the check reads them as placeholders */
+            secretNames?: string[] | null;
+        };
+        ContainersComposePort: {
+            /**
+             * Format: int32
+             * @description The port in the container
+             */
+            container: number;
+            /**
+             * Format: int32
+             * @description The port on the server
+             */
+            host: number;
+            /** @description The server's address it is published on; every one when left out */
+            hostIp?: string;
+            /**
+             * @description tcp or udp
+             * @enum {string}
+             */
+            protocol: "tcp" | "udp";
+        };
+        ContainersComposeServiceSummary: {
+            /** @description The services it starts after */
+            dependsOn?: string[] | null;
+            /** @description Whether it asks for the server's own network */
+            hostNetwork?: boolean;
+            /** @description Its image */
+            image: string;
+            /** @description What it mounts, as source:target */
+            mounts?: string[] | null;
+            /** @description The service */
+            name: string;
+            /** @description The ports it publishes on the server, on the address the file gives, every one when it gives none */
+            ports?: components["schemas"]["ContainersComposePort"][] | null;
+            /** @description Whether it asks to run privileged */
+            privileged?: boolean;
+            /** @description Ports of the container that a web interface may listen on, those it publishes over TCP */
+            webPorts?: number[] | null;
+        };
+        ContainersComposeSummary: {
+            /** @description The networks it makes or joins */
+            networks?: string[] | null;
+            /** @description The services, in the order they start */
+            services: components["schemas"]["ContainersComposeServiceSummary"][] | null;
+            /** @description Its named volumes, which become directories of the stack */
+            volumes?: string[] | null;
+            /** @description What the file asks for that the stack does without */
+            warnings?: components["schemas"]["ContainersWarning"][] | null;
+        };
+        ContainersContainerState: {
+            /** @description Its addresses, by network */
+            addresses?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description How its last run ended
+             */
+            exitCode?: number;
+            /** @description What its health check found: starting, healthy or unhealthy */
+            health?: string;
+            /** @description The engine's ID of the container */
+            id?: string;
+            /** @description The container's name */
+            name: string;
+            /** @description The ports it publishes */
+            ports?: components["schemas"]["PortBinding"][] | null;
+            /**
+             * Format: int64
+             * @description How often the engine started it again
+             */
+            restartCount?: number;
+            /**
+             * Format: date-time
+             * @description When it last started
+             */
+            startedAt?: string;
+            /** @description What it is doing: created, running, paused, restarting, exited or dead */
+            state: string;
+        };
+        ContainersContainerUse: {
+            /** @description The container */
+            container: string;
+            /** @description For a stack, the service */
+            service?: string;
+            /** @description What it uses */
+            stats: components["schemas"]["ContainerStats"];
+        };
+        /** @description Container engine: How the server runs containers: Docker Engine or Podman for its own apps, what the engines keep of logs, the default network, the storage pool app data goes in, and how often images are checked and when apps with automatic updates are updated. */
+        ContainersEngine: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the container engine should be: its settings */
+            spec: components["schemas"]["ContainersEngineSpec"];
+            /** @description What Racksail last saw of the container engine, as its reconciler reports */
+            status?: components["schemas"]["ContainersEngineStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new container engine. */
+        ContainersEngineCreateRequest: {
+            /** @description An ID chosen up front, starting with cengine_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new container engine's settings */
+            spec: components["schemas"]["ContainersEngineSpec"];
+        };
+        /** @description One page of engines. */
+        ContainersEngineList: {
+            /** @description The engines on this page */
+            items: components["schemas"]["ContainersEngine"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        ContainersEngineSpec: {
+            /** @description Where the server's apps keep their data; filled in from the pool's volume */
+            dataPath?: string;
+            /** @description The storage pool the server's apps keep their data in, as a volume of its own; the system disk when left out */
+            dataPool?: string;
+            /**
+             * Format: int64
+             * @description How large the app data volume may grow, in GB; no cap when left out
+             */
+            dataQuotaGB?: number;
+            /**
+             * @description The default network's IPv4 range; the engine picks one when left out
+             * @example 172.30.0.0/16
+             */
+            defaultSubnet?: string;
+            /** @description Whether apps on the default network get IPv6 addresses */
+            ipv6?: boolean;
+            /**
+             * @description The default network's IPv6 range
+             * @example fd00:dead:beef::/64
+             */
+            ipv6Subnet?: string;
+            /** @description Whether images nothing uses stay after updates; they are removed when left out */
+            keepUnusedImages?: boolean;
+            /**
+             * Format: int64
+             * @description How many log files are kept per container; 3 when left out
+             */
+            logMaxFiles?: number;
+            /**
+             * Format: int64
+             * @description How large a container's log file grows before the next one starts, in MB; 10 when left out
+             */
+            logMaxSizeMB?: number;
+            /** @description Whether images are only checked when someone asks */
+            noUpdateChecks?: boolean;
+            /**
+             * @description Mirrors Docker Hub images are pulled through
+             * @example [
+             *       "https://mirror.gcr.io"
+             *     ]
+             */
+            registryMirrors?: string[] | null;
+            /**
+             * @description The engine of the server's own apps: docker for Docker Engine or podman; docker when left out. It can't change while the server has apps, stacks or networks.
+             * @enum {string}
+             */
+            runtime?: "docker" | "podman";
+            /**
+             * Format: int64
+             * @description How often apps' images are checked for updates, in hours; 12 when left out, never with 0 and noUpdateChecks
+             */
+            updateCheckHours?: number;
+            /**
+             * @description When apps with automatic updates are updated, in UTC, as HH:MM-HH:MM; 03:00-05:00 when left out
+             * @example 03:00-05:00
+             */
+            updateWindow?: string;
+        };
+        ContainersEngineStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /**
+             * Format: int64
+             * @description How many containers it has
+             */
+            containers?: number;
+            /** @description Where the server's apps keep their data */
+            dataPath?: string;
+            /**
+             * Format: int64
+             * @description How many images it keeps
+             */
+            images?: number;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Whether it runs */
+            running?: boolean;
+            /** @description The engine of the server's own apps */
+            runtime?: string;
+            /** @description Its version */
+            version?: string;
+        };
+        /** @description New settings for a container engine. */
+        ContainersEngineUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The container engine's new settings, which replace the old ones whole */
+            spec: components["schemas"]["ContainersEngineSpec"];
+        };
+        ContainersEngineView: {
+            /** @description The account whose rootless Podman it is */
+            account?: string;
+            /** @description The engine: docker, podman, or podman:<account> for an account's own */
+            engine: string;
+            /** @description What it is and holds, when it runs */
+            info?: components["schemas"]["EngineInfo"];
+            /** @description Whether it runs */
+            running: boolean;
+            /**
+             * @description docker or podman
+             * @enum {string}
+             */
+            runtime: "docker" | "podman";
+        };
+        ContainersImageState: {
+            /** @description The registry digest of the image */
+            digest?: string;
+            /** @description Every registry digest the image is known by, as Podman knows a multi-arch image by its list's and its platform's */
+            digests?: string[] | null;
+            /** @description The engine's ID of the image */
+            id?: string;
+            /** @description The digests the app ran before, newest first, which it can roll back to */
+            previous?: string[] | null;
+            /**
+             * @description The image, as the app names it
+             * @example docker.io/jellyfin/jellyfin:latest
+             */
+            reference?: string;
+            /**
+             * Format: int64
+             * @description The update the image was last pulled for
+             */
+            refresh?: number;
+            /**
+             * Format: date-time
+             * @description When the app last moved to another image
+             */
+            updatedAt?: string;
+        };
+        ContainersImageView: {
+            /**
+             * Format: int64
+             * @description How many containers use it
+             */
+            containers: number;
+            /**
+             * Format: date-time
+             * @description When it was built
+             */
+            created?: string;
+            /** @description The image's ID, the digest of its configuration */
+            id: string;
+            /** @description The apps and stacks that keep it to roll back to */
+            keptBy?: string[] | null;
+            /** @description The registry digests it was pulled by */
+            repoDigests?: string[] | null;
+            /** @description The tags that name it */
+            repoTags?: string[] | null;
+            /**
+             * Format: int64
+             * @description What it takes on disk, in bytes
+             */
+            sizeBytes: number;
+            /** @description The apps and stacks that run it */
+            usedBy?: string[] | null;
+        };
+        ContainersImportedApp: {
+            /** @description The values of its secret variables, by name, which go in the change's secrets as secretEnv */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The app's settings, to review before creating it */
+            spec: components["schemas"]["ContainersAppSpec"];
+            /** @description What the template asks for that the app does differently, or that needs a look before it is created */
+            warnings?: components["schemas"]["ContainersWarning"][] | null;
+        };
+        ContainersLogLine: {
+            /** @description For a stack, the service whose container wrote it */
+            service?: string;
+            /**
+             * @description stdout or stderr
+             * @enum {string}
+             */
+            stream: "stdout" | "stderr";
+            /** @description The line */
+            text: string;
+            /**
+             * Format: date-time
+             * @description When it was written
+             */
+            time: string;
+        };
+        /** @description Container network: A network apps join: a bridge of its own behind the server, or addresses on the LAN through macvlan or ipvlan, for apps that other devices must find there, such as Home Assistant or Pi-hole. LAN networks sit on the server's LAN bridge when it has one. An account's networks are bridges in its own Podman. */
+        ContainersNetwork: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the container network should be: its settings */
+            spec: components["schemas"]["ContainersNetworkSpec"];
+            /** @description What Racksail last saw of the container network, as its reconciler reports */
+            status?: components["schemas"]["ContainersNetworkStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new container network. */
+        ContainersNetworkCreateRequest: {
+            /** @description An ID chosen up front, starting with cnet_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the server or the account; the server when left out */
+            scope?: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new container network's settings */
+            spec: components["schemas"]["ContainersNetworkSpec"];
+        };
+        /** @description One page of networks. */
+        ContainersNetworkList: {
+            /** @description The networks on this page */
+            items: components["schemas"]["ContainersNetwork"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        ContainersNetworkSpec: {
+            /** @description What the network is for */
+            description?: string;
+            /**
+             * @description bridge: a network of its own behind the server; macvlan or ipvlan: addresses on the LAN, each container with its own; bridge when left out
+             * @enum {string}
+             */
+            driver?: "bridge" | "macvlan" | "ipvlan";
+            /**
+             * @description The network's gateway, such as the LAN's router
+             * @example 192.168.1.1
+             */
+            gateway?: string;
+            /** @description Its IPv6 gateway */
+            gateway6?: string;
+            /** @description Whether the network reaches nothing beyond its containers */
+            internal?: boolean;
+            /**
+             * @description The part of the range containers get addresses from, kept apart from what the LAN's DHCP server hands out
+             * @example 192.168.1.192/27
+             */
+            ipRange?: string;
+            /** @description Whether containers also get IPv6 addresses */
+            ipv6?: boolean;
+            /**
+             * @description bridge for macvlan; l2 or l3 for ipvlan; bridge or l2 when left out
+             * @enum {string}
+             */
+            mode?: "bridge" | "l2" | "l3";
+            /**
+             * @description The network's name in the engine. It can't be changed.
+             * @example lan
+             */
+            name: string;
+            /** @description The interface a LAN network sits on; the server's LAN bridge, or its main interface, when left out */
+            parent?: string;
+            /**
+             * @description The network's IPv4 range; the engine picks one for a bridge when left out, and a LAN network takes the LAN's
+             * @example 192.168.1.0/24
+             */
+            subnet?: string;
+            /**
+             * @description The network's IPv6 range
+             * @example fd00:1::/64
+             */
+            subnet6?: string;
+        };
+        ContainersNetworkStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The containers on it */
+            containers?: string[] | null;
+            /** @description The engine the network is in */
+            engine?: string;
+            /** @description The engine's ID of the network */
+            id?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /** @description The interface it sits on */
+            parent?: string;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /** @description Its address ranges */
+            subnets?: components["schemas"]["NetworkSubnet"][] | null;
+        };
+        /** @description New settings for a container network. */
+        ContainersNetworkUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The container network's new settings, which replace the old ones whole */
+            spec: components["schemas"]["ContainersNetworkSpec"];
+        };
+        ContainersRegistryLogin: {
+            /** @description A reference to the password or token, set through the change's secrets and never shown */
+            password?: string;
+            /**
+             * @description The registry's host, such as ghcr.io
+             * @example ghcr.io
+             */
+            server: string;
+            /** @description Who signs in */
+            username: string;
+        };
+        ContainersRollbackInput: {
+            /** @description The digest to go back to; the one the app ran before when left out */
+            digest?: string;
+            /** @description Whether the app's data also goes back to the snapshot taken before its last update */
+            restoreData?: boolean;
+            /** @description For a stack, the service to roll back; every service that moved when left out */
+            service?: string;
+        };
+        ContainersServiceState: {
+            /** @description Its container */
+            container?: components["schemas"]["ContainersContainerState"];
+            /** @description The image it runs */
+            image?: components["schemas"]["ContainersImageState"];
+            /** @description The service's name */
+            name: string;
+            /** @description What the last check for a newer image found */
+            update?: components["schemas"]["ContainersUpdateState"];
+        };
+        /** @description Compose stack: A compose stack: the services of a compose file run as containers, with the networks and volumes it describes. Named volumes and relative paths are kept in the stack's data directory, so backups cover them. Services' web interfaces can be published through the edge, and their images are checked for updates like apps'. */
+        ContainersStack: {
+            /**
+             * Format: date-time
+             * @description When the resource was created
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description Set when the resource has been deleted and its system state is being removed
+             */
+            deletedAt?: string;
+            /**
+             * Format: int64
+             * @description Increases whenever the desired state changes
+             */
+            generation: number;
+            /** @description Immutable TypeID */
+            id: string;
+            /** @description Kind name, <module>.<name> */
+            kind: string;
+            /** @description Free-form labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description Increases on every write except status updates; send it back to detect conflicting edits
+             */
+            revision: number;
+            /** @description Who the resource belongs to: the server, a reseller or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description Cluster server the resource is placed on; empty for the panel's own server */
+            server?: string;
+            /** @description What the compose stack should be: its settings */
+            spec: components["schemas"]["ContainersStackSpec"];
+            /** @description What Racksail last saw of the compose stack, as its reconciler reports */
+            status?: components["schemas"]["ContainersStackStatus"];
+            /**
+             * Format: date-time
+             * @description When its settings, labels or placement last changed
+             */
+            updatedAt: string;
+        };
+        /** @description A new compose stack. */
+        ContainersStackCreateRequest: {
+            /** @description An ID chosen up front, starting with stack_; one is made when left out */
+            id?: string;
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /** @description Where it belongs: the account or the server */
+            scope: components["schemas"]["Scope"];
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: registry.password, secretEnv */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The cluster server to place it on; the panel's own server when left out */
+            server?: string;
+            /** @description The new compose stack's settings */
+            spec: components["schemas"]["ContainersStackSpec"];
+        };
+        /** @description One page of stacks. */
+        ContainersStackList: {
+            /** @description The stacks on this page */
+            items: components["schemas"]["ContainersStack"][];
+            /** @description The cursor of the next page; empty on the last one */
+            next?: string;
+        };
+        ContainersStackOpening: {
+            /** @description The networks let in; everyone when left out */
+            from?: string[] | null;
+            /**
+             * Format: int32
+             * @description The published port on the server
+             */
+            port: number;
+            /**
+             * @description tcp or udp; tcp when left out
+             * @enum {string}
+             */
+            protocol?: "tcp" | "udp";
+        };
+        /** @description The settings: what should exist, which Racksail puts in place */
+        ContainersStackSpec: {
+            /** @description The warnings accepted for the compose file's settings: privileged, docker-socket and host-network */
+            acceptRisks?: string[] | null;
+            /**
+             * @description The compose file, in the YAML of the compose specification
+             * @example services:
+             *       web:
+             *         image: nginx:1.27
+             */
+            compose: string;
+            /** @description Where the stack's named volumes and relative paths are on the server. It is chosen when the stack is created and can't be changed. */
+            dataDir?: string;
+            /** @description What the stack is for */
+            description?: string;
+            /** @description Image digests services are pinned to, by service, as rolling back sets them */
+            digests?: {
+                [key: string]: string;
+            };
+            /** @description Variables the compose file refers to as ${NAME}, as a .env file would set them */
+            env?: {
+                [key: string]: string;
+            };
+            /**
+             * @description The stack's name, which names its containers, its networks and its data directory. It can't be changed.
+             * @example nextcloud
+             */
+            name: string;
+            /** @description Published ports the firewall lets others reach */
+            openings?: components["schemas"]["ContainersStackOpening"][] | null;
+            /**
+             * Format: int64
+             * @description How many updates were asked for; updating the stack raises it, which pulls its images again
+             */
+            refresh?: number;
+            /** @description How to sign in to the registry of the stack's private images; images of other registries are pulled without it */
+            registry?: components["schemas"]["ContainersRegistryLogin"];
+            /** @description A reference to the stack's secret variables, set through the change's secrets as KEY=value lines and never shown */
+            secretEnv?: string;
+            /** @description The names of the secret variables, which the screens show without their values */
+            secretEnvNames?: string[] | null;
+            /** @description Where the stack's compose file came from */
+            source?: string;
+            /** @description Whether the stack is stopped, as stopping it sets */
+            stopped?: boolean;
+            /** @description How the stack is kept up to date */
+            updates?: components["schemas"]["ContainersAppUpdates"];
+            /** @description The web interfaces of the stack's services and how they are published */
+            web?: components["schemas"]["ContainersStackWeb"][] | null;
+        };
+        ContainersStackStatus: {
+            /** @description The error code that translates the message, when it has one */
+            code?: string;
+            /** @description What the reconciler found about each aspect of the resource, such as whether it is Ready */
+            conditions?: components["schemas"]["Condition"][] | null;
+            /** @description The engine the stack runs in */
+            engine?: string;
+            /** @description English summary of the current state */
+            message?: string;
+            /** @description The networks the stack made */
+            networks?: string[] | null;
+            /**
+             * Format: int64
+             * @description The generation the reconciler last acted on
+             */
+            observedGeneration?: number;
+            /**
+             * @description Where the resource is: waiting, being carried out, ready, working in part, failed, or being removed
+             * @enum {string}
+             */
+            phase?: "pending" | "applying" | "ready" | "degraded" | "failed" | "deleting";
+            /**
+             * Format: int64
+             * @description The update the images were last pulled for
+             */
+            refresh?: number;
+            /** @description The stack's services as the engine last reported them */
+            services?: components["schemas"]["ContainersServiceState"][] | null;
+            /** @description Where the stack's volumes are on the server */
+            volumes?: components["schemas"]["ContainersVolumeState"][] | null;
+            /** @description What the compose file asks for that the stack does without */
+            warnings?: components["schemas"]["ContainersWarning"][] | null;
+            /** @description Where the stack's web interfaces are */
+            web?: components["schemas"]["ContainersWebState"][] | null;
+        };
+        /** @description New settings for a compose stack. */
+        ContainersStackUpdateRequest: {
+            /** @description Labels for grouping and filtering */
+            labels?: {
+                [key: string]: string;
+            };
+            /**
+             * Format: int64
+             * @description The revision the settings were read at; when someone changed them since, the update fails with a conflict
+             */
+            revision?: number;
+            /** @description Values for the secret fields, by field path; they are stored apart from the settings and never shown again. Secret fields: registry.password, secretEnv */
+            secrets?: {
+                [key: string]: string;
+            };
+            /** @description The compose stack's new settings, which replace the old ones whole */
+            spec: components["schemas"]["ContainersStackSpec"];
+        };
+        ContainersStackWeb: {
+            /**
+             * @description public or panel, as for an app
+             * @enum {string}
+             */
+            access?: "public" | "panel";
+            /** @description A path that answers when the service works */
+            healthPath?: string;
+            /** @description The host name it is served at; a temporary name when left out */
+            host?: string;
+            /**
+             * Format: int32
+             * @description The port on the server's loopback address the edge reaches it at; chosen when left out
+             */
+            localPort?: number;
+            /** @description The path its pages start at */
+            path?: string;
+            /**
+             * Format: int32
+             * @description The port of the interface inside the service's container
+             */
+            port: number;
+            /** @description Whether the edge serves it with HTTPS */
+            publish?: boolean;
+            /**
+             * @description Whether it speaks http or https inside
+             * @enum {string}
+             */
+            scheme?: "http" | "https";
+            /** @description The service whose interface it is */
+            service: string;
+        };
+        ContainersTemplateRequest: {
+            /** @description Who the app would belong to: the server or an account */
+            scope: components["schemas"]["Scope"];
+            /** @description The template's XML, as Unraid keeps it in /boot/config/plugins/dockerMan/templates-user */
+            template: string;
+        };
+        ContainersUpdateCheck: {
+            /** @description Whether a newer image is out */
+            available: boolean;
+            /**
+             * Format: date-time
+             * @description When the registry was asked
+             */
+            checkedAt: string;
+            /** @description The digest it runs */
+            current?: string;
+            /** @description Why the registry couldn't be asked */
+            error?: string;
+            /** @description The image */
+            image: string;
+            /** @description The digest its tag points to in the registry */
+            latest?: string;
+            /** @description For a stack, the service */
+            service?: string;
+        };
+        ContainersUpdateOutput: {
+            /** @description The images pulled */
+            images: string[] | null;
+        };
+        ContainersUpdateState: {
+            /** @description Whether that is newer than what the app runs */
+            available?: boolean;
+            /**
+             * Format: date-time
+             * @description When the registry was last asked
+             */
+            checkedAt?: string;
+            /** @description Why the last check failed */
+            error?: string;
+            /** @description The image the last check was of, by its tag */
+            image?: string;
+            /** @description The digest the image's tag points to in its registry */
+            latest?: string;
+        };
+        ContainersVolumeState: {
+            /** @description The volume's name, or its path in the container */
+            name: string;
+            /** @description Where it is on the server */
+            path: string;
+        };
+        ContainersWarning: {
+            /**
+             * @description What the warning is about, as a code the screens translate
+             * @example compose.build
+             */
+            code: string;
+            /** @description The warning in English */
+            message: string;
+            /** @description The values its message is filled in with, such as the service */
+            params?: {
+                [key: string]: unknown;
+            };
+        };
+        ContainersWebState: {
+            /** @description Where the server reaches it, on loopback */
+            local?: string;
+            /** @description Why the interface isn't published through the edge, in English */
+            note?: string;
+            /** @description The code the screens translate the note with */
+            noteCode?: string;
+            /** @description The values the note's message is filled in with */
+            noteParams?: {
+                [key: string]: unknown;
+            };
+            /** @description Where people reach the interface through the edge */
+            url?: string;
+        };
         Contribution: {
             /** @description The changes they added or rewrote, as indexes into the change set's changes */
             changes?: number[] | null;
@@ -10110,7 +12278,42 @@ export interface components {
              */
             ended: number;
         };
+        EngineInfo: {
+            /** @description The version of its API */
+            apiVersion?: string;
+            /** @description Who manages its containers' cgroups */
+            cgroupDriver?: string;
+            /**
+             * Format: int64
+             * @description How many containers it has
+             */
+            containers: number;
+            /** @description Where it keeps them */
+            dataRoot?: string;
+            /**
+             * Format: int64
+             * @description How many images it keeps
+             */
+            images: number;
+            /** @description Whether it runs as an account's user */
+            rootless?: boolean;
+            /**
+             * Format: int64
+             * @description How many of them run
+             */
+            running: number;
+            /** @description docker or podman */
+            runtime: string;
+            /** @description How it stores images and containers */
+            storageDriver?: string;
+            /** @description The engine's version */
+            version: string;
+        };
         EnginesOutputBody: {
+            /** @description The engines the caller may see */
+            engines: components["schemas"]["ContainersEngineView"][] | null;
+        };
+        EnginesOutputBody1: {
             /** @description Every engine Racksail runs */
             engines: components["schemas"]["DatabasesEngineInfo"][] | null;
         };
@@ -10472,6 +12675,14 @@ export interface components {
             addresses: string[] | null;
             /** @description The host's name, as the add-on's manifest declares it */
             name?: string;
+        };
+        ImagesOutputBody: {
+            /** @description The engine */
+            engine: string;
+            /** @description The images it keeps */
+            images: components["schemas"]["ContainersImageView"][] | null;
+            /** @description Whether the engine runs */
+            running: boolean;
         };
         Impersonation: {
             /** @description The admin or reseller viewing the panel */
@@ -11041,6 +13252,10 @@ export interface components {
              */
             time: string;
         };
+        LogsOutputBody: {
+            /** @description The lines, oldest first */
+            lines: components["schemas"]["ContainersLogLine"][] | null;
+        };
         MFAOption: {
             /** @description Whether the person asking has it on */
             enabled: boolean;
@@ -11318,6 +13533,14 @@ export interface components {
              * @description When they were last changed
              */
             readonly updatedAt?: string;
+        };
+        NetworkSubnet: {
+            /** @description Its gateway */
+            gateway?: string;
+            /** @description The part of the range containers get addresses from */
+            ipRange?: string;
+            /** @description The range, such as 192.168.1.0/24 */
+            subnet: string;
         };
         Notice: {
             /** @description The change set that made the write, if one did */
@@ -11728,6 +13951,25 @@ export interface components {
              * @description The port number
              */
             port: number;
+            /**
+             * @description tcp or udp
+             * @enum {string}
+             */
+            protocol: "tcp" | "udp";
+        };
+        PortBinding: {
+            /**
+             * Format: int32
+             * @description The port in the container
+             */
+            containerPort: number;
+            /** @description The server's address it listens on; every address when empty */
+            hostIp?: string;
+            /**
+             * Format: int32
+             * @description The port on the server
+             */
+            hostPort: number;
             /**
              * @description tcp or udp
              * @enum {string}
@@ -12956,6 +15198,10 @@ export interface components {
             /** @description The staging site's short name; the production site's with -staging when left out */
             name?: string;
         };
+        StatsOutputBody: {
+            /** @description What each running container uses */
+            containers: components["schemas"]["ContainersContainerUse"][] | null;
+        };
         Status: {
             /** @description The error code that translates the message, when it has one */
             code?: string;
@@ -13278,6 +15524,10 @@ export interface components {
             to: string;
             /** @description Paths no snapshot covers, because they aren't on Btrfs */
             unprotected?: string[] | null;
+        };
+        UpdatesOutputBody: {
+            /** @description Each image and whether a newer one is out */
+            updates: components["schemas"]["ContainersUpdateCheck"][] | null;
         };
         UpgradeInput: {
             /** @description Accept the license of software that isn't open source */
@@ -17067,6 +19317,2164 @@ export interface operations {
                 };
             };
             /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listContainersApps: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, image, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Only those whose image is this value */
+                image?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of apps */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContainersAppList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createContainersApp: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContainersAppCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getContainersApp: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The app's ID, which starts with app_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The app */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContainersApp"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateContainersApp: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The app's ID, which starts with app_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContainersAppUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteContainersApp: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the app since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The app's ID, which starts with app_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the app from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    applyUpdateContainersApp: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The app's ID, which starts with app_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restartContainersApp: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The app's ID, which starts with app_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rollBackContainersApp: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The app's ID, which starts with app_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContainersRollbackInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    startContainersApp: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The app's ID, which starts with app_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    stopContainersApp: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The app's ID, which starts with app_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    execContainersApp: {
+        parameters: {
+            query?: {
+                /** @description For a stack, the service whose container the shell runs in */
+                service?: string;
+                /** @description The shell to run: sh, bash or ash */
+                shell?: "sh" | "bash" | "ash";
+                /** @description Who the shell runs as in the container; the container's own user when left out */
+                user?: string;
+                /** @description The terminal's width, in columns */
+                cols?: number;
+                /** @description The terminal's height, in rows */
+                rows?: number;
+            };
+            header?: {
+                /** @description websocket, as a WebSocket client sends it */
+                Upgrade?: string;
+            };
+            path: {
+                /** @description The app's or stack's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The WebSocket is open and carries the shell */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getContainersAppHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The app's ID, which starts with app_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getContainersAppLogs: {
+        parameters: {
+            query?: {
+                /** @description For a stack, the service whose output to read; every service when left out */
+                service?: string;
+                /** @description How many of the last lines; 200 when left out */
+                tail?: number;
+                /** @description Only lines written after this time */
+                since?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The app's or stack's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    streamContainersAppLogs: {
+        parameters: {
+            query?: {
+                /** @description For a stack, the service whose output to read; every service when left out */
+                service?: string;
+                /** @description How many of the last lines; 200 when left out */
+                tail?: number;
+                /** @description Only lines written after this time */
+                since?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The app's or stack's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A stream of Server-Sent Events: lines events carry what the containers wrote, as {"lines": [...]}, and a problem event says why the stream ended early */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getContainersAppStats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The app's or stack's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    streamContainersAppStats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The app's or stack's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A stream of Server-Sent Events: stats events carry what each running container uses, as {"containers": [...]}, and a problem event says why a measurement failed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getContainersAppUpdates: {
+        parameters: {
+            query?: {
+                /** @description Ask the registries now rather than say what the last check found */
+                check?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The app's or stack's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdatesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    parseContainersCompose: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContainersComposeParseRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContainersComposeSummary"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listContainersEngines: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of engines */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContainersEngineList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createContainersEngine: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContainersEngineCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getContainersEngine: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The container engine's ID, which starts with cengine_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The container engine */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContainersEngine"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateContainersEngine: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The container engine's ID, which starts with cengine_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContainersEngineUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteContainersEngine: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the container engine since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The container engine's ID, which starts with cengine_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the container engine from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    pruneContainersEngine: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The container engine's ID, which starts with cengine_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getContainersEngineHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The container engine's ID, which starts with cengine_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listContainersImages: {
+        parameters: {
+            query?: {
+                /** @description The account whose rootless Podman's images to list; the server's engine when left out */
+                account?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImagesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listContainersNetworks: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of networks */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContainersNetworkList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createContainersNetwork: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContainersNetworkCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getContainersNetwork: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The container network's ID, which starts with cnet_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The container network */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContainersNetwork"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateContainersNetwork: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The container network's ID, which starts with cnet_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContainersNetworkUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteContainersNetwork: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the container network since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The container network's ID, which starts with cnet_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the container network from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getContainersNetworkHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The container network's ID, which starts with cnet_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listContainersRuntimes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnginesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listContainersStacks: {
+        parameters: {
+            query?: {
+                /** @description Only those of one owner: server, reseller:<id> or account:<id> */
+                scope?: string;
+                /** @description Only those placed on this cluster server */
+                server?: string;
+                /** @description Only those with this label, as key=value; repeat it to require several */
+                label?: string[];
+                /** @description Only those in one of these phases: pending, applying, ready, degraded, failed or deleting */
+                phase?: string[];
+                /** @description Only those whose ID or indexed fields, title or subtitle contain this text */
+                q?: string;
+                /** @description The order: id, createdAt, updatedAt, generation, phase, name, with - in front for the reverse */
+                sort?: string;
+                /** @description Also list those being removed */
+                includeDeleted?: boolean;
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+                /** @description Only those whose name is this value */
+                name?: string;
+                /** @description Continues a list where the page before it ended: the next of that page */
+                cursor?: string;
+                /** @description How many to return, from 1 to 1000; 50 when left out */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of stacks */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContainersStackList"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createContainersStack: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContainersStackCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getContainersStack: {
+        parameters: {
+            query?: {
+                /** @description Answer with only these fields, as dotted paths separated by commas, such as spec.domains,status.phase; id and kind are always included */
+                fields?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The compose stack's ID, which starts with stack_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The compose stack */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContainersStack"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    updateContainersStack: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The compose stack's ID, which starts with stack_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContainersStackUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job carries out the change on the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    deleteContainersStack: {
+        parameters: {
+            query?: {
+                /** @description The revision you read; when someone changed the compose stack since, the delete fails with a conflict */
+                revision?: number;
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The compose stack's ID, which starts with stack_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job removes the compose stack from the server */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    applyUpdateContainersStack: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The compose stack's ID, which starts with stack_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    restartContainersStack: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The compose stack's ID, which starts with stack_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rollBackContainersStack: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The compose stack's ID, which starts with stack_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContainersRollbackInput"];
+            };
+        };
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    startContainersStack: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The compose stack's ID, which starts with stack_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    stopContainersStack: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The compose stack's ID, which starts with stack_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The change set: of a dry run, or once the action is done, with its output */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set; its job carries out the action */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    execContainersStack: {
+        parameters: {
+            query?: {
+                /** @description For a stack, the service whose container the shell runs in */
+                service?: string;
+                /** @description The shell to run: sh, bash or ash */
+                shell?: "sh" | "bash" | "ash";
+                /** @description Who the shell runs as in the container; the container's own user when left out */
+                user?: string;
+                /** @description The terminal's width, in columns */
+                cols?: number;
+                /** @description The terminal's height, in rows */
+                rows?: number;
+            };
+            header?: {
+                /** @description websocket, as a WebSocket client sends it */
+                Upgrade?: string;
+            };
+            path: {
+                /** @description The app's or stack's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The WebSocket is open and carries the shell */
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getContainersStackHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The compose stack's ID, which starts with stack_ */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The versions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryBody"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getContainersStackLogs: {
+        parameters: {
+            query?: {
+                /** @description For a stack, the service whose output to read; every service when left out */
+                service?: string;
+                /** @description How many of the last lines; 200 when left out */
+                tail?: number;
+                /** @description Only lines written after this time */
+                since?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The app's or stack's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    streamContainersStackLogs: {
+        parameters: {
+            query?: {
+                /** @description For a stack, the service whose output to read; every service when left out */
+                service?: string;
+                /** @description How many of the last lines; 200 when left out */
+                tail?: number;
+                /** @description Only lines written after this time */
+                since?: string;
+            };
+            header?: never;
+            path: {
+                /** @description The app's or stack's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A stream of Server-Sent Events: lines events carry what the containers wrote, as {"lines": [...]}, and a problem event says why the stream ended early */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getContainersStackStats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The app's or stack's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    streamContainersStackStats: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The app's or stack's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A stream of Server-Sent Events: stats events carry what each running container uses, as {"containers": [...]}, and a problem event says why a measurement failed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getContainersStackUpdates: {
+        parameters: {
+            query?: {
+                /** @description Ask the registries now rather than say what the last check found */
+                check?: boolean;
+            };
+            header?: never;
+            path: {
+                /** @description The app's or stack's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UpdatesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    importContainersUnraidTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContainersTemplateRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContainersImportedApp"];
+                };
+            };
+            /** @description Error */
             default: {
                 headers: {
                     [name: string]: unknown;
@@ -24910,7 +29318,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EnginesOutputBody"];
+                    "application/json": components["schemas"]["EnginesOutputBody1"];
                 };
             };
             /** @description Error */

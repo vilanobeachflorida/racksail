@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -61,7 +62,7 @@ func (c *updateCache) get(id store.ID, service string) (updateInfo, bool) {
 }
 
 // seed takes what a status says the last check found, after a restart.
-func (c *updateCache) seed(id store.ID, service string, u UpdateState, current string) {
+func (c *updateCache) seed(id store.ID, service string, u UpdateState, current []string) {
 	if u.Latest == "" || u.CheckedAt == nil {
 		return
 	}
@@ -74,7 +75,7 @@ func (c *updateCache) seed(id store.ID, service string, u UpdateState, current s
 		c.by[id] = map[string]updateInfo{}
 	}
 	c.by[id][service] = updateInfo{Image: u.Image, Latest: u.Latest, Checked: *u.CheckedAt, Err: u.Error}
-	if u.Latest != current {
+	if !slices.Contains(current, u.Latest) {
 		c.notified[string(id)+"/"+service] = u.Latest
 	}
 }
@@ -104,23 +105,23 @@ func (c *updateCache) remove(id store.ID) {
 }
 
 // state is what a status says of updates, from what the checks found and
-// what the app runs now: image, by its tag, and the digest current. A
-// check of another image, as before the app moved to another tag, says
-// nothing about the one it runs.
-func (c *updateCache) state(id store.ID, service, image, current string, prev UpdateState) UpdateState {
+// what the app runs now: image, by its tag, and the digests it is known
+// by. A check of another image, as before the app moved to another tag,
+// says nothing about the one it runs.
+func (c *updateCache) state(id store.ID, service, image string, current []string, prev UpdateState) UpdateState {
 	info, ok := c.get(id, service)
 	if !ok {
 		if otherImage(prev.Image, image) {
 			return UpdateState{}
 		}
-		prev.Available = prev.Latest != "" && current != "" && prev.Latest != current
+		prev.Available = newer(prev.Latest, current)
 		return prev
 	}
 	if otherImage(info.Image, image) {
 		return UpdateState{}
 	}
 	t := info.Checked
-	return UpdateState{Image: info.Image, Latest: info.Latest, Available: info.Latest != "" && current != "" && info.Latest != current, CheckedAt: &t, Error: info.Err}
+	return UpdateState{Image: info.Image, Latest: info.Latest, Available: newer(info.Latest, current), CheckedAt: &t, Error: info.Err}
 }
 
 // latest is the newest digest the last check found of the image a
@@ -215,12 +216,16 @@ func (m *Module) checkApp(ctx context.Context, svc serviceSet, app *store.Object
 	now := time.Now().UTC()
 	d := out.Images[0]
 	check := UpdateCheck{Image: r.Tagged(), Current: app.Status.Image.Digest, Latest: d.Latest, CheckedAt: now, Error: d.Error}
-	if check.Current == "" {
-		check.Current = d.Local
+	known := app.Status.Image.known()
+	if len(known) == 0 {
+		known = d.Local
+	}
+	if check.Current == "" && len(known) > 0 {
+		check.Current = known[0]
 	}
 	// An app pinned to a digest, as after a rollback, has the tag's newest
 	// image as its update all the same.
-	check.Available = check.Latest != "" && check.Current != "" && check.Latest != check.Current
+	check.Available = newer(check.Latest, known)
 	m.updates.set(app.ID, "", updateInfo{Image: check.Image, Latest: check.Latest, Checked: now, Err: check.Error})
 	if check.Available && m.updates.notify(app.ID, "", check.Latest) {
 		m.publish(ctx, svc, events.Event{
@@ -281,14 +286,17 @@ func (m *Module) checkStack(ctx context.Context, svc serviceSet, st *store.Objec
 	var checks []UpdateCheck
 	for i, d := range out.Images {
 		service := services[i]
-		current := d.Local
+		known := d.Local
 		for _, s := range st.Status.Services {
-			if s.Name == service && s.Image.Digest != "" {
-				current = s.Image.Digest
+			if s.Name == service && len(s.Image.known()) > 0 {
+				known = s.Image.known()
 			}
 		}
-		c := UpdateCheck{Service: service, Image: images[i], Current: current, Latest: d.Latest, CheckedAt: now, Error: d.Error}
-		c.Available = c.Latest != "" && c.Current != "" && c.Latest != c.Current
+		c := UpdateCheck{Service: service, Image: images[i], Latest: d.Latest, CheckedAt: now, Error: d.Error}
+		if len(known) > 0 {
+			c.Current = known[0]
+		}
+		c.Available = newer(c.Latest, known)
 		m.updates.set(st.ID, service, updateInfo{Image: c.Image, Latest: c.Latest, Checked: now, Err: c.Error})
 		if c.Available && m.updates.notify(st.ID, service, c.Latest) {
 			m.publish(ctx, svc, events.Event{
@@ -353,7 +361,7 @@ func (m *Module) checkAll(ctx context.Context, everything bool) error {
 			continue
 		}
 		applyUpdateDefaults(&a.Spec.Updates)
-		m.updates.seed(a.ID, "", a.Status.Update, a.Status.Image.Digest)
+		m.updates.seed(a.ID, "", a.Status.Update, a.Status.Image.known())
 		if !everything && a.Spec.Updates.Policy == UpdateManual {
 			continue
 		}
@@ -371,7 +379,7 @@ func (m *Module) checkAll(ctx context.Context, everything bool) error {
 		}
 		applyUpdateDefaults(&s.Spec.Updates)
 		for _, svcState := range s.Status.Services {
-			m.updates.seed(s.ID, svcState.Name, svcState.Update, svcState.Image.Digest)
+			m.updates.seed(s.ID, svcState.Name, svcState.Update, svcState.Image.known())
 		}
 		if !everything && s.Spec.Updates.Policy == UpdateManual {
 			continue
@@ -504,9 +512,8 @@ func (m *Module) autoUpdate(ctx context.Context, settings EngineSpec, now time.T
 		if a.Deleted() || a.Spec.Stopped || a.Spec.Updates.Policy != UpdateAuto || a.Spec.Digest != "" {
 			continue
 		}
-		current := a.Status.Image.Digest
 		latest := m.updates.latest(a.ID, "", checkedImage(a.Spec.Image))
-		if latest == "" || current == "" || latest == current {
+		if !newer(latest, a.Status.Image.known()) {
 			continue
 		}
 		if b, err := busy(ctx, svc.pipe, a.Meta, a.Status.ObservedGeneration); err != nil || b {
@@ -532,7 +539,7 @@ func (m *Module) autoUpdate(ctx context.Context, settings EngineSpec, now time.T
 		}
 		var targets []string
 		for _, state := range s.Status.Services {
-			if latest := m.updates.latest(s.ID, state.Name, checkedImage(state.Image.Reference)); latest != "" && state.Image.Digest != "" && latest != state.Image.Digest {
+			if latest := m.updates.latest(s.ID, state.Name, checkedImage(state.Image.Reference)); newer(latest, state.Image.known()) {
 				targets = append(targets, state.Name+"="+latest)
 			}
 		}

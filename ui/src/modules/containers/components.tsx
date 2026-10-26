@@ -1,5 +1,5 @@
 import { useId, useMemo } from "react";
-import { useIntl } from "react-intl";
+import { type IntlShape, type PrimitiveType, useIntl } from "react-intl";
 import { useSession } from "@/app/identity/session";
 import { resourceTitle, useKinds } from "@/app/screens/resources/kinds";
 import { useResourceList } from "@/app/screens/resources/queries";
@@ -17,7 +17,15 @@ import {
 import { ApiError } from "@/lib/api/client";
 import { errorMessage, problemMessage } from "@/lib/errors";
 import { messages as m, selectKey } from "./messages";
-import { type ContainerState, type Owner, parseVars, type Risk, stateTone } from "./model";
+import {
+  type ContainerState,
+  type Owner,
+  parseVars,
+  type Risk,
+  stateTone,
+  type Warning,
+  type WebState,
+} from "./model";
 
 /** A container's state, and its health when its health check says something. */
 export function StateBadge({ container }: { container: ContainerState | undefined }) {
@@ -372,4 +380,68 @@ export function ProblemAlert({ error, id }: { error: unknown; id?: string }) {
       ) : null}
     </Alert>
   );
+}
+
+/** Values the panel sent with a message, as a message takes them. */
+function messageValues(
+  params: Record<string, unknown> | null | undefined,
+): Record<string, PrimitiveType> {
+  const out: Record<string, PrimitiveType> = {};
+  for (const [key, value] of Object.entries(params ?? {})) {
+    out[key] =
+      typeof value === "string" || typeof value === "number" || typeof value === "boolean"
+        ? value
+        : JSON.stringify(value);
+  }
+  return out;
+}
+
+/** A warning of the panel's in the person's language, or as the panel said it. */
+export function warningMessage(intl: IntlShape, w: Warning): string {
+  const id = `containers.warning.${w.code}`;
+  if (Object.hasOwn(intl.messages, id)) {
+    return intl.formatMessage({ id }, messageValues(w.params));
+  }
+  return w.message;
+}
+
+/** What a compose file or a template asks for that the app or stack does differently. */
+export function WarningList({
+  title,
+  warnings,
+  tone = "info",
+}: {
+  title: string;
+  warnings: readonly Warning[] | null | undefined;
+  tone?: "info" | "warning";
+}) {
+  const intl = useIntl();
+  if (!warnings?.length) {
+    return null;
+  }
+  return (
+    <Alert tone={tone} title={title}>
+      <ul className="list-disc ps-5">
+        {warnings.map((w) => (
+          <li key={`${w.code}:${w.message}`}>{warningMessage(intl, w)}</li>
+        ))}
+      </ul>
+    </Alert>
+  );
+}
+
+/** Why a web interface asked to be published isn't, in the person's language. */
+export function webNote(intl: IntlShape, state: WebState | null | undefined): string | undefined {
+  if (!state?.note) {
+    return undefined;
+  }
+  if (!state.noteCode) {
+    return state.note;
+  }
+  return problemMessage(intl, {
+    type: "about:blank",
+    code: state.noteCode,
+    detail: state.note,
+    params: messageValues(state.noteParams),
+  });
 }

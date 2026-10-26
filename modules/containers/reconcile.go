@@ -371,9 +371,17 @@ func containerState(c system.ContainerInfo) *ContainerState {
 	return s
 }
 
-// trackImage records the image a container runs, keeping what it ran
-// before to roll back to.
-func trackImage(img ImageState, ref, digest, id string, keep, refresh int, now time.Time) ImageState {
+// trackImage records the image a container runs, by every digest it is
+// known by, keeping what it ran before to roll back to. The image moved
+// when none of them is the one it ran.
+func trackImage(img ImageState, ref string, digests []string, id string, keep, refresh int, now time.Time) ImageState {
+	digest := ""
+	if len(digests) > 0 {
+		digest = digests[0]
+	}
+	if slices.Contains(digests, img.Digest) {
+		digest = img.Digest
+	}
 	if digest != "" && img.Digest != "" && digest != img.Digest {
 		prev := []string{img.Digest}
 		for _, d := range img.Previous {
@@ -391,10 +399,36 @@ func trackImage(img ImageState, ref, digest, id string, keep, refresh int, now t
 		img.UpdatedAt = &now
 	}
 	if digest != "" {
-		img.Digest = digest
+		img.Digest, img.Digests = digest, slices.Clone(digests)
 	}
 	img.Reference, img.ID, img.Refresh = ref, id, refresh
 	return img
+}
+
+// digestsOf are the digests the image a container runs is known by, the
+// one it was asked for first, for an agent that says only that.
+func digestsOf(cr ContainerResult) []string {
+	if len(cr.Digests) > 0 || cr.Digest == "" {
+		return cr.Digests
+	}
+	return []string{cr.Digest}
+}
+
+// known are the digests an image a status names is known by.
+func (i ImageState) known() []string {
+	if len(i.Digests) > 0 {
+		return i.Digests
+	}
+	if i.Digest != "" {
+		return []string{i.Digest}
+	}
+	return nil
+}
+
+// newer reports whether a digest a check found is an image other than the
+// one known by these.
+func newer(latest string, known []string) bool {
+	return latest != "" && len(known) > 0 && !slices.Contains(known, latest)
 }
 
 // appReconciler runs an app's container.
@@ -442,7 +476,7 @@ func (r *appReconciler) Plan(ctx context.Context, obj *store.Object[AppSpec, App
 		}
 	}
 	if len(dirs) > 0 {
-		plan.Steps = append(plan.Steps, dataDirSteps(eng, obj.Spec.DataDir, dirs)...)
+		plan.Steps = append(plan.Steps, dataDirSteps(eng, settings.Spec, obj.Spec.DataDir, dirs)...)
 	}
 	secretText, err := secretOf(ctx, req, obj.Spec.SecretEnv)
 	if err != nil {
@@ -508,14 +542,14 @@ func (r *appReconciler) Apply(ctx context.Context, obj *store.Object[AppSpec, Ap
 	if outs := outputsOf[ContainerResult](results, EnsureContainer.Name()); len(outs) > 0 {
 		cr := outs[0]
 		st.Container = containerState(cr.Container)
-		st.Image = trackImage(st.Image, in.Spec.Image, cr.Digest, cr.Image.ID, obj.Spec.Updates.KeepImages, obj.Spec.Refresh, now)
+		st.Image = trackImage(st.Image, in.Spec.Image, digestsOf(cr), cr.Image.ID, obj.Spec.Updates.KeepImages, obj.Spec.Refresh, now)
 	}
 	if err != nil {
 		return st, err
 	}
 	st.Volumes = volumeStates(obj.Spec.Volumes, in.Spec.Mounts)
 	st.Web = r.m.webState(ctx, obj.ID, obj.Spec.Web, obj.Spec.Network.Mode)
-	st.Update = r.m.updates.state(obj.ID, "", checkedImage(obj.Spec.Image), st.Image.Digest, st.Update)
+	st.Update = r.m.updates.state(obj.ID, "", checkedImage(obj.Spec.Image), st.Image.known(), st.Update)
 	return st, nil
 }
 
@@ -651,29 +685,42 @@ func (m *Module) webState(ctx context.Context, owner store.ID, w *AppWeb, mode s
 		}
 		ws.Local = fmt.Sprintf("%s://127.0.0.1:%d%s", scheme, port, w.Path)
 	}
-	if !w.Publish {
-		return ws
+	if w.Publish {
+		m.published(ctx, ws, owner, "web")
 	}
+	return ws
+}
+
+// published fills in where the edge serves a publication of an owner, or
+// why it doesn't, in words the screens translate.
+func (m *Module) published(ctx context.Context, ws *WebState, owner store.ID, name string) {
 	svc := m.services()
 	if svc == nil {
-		return ws
+		return
+	}
+	note := func(err error) {
+		e := i18n.From(err)
+		ws.Note, ws.NoteCode, ws.NoteParams = e.Message, e.Code, e.Params
 	}
 	edge, err := capabilities.Edge.Get(svc.Capabilities)
 	if err != nil {
-		ws.Note = i18n.From(err).Message
-		return ws
+		note(err)
+		return
 	}
 	pubs, err := edge.Publications(ctx, svc.Store, owner)
 	if err != nil {
-		ws.Note = i18n.From(err).Message
-		return ws
+		note(err)
+		return
 	}
 	for _, p := range pubs {
-		if p.Name == "web" {
+		if p.Name == name {
 			ws.URL = "https://" + p.Host + p.Path
+			return
 		}
 	}
-	return ws
+	// The background work publishes it again, as after the panel's state
+	// was restored from a backup, which keeps no publications.
+	note(ErrNotPublished.New())
 }
 
 // stackReconciler runs the services of a stack.
@@ -831,7 +878,7 @@ func (r *stackReconciler) Plan(ctx context.Context, obj *store.Object[StackSpec,
 		}
 	}
 	slices.Sort(dirs)
-	plan.Steps = append(plan.Steps, dataDirSteps(eng, obj.Spec.DataDir, dirs)...)
+	plan.Steps = append(plan.Steps, dataDirSteps(eng, settings.Spec, obj.Spec.DataDir, dirs)...)
 	plan.Steps = append(plan.Steps, writtenFileSteps(eng, written)...)
 	auth, err := registryAuth(ctx, req, obj.Spec.Registry)
 	if err != nil {
@@ -968,9 +1015,9 @@ func (r *stackReconciler) Apply(ctx context.Context, obj *store.Object[StackSpec
 			if i < len(outs) {
 				cr := outs[i]
 				prev.Container = containerState(cr.Container)
-				prev.Image = trackImage(prev.Image, in.Spec.Image, cr.Digest, cr.Image.ID, obj.Spec.Updates.KeepImages, obj.Spec.Refresh, now)
+				prev.Image = trackImage(prev.Image, in.Spec.Image, digestsOf(cr), cr.Image.ID, obj.Spec.Updates.KeepImages, obj.Spec.Refresh, now)
 			}
-			prev.Update = r.m.updates.state(obj.ID, svc, checkedImage(prev.Image.Reference), prev.Image.Digest, prev.Update)
+			prev.Update = r.m.updates.state(obj.ID, svc, checkedImage(prev.Image.Reference), prev.Image.known(), prev.Update)
 			services = append(services, prev)
 			i++
 		}
@@ -1035,27 +1082,8 @@ func (m *Module) stackWebState(ctx context.Context, owner store.ID, service stri
 		}
 		ws.Local = fmt.Sprintf("%s://127.0.0.1:%d%s", scheme, w.LocalPort, w.Path)
 	}
-	if !w.Publish {
-		return ws
-	}
-	svc := m.services()
-	if svc == nil {
-		return ws
-	}
-	edge, err := capabilities.Edge.Get(svc.Capabilities)
-	if err != nil {
-		ws.Note = i18n.From(err).Message
-		return ws
-	}
-	pubs, err := edge.Publications(ctx, svc.Store, owner)
-	if err != nil {
-		ws.Note = i18n.From(err).Message
-		return ws
-	}
-	for _, p := range pubs {
-		if p.Name == publicationName(service) {
-			ws.URL = "https://" + p.Host + p.Path
-		}
+	if w.Publish {
+		m.published(ctx, ws, owner, publicationName(service))
 	}
 	return ws
 }

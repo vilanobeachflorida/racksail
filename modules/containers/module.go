@@ -4,7 +4,6 @@ import (
 	"context"
 	_ "embed"
 	"errors"
-	"fmt"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -25,10 +24,11 @@ var manifest []byte
 // Module is the containers module.
 type Module struct {
 	modules.Base
-	svc     atomic.Pointer[modules.Services]
-	updates *updateCache
-	health  *healthWatch
-	autos   *autoTries
+	svc         atomic.Pointer[modules.Services]
+	updates     *updateCache
+	health      *healthWatch
+	autos       *autoTries
+	republished *republishTries
 
 	mu   sync.Mutex
 	stop context.CancelFunc
@@ -37,7 +37,10 @@ type Module struct {
 
 // New returns the module, as its init registers it and tests build it.
 func New() *Module {
-	return &Module{Base: modules.NewBase(manifest), updates: newUpdateCache(), health: newHealthWatch(), autos: newAutoTries()}
+	return &Module{
+		Base: modules.NewBase(manifest), updates: newUpdateCache(), health: newHealthWatch(), autos: newAutoTries(),
+		republished: newRepublishTries(),
+	}
 }
 
 func init() {
@@ -160,7 +163,7 @@ func (m *Module) HealthChecks() []modules.HealthCheck {
 			return err
 		}
 		if !info.Running {
-			return ErrEngineStopped.New("engine", engineName(eng))
+			return ErrEngineStopped.New("engine", runtimeName(eng.Runtime))
 		}
 		return nil
 	}}}
@@ -168,7 +171,8 @@ func (m *Module) HealthChecks() []modules.HealthCheck {
 
 // Start implements modules.Starter: it checks images for updates on the
 // engine's schedule, updates the apps that want it in the update window,
-// and watches containers that stop or turn unhealthy on their own.
+// watches containers that stop or turn unhealthy on their own, and
+// publishes web interfaces the edge doesn't serve again.
 func (m *Module) Start(ctx context.Context, svc *modules.Services) error {
 	m.setServices(svc)
 	m.mu.Lock()
@@ -246,9 +250,10 @@ func (s *schedule) checkDue(settings EngineSpec, now time.Time) bool {
 }
 
 // tick is one round of the background work: it watches the containers,
-// checks images when a check is due, and updates the apps and stacks that
-// want it while the update window is open, which it looks at every round,
-// however the checks fall.
+// publishes again the web interfaces the edge doesn't serve, checks images
+// when a check is due, and updates the apps and stacks that want it while
+// the update window is open, which it looks at every round, however the
+// checks fall.
 func (m *Module) tick(ctx context.Context, s *schedule, now time.Time) {
 	svc := m.services()
 	if svc == nil {
@@ -260,6 +265,9 @@ func (m *Module) tick(ctx context.Context, s *schedule, now time.Time) {
 	}
 	if err := m.watch(ctx); err != nil && ctx.Err() == nil {
 		log.Debug("watching containers", "error", err)
+	}
+	if err := m.republish(ctx, now); err != nil && ctx.Err() == nil {
+		log.Warn("publishing web interfaces again", "error", err)
 	}
 	eng, err := engineSettings(ctx, svc.Store)
 	if err != nil {
@@ -447,11 +455,3 @@ func installSteps(ctx context.Context, rd store.Reader, e system.EngineRef) ([]a
 // errNoServices is what code that needs the panel's services meets when
 // the module wasn't given them yet.
 var errNoServices = errors.New("containers: the module hasn't started yet")
-
-// describeEngine names an engine for the UI's lists.
-func describeEngine(e system.EngineRef) string {
-	if e.Rootless() {
-		return fmt.Sprintf("Podman (rootless, %s)", e.User)
-	}
-	return runtimeName(e.Runtime)
-}

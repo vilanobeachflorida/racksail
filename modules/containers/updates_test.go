@@ -2,11 +2,13 @@ package containers
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/changeset"
 	"github.com/vilanobeachflorida/racksail/internal/store"
+	"github.com/vilanobeachflorida/racksail/internal/system"
 )
 
 func TestWindowOpened(t *testing.T) {
@@ -165,5 +167,53 @@ func TestTheLoopLooksAtTheWindowEveryRound(t *testing.T) {
 	e.Settle(t)
 	if n := updatesOf(t, e.Services.Pipeline, id); n != 1 {
 		t.Fatalf("%d updates in the window", n)
+	}
+}
+
+// Podman keeps a multi-arch image by its list's digest, which the registry
+// answers for the tag, and by its platform's: either is the image an app
+// runs, so neither looks like an update of the other. The platform's of
+// nginx:1.26 sorts first, as the app's own digest.
+func TestPodmansMultiArchImagesAreCurrent(t *testing.T) {
+	f := newFakes()
+	e := newEnv(t, f)
+	ctx := context.Background()
+	server := store.ServerScope()
+	create(t, e, EngineKind.Name(), server, EngineSpec{Runtime: system.RuntimePodman, UpdateWindow: "00:00-23:59"}, nil)
+	id := create(t, e, AppKind.Name(), server, AppSpec{Name: "web", Image: "nginx:1.26", Updates: AppUpdates{Policy: UpdateAuto}}, nil)
+	app, err := AppKind.Get(ctx, e.Store, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := e.Machine.RegistryDigest("nginx:1.26")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(app.Status.Image.Digests) != 2 || !slices.Contains(app.Status.Image.Digests, list) || app.Status.Image.Digest == list {
+		t.Fatalf("the image is %s, known by %v, the registry's list by %s", app.Status.Image.Digest, app.Status.Image.Digests, list)
+	}
+	m := moduleOf(t, e)
+	svc, err := m.serviceSet()
+	if err != nil {
+		t.Fatal(err)
+	}
+	check, err := m.checkApp(ctx, svc, app)
+	if err != nil || check.Available {
+		t.Fatalf("the image the app runs is its own update: %+v, %v", check, err)
+	}
+	// Nothing is updated, and no snapshot taken, while it is current.
+	if err := m.autoUpdate(ctx, EngineSpec{UpdateWindow: "00:00-23:59"}, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	e.Settle(t)
+	if n := updatesOf(t, e.Services.Pipeline, id); n != 0 {
+		t.Errorf("%d updates of a current app", n)
+	}
+	// A new version is one.
+	if _, err := e.Machine.PublishImage("nginx:1.26"); err != nil {
+		t.Fatal(err)
+	}
+	if check, err := m.checkApp(ctx, svc, app); err != nil || !check.Available {
+		t.Errorf("a new version isn't an update: %+v, %v", check, err)
 	}
 }

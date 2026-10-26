@@ -86,6 +86,7 @@
       },
       "ports": [
         {
+          "hostIp": "127.0.0.1",
           "hostPort": 8080,
           "containerPort": 80,
           "protocol": "tcp"

@@ -6,7 +6,7 @@ import { resourceMessages as rm } from "@/app/screens/messages";
 import { type Kind, phaseOf, type Resource } from "@/app/screens/resources/kinds";
 import { PhaseBadge } from "@/app/screens/resources/values";
 import { Card, CardContent, CardHeader, CardTitle } from "@/design/components/ui/card";
-import { Alert, Badge } from "@/design/components/ui/display";
+import { Badge } from "@/design/components/ui/display";
 import {
   Table,
   TableBody,
@@ -16,7 +16,7 @@ import {
   TableRow,
 } from "@/design/components/ui/table";
 import { engineLabel, WebLink } from "./app";
-import { StateBadge } from "./components";
+import { StateBadge, WarningList, webNote } from "./components";
 import ComposeTab from "./compose-tab";
 import ConsoleTab, { execPermission } from "./console-tab";
 import {
@@ -134,12 +134,17 @@ function StackOverview({ resource }: { resource: Resource }) {
                           <WebLink url={state.url} />
                         ) : (
                           <span className="text-muted-foreground text-sm">
-                            {state?.note || intl.formatMessage(m.appsNotPublished)}
+                            {(w.publish ? webNote(intl, state) : undefined) ??
+                              intl.formatMessage(m.appsNotPublished)}
                           </span>
                         )}
                       </TableCell>
                       <TableCell>
-                        {intl.formatMessage(w.access === "public" ? m.accessPublic : m.accessPanel)}
+                        {w.publish
+                          ? intl.formatMessage(
+                              w.access === "public" ? m.accessPublic : m.accessPanel,
+                            )
+                          : null}
                       </TableCell>
                     </TableRow>
                   );
@@ -188,15 +193,7 @@ function StackOverview({ resource }: { resource: Resource }) {
         </CardContent>
       </Card>
 
-      {status.warnings?.length ? (
-        <Alert tone="info" title={intl.formatMessage(m.composeWarnings)}>
-          <ul className="list-disc ps-5">
-            {status.warnings.map((w) => (
-              <li key={w}>{w}</li>
-            ))}
-          </ul>
-        </Alert>
-      ) : null}
+      <WarningList title={intl.formatMessage(m.composeWarnings)} warnings={status.warnings} />
     </>
   );
 }

@@ -191,11 +191,13 @@ func TestComposeSaysWhatItLeavesOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	joined := strings.Join(p.Warnings, "\n")
-	for _, says := range []string{"build is left out", "3 replicas", "device reservations", "only reachable from other containers"} {
-		if !strings.Contains(joined, says) {
-			t.Errorf("the warnings don't say %q:\n%s", says, joined)
+	for _, code := range []string{"compose.build", "compose.one_container", "compose.device_reservations", "compose.port_unpublished"} {
+		if !slices.ContainsFunc(p.Warnings, func(w Warning) bool { return w.Code == code && w.Params["service"] != nil }) {
+			t.Errorf("no %s warning in %+v", code, p.Warnings)
 		}
+	}
+	if w := p.Warnings[slices.IndexFunc(p.Warnings, func(w Warning) bool { return w.Code == "compose.one_container" })]; w.Params["count"] != 3 || !strings.Contains(w.Message, "not 3") {
+		t.Errorf("the replicas' warning: %+v", w)
 	}
 }
 
@@ -304,10 +306,9 @@ func TestUnraidTemplateWarnings(t *testing.T) {
 	if !app.Spec.Privileged || app.Spec.Network.Mode != NetworkHost {
 		t.Errorf("privileged %v, network %q", app.Spec.Privileged, app.Spec.Network.Mode)
 	}
-	joined := strings.Join(app.Warnings, "\n")
-	for _, says := range []string{"privileged", "server's own network", "NVIDIA", "--init"} {
-		if !strings.Contains(joined, says) {
-			t.Errorf("the warnings don't say %q:\n%s", says, joined)
+	for _, code := range []string{"unraid.privileged", "unraid.host_network", "unraid.nvidia", "unraid.flag_left_out"} {
+		if !slices.ContainsFunc(app.Warnings, func(w Warning) bool { return w.Code == code && w.Message != "" }) {
+			t.Errorf("no %s warning in %+v", code, app.Warnings)
 		}
 	}
 	for _, bad := range []string{"", "<Container></Container>", "<Container><Repository>Not An Image</Repository></Container>", "not xml"} {
@@ -459,6 +460,28 @@ func TestEnvFiles(t *testing.T) {
 	}
 }
 
+// Env files are read from accounts' directories as root, so whatever they
+// hold is read into variables a container can take, or refused.
+func FuzzParseEnvFile(f *testing.F) {
+	f.Add([]byte("# settings\n\nexport TZ=Europe/Lisbon\nNAME=\"two words\\n\"\nQUOTED='as $it is'\nTRAILING=value # a comment\n"))
+	f.Add([]byte("A=\"\\x00\"\r\nB='\nC=\"open\n"))
+	f.Add([]byte("export\nexport A\n=\n\x00=1\n"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		vars, err := parseEnvFile(data)
+		if err != nil {
+			return
+		}
+		for k := range vars {
+			if !envNamePattern.MatchString(k) {
+				t.Fatalf("%q was read as a variable's name", k)
+			}
+		}
+		if len(vars) > strings.Count(string(data), "\n")+1 {
+			t.Fatalf("%d variables from %d lines", len(vars), strings.Count(string(data), "\n")+1)
+		}
+	})
+}
+
 // What a container reads from env files must lie in the directory it is
 // given, which must be one apps may use.
 func TestEnvFilesStayInTheirDirectory(t *testing.T) {
@@ -495,16 +518,16 @@ func TestStackWebInterfacesOnTheServersNetwork(t *testing.T) {
   web:
     image: nginx:1.27
 `, Web: []StackWeb{
-		{Service: "hass", Port: 8123, LocalPort: 20001, Publish: true, Access: AccessPanel},
-		{Service: "addon", Port: 8080, LocalPort: 20002, Publish: true, Access: AccessPanel},
-		{Service: "web", Port: 80, LocalPort: 20003, Publish: true, Access: AccessPublic},
+		{Service: "hass", Port: 8123, LocalPort: 56001, Publish: true, Access: AccessPanel},
+		{Service: "addon", Port: 8080, LocalPort: 56002, Publish: true, Access: AccessPanel},
+		{Service: "web", Port: 80, LocalPort: 56003, Publish: true, Access: AccessPublic},
 	}}
 	got := map[string]string{}
 	for _, pub := range stackPublications(spec) {
 		got[pub.Name] = pub.Upstream.Address
 	}
 	want := map[string]string{
-		publicationName("hass"): "127.0.0.1:8123", publicationName("addon"): "127.0.0.1:8080", publicationName("web"): "127.0.0.1:20003",
+		publicationName("hass"): "127.0.0.1:8123", publicationName("addon"): "127.0.0.1:8080", publicationName("web"): "127.0.0.1:56003",
 	}
 	for name, address := range want {
 		if got[name] != address {

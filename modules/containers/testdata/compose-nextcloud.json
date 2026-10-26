@@ -148,6 +148,12 @@
     "html"
   ],
   "warnings": [
-    "cron: it is in a profile, so it doesn't run"
+    {
+      "code": "compose.profile",
+      "params": {
+        "service": "cron"
+      },
+      "message": "cron is in a profile, so it doesn't run."
+    }
   ]
 }

@@ -109,6 +109,11 @@ func (m *Module) checkDaemonConfig(ctx context.Context, doc map[string]any) erro
 			return fmt.Errorf("log-opts must be a mapping")
 		}
 	}
+	// The agent refuses what keeps Docker Engine from being Racksail's;
+	// saying so here refuses a patch before anything is planned.
+	if err := checkDockerSettings(raw); err != nil {
+		return err
+	}
 	return m.engineReads(ctx, system.RuntimeDocker, append(raw, '\n'))
 }
 
@@ -116,6 +121,9 @@ func (m *Module) checkDaemonConfig(ctx context.Context, doc map[string]any) erro
 func (m *Module) checkPodmanConfig(ctx context.Context, doc map[string]any) error {
 	raw, err := renderPodmanConfig(doc)
 	if err != nil {
+		return err
+	}
+	if err := checkPodmanSettings(raw); err != nil {
 		return err
 	}
 	return m.engineReads(ctx, system.RuntimePodman, raw)
@@ -225,9 +233,10 @@ func stackOpenings(s StackSpec) []capabilities.FirewallOpening {
 }
 
 // publishOwner asks the edge and the firewall for what an owner wants,
-// and adds what they answer to the change set. Without the web module the
-// interfaces aren't published, which the owner's status says; the firewall
-// is always there.
+// and adds what they answer to the change set. Both are always there: the
+// edge is the panel's own and the network module is always on. Should the
+// edge not answer, the owner's status says so and the background work
+// publishes it once it does.
 func (m *Module) publishOwner(ctx context.Context, c *hooks.Context, ch changeset.ResourceChange, pubs []capabilities.EdgePublication, openings []capabilities.FirewallOpening) error {
 	svc := m.services()
 	if svc == nil {
@@ -322,6 +331,7 @@ func (m *Module) releaseOwners(ctx context.Context, c *hooks.Context) error {
 		}
 		m.updates.remove(id)
 		m.autos.forget(id)
+		m.republished.forget(id)
 	}
 	return nil
 }

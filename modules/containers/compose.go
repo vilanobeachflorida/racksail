@@ -27,7 +27,7 @@ type Project struct {
 	Services []ComposeService `json:"services"`
 	Networks []ComposeNetwork `json:"networks,omitempty"`
 	Volumes  []string         `json:"volumes,omitempty"`
-	Warnings []string         `json:"warnings,omitempty"`
+	Warnings []Warning        `json:"warnings,omitempty"`
 }
 
 // ComposeService is one service of a compose file.
@@ -77,10 +77,10 @@ type ComposeService struct {
 
 // ComposePort is a port a service publishes.
 type ComposePort struct {
-	HostIP    string `json:"hostIp,omitempty"`
-	Host      uint16 `json:"host"`
-	Container uint16 `json:"container"`
-	Protocol  string `json:"protocol"`
+	HostIP    string `json:"hostIp,omitempty" doc:"The server's address it is published on; every one when left out"`
+	Host      uint16 `json:"host" doc:"The port on the server"`
+	Container uint16 `json:"container" doc:"The port in the container"`
+	Protocol  string `json:"protocol" enum:"tcp,udp" doc:"tcp or udp"`
 }
 
 // Mount types of compose files.
@@ -277,8 +277,7 @@ func ParseCompose(data []byte, vars map[string]string) (*Project, error) {
 	if err := p.order(); err != nil {
 		return nil, err
 	}
-	slices.Sort(p.Warnings)
-	p.Warnings = slices.Compact(p.Warnings)
+	p.Warnings = sortWarnings(p.Warnings)
 	return p, nil
 }
 
@@ -538,50 +537,49 @@ func (in *interpolator) lookup(name string) string {
 			in.unset = map[string]bool{}
 		}
 		in.unset[name] = true
-		in.p.Warnings = append(in.p.Warnings, fmt.Sprintf("the variable %s isn't set, so it is empty", name))
+		in.p.Warnings = append(in.p.Warnings, warning("compose.variable_unset", "variable", name))
 	}
 	return v
 }
 
-// Service keys a stack honours, and those it does without.
-var (
-	ignoredServiceKeys = map[string]string{
-		"container_name":      "containers are named after the stack and the service",
-		"platform":            "images are pulled for the server's own architecture",
-		"pull_policy":         "images are pulled when the stack is created or updated",
-		"logging":             "the engine keeps every container's output the same way",
-		"cpu_shares":          "CPU is limited with cpus",
-		"cpuset":              "CPU is limited with cpus",
-		"cpu_quota":           "CPU is limited with cpus",
-		"cpu_period":          "CPU is limited with cpus",
-		"memswap_limit":       "memory is limited with mem_limit",
-		"mac_address":         "the engine gives each container its own MAC address",
-		"ulimits":             "the engine's defaults apply",
-		"security_opt":        "containers keep the engine's security profile",
-		"cgroup_parent":       "Racksail chooses where containers run",
-		"userns_mode":         "Racksail chooses the user namespaces",
-		"external_links":      "services reach containers of other stacks through shared networks",
-		"gpus":                "GPUs are given through /dev/dri in devices",
-		"runtime":             "containers run with the engine's own runtime",
-		"domainname":          "containers keep the engine's domain",
-		"oom_score_adj":       "the kernel's defaults apply",
-		"storage_opt":         "the engine's storage settings apply",
-		"isolation":           "only Linux containers run",
-		"blkio_config":        "disk use isn't limited per container",
-		"device_cgroup_rules": "devices are given whole in devices",
-		"annotations":         "labels carry what containers need to know",
-		"attach":              "output is always kept",
-		"develop":             "it is for development tools",
-	}
-)
+// Service keys a stack does without, each with the warning that says why,
+// compose.left_out.<reason>.
+var ignoredServiceKeys = map[string]string{
+	"container_name":      "named",
+	"platform":            "platform",
+	"pull_policy":         "pull",
+	"logging":             "logging",
+	"cpu_shares":          "cpu",
+	"cpuset":              "cpu",
+	"cpu_quota":           "cpu",
+	"cpu_period":          "cpu",
+	"memswap_limit":       "memswap",
+	"mac_address":         "mac",
+	"ulimits":             "ulimits",
+	"security_opt":        "security",
+	"cgroup_parent":       "cgroup",
+	"userns_mode":         "userns",
+	"external_links":      "links",
+	"gpus":                "gpus",
+	"runtime":             "runtime",
+	"domainname":          "domain",
+	"oom_score_adj":       "oom",
+	"storage_opt":         "storage",
+	"isolation":           "isolation",
+	"blkio_config":        "blkio",
+	"device_cgroup_rules": "devices",
+	"annotations":         "annotations",
+	"attach":              "attach",
+	"develop":             "develop",
+}
 
 func parseService(name string, raw map[string]any, volumes map[string]composeVolume, files map[string]map[string]fileObject, p *Project) (ComposeService, bool, error) {
 	s := ComposeService{Name: name, Env: map[string]string{}}
-	warn := func(format string, args ...any) {
-		p.Warnings = append(p.Warnings, fmt.Sprintf("%s: ", name)+fmt.Sprintf(format, args...))
+	warn := func(code string, params ...any) {
+		p.Warnings = append(p.Warnings, warning(code, append([]any{"service", name}, params...)...))
 	}
 	if profiles, ok := raw["profiles"]; ok && profiles != nil {
-		warn("it is in a profile, so it doesn't run")
+		warn("compose.profile")
 		return s, true, nil
 	}
 	image, _ := raw["image"].(string)
@@ -589,7 +587,7 @@ func parseService(name string, raw map[string]any, volumes map[string]composeVol
 		if image == "" {
 			return s, false, composeErr("the service %s builds its image, which stacks can't; give it an image to pull", name)
 		}
-		warn("its build is left out and the image is pulled")
+		warn("compose.build")
 	}
 	if image == "" {
 		return s, false, composeErr("the service %s has no image", name)
@@ -638,7 +636,7 @@ func parseService(name string, raw map[string]any, volumes map[string]composeVol
 				}
 				for _, pt := range ports {
 					if pt.Host == 0 {
-						warn("port %d/%s is only reachable from other containers; give it a host port to publish it", pt.Container, pt.Protocol)
+						warn("compose.port_unpublished", "port", pt.Container, "protocol", pt.Protocol)
 						continue
 					}
 					s.Ports = append(s.Ports, pt)
@@ -812,14 +810,14 @@ func parseService(name string, raw map[string]any, volumes map[string]composeVol
 			s.Mounts = append(s.Mounts, mounts...)
 		case "scale":
 			if n, _ := number(v); n > 1 {
-				warn("it runs as one container, not %v", v)
+				warn("compose.one_container", "count", int(n))
 			}
 		default:
 			if strings.HasPrefix(key, "x-") {
 				continue
 			}
-			if why, ok := ignoredServiceKeys[key]; ok {
-				warn("%s is left out: %s", key, why)
+			if reason, ok := ignoredServiceKeys[key]; ok {
+				warn("compose.left_out."+reason, "key", key)
 				continue
 			}
 			return s, false, composeErr("the service %s has %s, which isn't part of the compose specification", name, key)
@@ -1491,7 +1489,7 @@ func parseDeploy(v any, s *ComposeService, warn func(string, ...any)) error {
 	}
 	if r, ok := m["replicas"]; ok {
 		if n, _ := number(r); n > 1 {
-			warn("it runs as one container, not %v replicas", r)
+			warn("compose.one_container", "count", int(n))
 		}
 	}
 	if res, ok := m["resources"].(map[string]any); ok {
@@ -1527,7 +1525,7 @@ func parseDeploy(v any, s *ComposeService, warn func(string, ...any)) error {
 				s.MemoryRes = size
 			}
 			if _, ok := reservations["devices"]; ok {
-				warn("device reservations are left out; give GPUs through /dev/dri in devices")
+				warn("compose.device_reservations")
 			}
 		}
 	}

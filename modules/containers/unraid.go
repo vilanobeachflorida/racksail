@@ -75,7 +75,7 @@ type unraidConfig struct {
 type ImportedApp struct {
 	Spec     AppSpec           `json:"spec" doc:"The app's settings, to review before creating it"`
 	Secrets  map[string]string `json:"secrets,omitempty" doc:"The values of its secret variables, by name, which go in the change's secrets as secretEnv"`
-	Warnings []string          `json:"warnings,omitempty" doc:"What the template asks for that the app does differently, or that needs a look before it is created"`
+	Warnings []Warning         `json:"warnings,omitempty" doc:"What the template asks for that the app does differently, or that needs a look before it is created"`
 }
 
 // maxTemplate bounds an Unraid template.
@@ -133,7 +133,7 @@ func ParseUnraidTemplate(data []byte) (*ImportedApp, error) {
 		return nil, ErrTemplateInvalid.New("reason", fmt.Sprintf("its image %q isn't an image reference", image))
 	}
 	out := &ImportedApp{Secrets: map[string]string{}}
-	warn := func(format string, args ...any) { out.Warnings = append(out.Warnings, fmt.Sprintf(format, args...)) }
+	warn := func(code string, params ...any) { out.Warnings = append(out.Warnings, warning(code, params...)) }
 	s := &out.Spec
 	s.Name = appName(t.Name)
 	s.Image = image
@@ -151,7 +151,7 @@ func ParseUnraidTemplate(data []byte) (*ImportedApp, error) {
 	s.Updates.Policy = UpdateNotify
 	if truthText(t.Privileged) {
 		s.Privileged = true
-		warn("the template runs the app privileged, with every privilege of the server; accept the risk only if the app needs it")
+		warn("unraid.privileged")
 	}
 	mode := strings.TrimSpace(t.Network)
 	if mode == "" {
@@ -162,18 +162,18 @@ func ParseUnraidTemplate(data []byte) (*ImportedApp, error) {
 		s.Network.Mode = NetworkBridge
 	case mode == "host":
 		s.Network.Mode = NetworkHost
-		warn("the template runs the app on the server's own network; accept the risk, or give it ports on the bridge instead")
+		warn("unraid.host_network")
 	case mode == "none":
 		s.Network.Mode = NetworkNone
 	case strings.HasPrefix(mode, "container:"):
 		s.Network.Mode = NetworkBridge
-		warn("the template runs the app in the network of the container %s, which apps here don't; it gets the bridge instead", strings.TrimPrefix(mode, "container:"))
+		warn("unraid.container_network", "container", strings.TrimPrefix(mode, "container:"))
 	default:
 		// br0 and other custom networks give the app an address on the
 		// LAN, which a container network here does.
 		s.Network.Mode = NetworkCustom
 		s.Network.IPv4 = strings.TrimSpace(t.MyIP)
-		warn("the template puts the app on the network %s; choose a container network for it, such as one with addresses on the LAN", mode)
+		warn("unraid.custom_network", "network", mode)
 	}
 	env := map[string]string{}
 	volumeNames := map[string]bool{}
@@ -197,7 +197,7 @@ func ParseUnraidTemplate(data []byte) (*ImportedApp, error) {
 			v.Type, v.Name = VolumeData, volumeName(path.Base(v.Path), name, volumeNames)
 			volumeNames[v.Name] = true
 		} else {
-			warn("%s mounts %s, a place on the Unraid server; map it to a share or a directory of this server", v.Path, hostPath)
+			warn("unraid.unraid_path", "path", v.Path, "source", hostPath)
 		}
 		s.Volumes = append(s.Volumes, v)
 	}
@@ -210,7 +210,7 @@ func ParseUnraidTemplate(data []byte) (*ImportedApp, error) {
 		case "port":
 			cp, err := strconv.Atoi(strings.TrimSpace(c.Target))
 			if err != nil || cp < 1 || cp > 65535 {
-				warn("the port %q of %s isn't a port and is left out", c.Target, c.Name)
+				warn("unraid.bad_port", "port", c.Target, "setting", c.Name)
 				continue
 			}
 			hp, err := strconv.Atoi(value)
@@ -229,7 +229,7 @@ func ParseUnraidTemplate(data []byte) (*ImportedApp, error) {
 		case "variable":
 			name := strings.TrimSpace(c.Target)
 			if !envNamePattern.MatchString(name) {
-				warn("the variable %q of %s isn't a variable's name and is left out", name, c.Name)
+				warn("unraid.bad_variable", "variable", name, "setting", c.Name)
 				continue
 			}
 			if truthText(c.Mask) {
@@ -248,7 +248,7 @@ func ParseUnraidTemplate(data []byte) (*ImportedApp, error) {
 				s.ContainerLabels[name] = value
 			}
 		default:
-			warn("the setting %s of the type %q is left out", c.Name, c.Type)
+			warn("unraid.unknown_setting", "setting", c.Name, "type", c.Type)
 		}
 	}
 	for _, p := range t.Networking.Publish.Ports {
@@ -285,7 +285,7 @@ func ParseUnraidTemplate(data []byte) (*ImportedApp, error) {
 	if args := strings.TrimSpace(t.PostArgs); args != "" {
 		words, err := shellWords(args)
 		if err != nil {
-			warn("its post arguments can't be read and are left out: %s", err)
+			warn("unraid.post_args")
 		} else {
 			s.Command = words
 		}
@@ -374,13 +374,13 @@ func applyExtraParams(s *AppSpec, env map[string]string, params string, warn fun
 	}
 	words, err := shellWords(params)
 	if err != nil {
-		warn("its extra parameters can't be read and are left out: %s", err)
+		warn("unraid.extra_params")
 		return nil
 	}
 	for i := 0; i < len(words); i++ {
 		flag := words[i]
 		if !strings.HasPrefix(flag, "-") {
-			warn("%q in its extra parameters is left out", flag)
+			warn("unraid.word_left_out", "word", flag)
 			continue
 		}
 		name, value, hasValue := strings.Cut(flag, "=")
@@ -402,7 +402,7 @@ func applyExtraParams(s *AppSpec, env map[string]string, params string, warn fun
 			if ok && policy != "" {
 				s.Restart = policy
 				if retries > 0 {
-					warn("the app restarts on failure without a limit on retries")
+					warn("unraid.restart_unlimited")
 				}
 			}
 		case "-m", "--memory":
@@ -459,7 +459,7 @@ func applyExtraParams(s *AppSpec, env map[string]string, params string, warn fun
 			s.Network.ExtraHosts = append(s.Network.ExtraHosts, next())
 		case "--privileged":
 			s.Privileged = true
-			warn("the template runs the app privileged, with every privilege of the server; accept the risk only if the app needs it")
+			warn("unraid.privileged")
 		case "--tmpfs":
 			target, _, _ := strings.Cut(next(), ":")
 			if target != "" {
@@ -497,16 +497,16 @@ func applyExtraParams(s *AppSpec, env map[string]string, params string, warn fun
 			s.HealthCheck = &AppHealthCheck{Disabled: true}
 		case "--gpus", "--runtime":
 			if v := next(); name == "--gpus" || v == "nvidia" {
-				warn("the template gives the app an NVIDIA GPU (%s %s); GPUs here are Intel and AMD through /dev/dri", name, v)
+				warn("unraid.nvidia", "flag", name, "value", v)
 			}
 		case "--log-opt", "--log-driver", "--mac-address", "--security-opt", "--ulimit", "--sysctl", "--network", "--net", "--memory-swap", "--cpuset-cpus", "--cpu-shares":
-			warn("%s %s in its extra parameters is left out", name, next())
+			warn("unraid.flag_value_left_out", "flag", name, "value", next())
 		case "--init", "--read-only", "--rm", "-t", "-i", "-it", "--tty", "--interactive":
 			if name == "--init" {
-				warn("--init is left out")
+				warn("unraid.flag_left_out", "flag", name)
 			}
 		default:
-			warn("%s in its extra parameters is left out", name)
+			warn("unraid.flag_left_out", "flag", name)
 		}
 	}
 	return nil

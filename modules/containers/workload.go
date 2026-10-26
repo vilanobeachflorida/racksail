@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/netip"
 	"path"
 	"slices"
 	"strconv"
@@ -264,6 +265,30 @@ func seconds(n, fallback int) time.Duration {
 	return time.Duration(n) * time.Second
 }
 
+// boundAddress is the address the engine publishes a port on: the one
+// asked for, every address when none is, while the firewall lets others
+// reach the port, and the loopback address otherwise. The server's engine
+// forwards what reaches a published port into the container itself, past
+// the firewall's openings, so a port the firewall keeps closed is published
+// where only the server itself, and the edge, reach it.
+func boundAddress(address string, open bool) string {
+	if open {
+		return address
+	}
+	if a, err := netip.ParseAddr(address); err == nil && a.IsLoopback() {
+		return address
+	}
+	return "127.0.0.1"
+}
+
+// openingProtocol is an opening's protocol, tcp when it names none.
+func openingProtocol(o StackOpening) string {
+	if o.Protocol == "" {
+		return "tcp"
+	}
+	return o.Protocol
+}
+
 // hostSocket is where the engine's socket is mounted in a container that
 // may control it.
 const hostSocket = "/var/run/docker.sock"
@@ -340,7 +365,7 @@ func appContainer(id store.ID, s AppSpec, e system.EngineRef, network string, se
 			if protocol == "" {
 				protocol = "tcp"
 			}
-			c.Ports = append(c.Ports, system.PortBinding{HostIP: p.Address, HostPort: p.Host, ContainerPort: p.Container, Protocol: protocol})
+			c.Ports = append(c.Ports, system.PortBinding{HostIP: boundAddress(p.Address, p.Open), HostPort: p.Host, ContainerPort: p.Container, Protocol: protocol})
 		}
 		if w := s.Web; w != nil && w.LocalPort != 0 {
 			c.Ports = append(c.Ports, system.PortBinding{HostIP: "127.0.0.1", HostPort: w.LocalPort, ContainerPort: w.Port, Protocol: "tcp"})
@@ -475,7 +500,8 @@ func stackContainers(id store.ID, s StackSpec, p *Project, e system.EngineRef, v
 				}
 			}
 			for _, pt := range svc.Ports {
-				c.Ports = append(c.Ports, system.PortBinding{HostIP: pt.HostIP, HostPort: pt.Host, ContainerPort: pt.Container, Protocol: pt.Protocol})
+				open := slices.ContainsFunc(s.Openings, func(o StackOpening) bool { return o.Port == pt.Host && openingProtocol(o) == pt.Protocol })
+				c.Ports = append(c.Ports, system.PortBinding{HostIP: boundAddress(pt.HostIP, open), HostPort: pt.Host, ContainerPort: pt.Container, Protocol: pt.Protocol})
 			}
 			for _, w := range s.Web {
 				if owner[w.Service] == svc.Name && w.LocalPort != 0 {
@@ -514,11 +540,10 @@ func stackContainers(id store.ID, s StackSpec, p *Project, e system.EngineRef, v
 	return out, nets, vols, nil
 }
 
-// dataDirSteps make an owner's data directories: for an account's, owned
-// by its user, every level below the account's directory.
 // writtenFileSteps write the secrets and configs a stack has the contents
 // of, readable by whoever its containers run as, as compose mounts them;
-// the stack's directory keeps everyone else out.
+// the stack's data directory, which only its owner may enter, keeps
+// everyone else out.
 func writtenFileSteps(e system.EngineRef, files map[string]string) []agent.Step {
 	owner := system.Owner{}
 	if e.Rootless() {
@@ -527,39 +552,6 @@ func writtenFileSteps(e system.EngineRef, files map[string]string) []agent.Step 
 	var steps []agent.Step
 	for _, f := range slices.Sorted(maps.Keys(files)) {
 		steps = append(steps, agent.WriteFile.Titled("Write "+f, agent.WriteFileInput{Path: f, Content: []byte(files[f]), Mode: 0o444, Owner: owner}))
-	}
-	return steps
-}
-
-func dataDirSteps(e system.EngineRef, dataDir string, dirs []string) []agent.Step {
-	owner := system.Owner{}
-	if e.Rootless() {
-		owner = system.Owner{User: e.User, Group: e.User}
-	}
-	var steps []agent.Step
-	add := func(p string, parents bool) {
-		steps = append(steps, agent.EnsureDir.Titled("Make "+p, agent.EnsureDirInput{Path: p, Mode: 0o755, Owner: owner, Parents: parents}))
-	}
-	if e.Rootless() {
-		add(path.Dir(dataDir), false)
-		add(dataDir, false)
-	} else {
-		add(dataDir, true)
-	}
-	made := map[string]bool{dataDir: true}
-	for _, d := range dirs {
-		// Directories between the data directory and a volume's are made
-		// in turn, so an account's user owns each of them.
-		rel := strings.TrimPrefix(d, dataDir+"/")
-		cur := dataDir
-		for _, part := range strings.Split(rel, "/") {
-			cur = path.Join(cur, part)
-			if made[cur] {
-				continue
-			}
-			made[cur] = true
-			add(cur, false)
-		}
 	}
 	return steps
 }

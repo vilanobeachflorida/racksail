@@ -8,14 +8,14 @@ import { Input, Textarea } from "@/design/components/ui/input";
 import { useApi } from "@/lib/api/context";
 import { importTemplate } from "./api";
 import { AppForm } from "./app-form";
-import { ProblemAlert } from "./components";
+import { ProblemAlert, WarningList } from "./components";
 import { messages as m } from "./messages";
-import { type AppDraft, draftFromSpec, type Owner } from "./model";
+import { type AppDraft, draftFromSpec, type Owner, type Warning } from "./model";
 
 /** What a template became, and what the panel says to look at. */
 interface Imported {
   draft: AppDraft;
-  warnings: string[];
+  warnings: Warning[];
   /** Opens the form afresh for each template read. */
   key: number;
 }
@@ -84,15 +84,11 @@ export function TemplateForm({
         before={
           <div className="flex flex-col gap-3">
             <Alert tone="info">{intl.formatMessage(m.templateImported)}</Alert>
-            {imported.warnings.length > 0 ? (
-              <Alert tone="warning" title={intl.formatMessage(m.templateWarnings)}>
-                <ul className="list-disc ps-5">
-                  {imported.warnings.map((w) => (
-                    <li key={w}>{w}</li>
-                  ))}
-                </ul>
-              </Alert>
-            ) : null}
+            <WarningList
+              tone="warning"
+              title={intl.formatMessage(m.templateWarnings)}
+              warnings={imported.warnings}
+            />
             <Button
               type="button"
               variant="outline"

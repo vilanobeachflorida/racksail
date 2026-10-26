@@ -61,7 +61,6 @@ func action(t *testing.T, e *modulestest.Env, kind string, id store.ID, name str
 
 func TestStackRunsAComposeFile(t *testing.T) {
 	f := newFakes()
-	f.edge.PanelAccess = true
 	e := newEnv(t, f)
 	ctx := context.Background()
 	// The files the stack mounts read-only are there already.
@@ -270,12 +269,12 @@ func TestAccountAppsRunInTheirOwnPodman(t *testing.T) {
 	err = refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: scope, Spec: spec(t, AppSpec{
 		Name: "tool", Image: "alpine:3.20", Privileged: true, AcceptRisks: []string{RiskPrivileged},
 	})})
-	if !has(err, ErrServerOnly) {
+	if !has(err, ErrServerOnlyPrivileged) {
 		t.Errorf("a privileged account app: %v", err)
 	}
 	id := create(t, e, AppKind.Name(), scope, AppSpec{
 		Name: "notes", Image: "ghcr.io/example/notes:2", Volumes: []AppVolume{{Name: "data", Path: "/data"}},
-		Ports: []AppPort{{Container: 3000, Host: 23000}},
+		Ports: []AppPort{{Container: 3000, Host: 57300}},
 	}, nil)
 	app, _ := AppKind.Get(ctx, e.Store, id)
 	if app.Status.Phase != store.PhaseReady {
@@ -298,12 +297,16 @@ func TestAccountAppsRunInTheirOwnPodman(t *testing.T) {
 	err = refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: scope, Spec: spec(t, AppSpec{
 		Name: "peek", Image: "alpine:3.20", Volumes: []AppVolume{{Type: VolumeHost, Source: "/srv/racksail/apps", Path: "/x"}},
 	})})
-	if !has(err, ErrPathNotAllowed) {
+	if !has(err, ErrPathOutsideAccount) {
 		t.Errorf("mounting another directory: %v", err)
 	}
 	// An account publishes only in the accounts' range: not a site's port,
-	// not a service's, and not one below 1024.
-	for _, p := range []AppPort{{Container: 80, Host: 30032, Address: "127.0.0.1"}, {Container: 80, Host: 30032}, {Container: 3306, Host: 3306}, {Container: 80, Host: 80}, {Container: 80, Host: 28100, Address: "127.0.0.1"}} {
+	// not a service's, not an account's database server's, not one below
+	// 1024, and not one the web interfaces' loopback range has.
+	for _, p := range []AppPort{
+		{Container: 80, Host: 30032, Address: "127.0.0.1"}, {Container: 80, Host: 30032}, {Container: 3306, Host: 3306},
+		{Container: 5432, Host: 25432}, {Container: 80, Host: 80}, {Container: 80, Host: 56000, Address: "127.0.0.1"},
+	} {
 		err = refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: scope, Spec: spec(t, AppSpec{
 			Name: "grab", Image: "nginx", Ports: []AppPort{p},
 		})})
@@ -318,7 +321,7 @@ func TestAccountAppsRunInTheirOwnPodman(t *testing.T) {
 		t.Errorf("an account stack on a site's port: %v", err)
 	}
 	stack := create(t, e, StackKind.Name(), scope, StackSpec{
-		Name: "pad", Compose: "services:\n  web:\n    image: nginx\n    ports: ['23080:80']\n",
+		Name: "pad", Compose: "services:\n  web:\n    image: nginx\n    ports: ['57080:80']\n",
 	}, nil)
 	if st, _ := StackKind.Get(ctx, e.Store, stack); st.Status.Phase != store.PhaseReady {
 		t.Errorf("a stack in the accounts' range: %+v", st.Status)
@@ -331,11 +334,14 @@ func TestAccountEnginesPublishOnlyTheirPorts(t *testing.T) {
 		port system.PortBinding
 		ok   bool
 	}{
-		{system.PortBinding{HostPort: 23000, ContainerPort: 80, Protocol: "tcp"}, true},
-		{system.PortBinding{HostIP: "127.0.0.1", HostPort: 28100, ContainerPort: 80, Protocol: "tcp"}, true},
-		{system.PortBinding{HostIP: "::1", HostPort: 28999, ContainerPort: 80, Protocol: "tcp"}, true},
-		{system.PortBinding{HostPort: 28100, ContainerPort: 80, Protocol: "tcp"}, false},
+		{system.PortBinding{HostPort: 57000, ContainerPort: 80, Protocol: "tcp"}, true},
+		{system.PortBinding{HostIP: "127.0.0.1", HostPort: 61999, ContainerPort: 80, Protocol: "tcp"}, true},
+		{system.PortBinding{HostIP: "127.0.0.1", HostPort: 56000, ContainerPort: 80, Protocol: "tcp"}, true},
+		{system.PortBinding{HostIP: "::1", HostPort: 56999, ContainerPort: 80, Protocol: "tcp"}, true},
+		{system.PortBinding{HostPort: 56000, ContainerPort: 80, Protocol: "tcp"}, false},
 		{system.PortBinding{HostIP: "127.0.0.1", HostPort: 30032, ContainerPort: 80, Protocol: "tcp"}, false},
+		{system.PortBinding{HostPort: 23306, ContainerPort: 3306, Protocol: "tcp"}, false},
+		{system.PortBinding{HostIP: "127.0.0.1", HostPort: 25432, ContainerPort: 5432, Protocol: "tcp"}, false},
 		{system.PortBinding{HostPort: 5432, ContainerPort: 5432, Protocol: "tcp"}, false},
 		{system.PortBinding{HostPort: 0, ContainerPort: 80, Protocol: "tcp"}, false},
 	} {
@@ -398,21 +404,27 @@ func TestSettingsThatNeedCare(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		app  AppSpec
+		risk *i18n.Def
 	}{
-		{"privileged", AppSpec{Name: "a", Image: "alpine", Privileged: true}},
-		{"the engine's socket", AppSpec{Name: "b", Image: "portainer/portainer-ce", DockerSocket: true}},
-		{"the server's network", AppSpec{Name: "c", Image: "pihole/pihole", Network: AppNetwork{Mode: NetworkHost}}},
+		{"privileged", AppSpec{Name: "a", Image: "alpine", Privileged: true}, ErrRiskPrivileged},
+		{"the engine's socket", AppSpec{Name: "b", Image: "portainer/portainer-ce", DockerSocket: true}, ErrRiskDockerSocket},
+		{"the server's network", AppSpec{Name: "c", Image: "pihole/pihole", Network: AppNetwork{Mode: NetworkHost}}, ErrRiskHostNetwork},
+		{"a capability with power over the server", AppSpec{Name: "d", Image: "alpine", CapAdd: []string{"SYS_ADMIN"}}, ErrRiskCapability},
 	} {
 		err := refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: store.ServerScope(), Spec: spec(t, c.app)})
-		if !has(err, ErrRiskNotAccepted) {
+		if !has(err, c.risk) {
 			t.Errorf("%s: %v", c.name, err)
 		}
 	}
 	err := refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: StackKind.Name(), Scope: store.ServerScope(), Spec: spec(t, StackSpec{
 		Name: "agent", Compose: "services:\n  agent:\n    image: portainer/agent\n    volumes: [/var/run/docker.sock:/var/run/docker.sock]\n",
 	})})
-	if !has(err, ErrRiskNotAccepted) {
+	if !has(err, ErrRiskDockerSocket) {
 		t.Errorf("a stack mounting the socket: %v", err)
+	}
+	// The service's name is in the warning, as a name, never in words.
+	if f := i18n.From(err); len(f.Fields) == 0 || f.Fields[0].Params["name"] != "agent" {
+		t.Errorf("the refusal's fields: %+v", f.Fields)
 	}
 	id := create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{
 		Name: "portainer", Image: "portainer/portainer-ce", DockerSocket: true, AcceptRisks: []string{RiskDockerSocket},
@@ -434,8 +446,17 @@ func TestPortsAndNamesArentShared(t *testing.T) {
 	err := refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: store.ServerScope(), Spec: spec(t, AppSpec{
 		Name: "two", Image: "nginx", Ports: []AppPort{{Container: 80, Host: 8080}},
 	})})
-	if !has(err, ErrPortTaken) {
+	if !has(err, ErrPortTaken) || i18n.From(err).Params["name"] != "one" {
 		t.Errorf("a port taken: %v", err)
+	}
+	// A port another owner publishes is taken all the same, but who has it
+	// isn't the account's to know.
+	create(t, e, AppKind.Name(), store.ServerScope(), AppSpec{Name: "kept", Image: "nginx", Ports: []AppPort{{Container: 80, Host: 57100}}}, nil)
+	err = refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: AppKind.Name(), Scope: e.Account(t), Spec: spec(t, AppSpec{
+		Name: "mine", Image: "nginx", Ports: []AppPort{{Container: 80, Host: 57100}},
+	})})
+	if !has(err, ErrPortTakenElsewhere) || strings.Contains(err.Error(), "kept") || i18n.From(err).Params["name"] != nil {
+		t.Errorf("a port another owner publishes: %v", err)
 	}
 	err = refusal(t, e, changeset.Change{Op: changeset.OpCreate, Kind: StackKind.Name(), Scope: store.ServerScope(), Spec: spec(t, StackSpec{
 		Name: "one", Compose: "services:\n  web:\n    image: nginx\n",
@@ -535,10 +556,7 @@ func newSharesModule() sharesModule {
 
 func TestAppsMountShares(t *testing.T) {
 	f := newFakes()
-	e := modulestest.New(t, modulestest.Options{}, append(f.standIns(), newSharesModule(), New())...)
-	for _, id := range []string{"storage", "web", "backups", "shares", "containers"} {
-		e.TurnOn(t, id)
-	}
+	e := newEnv(t, f)
 	ctx := context.Background()
 	media := create(t, e, shareKind, store.ServerScope(), shareSpec{Name: "media"}, nil)
 	// The share's volume, as the shares module has the storage module make it.

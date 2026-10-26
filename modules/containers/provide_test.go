@@ -352,8 +352,10 @@ func TestMigratedAppsAreImported(t *testing.T) {
 	e := newEnv(t, f)
 	ctx := context.Background()
 	archive := &appArchive{m: moduleOf(t, e)}
-	plex := capabilities.ArchiveItem{Type: capabilities.ItemApp, Key: "app:plex", Title: "Plex", App: &capabilities.AppItem{
-		Name: "Plex Media Server", Image: "plexinc/pms-docker:latest", Network: "bridge", WebPort: 32400,
+	plex := capabilities.ArchiveItem{Type: capabilities.ItemApp, Key: "app:plex", Title: "Plex", Data: []capabilities.ItemData{
+		{Name: "config", Type: capabilities.ContentAppData, Format: capabilities.FormatTar},
+	}, App: &capabilities.AppItem{
+		Name: "Plex_Media.Server", Image: "plexinc/pms-docker:latest", Network: "bridge", WebPort: 32400,
 		Ports:   []capabilities.AppPort{{Host: 32400, Container: 32400}, {Host: 1900, Container: 1900, Protocol: "udp"}},
 		Volumes: []capabilities.AppVolume{{Data: "config", Path: "/config"}, {Share: "share:media", Path: "/media", ReadOnly: true}},
 		Env:     map[string]string{"TZ": "Europe/Amsterdam"},

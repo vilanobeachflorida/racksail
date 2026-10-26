@@ -71,7 +71,21 @@
     "PLEX_CLAIM": "claim-123"
   },
   "warnings": [
-    "/data mounts /mnt/user/media, a place on the Unraid server; map it to a share or a directory of this server",
-    "/transcode mounts /tmp, a place on the Unraid server; map it to a share or a directory of this server"
+    {
+      "code": "unraid.unraid_path",
+      "params": {
+        "path": "/data",
+        "source": "/mnt/user/media"
+      },
+      "message": "/data mounts /mnt/user/media, a place on the Unraid server. Map it to a share or a directory of this server."
+    },
+    {
+      "code": "unraid.unraid_path",
+      "params": {
+        "path": "/transcode",
+        "source": "/tmp"
+      },
+      "message": "/transcode mounts /tmp, a place on the Unraid server. Map it to a share or a directory of this server."
+    }
   ]
 }

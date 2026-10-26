@@ -18,8 +18,8 @@ import (
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
 	"github.com/vilanobeachflorida/racksail/internal/api"
+	"github.com/vilanobeachflorida/racksail/internal/api/websocket"
 	"github.com/vilanobeachflorida/racksail/internal/auth"
-	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/events"
 	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/modules"
@@ -222,7 +222,7 @@ type terminalMessage struct {
 
 // bridge carries a terminal between a WebSocket and a command in a
 // container, until either ends.
-func bridge(ws *wsConn, stream agent.ExecStream) {
+func bridge(ws *websocket.Conn, stream agent.ExecStream) {
 	go func() {
 		defer stream.Close()
 		for {
@@ -230,7 +230,7 @@ func bridge(ws *wsConn, stream agent.ExecStream) {
 			if err != nil {
 				return
 			}
-			if kind == opBinary {
+			if kind == websocket.BinaryMessage {
 				if stream.Send(msg) != nil {
 					return
 				}
@@ -257,7 +257,7 @@ func bridge(ws *wsConn, stream agent.ExecStream) {
 		n, err := stream.Read(buf)
 		if n > 0 && ws.WriteBinary(buf[:n]) != nil {
 			stream.Close()
-			ws.Close(1001, "")
+			ws.Close(websocket.CloseGoingAway, "")
 			return
 		}
 		if err != nil {
@@ -266,10 +266,10 @@ func bridge(ws *wsConn, stream agent.ExecStream) {
 	}
 	code, err := stream.Wait()
 	if err != nil {
-		ws.Close(1011, err.Error())
+		ws.Close(websocket.CloseError, err.Error())
 		return
 	}
-	ws.Close(1000, fmt.Sprintf("exit %d", code))
+	ws.Close(websocket.CloseNormal, fmt.Sprintf("exit %d", code))
 }
 
 // How a stream of a workload's output follows its containers.
@@ -574,18 +574,18 @@ type ComposeSummary struct {
 	Services []ComposeServiceSummary `json:"services" doc:"The services, in the order they start"`
 	Networks []string                `json:"networks,omitempty" doc:"The networks it makes or joins"`
 	Volumes  []string                `json:"volumes,omitempty" doc:"Its named volumes, which become directories of the stack"`
-	Warnings []string                `json:"warnings,omitempty" doc:"What the file asks for that the stack does without"`
+	Warnings []Warning               `json:"warnings,omitempty" doc:"What the file asks for that the stack does without"`
 }
 
 // ComposeServiceSummary is one service of a compose file.
 type ComposeServiceSummary struct {
-	Name      string   `json:"name" doc:"The service"`
-	Image     string   `json:"image" doc:"Its image"`
-	Ports     []string `json:"ports,omitempty" doc:"The ports it publishes, as host:container/protocol"`
-	Mounts    []string `json:"mounts,omitempty" doc:"What it mounts, as source:target"`
-	DependsOn []string `json:"dependsOn,omitempty" doc:"The services it starts after"`
-	// Exposes lists container ports a web interface might be on.
-	WebPorts   []uint16 `json:"webPorts,omitempty" doc:"Ports of the container that a web interface may listen on"`
+	Name      string        `json:"name" doc:"The service"`
+	Image     string        `json:"image" doc:"Its image"`
+	Ports     []ComposePort `json:"ports,omitempty" doc:"The ports it publishes on the server, on the address the file gives, every one when it gives none"`
+	Mounts    []string      `json:"mounts,omitempty" doc:"What it mounts, as source:target"`
+	DependsOn []string      `json:"dependsOn,omitempty" doc:"The services it starts after"`
+	// WebPorts lists the container's TCP ports a web interface might be on.
+	WebPorts   []uint16 `json:"webPorts,omitempty" doc:"Ports of the container that a web interface may listen on, those it publishes over TCP"`
 	Privileged bool     `json:"privileged,omitempty" doc:"Whether it asks to run privileged"`
 	HostNet    bool     `json:"hostNetwork,omitempty" doc:"Whether it asks for the server's own network"`
 }
@@ -602,9 +602,11 @@ func summarize(p *Project) ComposeSummary {
 	}
 	for _, s := range p.Services {
 		sum := ComposeServiceSummary{Name: s.Name, Image: s.Image, DependsOn: s.DependsOn, Privileged: s.Privileged, HostNet: s.NetworkMode == "host"}
+		sum.Ports = slices.Clone(s.Ports)
 		for _, pt := range s.Ports {
-			sum.Ports = append(sum.Ports, fmt.Sprintf("%d:%d/%s", pt.Host, pt.Container, pt.Protocol))
-			sum.WebPorts = append(sum.WebPorts, pt.Container)
+			if pt.Protocol == "tcp" {
+				sum.WebPorts = append(sum.WebPorts, pt.Container)
+			}
 		}
 		for _, m := range s.Mounts {
 			src := m.Source
@@ -666,7 +668,6 @@ type imagesOutput struct {
 // EngineView is one of the server's container engines.
 type EngineView struct {
 	Engine  string            `json:"engine" doc:"The engine: docker, podman, or podman:<account> for an account's own"`
-	Name    string            `json:"name" doc:"The engine for people"`
 	Runtime string            `json:"runtime" enum:"docker,podman" doc:"docker or podman"`
 	Account store.ID          `json:"account,omitempty" doc:"The account whose rootless Podman it is"`
 	Running bool              `json:"running" doc:"Whether it runs"`
@@ -677,46 +678,6 @@ type enginesOutput struct {
 	Body struct {
 		Engines []EngineView `json:"engines" doc:"The engines the caller may see"`
 	}
-}
-
-// PublishingView says what publishing web interfaces through the edge can
-// do on this server, so the screens offer only what a change can have.
-type PublishingView struct {
-	// Available says the module that runs the edge is on.
-	Available bool `json:"available" doc:"Whether web interfaces can be published through the edge now"`
-	// Module and ModuleName name the module that publishes them while it is
-	// off, for the screens to offer turning it on.
-	Module     string `json:"module,omitempty" doc:"The ID of the module that publishes web interfaces, while it is off"`
-	ModuleName string `json:"moduleName,omitempty" doc:"Its name, while it is off"`
-	// PanelAccess says the edge can ask the panel about each request, which
-	// putting the panel's sign-in in front of an interface needs.
-	PanelAccess bool `json:"panelAccess" doc:"Whether the panel's sign-in can be put in front of a published interface"`
-}
-
-type publishingInput struct {
-	Account store.ID `query:"account" doc:"The account whose apps would be published; the server's when left out"`
-}
-
-type publishingOutput struct {
-	Body PublishingView
-}
-
-// publishing says what the edge offers apps and stacks now.
-func publishing(svc *modules.Services) PublishingView {
-	var view PublishingView
-	if svc == nil {
-		return view
-	}
-	edge, err := capabilities.Edge.Get(svc.Capabilities)
-	if err != nil {
-		params := i18n.From(err).Params
-		view.Module, _ = params["moduleId"].(string)
-		view.ModuleName, _ = params["module"].(string)
-		return view
-	}
-	view.Available = true
-	view.PanelAccess = edge.Supports(capabilities.EdgePanel)
-	return view
 }
 
 // RegisterAPI implements modules.APIProvider.
@@ -879,7 +840,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 				// The handshake, and with it the check that the panel's own
 				// page asks, comes first: nothing runs in the container for a
 				// request that is refused.
-				ws, err := upgrade(rw, r)
+				ws, err := websocket.Upgrade(rw, r)
 				if err != nil {
 					writeProblem(rw, i18n.ErrBadRequest.New("reason", err.Error()))
 					return
@@ -890,7 +851,7 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 					Engine: w.engine, Name: container, Command: []string{shell}, User: in.User, Tty: true, Cols: uint16(in.Cols), Rows: uint16(in.Rows),
 				})
 				if err != nil {
-					ws.Close(1011, i18n.From(err).Message)
+					ws.Close(websocket.CloseError, i18n.From(err).Message)
 					return
 				}
 				if svc.Audit != nil && actor != nil {
@@ -980,25 +941,6 @@ func (m *Module) RegisterAPI(a huma.API, svc *modules.Services) {
 	huma.Register(a, op, func(ctx context.Context, _ *struct{}) (*enginesOutput, error) {
 		return m.listEngines(ctx, svc)
 	})
-
-	op = huma.Operation{
-		OperationID: "getContainersPublishing", Method: http.MethodGet, Path: api.Prefix + "/containers/publishing",
-		Summary: "Say what publishing web interfaces can do",
-		Description: "Says whether apps' and stacks' web interfaces can be published through the edge now, which module to turn on when they can't, " +
-			"and whether the panel's sign-in can be put in front of them.",
-		Tags: apiTags, Security: api.Protected,
-	}
-	api.Describe(&op, api.Info{Kind: AppKind.Name(), Operation: "publishing", Permission: string(auth.KindPermission(AppKind.Name(), "read")), Risk: store.RiskRead})
-	huma.Register(a, op, func(ctx context.Context, in *publishingInput) (*publishingOutput, error) {
-		scope := store.ServerScope()
-		if in.Account != "" {
-			scope = store.AccountScope(in.Account)
-		}
-		if err := api.Authorize(ctx, svc.Authorizer, auth.KindPermission(AppKind.Name(), "read"), auth.Target{Scope: scope}); err != nil {
-			return nil, err
-		}
-		return &publishingOutput{Body: publishing(svc)}, nil
-	})
 }
 
 // writeProblem answers a request that failed before its WebSocket opened.
@@ -1013,29 +955,29 @@ func writeProblem(w http.ResponseWriter, err error) {
 // app made from a template for an account, saying so.
 func restrictForAccount(app *ImportedApp) {
 	s := &app.Spec
-	note := func(what string) {
-		app.Warnings = append(app.Warnings, "an account's apps can't "+what+", so the app doesn't")
+	note := func(code string, params ...any) {
+		app.Warnings = append(app.Warnings, warning(code, params...))
 	}
 	if s.Privileged {
 		s.Privileged = false
-		note("run privileged")
+		note("account.privileged")
 	}
 	if s.GPU {
 		s.GPU = false
-		note("use the server's GPU")
+		note("account.gpu")
 	}
 	if len(s.Devices) > 0 {
 		s.Devices = nil
-		note("use devices of the server")
+		note("account.devices")
 	}
 	if s.Network.Mode == NetworkHost || s.Network.Mode == NetworkCustom {
 		s.Network = AppNetwork{Mode: NetworkBridge}
-		note("use the server's network or one of its own")
+		note("account.network")
 	}
 	var volumes []AppVolume
 	for _, v := range s.Volumes {
 		if v.Type == VolumeHost {
-			note("mount " + v.Source)
+			note("account.mount", "path", v.Source)
 			continue
 		}
 		volumes = append(volumes, v)
@@ -1063,7 +1005,7 @@ func (m *Module) workloadUpdates(ctx context.Context, svc *modules.Services, kin
 			}
 			return append(out, c), nil
 		}
-		u := m.updates.state(app.ID, "", checkedImage(app.Spec.Image), app.Status.Image.Digest, app.Status.Update)
+		u := m.updates.state(app.ID, "", checkedImage(app.Spec.Image), app.Status.Image.known(), app.Status.Update)
 		c := UpdateCheck{Image: app.Spec.Image, Current: app.Status.Image.Digest, Latest: u.Latest, Available: u.Available, Error: u.Error}
 		if u.CheckedAt != nil {
 			c.CheckedAt = *u.CheckedAt
@@ -1082,7 +1024,7 @@ func (m *Module) workloadUpdates(ctx context.Context, svc *modules.Services, kin
 		return append(out, checks...), nil
 	}
 	for _, s := range st.Status.Services {
-		u := m.updates.state(st.ID, s.Name, checkedImage(s.Image.Reference), s.Image.Digest, s.Update)
+		u := m.updates.state(st.ID, s.Name, checkedImage(s.Image.Reference), s.Image.known(), s.Update)
 		c := UpdateCheck{Service: s.Name, Image: s.Image.Reference, Current: s.Image.Digest, Latest: u.Latest, Available: u.Available, Error: u.Error}
 		if u.CheckedAt != nil {
 			c.CheckedAt = *u.CheckedAt
@@ -1166,7 +1108,7 @@ func (m *Module) listEngines(ctx context.Context, svc *modules.Services) (*engin
 			return nil
 		}
 		seen[e.String()] = true
-		v := EngineView{Engine: e.String(), Name: describeEngine(e), Runtime: e.Runtime}
+		v := EngineView{Engine: e.String(), Runtime: e.Runtime}
 		if scope.Level == store.ScopeAccount {
 			v.Account = scope.ID
 		}

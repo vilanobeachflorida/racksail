@@ -28,20 +28,27 @@ const (
 
 var allRisks = []string{RiskPrivileged, RiskDockerSocket, RiskHostNetwork}
 
+// The ports Racksail hands out are in ranges of their own, so nothing it
+// hands out takes another's: the databases module's accounts' servers have
+// 20000-29999, sites' applications 30000-45999 and their previews
+// 46000-55999, and the mail module listens on a few loopback ports below
+// 20000. Apps and stacks take the next ranges.
+
 // The ports the server's loopback address keeps for apps' web interfaces,
 // which the edge reaches them at.
 const (
-	firstLocalPort = 28100
-	lastLocalPort  = 28999
+	firstLocalPort = 56000
+	lastLocalPort  = 56999
 )
 
 // The ports accounts' apps and stacks publish on the server. An account's
 // engine binds them as the account's user, outside the sandbox that holds
 // sites to their own ports, so accounts get a range nothing else on the
-// server hands out: they can't take over a site's port or a service's.
+// server hands out: they can't take over a port that a site, a service, a
+// database server or another account's app is reached at.
 const (
-	firstAccountPort = 20000
-	lastAccountPort  = 27999
+	firstAccountPort = 57000
+	lastAccountPort  = 61999
 )
 
 // accountPort reports whether an account's apps may publish a port.
@@ -158,7 +165,7 @@ func under(p, dir string) bool { return strings.HasPrefix(p, dir+"/") }
 // /srv/racksail or a data disk, out of every account's.
 func checkDataDir(ctx context.Context, rd store.Reader, scope store.Scope, dir string) error {
 	if !path.IsAbs(dir) || path.Clean(dir) != dir {
-		return ErrPathNotAllowed.New("path", dir, "reason", "it must be a clean absolute path")
+		return ErrPathNotClean.New("path", dir)
 	}
 	if scope.Level == store.ScopeAccount {
 		slug, err := accountSlug(ctx, rd, scope)
@@ -166,24 +173,24 @@ func checkDataDir(ctx context.Context, rd store.Reader, scope store.Scope, dir s
 			return err
 		}
 		if !under(dir, system.AccountDir(slug)) {
-			return ErrPathNotAllowed.New("path", dir, "reason", "an account's apps keep their data in the account's own directory")
+			return ErrPathOutsideAccount.New("path", dir)
 		}
 		return nil
 	}
 	switch {
 	case under(dir, system.AccountsDir) || dir == system.AccountsDir:
-		return ErrPathNotAllowed.New("path", dir, "reason", "it is in an account's directory")
+		return ErrPathInAccount.New("path", dir)
 	case under(dir, "/srv/racksail") || under(dir, system.DataDisksDir):
 		return nil
 	}
-	return ErrPathNotAllowed.New("path", dir, "reason", "the server's apps keep their data below /srv/racksail or on a data disk under /mnt/racksail")
+	return ErrPathOutsideData.New("path", dir)
 }
 
 // checkHostPath holds a directory of the server an app mounts to what its
 // owner may reach.
 func checkHostPath(ctx context.Context, rd store.Reader, scope store.Scope, p string, readOnly bool) error {
 	if !path.IsAbs(p) || path.Clean(p) != p {
-		return ErrPathNotAllowed.New("path", p, "reason", "it must be a clean absolute path")
+		return ErrPathNotClean.New("path", p)
 	}
 	if readOnly && slices.Contains(readOnlyHostFiles, p) {
 		return nil
@@ -192,7 +199,7 @@ func checkHostPath(ctx context.Context, rd store.Reader, scope store.Scope, p st
 		return nil
 	}
 	if under(p, system.RunDir) || p == system.RunDir {
-		return ErrPathNotAllowed.New("path", p, "reason", "it holds Racksail's own sockets")
+		return ErrPathReserved.New("path", p)
 	}
 	if scope.Level == store.ScopeAccount {
 		slug, err := accountSlug(ctx, rd, scope)
@@ -200,14 +207,14 @@ func checkHostPath(ctx context.Context, rd store.Reader, scope store.Scope, p st
 			return err
 		}
 		if !under(p, system.AccountDir(slug)) {
-			return ErrPathNotAllowed.New("path", p, "reason", "an account's apps mount directories of the account's own")
+			return ErrPathOutsideAccount.New("path", p)
 		}
 		return nil
 	}
 	if under(p, "/srv/racksail") || under(p, system.DataDisksDir) {
 		return nil
 	}
-	return ErrPathNotAllowed.New("path", p, "reason", "apps mount directories below /srv/racksail or on a data disk under /mnt/racksail")
+	return ErrPathOutsideData.New("path", p)
 }
 
 // shareKind is the file share of the shares module, which apps mount. It
@@ -266,11 +273,6 @@ func badValue(path, reason string, args ...any) i18n.FieldError {
 
 // accepted reports whether a risk was accepted.
 func accepted(risks []string, risk string) bool { return slices.Contains(risks, risk) }
-
-// riskError is the error of a setting whose risk wasn't accepted.
-func riskError(at, setting, what, risk string) i18n.FieldError {
-	return ErrRiskNotAccepted.New("setting", setting, "what", what, "risk", risk).At(at)
-}
 
 func defaultApp(ctx context.Context, obj *store.Object[AppSpec, AppStatus]) error {
 	s := &obj.Spec
@@ -344,7 +346,7 @@ func validateApp(ctx context.Context, obj, old *store.Object[AppSpec, AppStatus]
 		fields = append(fields, badValue("spec.dataDir", "where an app keeps its data can't change"))
 	}
 	if _, err := system.ParseImageRef(s.Image); err != nil {
-		fields = append(fields, ErrBadImage.New("image", s.Image, "reason", "use a reference such as nginx:1.27 or ghcr.io/owner/image:tag").At("spec.image"))
+		fields = append(fields, ErrBadImage.New("image", s.Image).At("spec.image"))
 	}
 	fields = append(fields, checkEnv("spec.env", s.Env, s.SecretEnvNames)...)
 	if s.SecretEnv == "" && len(s.SecretEnvNames) > 0 {
@@ -432,13 +434,13 @@ func validateApp(ctx context.Context, obj, old *store.Object[AppSpec, AppStatus]
 		}
 	}
 	if s.GPU && !server {
-		fields = append(fields, ErrServerOnly.New("what", "use the server's GPU").At("spec.gpu"))
+		fields = append(fields, ErrServerOnlyGPU.New().At("spec.gpu"))
 	}
 	for i, d := range s.Devices {
 		at := fmt.Sprintf("spec.devices[%d]", i)
 		switch {
 		case !server:
-			fields = append(fields, ErrServerOnly.New("what", "use devices of the server").At(at))
+			fields = append(fields, ErrServerOnlyDevices.New().At(at))
 		case !devicePattern.MatchString(d):
 			fields = append(fields, badValue(at, "%s isn't a device apps may use, such as /dev/ttyUSB0 or /dev/serial/by-id/...", d))
 		}
@@ -446,20 +448,20 @@ func validateApp(ctx context.Context, obj, old *store.Object[AppSpec, AppStatus]
 	if s.Privileged {
 		switch {
 		case !server:
-			fields = append(fields, ErrServerOnly.New("what", "run privileged").At("spec.privileged"))
+			fields = append(fields, ErrServerOnlyPrivileged.New().At("spec.privileged"))
 		case !accepted(s.AcceptRisks, RiskPrivileged):
-			fields = append(fields, riskError("spec.privileged", "Running privileged", "every privilege of the server, so the app can take it over", RiskPrivileged))
+			fields = append(fields, ErrRiskPrivileged.New("name", s.Name).At("spec.privileged"))
 		}
 	}
 	if s.DockerSocket {
 		switch {
 		case !server:
-			fields = append(fields, ErrServerOnly.New("what", "control the container engine").At("spec.dockerSocket"))
+			fields = append(fields, ErrServerOnlySocket.New().At("spec.dockerSocket"))
 		case !accepted(s.AcceptRisks, RiskDockerSocket):
-			fields = append(fields, riskError("spec.dockerSocket", "The engine's socket", "control of every container and through them of the server", RiskDockerSocket))
+			fields = append(fields, ErrRiskDockerSocket.New("name", s.Name).At("spec.dockerSocket"))
 		}
 	}
-	fields = append(fields, checkCapabilities("spec.capAdd", s.CapAdd, s.AcceptRisks, server)...)
+	fields = append(fields, checkCapabilities("spec.capAdd", s.Name, s.CapAdd, s.AcceptRisks, server)...)
 	for i, r := range s.AcceptRisks {
 		if !slices.Contains(allRisks, r) {
 			fields = append(fields, badValue(fmt.Sprintf("spec.acceptRisks[%d]", i), "use privileged, docker-socket or host-network"))
@@ -491,7 +493,7 @@ func validateApp(ctx context.Context, obj, old *store.Object[AppSpec, AppStatus]
 	if rd == nil {
 		return nil
 	}
-	return checkNamesAndPorts(ctx, rd, obj.ID, obj.Scope, s.Name, nil, usedPortsOfApp(obj.ID, s))
+	return checkNamesAndPorts(ctx, rd, obj.ID, obj.Scope, s.Name, nil, usedPortsOfApp(obj.ID, obj.Scope, s))
 }
 
 // checkEnv checks the names of variables.
@@ -561,18 +563,18 @@ func checkPorts(ports []AppPort, mode string, server bool) []i18n.FieldError {
 // checkCapabilities holds added capabilities to names the kernel has, and
 // those that give power over the server to the server's apps that accept
 // the risk.
-func checkCapabilities(at string, caps, risks []string, server bool) []i18n.FieldError {
+func checkCapabilities(at, name string, caps, risks []string, server bool) []i18n.FieldError {
 	var fields []i18n.FieldError
 	for i, c := range caps {
 		at := fmt.Sprintf("%s[%d]", at, i)
-		name := strings.TrimPrefix(strings.ToUpper(c), "CAP_")
+		capability := strings.TrimPrefix(strings.ToUpper(c), "CAP_")
 		switch {
-		case !capPattern.MatchString(name):
+		case !capPattern.MatchString(capability):
 			fields = append(fields, badValue(at, "%q isn't a capability", c))
-		case slices.Contains(riskyCapabilities, name) && !server:
-			fields = append(fields, ErrServerOnly.New("what", "get "+name).At(at))
-		case slices.Contains(riskyCapabilities, name) && !accepted(risks, RiskPrivileged):
-			fields = append(fields, riskError(at, name, "power over the server, as running privileged does", RiskPrivileged))
+		case slices.Contains(riskyCapabilities, capability) && !server:
+			fields = append(fields, ErrServerOnlyCapability.New("capability", capability).At(at))
+		case slices.Contains(riskyCapabilities, capability) && !accepted(risks, RiskPrivileged):
+			fields = append(fields, ErrRiskCapability.New("name", name, "capability", capability).At(at))
 		}
 	}
 	return fields
@@ -586,9 +588,9 @@ func checkAppNetwork(ctx context.Context, rd store.Reader, obj *store.Object[App
 	case NetworkHost:
 		switch {
 		case !server:
-			fields = append(fields, ErrServerOnly.New("what", "use the server's own network").At("spec.network.mode"))
+			fields = append(fields, ErrServerOnlyHostNetwork.New().At("spec.network.mode"))
 		case !accepted(obj.Spec.AcceptRisks, RiskHostNetwork):
-			fields = append(fields, riskError("spec.network.mode", "The server's own network", "every address and port of the server, and the services listening on its loopback", RiskHostNetwork))
+			fields = append(fields, ErrRiskHostNetwork.New("name", obj.Spec.Name).At("spec.network.mode"))
 		}
 	case NetworkCustom:
 		if !n.Network.Valid() {
@@ -642,10 +644,12 @@ func checkAppNetwork(ctx context.Context, rd store.Reader, obj *store.Object[App
 	return fields
 }
 
-// usedPort is a port on the server a resource takes.
+// usedPort is a port on the server a resource takes: an app or a stack,
+// by its name, of a scope.
 type usedPort struct {
 	owner    store.ID
-	what     string
+	scope    store.Scope
+	name     string
 	address  string
 	port     uint16
 	protocol string
@@ -659,31 +663,31 @@ func (p usedPort) clashes(q usedPort) bool {
 	return p.address == q.address || all(p.address) || all(q.address)
 }
 
-func usedPortsOfApp(id store.ID, s AppSpec) []usedPort {
+func usedPortsOfApp(id store.ID, scope store.Scope, s AppSpec) []usedPort {
 	var out []usedPort
 	if s.Network.Mode == NetworkBridge || s.Network.Mode == NetworkCustom {
 		for _, p := range s.Ports {
-			out = append(out, usedPort{owner: id, what: "the app " + s.Name, address: p.Address, port: p.Host, protocol: p.Protocol})
+			out = append(out, usedPort{owner: id, scope: scope, name: s.Name, address: p.Address, port: p.Host, protocol: p.Protocol})
 		}
 	}
 	if s.Web != nil && s.Web.LocalPort != 0 {
-		out = append(out, usedPort{owner: id, what: "the app " + s.Name, address: "127.0.0.1", port: s.Web.LocalPort, protocol: "tcp"})
+		out = append(out, usedPort{owner: id, scope: scope, name: s.Name, address: "127.0.0.1", port: s.Web.LocalPort, protocol: "tcp"})
 	}
 	return out
 }
 
-func usedPortsOfStack(id store.ID, s StackSpec, p *Project) []usedPort {
+func usedPortsOfStack(id store.ID, scope store.Scope, s StackSpec, p *Project) []usedPort {
 	var out []usedPort
 	if p != nil {
 		for _, svc := range p.Services {
 			for _, pt := range svc.Ports {
-				out = append(out, usedPort{owner: id, what: "the stack " + s.Name, address: pt.HostIP, port: pt.Host, protocol: pt.Protocol})
+				out = append(out, usedPort{owner: id, scope: scope, name: s.Name, address: pt.HostIP, port: pt.Host, protocol: pt.Protocol})
 			}
 		}
 	}
 	for _, w := range s.Web {
 		if w.LocalPort != 0 {
-			out = append(out, usedPort{owner: id, what: "the stack " + s.Name, address: "127.0.0.1", port: w.LocalPort, protocol: "tcp"})
+			out = append(out, usedPort{owner: id, scope: scope, name: s.Name, address: "127.0.0.1", port: w.LocalPort, protocol: "tcp"})
 		}
 	}
 	return out
@@ -698,7 +702,7 @@ func allUsedPorts(ctx context.Context, rd store.Reader, except store.ID) ([]used
 	var out []usedPort
 	for _, a := range apps {
 		if a.ID != except && !a.Deleted() {
-			out = append(out, usedPortsOfApp(a.ID, a.Spec)...)
+			out = append(out, usedPortsOfApp(a.ID, a.Scope, a.Spec)...)
 		}
 	}
 	stacks, err := listAll(ctx, rd, StackKind, store.Query{})
@@ -710,7 +714,7 @@ func allUsedPorts(ctx context.Context, rd store.Reader, except store.ID) ([]used
 			continue
 		}
 		p, _ := ParseCompose([]byte(st.Spec.Compose), stackVars(st.Spec))
-		out = append(out, usedPortsOfStack(st.ID, st.Spec, p)...)
+		out = append(out, usedPortsOfStack(st.ID, st.Scope, st.Spec, p)...)
 	}
 	return out, nil
 }
@@ -764,7 +768,9 @@ func freeLocalPorts(ctx context.Context, rd store.Reader, self store.ID, n int, 
 }
 
 // checkNamesAndPorts refuses an app or stack whose containers would be
-// called as another's, and ports another publishes already.
+// called as another's, and ports another publishes already. The port of
+// an app or a stack of the same owner is said by its name; one of another
+// owner, whose names aren't the owner's to know, isn't.
 func checkNamesAndPorts(ctx context.Context, rd store.Reader, self store.ID, scope store.Scope, name string, services []string, ports []usedPort) error {
 	containers := map[string]bool{name: true}
 	for _, svc := range services {
@@ -779,7 +785,7 @@ func checkNamesAndPorts(ctx context.Context, rd store.Reader, self store.ID, sco
 			continue
 		}
 		if containers[a.Spec.Name] {
-			return ErrNameClash.New("name", name, "other", "the app "+a.Spec.Name)
+			return ErrNameClash.New("name", name, "container", a.Spec.Name)
 		}
 	}
 	stacks, err := listAll(ctx, rd, StackKind, store.Query{Scope: &scope})
@@ -791,12 +797,12 @@ func checkNamesAndPorts(ctx context.Context, rd store.Reader, self store.ID, sco
 			continue
 		}
 		if containers[st.Spec.Name] {
-			return ErrNameClash.New("name", name, "other", "the stack "+st.Spec.Name)
+			return ErrNameClash.New("name", name, "container", st.Spec.Name)
 		}
 		if p, err := ParseCompose([]byte(st.Spec.Compose), stackVars(st.Spec)); err == nil {
 			for _, svc := range p.Services {
 				if containers[st.Spec.Name+"-"+svc.Name] {
-					return ErrNameClash.New("name", name, "other", "the "+svc.Name+" service of the stack "+st.Spec.Name)
+					return ErrNameClash.New("name", name, "container", st.Spec.Name+"-"+svc.Name)
 				}
 			}
 		}
@@ -807,9 +813,13 @@ func checkNamesAndPorts(ctx context.Context, rd store.Reader, self store.ID, sco
 	}
 	for _, p := range ports {
 		for _, u := range used {
-			if p.clashes(u) {
-				return ErrPortTaken.New("port", p.port, "protocol", p.protocol, "owner", u.what)
+			if !p.clashes(u) {
+				continue
 			}
+			if u.scope == scope {
+				return ErrPortTaken.New("port", p.port, "protocol", p.protocol, "name", u.name)
+			}
+			return ErrPortTakenElsewhere.New("port", p.port, "protocol", p.protocol)
 		}
 	}
 	return nil
@@ -987,7 +997,7 @@ func validateStack(ctx context.Context, obj, old *store.Object[StackSpec, StackS
 	for _, svc := range p.Services {
 		services = append(services, svc.Name)
 	}
-	if err := checkNamesAndPorts(ctx, rd, obj.ID, obj.Scope, s.Name, services, usedPortsOfStack(obj.ID, s, p)); err != nil {
+	if err := checkNamesAndPorts(ctx, rd, obj.ID, obj.Scope, s.Name, services, usedPortsOfStack(obj.ID, obj.Scope, s, p)); err != nil {
 		return err
 	}
 	return checkExternalNetworks(ctx, rd, obj.Scope, p)
@@ -1008,24 +1018,23 @@ func checkProject(ctx context.Context, rd store.Reader, scope store.Scope, s Sta
 	var fields []i18n.FieldError
 	at := "spec.compose"
 	for _, svc := range p.Services {
-		where := "the service " + svc.Name
 		if svc.Privileged || svc.HostPID {
 			switch {
 			case !server:
-				fields = append(fields, ErrServerOnly.New("what", "run privileged").At(at))
+				fields = append(fields, ErrServerOnlyPrivileged.New().At(at))
 			case !accepted(s.AcceptRisks, RiskPrivileged):
-				fields = append(fields, riskError(at, "Running "+where+" privileged", "every privilege of the server", RiskPrivileged))
+				fields = append(fields, ErrRiskPrivileged.New("name", svc.Name).At(at))
 			}
 		}
 		if svc.NetworkMode == "host" {
 			switch {
 			case !server:
-				fields = append(fields, ErrServerOnly.New("what", "use the server's own network").At(at))
+				fields = append(fields, ErrServerOnlyHostNetwork.New().At(at))
 			case !accepted(s.AcceptRisks, RiskHostNetwork):
-				fields = append(fields, riskError(at, "The server's own network for "+where, "every address and port of the server", RiskHostNetwork))
+				fields = append(fields, ErrRiskHostNetwork.New("name", svc.Name).At(at))
 			}
 		}
-		fields = append(fields, checkCapabilities(at, svc.CapAdd, s.AcceptRisks, server)...)
+		fields = append(fields, checkCapabilities(at, svc.Name, svc.CapAdd, s.AcceptRisks, server)...)
 		for _, pt := range svc.Ports {
 			if !server && !accountPort(pt.Host) {
 				fields = append(fields, accountPortError(at))
@@ -1035,7 +1044,7 @@ func checkProject(ctx context.Context, rd store.Reader, scope store.Scope, s Sta
 		for _, d := range svc.Devices {
 			switch {
 			case !server:
-				fields = append(fields, ErrServerOnly.New("what", "use devices of the server").At(at))
+				fields = append(fields, ErrServerOnlyDevices.New().At(at))
 			case !devicePattern.MatchString(d):
 				fields = append(fields, badValue(at, "%s of %s isn't a device apps may use", d, svc.Name))
 			}
@@ -1047,9 +1056,9 @@ func checkProject(ctx context.Context, rd store.Reader, scope store.Scope, s Sta
 			if slices.Contains(engineSockets, m.Source) {
 				switch {
 				case !server:
-					fields = append(fields, ErrServerOnly.New("what", "control the container engine").At(at))
+					fields = append(fields, ErrServerOnlySocket.New().At(at))
 				case !accepted(s.AcceptRisks, RiskDockerSocket):
-					fields = append(fields, riskError(at, "The engine's socket in "+where, "control of every container and through them of the server", RiskDockerSocket))
+					fields = append(fields, ErrRiskDockerSocket.New("name", svc.Name).At(at))
 				}
 				continue
 			}
@@ -1063,7 +1072,7 @@ func checkProject(ctx context.Context, rd store.Reader, scope store.Scope, s Sta
 	}
 	for _, n := range p.Networks {
 		if n.Driver != "bridge" && !server {
-			fields = append(fields, ErrServerOnly.New("what", "make networks on the LAN").At(at))
+			fields = append(fields, ErrServerOnlyLAN.New().At(at))
 		}
 		if n.Driver != "bridge" && n.External == "" && n.Options["parent"] != "" && !ifacePattern.MatchString(n.Options["parent"]) {
 			fields = append(fields, badValue(at, "the parent interface %q of the network %s isn't an interface's name", n.Options["parent"], n.Name))
@@ -1123,7 +1132,7 @@ func validateNetwork(ctx context.Context, obj, old *store.Object[NetworkSpec, Ne
 		fields = append(fields, badValue("spec.name", "%s is the default network's name", defaultNetworkName))
 	}
 	if s.Driver != "bridge" && obj.Scope.Level != store.ScopeServer {
-		fields = append(fields, ErrServerOnly.New("what", "make networks on the LAN").At("spec.driver"))
+		fields = append(fields, ErrServerOnlyLAN.New().At("spec.driver"))
 	}
 	switch {
 	case s.Driver == "macvlan" && s.Mode != "" && s.Mode != "bridge":

@@ -422,7 +422,7 @@ describe("installing an app from an image", () => {
     render("/containers/install?owner=acct_01jq0000000000000000000001");
     await user.type(await screen.findByRole("textbox", { name: /^Image/ }), "nginx:1.27");
     expect(
-      screen.getByText("An account's apps publish ports on the server from 20000 to 27999."),
+      screen.getByText("An account's apps publish ports on the server from 57000 to 61999."),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add a port" }));
     await user.type(screen.getByRole("textbox", { name: "In the container, row 1" }), "80");
@@ -430,10 +430,10 @@ describe("installing an app from an image", () => {
     await user.type(host, "8080");
     expect(host).toHaveAttribute("aria-invalid", "true");
     expect(
-      screen.getByText("Choose host ports from 20000 to 27999 for the rows marked."),
+      screen.getByText("Choose host ports from 57000 to 61999 for the rows marked."),
     ).toBeInTheDocument();
     await user.clear(host);
-    await user.type(host, "23080");
+    await user.type(host, "57080");
     expect(host).not.toHaveAttribute("aria-invalid");
   });
 
@@ -552,7 +552,13 @@ describe("installing an app from an Unraid template", () => {
             source: "Unraid template Plex-Media-Server",
           },
           secrets: { PLEX_CLAIM: "claim-123" },
-          warnings: ["The template runs on the host network; the app publishes its ports instead."],
+          warnings: [
+            {
+              code: "unraid.unraid_path",
+              params: { path: "/data", source: "/mnt/user/media" },
+              message: "/data mounts /mnt/user/media, a place on the Unraid server.",
+            },
+          ],
         }),
       "POST /api/v1/containers/apps": () => preview("chg_plex"),
     });
@@ -562,9 +568,10 @@ describe("installing an app from an Unraid template", () => {
       target: { value: "<Container><Repository>plexinc/pms-docker</Repository></Container>" },
     });
     await user.click(screen.getByRole("button", { name: "Read the template" }));
+    // The warning is in the screens' words, filled in with the panel's values.
     expect(
       await screen.findByText(
-        "The template runs on the host network; the app publishes its ports instead.",
+        "/data mounts /mnt/user/media, a place on the Unraid server. Map it to a share or a directory of this server.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: /^Image/ })).toHaveValue("plexinc/pms-docker");
@@ -599,12 +606,22 @@ describe("adding a compose stack", () => {
             {
               name: "web",
               image: "nginx:1.27",
-              ports: ["8080:80/tcp"],
+              ports: [
+                { host: 8080, container: 80, protocol: "tcp" },
+                { hostIp: "127.0.0.1", host: 9000, container: 9000, protocol: "tcp" },
+              ],
               webPorts: [80],
               privileged: true,
             },
           ],
-          warnings: ["build is left out: the stack runs images as they are"],
+          warnings: [
+            {
+              code: "compose.build",
+              params: { service: "web" },
+              message: "web: its build is left out and its image is pulled.",
+            },
+            { code: "compose.unknown", message: "A warning the screens have no words for." },
+          ],
         }),
       "POST /api/v1/containers/stacks": () => preview("chg_stack", "containers.stack"),
     });
@@ -616,9 +633,17 @@ describe("adding a compose stack", () => {
     await user.click(screen.getByRole("button", { name: "Check the file" }));
     const services = await screen.findByRole("table", { name: "Services" });
     expect(within(services).getByText("nginx:1.27")).toBeInTheDocument();
+    expect(within(services).getByText("8080:80/tcp, 127.0.0.1:9000:9000/tcp")).toBeInTheDocument();
     expect(
-      screen.getByText("build is left out: the stack runs images as they are"),
+      screen.getByText("web: its build is left out and its image is pulled."),
     ).toBeInTheDocument();
+    expect(screen.getByText("A warning the screens have no words for.")).toBeInTheDocument();
+    // A port on the loopback address is the server's alone.
+    expect(
+      screen.queryByRole("checkbox", {
+        name: "Let other devices reach port 9000/tcp through the firewall",
+      }),
+    ).not.toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: "Publish web on port 80" }));
     await user.click(
       screen.getByRole("checkbox", {
@@ -1114,7 +1139,12 @@ describe("a stack's screen", () => {
       "POST /api/v1/containers/compose/parse": () =>
         json({
           services: [
-            { name: "app", image: "nextcloud", ports: ["8080:80/tcp"], webPorts: [80] },
+            {
+              name: "app",
+              image: "nextcloud",
+              ports: [{ host: 8080, container: 80, protocol: "tcp" }],
+              webPorts: [80],
+            },
             { name: "db", image: "postgres:16" },
           ],
         }),
@@ -1161,10 +1191,9 @@ describe("a stack's screen", () => {
 });
 
 describe("publishing a web interface", () => {
-  it("doesn't offer the panel's sign-in where the edge can't ask the panel", async () => {
+  it("puts the panel's sign-in in front unless everyone may reach it", async () => {
     const user = userEvent.setup();
     const { api, sent } = panel({
-      "GET /api/v1/containers/publishing": () => json({ available: true, panelAccess: false }),
       "POST /api/v1/containers/apps": () => preview("chg_install"),
     });
     render("/containers/install", api);
@@ -1172,40 +1201,75 @@ describe("publishing a web interface", () => {
     await user.click(screen.getByRole("switch", { name: "It has a web interface" }));
     await user.type(screen.getByRole("textbox", { name: "Its port in the container" }), "80");
     expect(
-      await screen.findByRole("radio", {
-        name: "Only people signed in to the panel who may use it",
-      }),
-    ).toBeDisabled();
-    expect(
-      screen.getByText("Signing in through the panel isn't available on this server yet."),
-    ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Review" }));
-    expect(bodies(sent, "POST", "/api/v1/containers/apps")).toEqual([]);
+      screen.getByRole("radio", { name: "Only people signed in to the panel who may use it" }),
+    ).toBeChecked();
     await user.click(
       screen.getByRole("radio", { name: "Everyone, for interfaces with a sign-in of their own" }),
     );
     await user.click(screen.getByRole("button", { name: "Review" }));
-    await waitFor(() => expect(bodies(sent, "POST", "/api/v1/containers/apps")).toHaveLength(1));
+    await screen.findByRole("dialog", { name: "Install nginx" });
+    expect(bodies(sent, "POST", "/api/v1/containers/apps")[0]?.body).toMatchObject({
+      spec: { web: { port: 80, publish: true, access: "public" } },
+    });
   });
 
-  it("says which module to turn on while none publishes", async () => {
-    const user = userEvent.setup();
+  it("says why an interface isn't published yet, in the person's words", async () => {
+    const waiting = app({
+      status: {
+        phase: "ready",
+        engine: "docker",
+        container: { name: "jellyfin", state: "running" },
+        web: {
+          local: "http://127.0.0.1:56000",
+          note: "The web interface isn't published through the edge yet. Racksail publishes it again within a few minutes.",
+          noteCode: "containers.not_published",
+        },
+      },
+    } as Partial<Resource>);
     render(
-      "/containers/install",
+      "/containers/apps/app_01jq0000000000000000000001",
       panel({
-        "GET /api/v1/containers/publishing": () =>
-          json({ available: false, panelAccess: false, module: "web", moduleName: "Web hosting" }),
+        "GET /api/v1/containers/apps/app_01jq0000000000000000000001": () => json(waiting),
       }).api,
     );
-    await user.type(await screen.findByRole("textbox", { name: /^Image/ }), "nginx:1.27");
-    await user.click(screen.getByRole("switch", { name: "It has a web interface" }));
     expect(
-      await screen.findByText(/Web hosting is off, so the interface isn't published until it's on/),
+      await screen.findByText(
+        "The web interface isn't published through the edge yet. Racksail publishes it again within a few minutes.",
+      ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Turn on Web hosting" })).toHaveAttribute(
-      "href",
-      "/settings/modules",
+  });
+
+  it("says who may reach a stack's interfaces only where they're published", async () => {
+    const published = {
+      ...stack,
+      spec: {
+        ...(stack.spec as object),
+        web: [
+          { service: "app", port: 80, publish: true, access: "public" },
+          { service: "admin", port: 8080, publish: false },
+        ],
+      },
+      status: { ...(stack.status as object), web: [{ url: "https://cloud.example.com" }, {}] },
+    } as unknown as Resource;
+    render(
+      "/containers/stacks/stack_01jq0000000000000000000001",
+      panel({
+        "GET /api/v1/containers/stacks/stack_01jq0000000000000000000001": () => json(published),
+      }).api,
     );
+    const web = await screen.findByRole("table", { name: "Web interfaces" });
+    const rows = within(web).getAllByRole("row");
+    expect(
+      within(rows[1] as HTMLElement).getByText(
+        "Everyone, for interfaces with a sign-in of their own",
+      ),
+    ).toBeInTheDocument();
+    expect(within(rows[2] as HTMLElement).getByText("Not published")).toBeInTheDocument();
+    expect(
+      within(rows[2] as HTMLElement).queryByText(
+        "Only people signed in to the panel who may use it",
+      ),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -1250,7 +1314,7 @@ describe("an account's apps", () => {
     expect(within(apps).getByRole("link", { name: "jellyfin" })).toBeInTheDocument();
     expect(within(apps).queryByRole("columnheader", { name: "Owner" })).not.toBeInTheDocument();
     expect(await screen.findByRole("table", { name: "Compose stacks" })).toBeInTheDocument();
-    expect(screen.getByText(/They publish ports from 20000 to 27999\./)).toBeInTheDocument();
+    expect(screen.getByText(/They publish ports from 57000 to 61999\./)).toBeInTheDocument();
     const lists = sent.filter(
       (s) =>
         s.method === "GET" &&

@@ -71,7 +71,7 @@ func simDockerd(ctx context.Context, m *sim.Machine, cmd system.Command) (system
 		}
 		raw = data
 	}
-	if err := checkDockerSettings(raw); err != nil {
+	if err := dockerdReads(raw); err != nil {
 		return failed(1, "unable to configure the Docker daemon with file %s: %v", file, err)
 	}
 	return system.Output{Stdout: []byte("configuration OK\n")}, nil
@@ -91,8 +91,8 @@ var (
 	sizeValue  = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?[kmgKMG]?$`)
 )
 
-// checkDockerSettings reads daemon.json as Docker Engine 26 does.
-func checkDockerSettings(raw []byte) error {
+// dockerdReads reads daemon.json as Docker Engine 26 does.
+func dockerdReads(raw []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var doc map[string]any

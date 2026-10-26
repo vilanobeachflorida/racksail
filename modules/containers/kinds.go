@@ -3,6 +3,7 @@ package containers
 import (
 	"time"
 
+	"github.com/vilanobeachflorida/racksail/internal/i18n"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
 )
@@ -241,6 +242,9 @@ type ImageState struct {
 	Reference string `json:"reference,omitempty" doc:"The image, as the app names it" example:"docker.io/jellyfin/jellyfin:latest"`
 	ID        string `json:"id,omitempty" doc:"The engine's ID of the image"`
 	Digest    string `json:"digest,omitempty" doc:"The registry digest of the image"`
+	// Digests are every digest the image is known by in its registry,
+	// which a check of its tag compares with.
+	Digests []string `json:"digests,omitempty" doc:"Every registry digest the image is known by, as Podman knows a multi-arch image by its list's and its platform's"`
 	// Previous are the digests it ran before, newest first, which it can
 	// roll back to.
 	Previous  []string   `json:"previous,omitempty" doc:"The digests the app ran before, newest first, which it can roll back to"`
@@ -270,8 +274,11 @@ type VolumeState struct {
 type WebState struct {
 	URL   string `json:"url,omitempty" doc:"Where people reach the interface through the edge"`
 	Local string `json:"local,omitempty" doc:"Where the server reaches it, on loopback"`
-	// Note says why it isn't published, such as the web module being off.
-	Note string `json:"note,omitempty" doc:"Why the interface isn't published through the edge"`
+	// Note says why an interface asked to be published isn't, in English;
+	// NoteCode and NoteParams translate it, as an error's code does.
+	Note       string         `json:"note,omitempty" doc:"Why the interface isn't published through the edge, in English"`
+	NoteCode   i18n.Code      `json:"noteCode,omitempty" doc:"The code the screens translate the note with"`
+	NoteParams map[string]any `json:"noteParams,omitempty" doc:"The values the note's message is filled in with"`
 }
 
 // StackSpec is a compose stack: several containers described by a compose
@@ -329,7 +336,7 @@ type StackStatus struct {
 	Volumes  []VolumeState  `json:"volumes,omitempty" doc:"Where the stack's volumes are on the server"`
 	Web      []WebState     `json:"web,omitempty" doc:"Where the stack's web interfaces are"`
 	// Warnings are what the compose file has that Racksail leaves out.
-	Warnings []string `json:"warnings,omitempty" doc:"What the compose file asks for that the stack does without"`
+	Warnings []Warning `json:"warnings,omitempty" doc:"What the compose file asks for that the stack does without"`
 	// Refresh is the spec's refresh the images were last pulled for.
 	Refresh int `json:"refresh,omitempty" doc:"The update the images were last pulled for"`
 }

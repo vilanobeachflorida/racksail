@@ -8,7 +8,6 @@ import { type Kind, resourcePath } from "@/app/screens/resources/kinds";
 import { useKindLabels } from "@/app/screens/resources/labels";
 import { CodeEditor } from "@/design/components/code-editor";
 import { Button } from "@/design/components/ui/button";
-import { Alert } from "@/design/components/ui/display";
 import { Field } from "@/design/components/ui/field";
 import { Input, Textarea } from "@/design/components/ui/input";
 import {
@@ -21,7 +20,7 @@ import {
 } from "@/design/components/ui/table";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
-import { parseCompose, usePublishing } from "./api";
+import { parseCompose } from "./api";
 import {
   CheckField,
   ChoiceField,
@@ -30,14 +29,15 @@ import {
   RegistryFields,
   RiskWarnings,
   VarsField,
+  WarningList,
 } from "./components";
 import { messages as m } from "./messages";
 import {
   type ComposeSummary,
   composeRisks,
   type Owner,
-  type PublishingView,
   parseVars,
+  portLabel,
   publishedPorts,
   type Risk,
   type StackSpec,
@@ -45,7 +45,7 @@ import {
   validName,
   webChoices,
 } from "./model";
-import { AccessChoice, accessRefused, PublishNote } from "./publishing";
+import { AccessChoice } from "./publishing";
 
 const policies = ["notify", "manual", "auto"] as const;
 
@@ -136,24 +136,20 @@ export function WebFields({
   summary,
   web,
   onChange,
-  publishing,
 }: {
   summary: ComposeSummary;
   web: Readonly<Record<string, WebChoice>>;
   onChange: (web: Record<string, WebChoice>) => void;
-  publishing: PublishingView | undefined;
 }) {
   const intl = useIntl();
   const choices = webChoices(summary);
   if (choices.length === 0) {
     return null;
   }
-  const panelAccess = !publishing?.available || publishing.panelAccess;
   return (
     <fieldset className="flex flex-col gap-3">
       <legend className="mb-1 font-medium text-sm">{intl.formatMessage(m.composeWeb)}</legend>
       <p className="text-muted-foreground text-xs">{intl.formatMessage(m.composeWebHelp)}</p>
-      {Object.values(web).some((c) => c.publish) ? <PublishNote publishing={publishing} /> : null}
       {choices.map(({ service, port }) => {
         const key = `${service}:${port}`;
         const choice = web[key] ?? { publish: false, host: "", access: "panel" as const };
@@ -180,11 +176,7 @@ export function WebFields({
                     className="max-w-md"
                   />
                 </Field>
-                <AccessChoice
-                  value={choice.access}
-                  onChange={(access) => update({ access })}
-                  panelAccess={panelAccess}
-                />
+                <AccessChoice value={choice.access} onChange={(access) => update({ access })} />
               </div>
             ) : null}
           </div>
@@ -227,14 +219,6 @@ export function OpeningFields({
   );
 }
 
-/** Whether a choice of web interfaces asks for the panel's sign-in where it can't be had. */
-export function webRefused(
-  web: Readonly<Record<string, WebChoice>>,
-  publishing: PublishingView | undefined,
-): boolean {
-  return Object.values(web).some((c) => accessRefused(publishing, c.publish, c.access));
-}
-
 /** The services a compose file runs, as the panel read it. */
 export function ComposeSummaryView({ summary }: { summary: ComposeSummary }) {
   const intl = useIntl();
@@ -260,7 +244,7 @@ export function ComposeSummaryView({ summary }: { summary: ComposeSummary }) {
                 {s.image}
               </TableCell>
               <TableCell className="font-mono text-xs" translate="no">
-                {(s.ports ?? []).join(", ")}
+                {(s.ports ?? []).map(portLabel).join(", ")}
               </TableCell>
               <TableCell className="font-mono text-xs" translate="no">
                 {(s.mounts ?? []).join(", ")}
@@ -269,15 +253,7 @@ export function ComposeSummaryView({ summary }: { summary: ComposeSummary }) {
           ))}
         </TableBody>
       </Table>
-      {summary.warnings?.length ? (
-        <Alert tone="info" title={intl.formatMessage(m.composeWarnings)}>
-          <ul className="list-disc ps-5">
-            {summary.warnings.map((w) => (
-              <li key={w}>{w}</li>
-            ))}
-          </ul>
-        </Alert>
-      ) : null}
+      <WarningList title={intl.formatMessage(m.composeWarnings)} warnings={summary.warnings} />
     </div>
   );
 }
@@ -320,7 +296,6 @@ export function StackForm({
   const [tried, setTried] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [open, setOpen] = useState(false);
-  const publishing = usePublishing(owner);
   const flow = useChangeFlow({
     onApplied: (cs: ChangeSet) => {
       const id = cs.changes?.[0]?.id;
@@ -376,7 +351,7 @@ export function StackForm({
       return;
     }
     const risks = composeRisks(read);
-    if (risks.some((r) => !accepted.includes(r)) || webRefused(web, publishing.data)) {
+    if (risks.some((r) => !accepted.includes(r))) {
       return;
     }
     const spec: StackSpec = {
@@ -512,9 +487,7 @@ export function StackForm({
           <p className="text-muted-foreground text-sm">{intl.formatMessage(m.composeCheckFirst)}</p>
         ) : null}
       </div>
-      {summary ? (
-        <WebFields summary={summary} web={web} onChange={setWeb} publishing={publishing.data} />
-      ) : null}
+      {summary ? <WebFields summary={summary} web={web} onChange={setWeb} /> : null}
       {summary && owner.level === "server" ? (
         <OpeningFields summary={summary} openings={openings} onChange={setOpenings} />
       ) : null}

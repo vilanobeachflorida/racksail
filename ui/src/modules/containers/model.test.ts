@@ -10,6 +10,7 @@ import {
   draftOK,
   emptyDraft,
   parseVars,
+  portLabel,
   publishedPorts,
   shortDigest,
   specFromDraft,
@@ -140,16 +141,42 @@ describe("display", () => {
 describe("compose summaries", () => {
   const summary = {
     services: [
-      { name: "app", image: "nextcloud", ports: ["8080:80/tcp", "8080:80/tcp"], webPorts: [80] },
-      { name: "turn", image: "coturn", ports: ["3478:3478/udp", "bad"] },
+      {
+        name: "app",
+        image: "nextcloud",
+        ports: [
+          { host: 8080, container: 80, protocol: "tcp" },
+          { host: 8080, container: 80, protocol: "tcp" },
+        ],
+        webPorts: [80],
+      },
+      {
+        name: "turn",
+        image: "coturn",
+        ports: [
+          { host: 3478, container: 3478, protocol: "udp" },
+          { hostIp: "127.0.0.1", host: 9000, container: 9000, protocol: "tcp" },
+          { hostIp: "::1", host: 9001, container: 9001, protocol: "tcp" },
+        ],
+      },
     ],
   };
 
   it("offer the web interfaces and the ports to open", () => {
     expect(webChoices(summary)).toEqual([{ service: "app", port: 80 }]);
+    // Ports on the loopback address are the server's alone, so there's
+    // nothing to open.
     expect(publishedPorts(summary)).toEqual([
       { port: 8080, protocol: "tcp" },
       { port: 3478, protocol: "udp" },
+    ]);
+  });
+
+  it("write ports as compose does", () => {
+    expect(summary.services[1]?.ports.map(portLabel)).toEqual([
+      "3478:3478/udp",
+      "127.0.0.1:9000:9000/tcp",
+      "[::1]:9001:9001/tcp",
     ]);
   });
 });

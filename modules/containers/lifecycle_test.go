@@ -73,10 +73,16 @@ func (f *fakes) standIns() []modules.Module {
 	return []modules.Module{
 		modulestest.StandIn("network", capabilities.Firewall.Provide(f.firewall), capabilities.Bridges.Provide(f.bridges), capabilities.Addresses.Provide(f.addresses)),
 		modulestest.StandIn("storage", capabilities.Storage.Provide(f.storage)),
-		modulestest.StandIn("web", capabilities.Edge.Provide(f.edge)),
+		newSharesModule(),
 		modulestest.StandIn("backups", capabilities.Snapshots.Provide(f.snapshots)),
 		modulestest.StandIn("databases", capabilities.Databases.Provide(f.passwords)),
 	}
+}
+
+// core are the fakes of what the panel provides itself: publishing
+// through the edge.
+func (f *fakes) core() map[string][]capabilities.Provision {
+	return map[string][]capabilities.Provision{"core": {capabilities.Edge.Provide(f.edge)}}
 }
 
 func spec(t testing.TB, v any) json.RawMessage {
@@ -93,9 +99,9 @@ var docker = system.EngineRef{Runtime: system.RuntimeDocker}
 // newEnv is a panel with the module and the modules it works with on.
 func newEnv(t *testing.T, f *fakes) *modulestest.Env {
 	t.Helper()
-	e := modulestest.New(t, modulestest.Options{}, append(f.standIns(), New())...)
+	e := modulestest.New(t, modulestest.Options{Capabilities: f.core()}, append(f.standIns(), New())...)
 	f.passwords.secrets = e.Services.Secrets
-	for _, id := range []string{"storage", "web", "backups", "databases", "containers"} {
+	for _, id := range []string{"storage", "shares", "backups", "databases", "containers"} {
 		e.TurnOn(t, id)
 	}
 	return e

@@ -159,8 +159,6 @@ export const messages = {
   access: m("containers.form.access"),
   accessPanel: m("containers.form.accessPanel"),
   accessPublic: m("containers.form.accessPublic"),
-  accessPanelUnavailable: m("containers.form.accessPanelUnavailable"),
-  accessChoose: m("containers.form.accessChoose"),
   updates: m("containers.form.updates"),
   policy: m("containers.form.policy"),
   policyName: m("containers.form.policyName"),
@@ -337,9 +335,6 @@ export const messages = {
 
   editRestart: m("containers.edit.restart"),
   editMoved: m("containers.edit.moved"),
-  publishUnavailable: m("containers.publish.unavailable"),
-  publishMissing: m("containers.publish.missing"),
-  publishTurnOn: m("containers.publish.turnOn"),
   settingsReadOnly: m("containers.settings.readOnly"),
   appSettingsHelp: m("containers.detail.appSettingsHelp"),
   stackSettingsHelp: m("containers.detail.stackSettingsHelp"),

@@ -156,7 +156,7 @@ func fileMounts(v any, kind string, defined map[string]fileObject, warn func(str
 		case map[string]any:
 			source, target = scalar(t["source"]), scalar(t["target"])
 			if t["uid"] != nil || t["gid"] != nil || t["mode"] != nil {
-				warn("the owner and mode of the %s %s are left out: the file keeps its own", singular(kind), source)
+				warn("compose."+singular(kind)+"_owner", "name", source)
 			}
 		default:
 			return nil, fmt.Errorf("%v isn't a %s", item, singular(kind))

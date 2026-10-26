@@ -40,13 +40,16 @@ func engineName(e system.EngineRef) string {
 	return name
 }
 
-// engineErr gives an engine's failure the module's code.
+// engineErr gives an engine's failure the module's code: the server's
+// engine by its name, an account's by the account.
 func engineErr(e system.EngineRef, err error) error {
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, system.ErrEngineStopped) && e.Rootless():
+		return ErrAccountStopped.Wrap(err, "account", e.User)
 	case errors.Is(err, system.ErrEngineStopped):
-		return ErrEngineStopped.Wrap(err, "engine", engineName(e))
+		return ErrEngineStopped.Wrap(err, "engine", runtimeName(e.Runtime))
 	case errors.Is(err, system.ErrNotFound), errors.Is(err, system.ErrInvalid), errors.Is(err, system.ErrExists):
 		return err
 	}
@@ -54,7 +57,10 @@ func engineErr(e system.EngineRef, err error) error {
 	if errors.As(err, &coded) {
 		return err
 	}
-	return ErrEngineFailed.Wrap(err, "engine", engineName(e), "reason", err.Error())
+	if e.Rootless() {
+		return ErrAccountFailed.Wrap(err, "account", e.User, "reason", err.Error())
+	}
+	return ErrEngineFailed.Wrap(err, "engine", runtimeName(e.Runtime), "reason", err.Error())
 }
 
 // resolve fills in the user ID of an account's rootless engine, which only
@@ -111,7 +117,7 @@ func (in EnsureEngineInput) Validate() error {
 	if in.Engine.Rootless() != (in.Slice != "") || in.Engine.Rootless() && in.Slice != system.AccountSlice(in.Engine.User) {
 		return errors.New("an account's Podman runs in the account's own slice, and only it")
 	}
-	return nil
+	return checkEngineSettings(in.Engine.Runtime, in.Config, in.Registries)
 }
 
 // settingsFile is one of an engine's settings files as it should be, and
@@ -274,7 +280,7 @@ func (in SettingsInput) Validate() error {
 	if len(in.Config) == 0 || len(in.Config) > maxEngineConfig {
 		return fmt.Errorf("settings of 1 to %d bytes", maxEngineConfig)
 	}
-	return nil
+	return checkEngineSettings(in.Runtime, in.Config, nil)
 }
 
 // SettingsCheck says what an engine made of settings.
@@ -980,8 +986,9 @@ type ContainerResult struct {
 	Container system.ContainerInfo `json:"container" doc:"The container as the engine reports it"`
 	Image     system.ImageInfo     `json:"image" doc:"The image it runs"`
 	// Digest is the image's registry digest for the container's
-	// repository.
-	Digest string `json:"digest,omitempty" doc:"The registry digest of the image it runs"`
+	// repository, and Digests every one it is known by there.
+	Digest  string   `json:"digest,omitempty" doc:"The registry digest of the image it runs"`
+	Digests []string `json:"digests,omitempty" doc:"Every registry digest the image is known by, as Podman knows a multi-arch image by its list's and its platform's"`
 }
 
 // shortID is the start of an image's ID.
@@ -1142,6 +1149,7 @@ var EnsureContainer = agent.Register(agent.Def[EnsureContainerInput, ContainerRe
 		}
 		out := ContainerResult{Result: agent.Result{Changed: len(effects) > 0, Effects: effects}, Image: img}
 		if r, err := system.ParseImageRef(spec.Image); err == nil {
+			out.Digests = img.Digests(r.Repository())
 			out.Digest = img.Digest(r.Repository())
 		}
 		if env.Check {
@@ -1786,10 +1794,10 @@ func (in DigestsInput) Validate() error {
 type ImageDigest struct {
 	Image string `json:"image" doc:"The image"`
 	// Latest is what its tag points to in the registry, and Local the
-	// digest the engine pulled it by.
-	Latest string `json:"latest,omitempty" doc:"The digest its tag points to in the registry"`
-	Local  string `json:"local,omitempty" doc:"The digest the engine has"`
-	Error  string `json:"error,omitempty" doc:"Why the registry couldn't be asked"`
+	// digests the engine has the image by.
+	Latest string   `json:"latest,omitempty" doc:"The digest its tag points to in the registry"`
+	Local  []string `json:"local,omitempty" doc:"The digests the engine has the image by: one, or a multi-arch image's list's and platform's as Podman keeps it"`
+	Error  string   `json:"error,omitempty" doc:"Why the registry couldn't be asked"`
 }
 
 // DigestsOutput is what ImageDigests found.
@@ -1822,7 +1830,7 @@ var ImageDigests = agent.Register(agent.Def[DigestsInput, DigestsOutput]{
 			}
 			d.Latest = latest
 			if img, err := c.InspectImage(ctx, e, r.Tagged()); err == nil {
-				d.Local = img.Digest(r.Repository())
+				d.Local = img.Digests(r.Repository())
 			}
 			out.Images = append(out.Images, d)
 		}

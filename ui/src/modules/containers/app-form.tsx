@@ -28,7 +28,6 @@ import {
 } from "@/design/components/ui/select";
 import { useApi } from "@/lib/api/context";
 import type { ChangeSet } from "@/lib/changes";
-import { usePublishing } from "./api";
 import {
   CheckField,
   ChoiceField,
@@ -57,7 +56,7 @@ import {
   suggestName,
   type VolumeRow,
 } from "./model";
-import { AccessChoice, accessRefused, PublishNote } from "./publishing";
+import { AccessChoice } from "./publishing";
 
 const policies = ["notify", "manual", "auto"] as const;
 const restarts = ["default", "unless-stopped", "always", "on-failure", "no"] as const;
@@ -428,7 +427,6 @@ export function AppForm({
         .filter((r) => !r.deletedAt && (owner.level === "server" || r.scope.id === owner.id))
         .map((r) => ({ id: r.id, title: resourceTitle(shareKind, r) }))
     : undefined;
-  const publishing = usePublishing(owner);
   const account = owner.level === "account";
   const flow = useChangeFlow({
     onApplied: (cs: ChangeSet) => {
@@ -448,8 +446,6 @@ export function AppForm({
   const moved = existing !== undefined && revision !== existing.revision;
   const problems = checkDraft(draft);
   const shown = tried ? problems : { ...problems, name: undefined, image: undefined };
-  const refused =
-    draft.web.enabled && accessRefused(publishing.data, draft.web.publish, draft.web.access);
   const owned = (networks.data?.items ?? []).filter(
     (n) => n.scope.level === owner.level && (owner.level === "server" || n.scope.id === owner.id),
   );
@@ -474,7 +470,7 @@ export function AppForm({
     e.preventDefault();
     setTried(true);
     setError(null);
-    if (!draftOK(checkDraft(draft)) || refused) {
+    if (!draftOK(checkDraft(draft))) {
       return;
     }
     // The network the field shows when none was chosen yet.
@@ -661,7 +657,6 @@ export function AppForm({
             />
             {draft.web.publish ? (
               <>
-                <PublishNote publishing={publishing.data} />
                 <Field
                   label={intl.formatMessage(m.host)}
                   description={intl.formatMessage(m.hostHelp)}
@@ -679,7 +674,6 @@ export function AppForm({
                 <AccessChoice
                   value={draft.web.access}
                   onChange={(access) => set({ web: { ...draft.web, access } })}
-                  panelAccess={!publishing.data?.available || publishing.data.panelAccess}
                 />
               </>
             ) : null}
