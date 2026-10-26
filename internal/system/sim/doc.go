@@ -13,7 +13,9 @@
 // External programs are simulated by Programs registered for their path.
 // Modules register programs for the tools they run (knotc, postmap, restic
 // and so on) with RegisterProgram in an init function; running a program
-// nobody simulates fails with ErrNotSimulated.
+// nobody simulates fails with ErrNotSimulated. systemd-run is simulated
+// here, and modules simulate what their own transient units do with
+// RegisterTransient.
 //
 // Tests can inspect what happened with Calls and make the next operation on
 // a target fail with FailNext.

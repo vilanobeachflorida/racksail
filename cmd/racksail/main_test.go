@@ -259,9 +259,10 @@ func TestStatus(t *testing.T) {
 
 // The UI translates the error codes the binary can return with messages
 // named error.<code>, kept in the catalog of the module the code belongs to,
-// in the shell's catalog for the core's own codes, core.*, which explain
-// what the shell finds itself too, and in the catalog of the panel's errors
-// for the rest. Their English text must match the server's.
+// or in its catalog of errors when it has one, which only other languages
+// load, in the shell's catalog for the core's own codes, core.*, which
+// explain what the shell finds itself too, and in the catalog of the
+// panel's errors for the rest. Their English text must match the server's.
 func TestErrorCodesHaveUIMessages(t *testing.T) {
 	ui := filepath.Join("..", "..", "ui", "src")
 	catalogs := map[string]map[string]string{}
@@ -283,6 +284,9 @@ func TestErrorCodesHaveUIMessages(t *testing.T) {
 	catalogOf := func(code i18n.Code) string {
 		switch {
 		case slices.Contains(all.IDs, code.Module()):
+			if errors := filepath.Join(ui, "modules", code.Module(), "messages", "errors", "en.json"); fileExists(errors) {
+				return errors
+			}
 			return filepath.Join(ui, "modules", code.Module(), "messages", "en.json")
 		case code.Module() == "core":
 			return filepath.Join(ui, "app", "messages", "en.json")
@@ -301,6 +305,9 @@ func TestErrorCodesHaveUIMessages(t *testing.T) {
 	load(filepath.Join(ui, "app", "messages", "errors", "en.json"))
 	for _, id := range all.IDs {
 		load(filepath.Join(ui, "modules", id, "messages", "en.json"))
+		if errors := filepath.Join(ui, "modules", id, "messages", "errors", "en.json"); fileExists(errors) {
+			load(errors)
+		}
 	}
 	for file, c := range catalogs {
 		for id := range c {
@@ -309,4 +316,9 @@ func TestErrorCodesHaveUIMessages(t *testing.T) {
 			}
 		}
 	}
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }

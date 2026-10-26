@@ -355,6 +355,7 @@ func unitStateFromProperties(name string, p map[string]any) system.UnitState {
 		UnitFileState: str(p["UnitFileState"]),
 		MainPID:       int(num(p["MainPID"])),
 		Restarts:      int(num(p["NRestarts"])),
+		Slice:         str(p["Slice"]),
 	}
 	if mem := num(p["MemoryCurrent"]); mem > 0 && mem < 1<<62 {
 		st.MemoryBytes = int64(mem)
