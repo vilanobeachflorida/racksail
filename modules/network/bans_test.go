@@ -347,21 +347,34 @@ func TestElementOverlaps(t *testing.T) {
 }
 
 // The bans come in pages that follow each other, even when bans come or
-// go between them.
+// go between them and the time each has left is read again, a second
+// later, for every page.
 func TestBansComeInPages(t *testing.T) {
 	now := time.Now().Truncate(time.Second)
-	var all []Ban
-	for i := range 250 {
-		all = append(all, Ban{Address: fmt.Sprintf("198.51.100.%d", i), Jail: JailSSH, Until: now.Add(time.Duration(i%7) * time.Minute)})
+	read := func(drift time.Duration, gone map[string]bool) []Ban {
+		var all []Ban
+		for i := range 250 {
+			addr := fmt.Sprintf("198.51.100.%d", i)
+			if gone[addr] {
+				continue
+			}
+			// Every ban ends within a few seconds of the others, so the
+			// moment a page is read decides which of two ends first.
+			until := now.Add(time.Duration(i%3)*time.Second + drift)
+			all = append(all, Ban{Address: addr, Jail: JailSSH, Until: until})
+		}
+		all = append(all, Ban{Address: "2001:db8::/64", Jail: JailManual, Until: now.Add(drift)}, Ban{Address: "198.51.100.7", Jail: JailManual, Until: now})
+		slices.SortFunc(all, compareBans)
+		return all
 	}
-	slices.SortFunc(all, compareBans)
+	gone := map[string]bool{}
 	var got []Ban
 	cursor := ""
 	for pages := 0; ; pages++ {
 		if pages > 10 {
 			t.Fatal("the pages don't end")
 		}
-		page, next, err := pageBans(all, cursor, 100)
+		page, next, err := pageBans(read(time.Duration(pages)*time.Second, gone), cursor, 100)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -370,24 +383,31 @@ func TestBansComeInPages(t *testing.T) {
 			break
 		}
 		cursor = next
-		// A ban ends between the pages: the next page starts after the
-		// last one shown all the same.
-		all = all[1:]
-	}
-	if len(got) != 250 {
-		t.Errorf("got %d bans", len(got))
+		// A ban shown ends between the pages, and so does one not shown
+		// yet.
+		gone[page[0].Address] = true
+		gone[fmt.Sprintf("198.51.100.%d", 240-pages)] = true
 	}
 	seen := map[string]bool{}
 	for _, b := range got {
-		if seen[b.Address] {
-			t.Errorf("%s twice", b.Address)
+		key := b.Address + " " + b.Jail
+		if seen[key] {
+			t.Errorf("%s twice", key)
 		}
-		seen[b.Address] = true
+		seen[key] = true
 	}
-	if page, next, err := pageBans(all, "", 0); err != nil || len(page) != defaultBanPage || next == "" {
+	for _, b := range read(0, gone) {
+		if !seen[b.Address+" "+b.Jail] {
+			t.Errorf("%s %s was skipped", b.Address, b.Jail)
+		}
+	}
+	if first := got[0]; first.Address != "198.51.100.0" || got[len(got)-1].Address != "2001:db8::/64" {
+		t.Errorf("the bans go from %s to %s, want IPv4 first, by address", first.Address, got[len(got)-1].Address)
+	}
+	if page, next, err := pageBans(read(0, nil), "", 0); err != nil || len(page) != defaultBanPage || next == "" {
 		t.Errorf("the first page = %d, %q, %v", len(page), next, err)
 	}
-	if _, _, err := pageBans(all, "not a cursor", 10); err == nil {
+	if _, _, err := pageBans(read(0, nil), "not a cursor", 10); err == nil {
 		t.Error("a cursor that isn't one is taken")
 	}
 }

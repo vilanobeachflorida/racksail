@@ -1,6 +1,7 @@
 package network
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -581,8 +582,6 @@ func (b *banManager) list(ctx context.Context) ([]Ban, error) {
 				return nil, err
 			}
 			for _, e := range list.Elements {
-				// To the second, so pages read moments apart order a ban
-				// the same.
 				out = append(out, Ban{Address: e.Value, Jail: jail, Remaining: e.Timeout, Until: now.Add(e.Timeout).Truncate(time.Second)})
 			}
 		}
@@ -598,26 +597,51 @@ func (b *banManager) list(ctx context.Context) ([]Ban, error) {
 	return out, nil
 }
 
-// compareBans orders bans those that end last first, then by address and
-// what banned them, which tells every ban apart.
+// compareBans orders bans by address, IPv4 first, then by what banned
+// them, which tells every ban apart. Nothing of it changes while a ban
+// lasts, as how long it has left does, so pages read moments apart follow
+// each other without showing a ban twice or skipping one.
 func compareBans(x, y Ban) int {
-	switch {
-	case x.Until.After(y.Until):
-		return -1
-	case y.Until.After(x.Until):
-		return 1
-	}
-	if c := strings.Compare(x.Address, y.Address); c != 0 {
+	if c := compareBanValues(x.Address, y.Address); c != 0 {
 		return c
 	}
 	return strings.Compare(x.Jail, y.Jail)
+}
+
+// compareBanValues orders what bans hold, addresses, networks and ranges,
+// by their first address and then their size.
+func compareBanValues(a, b string) int {
+	pa, okA := banStart(a)
+	pb, okB := banStart(b)
+	switch {
+	case okA && okB:
+		if c := pa.Addr().Compare(pb.Addr()); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(pb.Bits(), pa.Bits()); c != 0 {
+			return c
+		}
+	case okA:
+		return -1
+	case okB:
+		return 1
+	}
+	return strings.Compare(a, b)
+}
+
+// banStart is the network a ban's value starts with: the address of a
+// range, or the address or network itself.
+func banStart(v string) (netip.Prefix, bool) {
+	if first, _, isRange := strings.Cut(v, "-"); isRange {
+		v = first
+	}
+	return parseAddrOrPrefix(v)
 }
 
 // banCursor is where a page of bans ended: the last ban's place in their
 // order, so the next page starts after it even when bans came or went in
 // between.
 type banCursor struct {
-	Until   int64  `json:"u"`
 	Address string `json:"a"`
 	Jail    string `json:"j"`
 }
@@ -641,7 +665,7 @@ func pageBans(all []Ban, cursor string, limit int) ([]Ban, string, error) {
 		if err != nil {
 			return nil, "", i18n.ErrBadRequest.New("reason", "the cursor isn't one a page of bans returned")
 		}
-		after := Ban{Until: time.Unix(c.Until, 0), Address: c.Address, Jail: c.Jail}
+		after := Ban{Address: c.Address, Jail: c.Jail}
 		start = len(all)
 		for i, b := range all {
 			if compareBans(b, after) > 0 {
@@ -656,7 +680,7 @@ func pageBans(all []Ban, cursor string, limit int) ([]Ban, string, error) {
 		return page, "", nil
 	}
 	last := page[len(page)-1]
-	raw, err := json.Marshal(banCursor{Until: last.Until.Unix(), Address: last.Address, Jail: last.Jail})
+	raw, err := json.Marshal(banCursor{Address: last.Address, Jail: last.Jail})
 	if err != nil {
 		return nil, "", err
 	}
