@@ -1,0 +1,21 @@
+format: 1
+kind: app
+id: archive
+name: Archive
+version: "2.0.0"
+summary: An archive of everything, which needs a lot of free disk space.
+license: GPL-3.0-or-later
+licenseClass: open-source
+categories: [storage]
+maintainers: [{name: Test maintainers, github: example}]
+requires:
+  modules: [notes]
+  diskMB: 104857600
+resources:
+  - name: page
+    kind: notes.page
+    spec: {title: Archive}
+health:
+  - {type: resource, target: page}
+tests:
+  timeoutSeconds: 60

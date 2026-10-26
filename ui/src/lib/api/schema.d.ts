@@ -4648,6 +4648,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/marketplace/addons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install an add-on
+         * @description Installs an add-on from a catalog, onto the server or into an account, as one change set: the installation that records where it came from, and the add-on with the permissions you approve, which must cover everything its manifest asks for, as getMarketplaceItem lists them. Its program is the one the catalog's recipe pins for this server's architecture. Only a server admin may approve core.override, secrets.read and system hooks, and an account's add-on never gets them.
+         */
+        post: operations["installMarketplaceAddon"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/marketplace/addons/{id}/upgrade": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upgrade an add-on
+         * @description Moves an add-on installed from a catalog to the version its catalog offers now, as one change set: its installation's upgrade, and the add-on's new manifest and program. A new version that asks for more than was approved needs its permissions approved again, in approved; one that asks for no more keeps what was approved.
+         */
+        post: operations["upgradeMarketplaceAddon"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/marketplace/installations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List what is installed
+         * @description Everything installed from catalogs and modules' recipes that you may see, into accounts and onto the server, each with how its health checks went, a newer version its catalog offers, what its catalog says of it now, such as broken or unmaintained, and what it made.
+         */
+        get: operations["listMarketplaceInstallations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/marketplace/installations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Describe something installed
+         * @description An installation with how its health checks went, a newer version its catalog offers, how its recipe says it is upgraded and uninstalled, what its catalog says of it now and what it made, with whether each holds data that uninstalling keeps.
+         */
+        get: operations["getMarketplaceInstallation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/marketplace/items/{catalog}/{item}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Describe an item before installing it
+         * @description An item with its recipe, checked against its catalog's signed index, and what the panel finds about installing it here: whether its catalog is Racksail's own, where it can be installed, every requirement checked against this server (modules, memory, free disk space, architecture and hardware), the notice for software that isn't open source, everything an add-on asks to see and do, a theme's colors, and where it is installed already, as far as you may see.
+         */
+        get: operations["getMarketplaceItem"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -13865,6 +13965,10 @@ export interface components {
             /** @description A newer version the catalog offers */
             upgrade?: string;
         };
+        InstallationsOutputBody: {
+            /** @description What is installed that you may see, by name */
+            installations: components["schemas"]["MarketplaceInstallation"][] | null;
+        };
         InstalledResource: {
             /** @description The resource's ID */
             id: string;
@@ -14232,6 +14336,315 @@ export interface components {
             /** @description The software it installs, only when something first needs it */
             upstream: components["schemas"]["Upstream"][] | null;
             /** @description The module's version */
+            version: string;
+        };
+        MarketplaceAddonHook: {
+            /** @description What the hook does there: observe, validate, modify, system, provide or extend */
+            kind: string;
+            /** @description The hook point, such as web.site.create.validate */
+            point: string;
+            /** @description Whether it enforces a security policy, so a change it can't decide on is refused */
+            security?: boolean;
+        };
+        MarketplaceAddonInfo: {
+            /** @description Whether an account's owner may install it for their account */
+            accounts: boolean;
+            /** @description Why it can only be installed for the whole server */
+            accountsReason?: string;
+            /** @description What it asks for that only a server admin may approve: core.override, secrets.read and system hooks */
+            adminOnly?: string[] | null;
+            /** @description Who made it */
+            author?: string;
+            /** @description What it does, in its own words */
+            description?: string;
+            /** @description The hook points it attaches to */
+            hooks?: components["schemas"]["MarketplaceAddonHook"][] | null;
+            /** @description The add-on's id, as in its manifest */
+            id: string;
+            /** @description The kinds of resources it adds */
+            kinds?: string[] | null;
+            /** @description The add-on's name */
+            name: string;
+            /** @description Everything the add-on asks for, which installing it approves */
+            permissions: components["schemas"]["Permissions"];
+            /** @description The program downloaded for this server's architecture; missing when the catalog has none for it */
+            program?: components["schemas"]["MarketplaceProgram"];
+            /** @description The capabilities it provides, such as auth-provider */
+            provides?: string[] | null;
+            /** @description The API routes it serves under /api/v1/addons/<id>/ */
+            routes?: components["schemas"]["MarketplaceAddonRoute"][] | null;
+            /** @description Where its source code is */
+            source?: string;
+            /** @description What it adds to the panel's screens */
+            ui?: components["schemas"]["UIExtension"][] | null;
+            /** @description The version the catalog offers */
+            version: string;
+        };
+        MarketplaceAddonInstallInput: {
+            /** @description Accept the license of an add-on that isn't open source */
+            acceptLicense?: boolean;
+            /** @description The permissions you approve, as the permissions screen showed them; they must cover everything the add-on asks for */
+            approved: components["schemas"]["Permissions"];
+            /** @description The catalog the add-on is from, by its ID or its name, such as official */
+            catalog: string;
+            /** @description The add-on's item id */
+            item: string;
+            /** @description The server, for an add-on that works across it, or an account, for one that only ever sees and changes what belongs to the account */
+            scope: components["schemas"]["Scope"];
+        };
+        MarketplaceAddonRoute: {
+            /** @description The route's HTTP method */
+            method: string;
+            /** @description Its path under /api/v1/addons/<id>/ */
+            path: string;
+            /** @description What it does */
+            summary: string;
+        };
+        MarketplaceAddonUpgradeInput: {
+            /** @description Accept the license of a new version that isn't open source */
+            acceptLicense?: boolean;
+            /** @description The permissions you approve for the new version, which must cover all it asks for; left out, those approved before stay, which only works when it asks for no more */
+            approved?: components["schemas"]["Permissions"];
+        };
+        MarketplaceFit: {
+            /** @description What the item needs of the server, one check at a time; an item that needs nothing in particular has none */
+            checks: components["schemas"]["MarketplaceFitCheck"][] | null;
+            /** @description Whether every check passes */
+            ok: boolean;
+        };
+        MarketplaceFitCheck: {
+            /** @description The processor architectures it runs on */
+            arch?: string[] | null;
+            /**
+             * @description What is checked: a module that must be on, memory, free disk space, the processor architecture or a hardware feature
+             * @enum {string}
+             */
+            check: "module" | "memory" | "disk" | "arch" | "feature";
+            /**
+             * Format: int64
+             * @description The memory free now, in MiB
+             */
+            freeMB?: number;
+            /** @description The server's processor architecture */
+            have?: string;
+            /**
+             * Format: int64
+             * @description The memory the server has, or the disk space free where the item's data goes, in MiB
+             */
+            haveMB?: number;
+            /** @description What the check found, in a sentence */
+            message: string;
+            /** @description The module or the hardware feature checked */
+            name?: string;
+            /**
+             * Format: int64
+             * @description The memory or free disk space it needs, in MiB
+             */
+            needMB?: number;
+            /** @description Whether the server has it */
+            ok: boolean;
+            /** @description Where the item's data goes, whose filesystem was measured */
+            path?: string;
+            /** @description Whether it passes with little to spare: the server has the memory, but less of it is free now than the item needs */
+            tight?: boolean;
+        };
+        MarketplaceInstallation: {
+            /** @description Whether its catalog marks the item broken now */
+            broken?: boolean;
+            /** @description The catalog it came from */
+            catalog?: string;
+            /** @description That catalog's name */
+            catalogName?: string;
+            /**
+             * Format: date-time
+             * @description When they last ran
+             */
+            checkedAt?: string;
+            /**
+             * Format: date-time
+             * @description When it was installed
+             */
+            createdAt: string;
+            /** @description How its health checks went the last time they ran */
+            health?: components["schemas"]["HealthResult"][] | null;
+            /** @description The installation's ID */
+            id: string;
+            /** @description The values given at install, without passwords and secrets */
+            inputs?: {
+                [key: string]: unknown;
+            };
+            /** @description The item's id */
+            item: string;
+            /** @description What sort of item it is */
+            itemKind: string;
+            /** @description Whether uninstalling keeps what holds data, unless told otherwise */
+            keepData: boolean;
+            /**
+             * @description core.installation for what is installed into an account, core.server_installation for what the server has
+             * @enum {string}
+             */
+            kind: "core.installation" | "core.server_installation";
+            /** @description The software's license, as an SPDX expression */
+            license: string;
+            /** @description Whether the software is open source, free to use or proprietary */
+            licenseClass: string;
+            /** @description Whether its catalog still lists the item */
+            listed: boolean;
+            /** @description Why it isn't ready, when it isn't */
+            message?: string;
+            /** @description The module that ships its recipe, when it didn't come from a catalog */
+            module?: string;
+            /** @description The item's name */
+            name: string;
+            /** @description What the recipe says about upgrading it */
+            notes?: string;
+            /** @description Whether it came from Racksail's own catalog or a module */
+            official: boolean;
+            /** @description How it is: ready while its health checks pass */
+            phase: string;
+            /** @description What the installation made */
+            resources: components["schemas"]["MarketplaceMade"][] | null;
+            /** @description The account it is installed into, or the server */
+            scope: components["schemas"]["Scope"];
+            /**
+             * @description How the recipe installed says it is upgraded: in place, with a snapshot of its data first, or by hand
+             * @enum {string}
+             */
+            strategy?: "in-place" | "snapshot-then-replace" | "manual";
+            /** @description What the recipe says about uninstalling it */
+            uninstallNotes?: string;
+            /** @description Whether its catalog marks the item unmaintained now */
+            unmaintained?: boolean;
+            /**
+             * Format: date-time
+             * @description When it was last installed, upgraded or changed
+             */
+            updatedAt: string;
+            /** @description A newer version its catalog offers */
+            upgrade?: string;
+            /** @description The version installed */
+            version: string;
+        };
+        MarketplaceItem: {
+            /** @description For an add-on: what it is and everything it asks to see and do, for the permissions screen */
+            addon?: components["schemas"]["MarketplaceAddonInfo"];
+            /** @description Whether the catalog's maintainers found it doesn't work at the moment; the marketplace lists it only when asked to */
+            broken?: boolean;
+            /** @description The ID of the catalog that offers it */
+            catalog: string;
+            /** @description That catalog's name, such as official */
+            catalogName: string;
+            /** @description What that catalog is called */
+            catalogTitle: string;
+            /** @description The marketplace's categories it is listed under */
+            categories?: string[] | null;
+            /** @description Whether the catalog's maintainers feature it */
+            featured?: boolean;
+            /** @description Every file of the item, its recipe included, with the checksums the signed index gives them */
+            files?: components["schemas"]["IndexFile"][] | null;
+            /** @description Whether it can be installed on this server, check by check */
+            fit: components["schemas"]["MarketplaceFit"];
+            /** @description Where its icon is, relative to the index */
+            icon?: string;
+            /** @description The item's id in its catalog */
+            id: string;
+            /** @description Where it is installed already, as far as you may see */
+            installed: components["schemas"]["MarketplaceInstallation"][] | null;
+            /** @description What sort of item it is: an app, a runtime, a service, a stack, a DNS template, an automation, a tuning preset, a model, a theme or an add-on */
+            kind: string;
+            /** @description The software's license, as an SPDX expression */
+            license: string;
+            /** @description Whether the software is open source, free to use or proprietary; anything but open source shows a notice before it is installed */
+            licenseClass: string;
+            /** @description Who looks after the item */
+            maintainers: components["schemas"]["MarketplaceMaintainer"][] | null;
+            /** @description The item's name */
+            name: string;
+            /** @description What installing it means, for software that isn't open source */
+            notice?: string;
+            /** @description Whether it comes from Racksail's own catalog; the rest are third-party */
+            official: boolean;
+            /** @description Where its recipe is, relative to the catalog's index */
+            path: string;
+            /**
+             * @description Where the fit was checked for
+             * @enum {string}
+             */
+            place?: "account" | "server";
+            /** @description Where it can be installed: account, into an account, or server, onto the server; empty when what it creates can't belong to either */
+            places: string[] | null;
+            /** @description The item's recipe, as spec/schemas/recipe.schema.json describes it: the inputs the install wizard asks for, the downloads it checks and its health checks */
+            recipe: unknown;
+            /** @description What the server must have before it can be installed */
+            requires?: components["schemas"]["Requirements"];
+            /** @description The SHA-256 of its recipe */
+            sha256: string;
+            /** @description What it is, in a line */
+            summary: string;
+            /** @description For a theme: its colors, to preview before it is installed */
+            theme?: components["schemas"]["MarketplaceThemePreview"];
+            /**
+             * @description official for Racksail's own catalog, whose items are reviewed and tested on every release; third-party for every other catalog
+             * @enum {string}
+             */
+            trust: "official" | "third-party";
+            /** @description Whether nobody looks after it any more; the marketplace lists it only when asked to */
+            unmaintained?: boolean;
+            /** @description The version of the software it installs */
+            version: string;
+        };
+        MarketplaceMade: {
+            /** @description Whether it holds data, which uninstalling keeps unless asked not to */
+            data?: boolean;
+            /** @description Whether it is gone, as when someone deleted it */
+            gone?: boolean;
+            /** @description The resource's ID */
+            id: string;
+            /** @description The resource's kind */
+            kind: string;
+            /** @description The resource's name in the recipe; the item's id for the add-on an add-on item is installed as, and theme for the server's theme a theme item set */
+            name: string;
+            /** @description How the resource is: ready, pending, degraded or failed; empty when it is gone */
+            phase?: string;
+        };
+        MarketplaceMaintainer: {
+            /** @description Their GitHub account */
+            github?: string;
+            /** @description The maintainer's name */
+            name: string;
+        };
+        MarketplaceProgram: {
+            /** @description The SHA-256 the archive must have */
+            sha256: string;
+            /**
+             * Format: int64
+             * @description The archive's size in bytes
+             */
+            size: number;
+            /** @description Where the archive is downloaded from */
+            url: string;
+        };
+        MarketplaceThemePreview: {
+            /** @description Who made it */
+            author?: string;
+            /** @description Its colors in dark mode, as its theme.yaml sets them */
+            dark: unknown;
+            /** @description How dense its controls and tables are */
+            density?: string;
+            /** @description What it is like, in its own words */
+            description?: string;
+            /**
+             * Format: int64
+             * @description How many files it brings, such as logos and fonts
+             */
+            files: number;
+            /** @description The theme's id */
+            id: string;
+            /** @description Its colors in light mode, as its theme.yaml sets them */
+            light: unknown;
+            /** @description The theme's name */
+            name: string;
+            /** @description The theme's version */
             version: string;
         };
         MatrixEntry: {
@@ -33844,6 +34257,208 @@ export interface operations {
                 };
             };
             /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    installMarketplaceAddon: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarketplaceAddonInstallInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job installs and starts the add-on */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    upgradeMarketplaceAddon: {
+        parameters: {
+            query?: {
+                /** @description Plan the change and return its change set without applying it */
+                dryRun?: boolean;
+            };
+            header?: {
+                /** @description Any unique string; a retry with the same key returns the first change set instead of applying the change again */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                /** @description The add-on's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarketplaceAddonUpgradeInput"];
+            };
+        };
+        responses: {
+            /** @description The change set without applying it, for a dry run */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description The change set, applied to the settings; its job installs the new program and restarts the add-on */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSet"];
+                };
+            };
+            /** @description A problem; its code says what went wrong */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listMarketplaceInstallations: {
+        parameters: {
+            query?: {
+                /** @description Only what is installed into this account */
+                account?: string;
+                /** @description Only installations of this item */
+                item?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallationsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMarketplaceInstallation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The installation's ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketplaceInstallation"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getMarketplaceItem: {
+        parameters: {
+            query?: {
+                /** @description Check the fit for installing it into an account or onto the server; the first place it can go when left out */
+                place?: "account" | "server";
+            };
+            header?: never;
+            path: {
+                /** @description The catalog's ID, or its name, such as official */
+                catalog: string;
+                /** @description The item's id */
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketplaceItem"];
+                };
+            };
+            /** @description Error */
             default: {
                 headers: {
                     [name: string]: unknown;
