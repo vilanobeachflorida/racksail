@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/capabilities"
 	"github.com/vilanobeachflorida/racksail/internal/reconcile"
 	"github.com/vilanobeachflorida/racksail/internal/store"
 	"github.com/vilanobeachflorida/racksail/internal/system"
@@ -64,10 +65,13 @@ func (r *meshReconciler) Plan(ctx context.Context, obj *store.Object[MeshSpec, M
 func (r *meshReconciler) Apply(ctx context.Context, obj *store.Object[MeshSpec, MeshStatus], plan reconcile.Plan, ex reconcile.Executor) (MeshStatus, error) {
 	st := obj.Status
 	err := reconcile.ApplySteps(ctx, obj.Generation, plan, ex, &st.Status, time.Now())
-	if err == nil && !obj.Deleted() {
-		st.Version = headscaleRelease.Version
-		st.URL = headscaleConfigOf(obj.Spec).ServerURL()
+	if err != nil || obj.Deleted() {
+		return st, err
 	}
+	st.Version = headscaleRelease.Version
+	st.URL = headscaleConfigOf(obj.Spec).ServerURL()
+	owner := capabilities.Owner{ID: obj.ID, Kind: obj.Kind, Scope: obj.Scope}
+	st.Manual, err = r.m.manualRecords(ctx, owner, []capabilities.EdgePublication{meshPublicationOf(obj.Spec)})
 	return st, err
 }
 

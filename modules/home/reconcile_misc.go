@@ -232,7 +232,12 @@ func (r *ssoReconciler) Apply(ctx context.Context, obj *store.Object[SSOAppSpec,
 			st.URL = "https://" + p.Host + "/"
 		}
 	}
-	return st, nil
+	want, err := appPublications(obj.Spec, st.Host)
+	if err != nil {
+		return st, err
+	}
+	st.Manual, err = r.m.manualRecords(ctx, capabilities.Owner{ID: obj.ID, Kind: obj.Kind, Scope: obj.Scope}, want)
+	return st, err
 }
 
 // clientReconciler keeps nothing on the server: the panel answers for the

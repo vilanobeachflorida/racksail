@@ -327,7 +327,7 @@ func TestMeshFlow(t *testing.T) {
 	)
 	te.RequireUnit(t, headscaleUnit, "active")
 	m := get(t, te, Mesh, mesh)
-	if m.Status.URL != "https://mesh.example.com" || m.Status.Version != headscaleRelease.Version || m.Spec.BaseDomain != defaultBaseDomain {
+	if m.Status.URL != "https://mesh.example.com" || m.Status.Version != headscaleRelease.Version || m.Spec.BaseDomain != defaultBaseDomain || len(m.Status.Manual) != 0 {
 		t.Errorf("the mesh network: %+v %+v", m.Spec, m.Status)
 	}
 	pubs, err := te.edge.Publications(ctx, te.Store, mesh)
@@ -645,6 +645,9 @@ func TestSensorsFlow(t *testing.T) {
 func TestSSOAppFlow(t *testing.T) {
 	te := newEnv(t)
 	ctx := context.Background()
+	// The app's zone is hosted elsewhere, so its record is made by hand.
+	record := capabilities.DNSRecord{Name: "ha.example.com", Type: capabilities.DNSA, Value: "203.0.113.10"}
+	te.edge.Manual = map[string][]capabilities.DNSRecord{"ha.example.com": {record}}
 	app := store.NewID(SSOApp.Info().Prefix)
 	te.apply(t, "Put Home Assistant behind sign-in", create(t, SSOApp.Name(), app,
 		SSOAppSpec{Name: "Home Assistant", Host: "ha.example.com", Upstream: "https://192.168.1.20:8123", PublicPaths: []string{"/api"}}, nil))
@@ -660,7 +663,7 @@ func TestSSOAppFlow(t *testing.T) {
 	if public.Access != capabilities.EdgePublic || public.Host != "ha.example.com" {
 		t.Errorf("the public path: %+v", public)
 	}
-	if a := get(t, te, SSOApp, app); a.Status.URL != "https://ha.example.com/" {
+	if a := get(t, te, SSOApp, app); a.Status.URL != "https://ha.example.com/" || !slices.Equal(a.Status.Manual, []capabilities.DNSRecord{record}) {
 		t.Errorf("the status: %+v", a.Status)
 	}
 	for name, spec := range map[string]SSOAppSpec{

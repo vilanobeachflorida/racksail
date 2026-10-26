@@ -257,11 +257,7 @@ func (m *Module) meshEdge(ctx context.Context, c *hooks.Context) error {
 		if err != nil {
 			return err
 		}
-		pub := capabilities.EdgePublication{
-			Name: meshPublication, Host: spec.Host, Access: capabilities.EdgePublic,
-			Upstream: capabilities.EdgeUpstream{Network: "tcp", Address: headscaleListen}, HealthPath: "/health",
-		}
-		if err := m.publish(ctx, c, ch, deleted, []capabilities.EdgePublication{pub}, "The mesh network"); err != nil {
+		if err := m.publish(ctx, c, ch, deleted, []capabilities.EdgePublication{meshPublicationOf(spec)}, "The mesh network"); err != nil {
 			return err
 		}
 		var want []capabilities.FirewallOpening
@@ -273,6 +269,36 @@ func (m *Module) meshEdge(ctx context.Context, c *hooks.Context) error {
 		}
 	}
 	return nil
+}
+
+// meshPublicationOf is how the edge serves Headscale: at the mesh
+// network's host, open to every device, since Tailscale signs in with keys
+// of its own.
+func meshPublicationOf(spec MeshSpec) capabilities.EdgePublication {
+	return capabilities.EdgePublication{
+		Name: meshPublication, Host: spec.Host, Access: capabilities.EdgePublic,
+		Upstream: capabilities.EdgeUpstream{Network: "tcp", Address: headscaleListen}, HealthPath: "/health",
+	}
+}
+
+// manualRecords are the DNS records to make by hand for an owner's
+// publications, those of hosts whose zone this server doesn't serve, for
+// its status to show. Publishing again what was published changes
+// nothing, so only its answer is kept.
+func (m *Module) manualRecords(ctx context.Context, owner capabilities.Owner, pubs []capabilities.EdgePublication) ([]capabilities.DNSRecord, error) {
+	svc := m.services()
+	if svc == nil {
+		return nil, nil
+	}
+	edge, err := capabilities.Edge.Get(svc.Capabilities)
+	if err != nil {
+		return nil, nil
+	}
+	plan, err := edge.Publish(ctx, svc.Store, capabilities.PublishRequest{Owner: owner, Publications: pubs})
+	if err != nil {
+		return nil, err
+	}
+	return plan.Manual, nil
 }
 
 // upstreamOf is where an app behind sign-in listens.
