@@ -1,0 +1,11 @@
+# Managed by Racksail. Changes made here are overwritten.
+
+[Unit]
+Description=Racksail database servers
+Before=slices.target
+
+[Slice]
+CPUAccounting=yes
+MemoryAccounting=yes
+IOAccounting=yes
+TasksAccounting=yes

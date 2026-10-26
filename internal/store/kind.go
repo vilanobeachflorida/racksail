@@ -537,7 +537,12 @@ func (k *KindOf[S, T]) Default(ctx context.Context, r *Resource) error {
 	}
 	obj, err := k.Decode(r)
 	if err != nil {
-		return err
+		// A spec whose fields have the wrong types can't be defaulted, so
+		// it is refused here, naming the fields, as Validate would.
+		if fields := validateDocument(k.spec, r.Spec, "spec"); len(fields) > 0 {
+			return i18n.Invalid(fields...)
+		}
+		return i18n.Invalid(i18n.Field("spec", i18n.ErrBadValue, "reason", "the spec doesn't match the kind's schema"))
 	}
 	if err := k.defaults(ctx, obj); err != nil {
 		return err

@@ -106,6 +106,8 @@ describe("messages", () => {
         "../app/screens/messages/en.json",
         "../app/screens/kinds/messages/en.json",
         "../modules/*/messages/en.json",
+        "../modules/*/messages/errors/en.json",
+        "../modules/*/messages/screens/en.json",
         "../modules/*/screens/messages/en.json",
       ],
       { eager: true, import: "default" },
@@ -114,11 +116,20 @@ describe("messages", () => {
       Object.keys(catalog),
     );
     expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
-    // A module's screens' words are its own, under its id.
+    // A module's screens' words are its own, under its id, and the catalog
+    // of its errors holds only theirs.
     for (const [path, catalog] of Object.entries(files)) {
-      const module = /^\.\.\/modules\/([^/]+)\/screens\//.exec(path)?.[1];
-      if (module) {
-        expect(Object.keys(catalog).filter((id) => !id.startsWith(`${module}.`))).toEqual([]);
+      const screensOf = /^\.\.\/modules\/([^/]+)\/(?:screens\/messages|messages\/screens)\//.exec(
+        path,
+      )?.[1];
+      if (screensOf) {
+        expect(Object.keys(catalog).filter((id) => !id.startsWith(`${screensOf}.`))).toEqual([]);
+      }
+      const errorsOf = /^\.\.\/modules\/([^/]+)\/messages\/errors\//.exec(path)?.[1];
+      if (errorsOf) {
+        expect(Object.keys(catalog).filter((id) => !id.startsWith(`error.${errorsOf}.`))).toEqual(
+          [],
+        );
       }
     }
     const pseudo = await loadScreenMessages("en-XA", "inbox");
@@ -135,6 +146,9 @@ describe("messages", () => {
         "../app/screens/inbox/messages/*.json",
         "../app/screens/kinds/messages/*.json",
         "../modules/*/messages/*.json",
+        "../modules/*/messages/errors/*.json",
+        // A module's screens can keep their words apart, loading with them.
+        "../modules/*/messages/screens/*.json",
         "../modules/*/screens/messages/*.json",
       ],
       { eager: true, import: "default" },

@@ -1,0 +1,22 @@
+==> /etc/racksail/databases/acme-percona84/my.cnf
+# Managed by Racksail. Changes made here are overwritten.
+[mysqld]
+basedir = /opt/racksail/runtimes/percona-server/8.4
+bind_address = 127.0.0.1
+character_set_server = utf8mb4
+datadir = /var/lib/racksail-db/acme-percona84/data
+innodb_buffer_pool_size = 153M
+innodb_file_per_table = ON
+local_infile = OFF
+log_error = /var/lib/racksail-db/acme-percona84/log/error.log
+log_slow_admin_statements = OFF
+max_connections = 150
+mysql_native_password = ON
+mysqlx = OFF
+pid_file = /run/racksail-db/acme-percona84/mysqld.pid
+plugin_load_add = auth_socket.so
+port = 3308
+skip_name_resolve = ON
+slow_query_log = OFF
+slow_query_log_file = /var/lib/racksail-db/acme-percona84/log/slow.log
+socket = /run/racksail-db/acme-percona84/mysqld.sock

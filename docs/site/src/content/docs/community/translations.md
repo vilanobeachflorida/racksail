@@ -7,7 +7,7 @@ Every word the panel shows comes from a message catalog, so translating it means
 
 ## Where the words live
 
-The catalogs are JSON files, one per part of the panel. Those of the screens are in [ui/](https://github.com/vilanobeachflorida/racksail/tree/main/ui), each loaded with the screens that need it, and the words notifications add are in [internal/notify/messages/](https://github.com/vilanobeachflorida/racksail/tree/main/internal/notify/messages), built into the panel:
+The catalogs are JSON files, one per part of the panel. Those of the screens are in [ui/](https://github.com/vilanobeachflorida/racksail/tree/main/ui), each loaded with the screens that need it, and the words notifications add are in [internal/notify/messages/](https://github.com/vilanobeachflorida/racksail/tree/main/internal/notify/messages), built into the panel, as are those of the pages its sign-in shows in front of web interfaces:
 
 | Catalog | Holds |
 |---|---|
@@ -18,8 +18,12 @@ The catalogs are JSON files, one per part of the panel. Those of the screens are
 | `ui/src/app/screens/kinds/messages/en.json` | The names and fields of the core's kinds of resources |
 | `ui/src/app/identity/messages/en.json` | Signing in, your account, people and access |
 | `ui/src/modules/<id>/messages/en.json` | Each module's screens, and its error codes |
-| `ui/src/modules/<id>/screens/messages/en.json` | The screens of a module that loads their words with them, such as the network module's, so the shell doesn't carry them |
+| `ui/src/modules/<id>/screens/messages/en.json` | The words of a module's screens, for modules that load them with their screens, as web hosting, the builder and the network module do |
+| `ui/src/modules/<id>/messages/errors/en.json` | A module's error codes, for modules that keep them apart, as the builder and the network module do; only other languages load them |
+| `ui/src/modules/builder/options/messages/en.json` | The builder's words for every PHP extension and build option, which its build form loads |
+| `ui/src/modules/<id>/messages/screens/en.json` | A module's screens, when it keeps their words apart to load with them, as Databases does; its `messages/en.json` then holds the rest, such as its name, its home card and its error codes |
 | `internal/notify/messages/en.json` | What emails and channel messages add to what they tell: how urgent it is, when it happened and what it's about, the link back to the panel and the footer |
+| `internal/edge/publishing/messages/en.json` | The pages people see while the panel signs them in to an app's or a VM's web interface, such as a refusal or a sign-in that expired |
 
 Messages are written in the ICU message format that react-intl reads. A message names its placeholders, and says how a sentence changes with a number or a choice. A plural chooses among the forms your language has, as the Unicode CLDR's plural rules name them: `zero`, `one`, `two`, `few`, `many` and `other`, with `=0` and the like for exact numbers. Polish, for instance, writes `{count, plural, one {# plik} few {# pliki} many {# plików} other {# pliku}}`. The screens and the notifications choose the same form for the same number:
 
@@ -46,6 +50,8 @@ IDs start with the module's id, or with `error.` and the code for the messages o
 3. Run `make dev`, choose the language and go through the screens you translated. A message the panel can't read shows its ID instead, and the browser's console says which one it is.
 
 The language is offered once the shell's catalog, `ui/src/app/messages/<tag>.json`, exists: under **Settings → General**, where it's kept in that browser, and in your profile, which keeps it for you. Until someone chooses one, the panel follows the browser's languages, first an exact match, then the same language, then English. Languages written right to left, such as Arabic, Hebrew, Persian and Urdu, turn the whole layout around, and dates, times, numbers and sizes follow each language's conventions.
+
+The sign-in pages of web interfaces use their translation, `internal/edge/publishing/messages/<tag>.json`, for the languages the browser asks for, as the screens do before someone chooses one.
 
 Notifications use their translation, `internal/notify/messages/<tag>.json`, for whoever reads them: the language a channel is set to, under **Settings → Notifications**, and for a person's own emails the language they chose in their profile. Their dates and numbers follow the conventions of English, German, French, Spanish, Italian and Portuguese; in other languages, dates are written as ISO 8601, such as 2026-03-02, which reads the same everywhere.
 
