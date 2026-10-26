@@ -1,0 +1,52 @@
+package capabilities
+
+import (
+	"context"
+	"net/netip"
+
+	"github.com/vilanobeachflorida/racksail/internal/agent"
+	"github.com/vilanobeachflorida/racksail/internal/store"
+)
+
+// Servers is cluster.servers: the servers of a multi-server installation
+// and their agents, which the cluster module provides. Work that spans
+// servers, such as moving a virtual machine to another one, reaches the
+// other server's agent through it, and the cluster module, which keeps
+// where resources run, records the move.
+var Servers = Define[ClusterServers](Info{
+	Name: "cluster.servers", Title: "Cluster servers",
+	Description: "Lists the servers of a multi-server installation with their roles and addresses, reaches their agents, and records where a resource runs once its module moved it.",
+})
+
+// ClusterServers reaches the servers of a cluster.
+type ClusterServers interface {
+	// Servers lists the cluster's servers, the panel's own among them
+	// with an empty ID.
+	Servers(ctx context.Context, rd store.Reader) ([]ClusterServer, error)
+	// Agent returns a client of a server's agent: the panel's own for an
+	// empty ID. Servers of a cluster reach each other on their cluster
+	// addresses, which their firewalls let them.
+	Agent(ctx context.Context, server store.ID) (agent.Client, error)
+	// Moved records that a resource runs on another server now, once its
+	// module moved what it holds there, so its reconciles and its agent
+	// steps go to that server from then on.
+	Moved(ctx context.Context, resource, server store.ID) error
+}
+
+// ClusterServer is one server of a cluster.
+type ClusterServer struct {
+	// ID is the server's; empty for the server the panel runs on.
+	ID   store.ID `json:"id,omitempty" doc:"The server; empty for the one the panel runs on"`
+	Name string   `json:"name" doc:"The server's name" example:"web2"`
+	// Address is where the other servers reach it.
+	Address netip.Addr `json:"address" doc:"Where the other servers reach it" example:"10.0.0.12"`
+	// Roles are what it is for, such as web or vms.
+	Roles  []string `json:"roles,omitempty" doc:"What the server is for, such as web or vms"`
+	Online bool     `json:"online" doc:"Whether its agent answers"`
+	// Arch, KVM and CPU say what it can run: virtual machines move only
+	// between servers of one architecture, and live only to a CPU like the
+	// one they run on.
+	Arch string `json:"arch,omitempty" doc:"amd64 or arm64"`
+	KVM  bool   `json:"kvm,omitempty" doc:"Whether it can run virtual machines"`
+	CPU  string `json:"cpu,omitempty" doc:"Its CPU's model"`
+}

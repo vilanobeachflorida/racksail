@@ -233,8 +233,17 @@ func (m *Manager) firstUse(ctx context.Context, id string) ([]Software, error) {
 		return nil, err
 	}
 	client := m.opts.Services.Agent
+	arch := ""
+	if m.opts.Facts != nil {
+		if facts, err := m.opts.Facts(ctx); err == nil {
+			arch = facts.Arch
+		}
+	}
 	out := make([]Software, 0, len(man.Upstream))
 	for _, u := range man.Upstream {
+		if !u.For(arch) {
+			continue
+		}
 		sw := Software{Upstream: u, DownloadBytes: int64(u.DownloadMB) << 20, DiskBytes: int64(u.DiskMB) << 20}
 		switch u.Source.Type {
 		case "embedded", "present":
@@ -320,14 +329,16 @@ func sourceOf(u Upstream) string {
 // it opens, and the memory and disk it takes. What the software takes is
 // what the server said when the change was requested, as the module's
 // status keeps it, and the manifest's estimates otherwise.
-func turnOnEffects(man *Manifest, st ModuleStatus) []system.Effect {
+func turnOnEffects(man *Manifest, st ModuleStatus, arch string) []system.Effect {
 	effects := []system.Effect{{
 		Type: system.EffectProcess, Action: "start", Target: "module " + man.ID, Detail: "in the panel",
 		MemoryBytes: int64(man.Cost.IdleMemoryMB) << 20,
 	}}
 	var disk int64
 	for _, sw := range knownSoftware(man, st) {
-		if sw.Installed {
+		// Software for another architecture, such as its firmware, is
+		// never installed here.
+		if sw.Installed || !sw.Upstream.For(arch) {
 			continue
 		}
 		detail := sw.Install
@@ -423,6 +434,9 @@ type ModuleInfo struct {
 	Exportable bool `json:"exportable,omitempty" doc:"Whether the module has resources to export before it is removed with its data"`
 	// Removed says the module was removed and its software uninstalled.
 	Removed bool `json:"removed,omitempty" doc:"Whether the module was removed, its software uninstalled until something needs it again"`
+	// Arch is the server's processor architecture: of its upstream
+	// software, only what names it, or no architecture, is installed here.
+	Arch string `json:"arch,omitempty" doc:"The server's processor architecture; software of the module's that names other architectures isn't installed here"`
 }
 
 // Info describes one module.
@@ -455,6 +469,7 @@ func (m *Manager) Info(ctx context.Context, id string) (*ModuleInfo, error) {
 			return nil, err
 		}
 		info.HardwareProblems = HardwareProblems(man, facts)
+		info.Arch = facts.Arch
 	}
 	for _, dep := range man.Dependencies.Requires {
 		if !m.Enabled(dep) {

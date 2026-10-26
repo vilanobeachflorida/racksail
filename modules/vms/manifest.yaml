@@ -2,26 +2,35 @@
 id: vms
 name: Virtual machines
 description: >-
-  Virtual machines, system containers, the ISO library, templates, passthrough, consoles and
-  snapshots.
+  Virtual machines and system containers run by Incus, the ISO library, templates for Windows 11
+  and Linux cloud images, PCI, GPU and USB passthrough, consoles in the browser, snapshots and moves
+  between servers.
 version: 0.1.0
 license: AGPL-3.0-or-later
 category: apps
 dependencies:
   requires: [network]
+  uses: [storage, cluster]
+  note: >-
+    Network cards attach to the network module's bridges. With the Storage module, a machine's disks
+    can be on one of its pools; with the Multi-server module, machines move between servers.
 profiles: [all-in-one, home-server, virtualization-host]
 hardware:
   arch: [amd64, arm64]
   minMemoryMB: 2048
   features: [virtualization, kvm]
   notes: >-
-    Hardware virtualization (VT-x, AMD-V or the arm64 equivalent) must be on in the firmware. PCI
-    and GPU passthrough also need an active IOMMU.
+    Hardware virtualization (Intel VT-x, AMD-V or the arm64 equivalent) must be on in the firmware.
+    PCI and GPU passthrough also need an active IOMMU (VT-d or AMD-Vi, with intel_iommu=on or
+    amd_iommu=on). System containers run without any of it.
 cost:
   idleMemoryMB: 5
   activeMemoryMB: 150
   diskMB: 600
-  notes: Incus and QEMU themselves; guests use the memory and disks you give them.
+  notes: >-
+    Idle, with no machine, Incus isn't installed and the panel holds next to nothing for the module,
+    as its tests measure. Once machines run, Incus and QEMU themselves take the rest; machines use the
+    memory and disks you give them, and each image a machine is made from is kept once.
 services:
   - {unit: incus.service, description: Runs the virtual machines and system containers.}
 upstream:
@@ -32,23 +41,43 @@ upstream:
     source:
       type: debian
       packages: [incus]
-    install: When the first virtual machine or system container is created.
+    install: When the first machine is made.
   - id: qemu
     name: QEMU
     license: GPL-2.0-only
     homepage: https://www.qemu.org/
     source:
       type: debian
-      packages: [qemu-system-x86, qemu-system-arm]
-    install: "When the first virtual machine is created, for the server's architecture."
+      packages: [qemu-system-x86, qemu-utils]
+    install: "When the first virtual machine is made, with qemu-img for imported disks."
+    arch: [amd64]
+  - id: qemu-arm
+    name: QEMU
+    license: GPL-2.0-only
+    homepage: https://www.qemu.org/
+    source:
+      type: debian
+      packages: [qemu-system-arm, qemu-utils]
+    install: "When the first virtual machine is made, with qemu-img for imported disks."
+    arch: [arm64]
   - id: ovmf
     name: OVMF
     license: BSD-2-Clause-Patent
     homepage: https://github.com/tianocore/tianocore.github.io/wiki/OVMF
     source:
       type: debian
-      packages: [ovmf, qemu-efi-aarch64]
-    install: "With QEMU, for UEFI guests."
+      packages: [ovmf]
+    install: "With QEMU, the UEFI firmware virtual machines boot with."
+    arch: [amd64]
+  - id: aavmf
+    name: AAVMF
+    license: BSD-2-Clause-Patent
+    homepage: https://github.com/tianocore/tianocore.github.io/wiki/ArmVirtPkg
+    source:
+      type: debian
+      packages: [qemu-efi-aarch64]
+    install: "With QEMU, the UEFI firmware virtual machines boot with."
+    arch: [arm64]
   - id: swtpm
     name: swtpm
     license: BSD-3-Clause
@@ -56,7 +85,48 @@ upstream:
     source:
       type: debian
       packages: [swtpm]
-    install: "With QEMU, for guests with a virtual TPM such as Windows 11."
+    install: "When the first virtual machine with a TPM is made, such as Windows 11."
+  - id: distrobuilder
+    name: distrobuilder
+    license: Apache-2.0
+    homepage: https://linuxcontainers.org/distrobuilder/
+    source:
+      type: debian
+      packages: [distrobuilder, wimtools, libwin-hivex-perl, genisoimage, rsync]
+    install: When the virtio drivers are first put into Windows installation media.
+  - id: images
+    name: Linux images
+    license: NOASSERTION
+    homepage: https://images.linuxcontainers.org/
+    source:
+      type: vendor-archive
+      url: https://images.linuxcontainers.org/
+      verification: >-
+        Checked by Incus against the SHA-256 sums the image server's index lists, over https.
+    install: "When a machine is made from an image: the image it names, once, kept for the next."
+    downloadMB: 400
+    diskMB: 1200
+  - id: virtio-win
+    name: virtio drivers for Windows
+    license: BSD-3-Clause
+    homepage: https://github.com/virtio-win/kvm-guest-drivers-windows
+    source:
+      type: vendor-archive
+      url: https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso
+      verification: Checked against the checksum given when the image is added to the ISO library.
+    install: When someone adds the virtio drivers to the ISO library, for Windows machines.
+    downloadMB: 700
+    diskMB: 700
 capabilities:
-  provides: [vms.machines, vms.system-containers, monitoring.targets, accounts.archive]
-  needs: [network.bridges]
+  provides: [vms.machines, vms.system-containers, monitoring.targets, accounts.archive, hosting.usage]
+  needs: [network.bridges, network.firewall]
+hooks:
+  - point: system.incus.instance
+    description: >-
+      Patches to a machine's Incus instance, its config keys and devices, before it is applied.
+      Only what Racksail sets itself is allowed, and the instance's name, owner and pool stay.
+permissions:
+  - name: vms.host.read
+    description: "See the server's hardware for machines: its devices by IOMMU group, its USB devices and what it can't do."
+  - name: vms.machine.console
+    description: "Use a machine's console: its screen, keyboard and mouse, or its serial console."

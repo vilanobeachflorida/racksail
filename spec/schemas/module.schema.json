@@ -179,6 +179,13 @@
           }
         },
         "install": { "description": "When it is installed, in plain words.", "type": "string", "minLength": 1 },
+        "arch": {
+          "description": "The processor architectures it is installed on, such as the firmware of one; all of the module's when left out.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "enum": ["amd64", "arm64"] }
+        },
         "optIn": { "description": "Only installed when an admin asks for it.", "type": "boolean" },
         "downloadMB": {
           "description": "About how much is downloaded when it is installed, for software whose size the package index can't tell, such as a vendor archive.",

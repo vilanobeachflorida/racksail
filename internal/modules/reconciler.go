@@ -111,7 +111,7 @@ func (r moduleReconciler) Plan(ctx context.Context, obj *store.Object[ModuleSpec
 		if current.IsOn() {
 			return reconcile.Plan{}, nil
 		}
-		plan := reconcile.Plan{Effects: turnOnEffects(man, obj.Status)}
+		plan := reconcile.Plan{Effects: turnOnEffects(man, obj.Status, req.Facts.Arch)}
 		usage, err := m.usage(ctx, req.Read, man.ID)
 		if err != nil {
 			return reconcile.Plan{}, err
