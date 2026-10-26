@@ -14469,6 +14469,8 @@ export interface components {
             health?: components["schemas"]["HealthResult"][] | null;
             /** @description The installation's ID */
             id: string;
+            /** @description The SHA-256 of the catalog index that listed it */
+            indexSha256?: string;
             /** @description The values given at install, without passwords and secrets */
             inputs?: {
                 [key: string]: unknown;
@@ -14502,6 +14504,8 @@ export interface components {
             official: boolean;
             /** @description How it is: ready while its health checks pass */
             phase: string;
+            /** @description The SHA-256 of the recipe installed */
+            recipeSha256: string;
             /** @description What the installation made */
             resources: components["schemas"]["MarketplaceMade"][] | null;
             /** @description The account it is installed into, or the server */

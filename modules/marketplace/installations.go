@@ -33,19 +33,22 @@ type Made struct {
 // shows it: what it is and where it came from, how it is, what its catalog
 // says of it now, and what it made.
 type Installation struct {
-	ID           store.ID               `json:"id" doc:"The installation's ID"`
-	Kind         string                 `json:"kind" enum:"core.installation,core.server_installation" doc:"core.installation for what is installed into an account, core.server_installation for what the server has"`
-	Scope        store.Scope            `json:"scope" doc:"The account it is installed into, or the server"`
-	Item         string                 `json:"item" doc:"The item's id"`
-	ItemKind     recipes.ItemKind       `json:"itemKind" doc:"What sort of item it is"`
-	Name         string                 `json:"name" doc:"The item's name"`
-	Version      string                 `json:"version" doc:"The version installed"`
-	Catalog      store.ID               `json:"catalog,omitempty" doc:"The catalog it came from"`
-	CatalogName  string                 `json:"catalogName,omitempty" doc:"That catalog's name"`
-	Module       string                 `json:"module,omitempty" doc:"The module that ships its recipe, when it didn't come from a catalog"`
-	Official     bool                   `json:"official" doc:"Whether it came from Racksail's own catalog or a module"`
-	License      string                 `json:"license" doc:"The software's license, as an SPDX expression"`
-	LicenseClass recipes.LicenseClass   `json:"licenseClass" doc:"Whether the software is open source, free to use or proprietary"`
+	ID           store.ID             `json:"id" doc:"The installation's ID"`
+	Kind         string               `json:"kind" enum:"core.installation,core.server_installation" doc:"core.installation for what is installed into an account, core.server_installation for what the server has"`
+	Scope        store.Scope          `json:"scope" doc:"The account it is installed into, or the server"`
+	Item         string               `json:"item" doc:"The item's id"`
+	ItemKind     recipes.ItemKind     `json:"itemKind" doc:"What sort of item it is"`
+	Name         string               `json:"name" doc:"The item's name"`
+	Version      string               `json:"version" doc:"The version installed"`
+	Catalog      store.ID             `json:"catalog,omitempty" doc:"The catalog it came from"`
+	CatalogName  string               `json:"catalogName,omitempty" doc:"That catalog's name"`
+	Module       string               `json:"module,omitempty" doc:"The module that ships its recipe, when it didn't come from a catalog"`
+	Official     bool                 `json:"official" doc:"Whether it came from Racksail's own catalog or a module"`
+	License      string               `json:"license" doc:"The software's license, as an SPDX expression"`
+	LicenseClass recipes.LicenseClass `json:"licenseClass" doc:"Whether the software is open source, free to use or proprietary"`
+	// RecipeSHA256 and IndexSHA256 pin exactly what was installed.
+	RecipeSHA256 string                 `json:"recipeSha256" doc:"The SHA-256 of the recipe installed"`
+	IndexSHA256  string                 `json:"indexSha256,omitempty" doc:"The SHA-256 of the catalog index that listed it"`
 	Phase        store.Phase            `json:"phase" doc:"How it is: ready while its health checks pass"`
 	Message      string                 `json:"message,omitempty" doc:"Why it isn't ready, when it isn't"`
 	Health       []recipes.HealthResult `json:"health,omitempty" doc:"How its health checks went the last time they ran"`
@@ -201,6 +204,7 @@ func (v *viewer) view(ctx context.Context, rd store.Reader, inst *store.Object[r
 	out := Installation{
 		ID: inst.ID, Kind: inst.Kind, Scope: inst.Scope, Item: s.Item, ItemKind: s.ItemKind, Name: s.Name, Version: s.Version,
 		Catalog: s.Catalog, CatalogName: s.CatalogName, Module: s.Module, Official: s.Official, License: s.License,
+		RecipeSHA256: s.RecipeSHA256, IndexSHA256: s.IndexSHA256,
 		LicenseClass: s.LicenseClass, Phase: st.Phase, Message: st.Message, Health: st.Health, CheckedAt: st.CheckedAt,
 		Upgrade: st.Upgrade, Inputs: s.Inputs, CreatedAt: inst.CreatedAt, UpdatedAt: inst.UpdatedAt, KeepData: true,
 	}

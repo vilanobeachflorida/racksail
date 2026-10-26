@@ -14651,6 +14651,10 @@
             "description": "The installation's ID",
             "type": "string"
           },
+          "indexSha256": {
+            "description": "The SHA-256 of the catalog index that listed it",
+            "type": "string"
+          },
           "inputs": {
             "additionalProperties": {},
             "description": "The values given at install, without passwords and secrets",
@@ -14712,6 +14716,10 @@
             "description": "How it is: ready while its health checks pass",
             "type": "string"
           },
+          "recipeSha256": {
+            "description": "The SHA-256 of the recipe installed",
+            "type": "string"
+          },
           "resources": {
             "description": "What the installation made",
             "items": {
@@ -14768,6 +14776,7 @@
           "official",
           "license",
           "licenseClass",
+          "recipeSha256",
           "phase",
           "listed",
           "keepData",
