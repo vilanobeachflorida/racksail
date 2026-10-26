@@ -9,6 +9,10 @@ license: AGPL-3.0-or-later
 category: hosting
 dependencies:
   requires: [network]
+  uses: [backups]
+  note: >-
+    Adminer is reached through the edge, which the panel provides itself; snapshots before restores
+    and imports come from Backups when it is on.
 profiles: [all-in-one, web-hosting]
 hardware:
   arch: [amd64, arm64]
@@ -17,13 +21,12 @@ cost:
   activeMemoryMB: 150
   diskMB: 250
   notes: >-
-    Measured for one MariaDB server tuned for a small server; each further server or engine adds its
-    own.
+    Measured for one MariaDB server tuned for a small server; each further server takes the memory
+    it is given, 256 MB unless set, and an object cache 64 MB. MySQL and Percona Server versions
+    take about 2 GB each on disk once unpacked, and MariaDB's other versions about 1.2 GB.
 services:
-  - {unit: mariadb.service, description: Runs MariaDB database servers.}
-  - {unit: postgresql.service, description: Runs PostgreSQL database servers.}
-  - {unit: valkey-server.service, description: Runs Valkey.}
-  - {unit: memcached.service, description: Runs Memcached.}
+  - {unit: racksail-db-*.service, description: "Runs the database servers, each engine and version as a unit of its own."}
+  - {unit: racksail-adminer.service, description: Runs Adminer once someone sets it up.}
 upstream:
   - id: mariadb
     name: MariaDB
@@ -32,16 +35,39 @@ upstream:
     source:
       type: debian
       packages: [mariadb-server, mariadb-client]
-    install: When the first MariaDB server is created. It is the default engine.
+    install: >-
+      When the first MariaDB 11.8 server is created. It is the default engine of the MySQL family; the
+      server Debian's package starts is stopped, since every server is one of Racksail's units. The
+      client alone comes with the first server of another MariaDB version, which it administers.
+  - id: mariadb-archive
+    name: MariaDB (other long-term versions)
+    license: GPL-2.0-only
+    homepage: https://mariadb.org/
+    source:
+      type: vendor-archive
+      url: https://archive.mariadb.org/
+      verification: "The SHA-256 of each archive, pinned in Racksail as MariaDB published it in sha256sums.txt beside the archive; MariaDB doesn't sign its archives."
+    install: >-
+      When the first server of a MariaDB version Debian doesn't ship, 11.4 or 10.11, is created on an
+      amd64 server, into a directory of its release under /opt/racksail/runtimes; versions run side
+      by side.
+    downloadMB: 350
+    diskMB: 1200
   - id: mysql
     name: MySQL Community Server
     license: GPL-2.0-only
     homepage: https://dev.mysql.com/
     source:
       type: vendor-archive
-      url: https://dev.mysql.com/downloads/mysql/
-      verification: "Checksums and GPG signatures from Oracle's MySQL release key."
-    install: When the first MySQL server of a version is created; versions run side by side.
+      url: https://cdn.mysql.com/archives/
+      verification: >-
+        Oracle's detached signature of each archive, checked with the MySQL release key, whose
+        fingerprint is pinned in the binary and which is fetched from repo.mysql.com.
+    install: >-
+      When the first MySQL server of a version is created, into a directory of its release under
+      /opt/racksail/runtimes; versions run side by side.
+    downloadMB: 500
+    diskMB: 2000
   - id: percona-server
     name: Percona Server for MySQL
     license: GPL-2.0-only
@@ -49,8 +75,23 @@ upstream:
     source:
       type: vendor-archive
       url: https://downloads.percona.com/downloads/
-      verification: "Checksums and GPG signatures from Percona's release key."
-    install: When the first Percona server of a version is created; versions run side by side.
+      verification: "The SHA-256 of each archive, pinned in Racksail as Percona published it beside the archive; Percona doesn't sign its archives."
+    install: >-
+      When the first Percona Server of a version is created on an amd64 server, into a directory of its
+      release under /opt/racksail/runtimes; versions run side by side. Percona builds its archives for
+      amd64 alone.
+    downloadMB: 500
+    diskMB: 2000
+  - id: engine-libraries
+    name: Libraries for vendors' database builds
+    license: LGPL-2.1-or-later AND MIT
+    source:
+      type: debian
+      packages: ["libaio1t64*", "liburing2*", "libnuma1*", "libncurses6*"]
+    install: >-
+      With the first server of MySQL, Percona Server or a MariaDB version from MariaDB's archives,
+      whose programs link against libaio or liburing, libnuma and ncurses. They are named by
+      patterns, so removing the module leaves them for the other software that links against them.
   - id: postgresql
     name: PostgreSQL
     license: PostgreSQL
@@ -60,17 +101,19 @@ upstream:
       packages: ["postgresql-*", "postgresql-client-*", postgresql-common]
       repository: https://apt.postgresql.org/pub/repos/apt
       verification: >-
-        Repository signing key pinned in the binary; the repository can only provide PostgreSQL
-        packages.
-    install: When the first PostgreSQL server of a version is created; versions run side by side.
+        The repository's signing key, pinned in the binary by its fingerprint and fetched from
+        postgresql.org; the repository can only provide PostgreSQL and its client library.
+    install: >-
+      When the first PostgreSQL server of a version is created; versions run side by side, and the
+      packages make no cluster of their own.
   - id: valkey
     name: Valkey
     license: BSD-3-Clause
     homepage: https://valkey.io/
     source:
       type: debian
-      packages: [valkey-server]
-    install: "When the first Valkey instance is created, such as an object cache for a site."
+      packages: [valkey-tools]
+    install: "When the first Valkey server is created, such as an object cache for a site."
   - id: memcached
     name: Memcached
     license: BSD-3-Clause
@@ -78,21 +121,46 @@ upstream:
     source:
       type: debian
       packages: [memcached]
-    install: When the first Memcached instance is created.
+    install: >-
+      When the first Memcached server is created; the server Debian's package starts is stopped.
   - id: adminer
     name: Adminer
     license: Apache-2.0 OR GPL-2.0-only
     homepage: https://www.adminer.org/
     source:
-      type: vendor-archive
-      url: https://github.com/vrana/adminer/releases
-      verification: SHA-256 checksum pinned per version.
-    install: The first time someone opens a database in Adminer from the panel.
+      type: debian
+      packages: [adminer, php8.4-cli, php8.4-mysql, php8.4-pgsql]
+    install: When Adminer is set up, the first time someone opens a database in it from the panel.
 capabilities:
   provides: [databases.mysql, databases.postgresql, databases.cache, databases.provisioning, monitoring.targets, hosting.usage, accounts.archive]
   needs: [network.firewall]
+settings:
+  type: object
+  additionalProperties: false
+  properties:
+    quotaWarningPercent:
+      type: integer
+      minimum: 50
+      maximum: 99
+      default: 80
+      description: How much of its quota a database takes before it is flagged as close to it, in percent.
+    measureMinutes:
+      type: integer
+      minimum: 1
+      maximum: 1440
+      default: 10
+      description: How often databases are measured against their quotas, in minutes.
+    slowQueryMinutes:
+      type: integer
+      minimum: 1
+      maximum: 1440
+      default: 5
+      description: How often slow queries are collected, in minutes.
+permissions:
+  - name: databases.database.adminer
+    description: Open databases in Adminer, signed in as one of their users.
 hooks:
   - point: system.mariadb.server
-    description: "Patches to MariaDB, MySQL and Percona server settings."
+    description: "Patches to MariaDB, MySQL and Percona server settings, from the engine's allowlist."
   - point: system.postgresql.server
-    description: Patches to PostgreSQL server settings.
+    description: "Patches to PostgreSQL server settings, from the engine's allowlist."

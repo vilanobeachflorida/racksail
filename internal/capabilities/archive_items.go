@@ -134,8 +134,17 @@ var payloads = map[ItemType]string{
 	ItemShareUser: "ShareUser", ItemShare: "Share", ItemApp: "App", ItemVM: "VM",
 }
 
+// maxItemData bounds the data of one item.
+const maxItemData = 64
+
 // Validate checks that an item has a key and a title, that the typed field
-// set is the one its type names, and that its data are named once each.
+// set is the one its type names, that its data are named once each, and
+// every field of its typed field, as strictly as the modules that import
+// it hand them to programs: names, addresses, paths and ports have the
+// shapes their fields name, and text is one line without control
+// characters. Archives come from downloads people bring back and
+// migrations from other servers and importers, add-ons' among them, so
+// nothing in an item is trusted further than this.
 func (it ArchiveItem) Validate() error {
 	field, ok := payloads[it.Type]
 	switch {
@@ -143,8 +152,16 @@ func (it ArchiveItem) Validate() error {
 		return fmt.Errorf("item %q: type %q", it.Key, it.Type)
 	case it.Key == "":
 		return fmt.Errorf("a %s item has no key", it.Type)
+	case !ValidItemKey(it.Key):
+		return fmt.Errorf("a %s item has the key %q: keys have up to 255 characters without spaces or control characters, not starting with . or -", it.Type, it.Key)
 	case it.Title == "":
 		return fmt.Errorf("item %s has no title", it.Key)
+	case !lineOf(it.Title, maxTitle):
+		return fmt.Errorf("item %s has a title that isn't one line of up to %d characters", it.Key, maxTitle)
+	case it.Resource != "" && !it.Resource.Valid():
+		return fmt.Errorf("item %s comes from %q, which isn't a resource's ID", it.Key, it.Resource)
+	case len(it.Data) > maxItemData:
+		return fmt.Errorf("item %s has more than %d data", it.Key, maxItemData)
 	}
 	v := reflect.ValueOf(it)
 	var errs []error
@@ -168,7 +185,55 @@ func (it ArchiveItem) Validate() error {
 		}
 		names[d.Name] = true
 	}
-	return errors.Join(errs...)
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+	if err := it.validatePayload(); err != nil {
+		return fmt.Errorf("item %s: %w", it.Key, err)
+	}
+	return nil
+}
+
+// validatePayload checks the typed field of an item whose type and payload
+// agree.
+func (it ArchiveItem) validatePayload() error {
+	switch it.Type {
+	case ItemPool:
+		return it.Pool.Validate()
+	case ItemPlan:
+		return it.Plan.Validate()
+	case ItemDNSZone:
+		return it.DNSZone.Validate()
+	case ItemCertificate:
+		return it.Certificate.Validate()
+	case ItemDatabase:
+		return it.Database.Validate()
+	case ItemDatabaseUser:
+		return it.DatabaseUser.Validate()
+	case ItemMailDomain:
+		return it.MailDomain.Validate()
+	case ItemMailbox:
+		return it.Mailbox.Validate()
+	case ItemMailAlias:
+		return it.MailAlias.Validate()
+	case ItemAutoresponder:
+		return it.Autoresponder.Validate()
+	case ItemSite:
+		return it.Site.Validate()
+	case ItemCronJob:
+		return it.CronJob.Validate()
+	case ItemSFTPUser:
+		return it.SFTPUser.Validate()
+	case ItemShareUser:
+		return it.ShareUser.Validate()
+	case ItemShare:
+		return it.Share.Validate()
+	case ItemApp:
+		return it.App.validate(it)
+	case ItemVM:
+		return it.VM.validate(it)
+	}
+	return nil
 }
 
 // DataNamed returns the item's data of a name.
@@ -220,6 +285,13 @@ var poolNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 // PoolTypes are the types of pools a source keeps.
 var PoolTypes = []string{"parity", "btrfs", "zfs", "xfs"}
 
+// maxSerial bounds a disk's serial number, in characters, and maxPoolDisks
+// a pool's disks.
+const (
+	maxSerial    = 128
+	maxPoolDisks = 256
+)
+
 // Validate checks that a pool has a name, a type and disks, each in a slot
 // of its own and found by its serial, and that a parity pool's data disks
 // say their file systems.
@@ -231,6 +303,8 @@ func (p PoolItem) Validate() error {
 		return fmt.Errorf("the pool %s has the type %q", p.Name, p.Type)
 	case len(p.Disks) == 0:
 		return fmt.Errorf("the pool %s has no disks", p.Name)
+	case len(p.Disks) > maxPoolDisks:
+		return fmt.Errorf("the pool %s has more than %d disks", p.Name, maxPoolDisks)
 	}
 	var errs []error
 	slots, serials := map[string]bool{}, map[string]bool{}
@@ -241,8 +315,8 @@ func (p PoolItem) Validate() error {
 		// pool's name, so none may be called as the pool is.
 		case !poolNamePattern.MatchString(d.Slot) || slots[d.Slot] || p.Type == "parity" && d.Slot == p.Name:
 			errs = append(errs, fmt.Errorf("the pool %s has a disk in the slot %q, which isn't a name of its own", p.Name, d.Slot))
-		case d.Serial == "" || serials[d.Serial]:
-			errs = append(errs, fmt.Errorf("the disk in %s of the pool %s needs a serial number of its own", d.Slot, p.Name))
+		case !lineOf(d.Serial, maxSerial) || serials[d.Serial]:
+			errs = append(errs, fmt.Errorf("the disk in %s of the pool %s needs a serial number of its own, one line of up to %d characters", d.Slot, p.Name, maxSerial))
 		case d.SizeBytes <= 0:
 			errs = append(errs, fmt.Errorf("the disk in %s of the pool %s has no size", d.Slot, p.Name))
 		case d.Role != "data" && d.Role != "parity" || d.Role == "parity" && p.Type != "parity":
@@ -291,7 +365,7 @@ type DNSZoneItem struct {
 	Name string `json:"name" doc:"The zone's name" example:"example.com"`
 	// TTL is the zone's default, in seconds.
 	TTL     uint32      `json:"ttl,omitempty" doc:"The zone's default TTL, in seconds"`
-	Records []DNSRecord `json:"records" doc:"The zone's records, those Racksail makes for what it serves left out"`
+	Records []DNSRecord `json:"records,omitempty" doc:"The zone's records, those Racksail makes for what it serves left out"`
 }
 
 // CertificateItem is a certificate, whose chain is its pem data and whose
@@ -405,7 +479,7 @@ type ShareUserItem struct {
 type ShareItem struct {
 	Name string `json:"name" doc:"The share's name" example:"media"`
 	// Protocols are smb, nfs and webdav.
-	Protocols []string `json:"protocols" doc:"How it is shared: smb, nfs or webdav"`
+	Protocols []string `json:"protocols,omitempty" doc:"How it is shared: smb, nfs or webdav"`
 	ReadOnly  bool     `json:"readOnly,omitempty" doc:"Whether nobody may write to it"`
 	Guest     bool     `json:"guest,omitempty" doc:"Whether people reach it without signing in"`
 	// Users are by the key of the share user item, read or write.
@@ -453,7 +527,7 @@ type VMItem struct {
 	Firmware   string   `json:"firmware" enum:"bios,uefi" doc:"How it boots"`
 	SecureBoot bool     `json:"secureBoot,omitempty" doc:"Whether Secure Boot is on"`
 	TPM        bool     `json:"tpm,omitempty" doc:"Whether it has a virtual TPM"`
-	Disks      []VMDisk `json:"disks" doc:"Its disks, in boot order"`
+	Disks      []VMDisk `json:"disks,omitempty" doc:"Its disks, in boot order"`
 	// Networks are the bridge modes of its network cards: lan, nat or
 	// isolated.
 	Networks []string `json:"networks,omitempty" doc:"How each of its network cards reaches the network: lan, nat or isolated"`

@@ -122,7 +122,7 @@ func (e *Edge) allowCertificate(ctx context.Context, name string) error {
 		return fmt.Errorf("%w: %s isn't served now", caddytls.ErrPermissionDenied, name)
 	}
 	switch route.tlsMode() {
-	case TLSOff, TLSCertificate:
+	case TLSOff, TLSCertificate, TLSBundle:
 		return fmt.Errorf("%w: %s doesn't use automatic certificates", caddytls.ErrPermissionDenied, name)
 	}
 	if !route.TLS.Ask {
@@ -212,14 +212,21 @@ func (m *caddyCertManager) Provision(ctx caddy.Context) error {
 	return err
 }
 
-// GetCertificate implements certmagic.Manager. It answers nil for names
-// that don't use uploaded certificates, so the issued ones are used.
+// GetCertificate implements certmagic.Manager. It answers with the
+// uploaded certificate or the bundle's of a name's route, and nil for the
+// rest, so the issued ones are used.
 func (m *caddyCertManager) GetCertificate(ctx context.Context, hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	route, ok := m.edge.table.MatchHost(hello.ServerName)
-	if !ok || route.tlsMode() != TLSCertificate {
+	if !ok {
 		return nil, nil
 	}
-	return m.edge.certs.get(route.TLS.Certificate)
+	switch route.tlsMode() {
+	case TLSCertificate:
+		return m.edge.certs.get(route.TLS.Certificate)
+	case TLSBundle:
+		return m.edge.keeper.bundleCert(route.key()), nil
+	}
+	return nil, nil
 }
 
 // caddyACMEIssuer is Caddy's ACME issuer for one kind of subject. The
@@ -442,7 +449,9 @@ type certKeeper struct {
 	magic  *certmagic.Config
 	kept   map[string]*keptSubject
 	states map[string]subjectState
-	now    func() time.Time
+	// bundles are the certificates of bundle routes, by route.
+	bundles map[string]*bundle
+	now     func() time.Time
 }
 
 // keptSubject is a subject the keeper works on; its context ends when the
@@ -454,7 +463,7 @@ type keptSubject struct {
 }
 
 func newKeeper(e *Edge) *certKeeper {
-	return &certKeeper{e: e, kept: map[string]*keptSubject{}, states: map[string]subjectState{}, now: time.Now}
+	return &certKeeper{e: e, kept: map[string]*keptSubject{}, states: map[string]subjectState{}, bundles: map[string]*bundle{}, now: time.Now}
 }
 
 // renewEvery is how often kept certificates are checked for renewal.
@@ -476,13 +485,15 @@ func (k *certKeeper) sync() (stale bool) {
 	tlsApp, magic := k.e.tls()
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if magic != k.magic {
+	fresh := magic != k.magic
+	if fresh {
 		for s, ks := range k.kept {
 			ks.cancel()
 			delete(k.kept, s)
 		}
 		k.magic = magic
 	}
+	k.syncBundles(routes, magic, fresh)
 	for s, ks := range k.kept {
 		if !slices.Contains(want, s) {
 			ks.cancel()
@@ -552,10 +563,17 @@ func (k *certKeeper) run(ctx context.Context) {
 				ks.cancel()
 				delete(k.kept, s)
 			}
+			for key, b := range k.bundles {
+				if b.cancel != nil {
+					b.cancel()
+				}
+				delete(k.bundles, key)
+			}
 			k.mu.Unlock()
 			return
 		case <-t.C:
 			k.renewAll(false)
+			k.renewBundles(ctx)
 		}
 	}
 }
@@ -642,6 +660,9 @@ type Certificate struct {
 	Error  string `json:"error,omitempty" doc:"Why the last attempt failed"`
 	// Owners are the resources whose routes use it.
 	Owners []store.ID `json:"owners,omitempty"`
+	// Bundle is the bundle route the certificate is for, as owner/route,
+	// whose hosts it names together.
+	Bundle string `json:"bundle,omitempty" doc:"The route whose hosts share this certificate, as owner/route"`
 }
 
 // storedCertificate loads the certificate and key kept for a subject, and
@@ -743,7 +764,13 @@ func (e *Edge) Certificates(ctx context.Context) []Certificate {
 		}
 		out = append(out, c)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Subject < out[j].Subject })
+	out = append(out, e.keeper.bundleCertificates()...)
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Subject != out[j].Subject {
+			return out[i].Subject < out[j].Subject
+		}
+		return out[i].Bundle < out[j].Bundle
+	})
 	return out
 }
 

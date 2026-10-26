@@ -1,0 +1,8 @@
+<?php
+// Managed by Racksail. Changes made here are overwritten.
+if (parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) === '/racksail-health') {
+    header('Content-Type: text/plain');
+    echo "ok\n";
+    return true;
+}
+require __DIR__ . '/index.php';

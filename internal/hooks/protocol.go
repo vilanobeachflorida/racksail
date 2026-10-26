@@ -108,6 +108,50 @@ type KindApplied struct {
 	Output json.RawMessage `json:"output,omitempty" doc:"Actions: what the action returned"`
 }
 
+// providedMethod is a method of a capability an add-on provides, as the
+// protocol document describes it.
+type providedMethod struct {
+	capability, method string
+	id, summary        string
+	description        string
+	input, output      reflect.Type
+}
+
+// providedMethods are the methods of the capabilities whose interfaces the
+// core defines in this package, provide.dns and provide.importer, which
+// the panel checks what goes out and comes back of.
+var providedMethods = []providedMethod{
+	{
+		capability: "dns", method: MethodDNSZones, id: "provideDnsZones", output: reflect.TypeFor[DNSZoneList](),
+		summary:     "List the zones the DNS service holds",
+		description: "Answers with the zones of the provider's account: names in lowercase without the final dot, no wildcards, each once.",
+	},
+	{
+		capability: "dns", method: MethodDNSRecords, id: "provideDnsRecords",
+		input: reflect.TypeFor[DNSZoneName](), output: reflect.TypeFor[DNSRecordList](),
+		summary:     "List a zone's records",
+		description: "Answers with every record of the zone asked about. Each must be valid and in that zone, with no owner: only the panel knows which records it keeps for what.",
+	},
+	{
+		capability: "dns", method: MethodDNSSetRecords, id: "provideDnsSetRecords", input: reflect.TypeFor[DNSSetRecords](),
+		summary:     "Set the records of one name and type",
+		description: "Makes the records of the name and type in the zone the values given, replacing what is there; no values removes them. Answers with an empty object once done.",
+	},
+	{
+		capability: "importer", method: MethodImportScan, id: "provideImporterScan", output: reflect.TypeFor[ImportInventory](),
+		summary: "Read what a migration's source holds",
+		description: "Answers with the source's accounts, each with its items, and what it holds besides, as items of the portable account archive, changing nothing on the source. " +
+			"The panel checks every field: item keys are unique, accounts have items of types kept in an account, plans and pools are the source's own.",
+	},
+	{
+		capability: "importer", method: MethodImportTransfers, id: "provideImporterTransfers",
+		input: reflect.TypeFor[ImportItems](), output: reflect.TypeFor[ImportTransferList](),
+		summary: "Say how the chosen items' data comes over",
+		description: "Answers with a transfer for each piece of data of the items chosen for import. The panel refuses an answer whose transfers fill data the items don't have, " +
+			"sign in with anything but the migration's own secret settings, name this server, or carry what ssh, rsync or IMAP would read as an option or a second line.",
+	},
+}
+
 // ProtocolDocument returns the OpenAPI document of the add-on protocol.
 func ProtocolDocument() ([]byte, error) {
 	cfg := httpapi.Config("Racksail add-on protocol", APIVersion)
@@ -169,6 +213,44 @@ func ProtocolDocument() ([]byte, error) {
 			"default": problem,
 		},
 	})
+	// The capabilities whose interfaces the core defines for modules and
+	// add-ons alike are described method by method, as RemoteDNSProvider
+	// and RemoteImporter call them, so add-ons in any language learn every
+	// field from the document.
+	for _, m := range providedMethods {
+		input := &huma.Schema{Type: huma.TypeObject, Description: "The method takes nothing: an empty object", AdditionalProperties: false}
+		if m.input != nil {
+			input = schemas.Schema(m.input, true, m.input.Name())
+		}
+		output := &huma.Schema{Type: huma.TypeObject, Description: "The method answers with nothing: an empty object"}
+		if m.output != nil {
+			output = schemas.Schema(m.output, true, m.output.Name())
+		}
+		body := &huma.Schema{
+			Type: huma.TypeObject, Required: []string{"input"}, AdditionalProperties: false,
+			Properties: map[string]*huma.Schema{"input": {
+				Type: huma.TypeObject, Required: []string{"settings", "input"}, AdditionalProperties: false,
+				Description: "What the call needs: the provider's settings and the method's input",
+				Properties: map[string]*huma.Schema{
+					"settings": {Type: huma.TypeObject, Nullable: true, AdditionalProperties: true, Description: "The settings an admin saved when they connected the add-on, with its secret settings filled in; null when none were saved"},
+					"input":    input,
+				},
+			}},
+		}
+		doc.AddOperation(&huma.Operation{
+			OperationID: m.id,
+			Method:      http.MethodPost,
+			Path:        "/provide/" + m.capability + "/" + m.method,
+			Summary:     m.summary,
+			Description: m.description,
+			Tags:        []string{"Capabilities"},
+			RequestBody: &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{"application/json": {Schema: body}}},
+			Responses: map[string]*huma.Response{
+				"200":     {Description: "What the method answers", Content: map[string]*huma.MediaType{"application/json": {Schema: output}}},
+				"default": {Description: "The method failed, which the panel reports to whoever used the capability", Content: problem.Content},
+			},
+		})
+	}
 	kindParam := &huma.Param{
 		Name: "kind", In: "path", Required: true, Description: "The kind, one the add-on's manifest adds, such as guard.rule",
 		Schema: &huma.Schema{Type: "string", Pattern: `^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*$`},

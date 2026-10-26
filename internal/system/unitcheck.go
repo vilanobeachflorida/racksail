@@ -755,6 +755,10 @@ func environmentFile(_ *unitChecker, v string) error {
 
 var reservedPorts = []int{8443, 8444}
 
+// ReservedPort reports whether a port is one of Racksail's own, which no
+// unit it runs for anything else may listen on.
+func ReservedPort(n int) bool { return slices.Contains(reservedPorts, n) }
+
 // CheckListenAddress checks where a socket unit listens: a Unix socket in
 // Racksail's directories for sites, or a port of 1024 or above that isn't
 // one of Racksail's.

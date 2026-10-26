@@ -30,7 +30,7 @@
 // migration's checks make of it.
 //
 // Fakes refuse what their providers refuse, so consumers' tests see it:
-// Edge refuses panel access unless PanelAccess is set, as the web module
-// does until the core can check requests with the panel, and Archive
-// refuses items imported into a scope their type doesn't belong in.
+// Edge refuses hosts that are someone else's or the server's own,
+// Certificates a name another owner keeps, and Archive refuses items
+// imported into a scope their type doesn't belong in.
 package capabilitiestest

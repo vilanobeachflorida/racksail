@@ -1,0 +1,35 @@
+==> /etc/racksail/databases/quiet/postgresql.conf
+# Managed by Racksail. Changes made here are overwritten.
+cluster_name = 'quiet'
+compute_query_id = 'on'
+data_directory = '/var/lib/racksail-db/quiet/data'
+effective_cache_size = '192MB'
+external_pid_file = '/run/racksail-db/quiet/postgres.pid'
+hba_file = '/etc/racksail/databases/quiet/pg_hba.conf'
+ident_file = '/etc/racksail/databases/quiet/pg_ident.conf'
+jit = 'off'
+listen_addresses = ''
+log_destination = 'stderr'
+log_line_prefix = '%m [%p] %q%u@%d '
+log_min_duration_statement = '-1'
+logging_collector = 'off'
+max_connections = '100'
+password_encryption = 'scram-sha-256'
+pg_stat_statements.max = '5000'
+pg_stat_statements.track = 'top'
+port = '5432'
+shared_buffers = '64MB'
+shared_preload_libraries = 'pg_stat_statements'
+track_io_timing = 'on'
+unix_socket_directories = '/run/racksail-db/quiet'
+unix_socket_permissions = '0777'
+==> /etc/racksail/databases/quiet/pg_hba.conf
+# Managed by Racksail. Changes made here are overwritten.
+local all acme peer map=racksail
+local all all md5
+host all all 127.0.0.1/32 md5
+host all all ::1/128 md5
+==> /etc/racksail/databases/quiet/pg_ident.conf
+# Managed by Racksail. Changes made here are overwritten.
+racksail root acme
+racksail acme acme

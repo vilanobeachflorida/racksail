@@ -76,13 +76,13 @@ test/                    end-to-end harness and fixtures
 
 - TypeScript strict. No `any` in new code.
 - Components take colors, spacing, radii and type only from theme tokens. Biome and a custom lint rule reject hard-coded colors.
-- Every user-visible string goes through react-intl. Messages live in `ui/src/modules/<id>/messages/en.json` or `ui/src/app/messages/en.json`, those of the panel's own screens, which load with them, in `ui/src/app/screens/messages/en.json`, those of the attention inbox, which the home screen loads first, in `ui/src/app/screens/inbox/messages/en.json`, the words of the core's kinds, which the screens and the home screen share, in `ui/src/app/screens/kinds/messages/en.json`, and the messages of the panel's error codes in `ui/src/app/messages/errors/en.json`, but for the core's own, `core.*`, which the shell keeps.
+- Every user-visible string goes through react-intl. Messages live in `ui/src/modules/<id>/messages/en.json` or `ui/src/app/messages/en.json`, those of the panel's own screens, which load with them, in `ui/src/app/screens/messages/en.json`, those of the attention inbox, which the home screen loads first, in `ui/src/app/screens/inbox/messages/en.json`, the words of the core's kinds, which the screens and the home screen share, in `ui/src/app/screens/kinds/messages/en.json`, and the messages of the panel's error codes in `ui/src/app/messages/errors/en.json`, but for the core's own, `core.*`, which the shell keeps. Words that only one screen of a module shows, when there are many of them, are in a catalog of their own beside the module's, which loads with that screen: the builder's words for PHP extensions and build options, which its build form shows, are in `ui/src/modules/builder/options/messages/en.json`. A module's screens' words can be in `ui/src/modules/<id>/screens/messages/en.json`, which loads with the first of its screens, and its error codes' messages in `ui/src/modules/<id>/messages/errors/en.json`, which only other languages load, since the panel's answers explain errors in English themselves; the builder does both. Databases keeps its screens' words in `ui/src/modules/<id>/messages/screens/en.json` instead, beside the catalog that loads with the shell, and its screens load them the first time one of them shows.
 - Use CSS logical properties (`margin-inline-start`, not `margin-left`) so right-to-left works.
 - Keyboard first: every action is reachable by keyboard and from the command bar. Visible focus rings everywhere.
 - WCAG 2.2 AA. axe runs in CI.
 - Loading uses skeletons, not spinners. Optimistic updates where safe. Live data over SSE, never polling.
 - Copy follows the voice in the brand guidelines: sentence case, plain words, no "please", errors say what happened and what to do.
-- Screens are lazy-loaded per module. Bundle budget: the first screen, the shell and what the home screen loads with it, under 255 KB compressed, which leaves the modules' entry files and English messages room next to the shell.
+- Screens are lazy-loaded per module. Bundle budget: the first screen, the shell and what the home screen loads with it, under 250 KB compressed.
 
 ## Tests
 
