@@ -83,6 +83,14 @@ func (e simExec) Run(ctx context.Context, cmd system.Command) (system.Output, er
 	if err != nil {
 		return out, err
 	}
+	if cmd.StdoutFile != "" {
+		// The file gets the whole output, as the agent's own descriptor
+		// would, whatever the program's exit status.
+		if err := (simFiles{m}).WriteFile(ctx, cmd.StdoutFile, out.Stdout, 0o600, system.Owner{}); err != nil {
+			return system.Output{}, fmt.Errorf("opening %s for %s's output: %w", cmd.StdoutFile, cmd.Path, err)
+		}
+		out.Stdout = nil
+	}
 	limit := cmd.EffectiveMaxOutput()
 	if len(out.Stdout) > limit {
 		out.Stdout = out.Stdout[:limit]

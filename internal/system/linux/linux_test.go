@@ -951,6 +951,17 @@ func TestOSRunner(t *testing.T) {
 	if _, err := r.Run(ctx, system.Command{Path: "/bin/cat", Stdin: []byte("x"), StdinFile: in}); !errors.Is(err, system.ErrInvalid) {
 		t.Errorf("standard input given twice: %v", err)
 	}
+	dump := filepath.Join(dir, "dump.sql")
+	out, err = r.Run(ctx, system.Command{Path: "/usr/bin/head", Args: []string{"-c", "100000", "/dev/zero"}, StdoutFile: dump, MaxOutput: 10})
+	if info, serr := os.Stat(dump); err != nil || serr != nil || info.Size() != 100000 || len(out.Stdout) != 0 || info.Mode().Perm() != 0o600 {
+		t.Errorf("standard output to a file: %+v, %v, %v", info, err, serr)
+	}
+	if _, err := r.Run(ctx, system.Command{Path: "/bin/echo", StdoutFile: filepath.Join(dir, "link.sql")}); err == nil {
+		t.Error("standard output should never go through a link")
+	}
+	if data, _ := os.ReadFile(in); string(data) != "SELECT 1;\n" {
+		t.Errorf("the link's target was written: %q", data)
+	}
 }
 
 // sendCommand builds one command of a Btrfs send stream, with its checksum.

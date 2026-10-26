@@ -30,6 +30,12 @@ type Command struct {
 	// inputs stay out of memory, and a program running as another user
 	// needs no access to the file.
 	StdinFile string
+	// StdoutFile, when set, is a file the agent creates, or empties, never
+	// following a link, which receives what the program writes on its
+	// standard output: large outputs, such as a database's dump, stay out
+	// of memory, and the program needs no access to where they go. Output
+	// then holds none of it.
+	StdoutFile string
 	// Env adds KEY=value entries to a minimal environment.
 	Env []string
 	Dir string
@@ -94,6 +100,9 @@ func (c Command) Validate() error {
 	}
 	if c.StdinFile != "" && (!path.IsAbs(c.StdinFile) || path.Clean(c.StdinFile) != c.StdinFile || len(c.Stdin) > 0) {
 		return fmt.Errorf("standard input file %q must be absolute and come alone: %w", c.StdinFile, ErrInvalid)
+	}
+	if c.StdoutFile != "" && (!path.IsAbs(c.StdoutFile) || path.Clean(c.StdoutFile) != c.StdoutFile || c.StdoutFile == c.StdinFile) {
+		return fmt.Errorf("standard output file %q must be absolute and not the input: %w", c.StdoutFile, ErrInvalid)
 	}
 	return nil
 }
