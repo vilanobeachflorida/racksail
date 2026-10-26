@@ -26,6 +26,7 @@ services:
   - {unit: smbd.service, description: Serves the shares reached over SMB.}
   - {unit: nfs-server.service, description: Serves the shares reached over NFS.}
   - {unit: racksail-webdav.socket, description: "Holds the socket the edge reaches the WebDAV server at, which wakes it."}
+  - {unit: racksail-webdav-proxy.service, description: "Wakes the WebDAV server for the edge's connections and forwards them; it exits a while after they stop, and Apache with it."}
   - {unit: racksail-webdav.service, description: Runs Apache serving the shares reached over WebDAV while clients use it.}
 upstream:
   - id: samba
